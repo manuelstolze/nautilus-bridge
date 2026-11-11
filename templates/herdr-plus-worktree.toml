@@ -1,0 +1,24 @@
+# Example Herdr Plus worktree layout with the Nautilus agent picker.
+#
+# Copy this file into the Herdr Plus worktrees folder, usually
+# ~/.config/herdr/plugins/config/cloudmanic.herdr-plus/worktrees/,
+# for example as default.toml. Replace <path to nautilus-bridge> with
+# the absolute path of your nautilus-bridge checkout.
+#
+# repo = "*" applies the layout to every repository. A layout with a
+# specific repo name overrides it for that repository.
+# See docs/herdr-setup.md.
+
+repo = "*"
+
+name = "Nautilus worktree"
+description = "Agent picker and a terminal"
+
+# The first tab lands in the worktree's root pane, where bridge
+# delegate looks for the agent picker.
+[[tabs]]
+name = "Agent"
+command = "<path to nautilus-bridge>/scripts/start-agent.sh"
+
+[[tabs]]
+name = "Terminal"

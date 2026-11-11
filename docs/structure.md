@@ -1,0 +1,260 @@
+# Bridge structure
+
+The Bridge is where work is ordered. It guides a change from the first idea to a delegated implementation: it drafts the specification and plan with the change owner, drafts the task list, and delegates the approved change to one agent in a separate worktree. Any coding agent can run the Bridge, for example Pi or Claude.
+
+The Bridge owns the process. The documents and their format belong to `nautilus-logbook`. An [unrecorded change](#unrecorded-changes) is the exception: its documents stay in a temporary folder.
+
+## Stages
+
+| Stage | Skill | Result |
+| --- | --- | --- |
+| Specify and plan | `bridge-specify` | Approved `spec.md` and `plan.md` in the Logbook. |
+| Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook. |
+| Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
+
+A Claude implementation agent runs a **Code review** of its branch before it reports; see [Delegation prompt](#delegation-prompt). A Pi agent has no code review yet and ends with a warning that code review is still manual. The change owner marks the change done after the merge.
+
+## Layout
+
+```
+nautilus-bridge/
+├── .agents/skills/
+│   ├── bridge-specify/SKILL.md
+│   ├── bridge-tasks/SKILL.md
+│   ├── bridge-delegate/SKILL.md
+│   └── engineering/           # grilling, domain modeling, and related skills
+├── docs/herdr-setup.md        # Herdr and agent picker setup
+├── templates/
+│   ├── delegate-prompt.md
+│   └── herdr-plus-worktree.toml  # example layout with the agent picker
+├── scripts/
+│   ├── bridge.ts              # delegate
+│   └── start-agent.sh         # agent picker
+├── tests/
+├── GLOSSARY.md
+└── package.json
+```
+
+The tooling follows the setup of the other modules: TypeScript, Node 20 or later, ES modules, `tsx`, `tsc --noEmit`, and `node:test`. `npm run check` runs the type check and the tests.
+
+## Other modules
+
+### Finding them
+
+Modules live in `NAUTILUS_HOME`, as `<NAUTILUS_HOME>/nautilus-<name>`. An environment variable `NAUTILUS_<NAME>`, for example `NAUTILUS_LOGBOOK`, overrides the path of one module. A missing folder means the module is not available.
+
+| Module | With it | Without it |
+| --- | --- | --- |
+| `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
+| `nautilus-charts` | The Bridge uses the repository ID and key in the Charts entry. If either is missing, it asks the owner to confirm it. | The Bridge asks the owner to confirm the repository ID, local path, and key. It may suggest the last path folder as an ID, but does not use it without confirmation. |
+| `nautilus-library` | The Bridge looks up related knowledge. | The Bridge skips the knowledge lookup and says so once. |
+
+### Calling them
+
+The Bridge and its skills call other modules only through their npm scripts, with `-s` to keep the output short and `--json` when a script reads the result:
+
+```bash
+npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- show NBR-0001 --json
+npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts -- show pi-integrations --json
+```
+
+The Bridge never reads another module's files directly, so each module stays the only one that defines its format. There are two exceptions:
+
+- The Bridge copies the Logbook's templates to create a new change folder.
+- After the owner agrees, the Bridge may register a repository or add its key in Charts by following the Charts skill. It runs `charts check` after the change.
+
+## Unrecorded changes
+
+An unrecorded change is a change that is not recorded in the Logbook. The skills take this path only when the owner asks for an unrecorded change, or confirms one when the Logbook is missing. They never decide it from the form of a change ID. The owner can ask for one even when the Logbook is available.
+
+```mermaid
+flowchart TD
+    Ask([Owner asks for a change]) --> Requested{Owner asked for an<br/>unrecorded change?}
+    Requested -->|yes| Unrecorded[Unrecorded change<br/>temporary folder]
+    Requested -->|no| Found{Logbook found?}
+    Found -->|yes| Recorded[Recorded change<br/>Logbook]
+    Found -->|no| Confirm{Owner confirms an<br/>unrecorded change?}
+    Confirm -->|yes| Unrecorded
+    Confirm -->|no| Stop([Stop])
+```
+
+- **ID**: `<repository-id>/<slug>`. The repository ID is found as for a recorded change. The slug is lowercase kebab-case and is not four digits only.
+- **Folder**: `spec.md`, `plan.md`, and `tasks.md` in `<temporary folder>/nautilus-bridge/<repository-id>/<slug>/`. The temporary folder is `$TMPDIR`, or `/tmp` when `$TMPDIR` is unset.
+- **Format**: without the Logbook's templates, the skills name each document's sections. They match the Logbook's templates.
+- **Limits**: the documents last only until the computer restarts; macOS also removes files in `$TMPDIR` that are not used for about three days. An unrecorded change cannot be resumed after a restart and cannot be moved into the Logbook later.
+
+## Approval
+
+Only the change owner approves. An agent sets `approved` only after the change owner's explicit approval in the current session, and never on its own judgment.
+
+`changes/` in the Logbook is a separate Git repository that the Logbook ignores. Every approval of a recorded change is committed there with `git -C "$LOGBOOK/changes"` and a fixed message, so approvals are easy to find in `git log`:
+
+```text
+📝 docs(logbook): approve <change-id> <documents>
+```
+
+For example `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
+
+Before the skills create a change folder or commit an approval, they run `logbook check --json`. When it warns that `changes/` is missing or is not a Git repository, they stop and give the fix `git init <LOGBOOK>/changes` with the absolute path.
+
+For an unrecorded change, approval sets `status: approved` and `approved: YYYY-MM-DD` in the document's frontmatter. Nothing is committed.
+
+## Specify and plan
+
+The `bridge-specify` skill:
+
+1. Finds the target repository in Charts and uses its repository ID and key. If Charts does not list the repository or its key, it asks the owner to confirm them. Without Charts, it asks the owner to confirm the repository ID and key. It checks for key drift in the Logbook before creating a change. The owner can agree to register the repository or key in Charts by following the Charts skill.
+2. Reads the target repository's instructions, such as `AGENTS.md` and `CONTRIBUTING.md`, and the files needed to understand the change. It reads only what the change needs.
+3. Looks up related knowledge with `library find` and `library show --section`, when the Library is available.
+4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket. It does not contact a ticket tracker.
+5. Gets the next change ID and its folder with `logbook --json next <key> --repo <repository-id> --slug <slug>`, creates the returned `changes/<repository-id>/<change-id>-<slug>/` from the Logbook templates, and drafts `spec.md` and `plan.md` together.
+6. Presents both and asks for approval. On approval, it sets both to `approved` with the current date, runs `logbook check`, and commits with the approval message.
+
+For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). In step 5, it skips `logbook next` and `logbook check` and writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the owner; it never overwrites them. On approval, it sets the frontmatter and does not commit.
+
+## Tasks
+
+The `bridge-tasks` skill runs after the specification and plan are approved. It drafts `tasks.md` as ordered tasks, each with an observable check, that together cover every acceptance criterion. It presents the list, and on approval sets it to `approved`, runs `logbook check`, and commits with the approval message.
+
+For an unrecorded change, it stops when the temporary folder is missing or when `spec.md` and `plan.md` are not both `approved` in their frontmatter. It writes `tasks.md` in that folder and, on approval, sets its frontmatter without a commit.
+
+## Delegate
+
+The `bridge-delegate` skill agrees the branch, base, and implementation agent with the owner, then runs:
+
+```bash
+npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--agent <pi|claude>] [--resume]
+npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--agent <pi|claude>] [--resume]
+```
+
+A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecorded` reads an unrecorded change from its temporary folder instead of the Logbook. Without it, `delegate` accepts only a change ID.
+
+### Branch and base
+
+- **Branch**: follows the target repository's branch rules when it has them. Otherwise `<type>/<change-id>-<slug>`, for example `feat/NBR-0012-commit-symbolic-links`, or `<type>/<slug>` for an unrecorded change. The agent proposes the type and the owner confirms it.
+- **Base**: the repository's `default-branch` from Charts. Without Charts, the repository's `origin/HEAD`, else `main`. The skill shows it to the owner before running the command.
+- **Agent**: `--agent pi` or `--agent claude`, with Pi as the default. The skill asks the owner and shows the agent with the branch and base. Any other value stops the command before anything is created.
+
+### What `delegate` does
+
+```mermaid
+flowchart TD
+    Start([bridge delegate]) --> Herdr{Inside Herdr?}
+    Herdr -->|no| Stop([Stop and report])
+    Herdr -->|yes| Flag{--unrecorded?}
+    Flag -->|no| Logbook{Logbook found?}
+    Logbook -->|no| Stop
+    Logbook -->|yes| Committed{All three documents<br/>approved and committed?}
+    Flag -->|yes| Folder{Folder exists, all three approved,<br/>no links, owned by the user?}
+    Committed -->|no| Stop
+    Folder -->|no| Stop
+    Committed -->|yes| Path[Resolve repository path<br/>Charts or --repo-path]
+    Folder -->|yes| Path
+    Path --> Worktree{Worktree for<br/>the branch?}
+    Worktree -->|none| Create[Create worktree, prepare agent,<br/>send delegation prompt]
+    Worktree -->|agent working or blocked| Stop
+    Worktree -->|agent idle, done, or missing| Resume{--resume?}
+    Resume -->|no| Stop
+    Resume -->|yes| Same{--agent names a<br/>different agent?}
+    Same -->|yes| Stop
+    Same -->|no| Continue[Keep or prepare the agent,<br/>send resume prompt]
+    Create --> Print([Print workspace, worktree,<br/>branch, agent, and status])
+    Continue --> Print
+```
+
+1. Checks that it runs inside Herdr (`HERDR_ENV=1`).
+2. Reads the change with `logbook show --json`. It stops unless `spec.md`, `plan.md`, and `tasks.md` are all `approved`. Without the Logbook, it stops and points to `--unrecorded`.
+3. Stops if the change folder is outside the Logbook's `changes/` folder. Stops if `changes/` is not the top level of its own Git repository, and names the fix `git init <logbook>/changes` with the absolute path; otherwise Git would use the Logbook repository, which ignores `changes/`. Stops if `git status` in the `changes/` repository shows uncommitted changes in the change folder.
+
+   With `--unrecorded`, steps 2 and 3 are replaced: it makes no Logbook call and no `git status` check. It stops with "The unrecorded change was not found at <folder>. Unrecorded changes do not survive a restart." when the folder is missing, also with `--resume`. It stops with "<name>.md must be approved before delegation." unless `spec.md`, `plan.md`, and `tasks.md` exist with `status: approved` in their frontmatter. Because `/tmp` can be shared, it also stops when a folder or document of the change is a link or belongs to another user.
+4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is not available.
+5. Looks for an existing Herdr worktree for the branch:
+   - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
+   - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
+   - **Exists, agent idle, done, or missing**: stops unless `--resume` is given. The skill asks the owner before adding it. With `--resume`, it keeps the agent already in the worktree and sends the resume prompt. It stops if `--agent` names a different agent, or if Herdr does not name the worktree's agent as one it knows and `--agent` is not given. A worktree without an agent is reopened and prepared like a new one.
+6. Prints the workspace, worktree, branch, agent, and agent status.
+
+To prepare the agent in a new pane, `delegate` polls the pane until one of three outcomes:
+
+- **Agent picker shown**: it presses the requested agent's key.
+- **Agent started directly by a layout**: it continues if that is the requested agent. Otherwise it stops, sends nothing, and names [docs/herdr-setup.md](herdr-setup.md).
+- **Neither, shell prompt after a 10-second grace period**: it starts the requested agent with `herdr agent start`.
+
+A blocked agent, such as Claude asking whether to trust the new folder, stops the command before the prompt is sent. [docs/herdr-setup.md](herdr-setup.md) explains the Herdr setups and how to add an agent.
+
+If no agent becomes ready within the timeout, `delegate` stops and reports the workspace so the owner can check it. It never retries sending a prompt on its own.
+
+The worktree and the agent's state in Herdr are the run record. The Bridge stores no run data.
+
+### Delegation prompt
+
+`templates/delegate-prompt.md` holds the prompt, with the paths filled in. It names the worktree and tells the agent to:
+
+- Change files only inside that worktree.
+- Read the change folder at its absolute path: `spec.md`, `plan.md`, and `tasks.md`.
+- Implement `tasks.md` in order.
+- Install dependencies as the target repository's instructions describe before running
+  checks. If the instructions name no method, report that.
+- Run the checks named in the plan and tasks.
+- Commit in small steps following the target repository's rules. Do not push or merge.
+- State that the delegation approves implementing the change, editing files in the worktree,
+  running the listed checks, and committing locally. The agent should not ask for routine
+  confirmation.
+- Allow a **Plan deviation** without asking when the specification's requirements and scope
+  stay the same, no dependency is added, and no rule or configuration that others rely on
+  changes, such as compiler, lint, or CI settings.
+- Stop and ask the change owner when the specification does not fit the repository, a needed
+  plan deviation breaks one of those limits, or a precondition about the base or other changes
+  fails. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit
+  Logbook documents, or change documents for an unrecorded change.
+- End with a report of changed files, passed, failed, and skipped checks, and a "Deviations from
+  the plan" section that names each plan deviation, why it was made, and its commit, or says
+  "None".
+
+The end of the prompt depends on the implementation agent. The template keeps it in a
+`# Review: <agent>` section for each agent, and `delegate` fills in the section for the agent
+that gets the prompt. A resume uses the worktree's agent.
+
+For Claude, the prompt adds a code review after the last task. It states the review as plain
+text, without a reference to the Bridge, so an agent without the Bridge can follow it:
+
+- Review the whole branch, the changes from the base to `HEAD`, before the report.
+- Run `/code-review` at effort `high` on the branch for correctness.
+- In parallel, start a separate sub-agent that checks the branch against `spec.md` and `plan.md`
+  for missing or partial requirements, behavior that was not asked for, requirements that look
+  implemented but wrong, and plan deviations that were not reported.
+- Stop and ask the change owner when `/code-review` or sub-agents are not available.
+- Fix a finding without asking when the fix stays within the plan deviation limits, run the
+  checks again, and commit the fixes as their own commits.
+- For every other finding, stop, list the open findings with a recommendation for each, and
+  wait for the change owner's decision.
+- Add a "Code review" section to the report with the findings and results for Correctness and
+  Spec, the fix commits, and the change owner's decisions.
+- End the report with the next step for the change owner: after the merge, mark the change done
+  with the `logbook-status` skill. For an unrecorded change, there is nothing to mark done.
+
+For Pi, the prompt has no code review yet. The report is followed by this warning:
+
+> ⚠️ **Code review is not automated yet.** Check the result against `<absolute path to spec.md>`, then mark the change done with the `logbook-status` skill.
+
+For an unrecorded change, the Pi warning ends instead:
+
+> ⚠️ **Code review is not automated yet.** Check the result against `<absolute path to spec.md>`. This change is not in the Logbook, so there is nothing to mark done.
+
+The resume prompt is the same, but starts with: continue `tasks.md`, and check `git log` for the
+tasks already done. For Claude, it runs the code review when all tasks are committed and the
+review has not run.
+
+## Not in version 1
+
+- Code review for a Pi implementation agent.
+- Marking a change done automatically, for example after the merge.
+- Moving an unrecorded change into the Logbook, or resuming one after a restart.
+- Progress tracking, Beads, or run records.
+- A shared `nautilus` command.
+- Pushing, pull requests, or merging.
+
+## Open points
+
+- How a Pi implementation agent reviews its own branch.
+- Mark a change done automatically after the merge.

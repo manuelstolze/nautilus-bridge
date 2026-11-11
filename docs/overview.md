@@ -1,0 +1,210 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/nautilus/lockup-dark.svg">
+    <img src="../brand/nautilus/lockup.svg" alt="Nautilus" height="120">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/modules/charts/logo-dark.svg">
+    <img src="../brand/modules/charts/logo.svg" alt="Nautilus charts" height="64">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/modules/logbook/logo-dark.svg">
+    <img src="../brand/modules/logbook/logo.svg" alt="Nautilus logbook" height="64">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/modules/library/logo-dark.svg">
+    <img src="../brand/modules/library/logo.svg" alt="Nautilus library" height="64">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/logo-dark.svg">
+    <img src="../brand/logo.svg" alt="Nautilus bridge" height="64">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/modules/sonar/logo-dark.svg">
+    <img src="../brand/modules/sonar/logo.svg" alt="Nautilus sonar" height="64">
+  </picture>
+</p>
+
+Nautilus is a personal workspace for preparing, delegating, and remembering AI-assisted work. It helps the owner decide what to change in a repository, writes that down as approved documents, delegates the change to a coding agent, and keeps what was learned along the way.
+
+It is built from scratch as a set of small, independent modules. Any coding agent can use it, for example Pi or Claude.
+
+The name comes from Captain Nemo's submarine, which carried its own charts, logbook, and library. Each module is named after a part of the ship.
+
+## Modules
+
+| Module | Ship part | Responsible for | State |
+| --- | --- | --- | --- |
+| `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Version 1 on `main` |
+| `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals. | Version 1 on `main` |
+| `nautilus-library` | Library | **Knowledge catalog.** Short, approved entries: concepts, how-tos, spike results, reference facts, troubleshooting. | Version 1 on `main` |
+| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, and delegates the approved change to an implementation agent. | Version 1 on `main`, including the workflow and engineering skills |
+| `nautilus-sonar` | Sonar | **Research workspace.** Runs spikes and hands finished results to the Library. | README and CONTRIBUTING only, not committed |
+
+Each module has its own README, `CONTRIBUTING.md`, and, once designed, `docs/structure.md` with the full design.
+
+## How the modules connect
+
+```mermaid
+flowchart LR
+    Owner((Owner))
+    Bridge[Bridge<br/>workflow]
+    Logbook[Logbook<br/>specs, plans, tasks]
+    Charts[Charts<br/>system catalog]
+    Library[Library<br/>knowledge]
+    Sonar[Sonar<br/>research]
+    Agent[Implementation agent<br/>Herdr worktree]
+    Temp[Unrecorded change<br/>temporary folder]
+
+    Owner -->|requests and approves| Bridge
+    Owner -.->|marks done after the merge| Logbook
+    Bridge -.->|writes and reads documents| Logbook
+    Bridge -.->|writes unrecorded documents| Temp
+    Bridge -.->|finds and registers repositories| Charts
+    Bridge -.->|looks up knowledge| Library
+    Bridge -->|delegates approved changes| Agent
+    Agent -.->|reads approved documents| Logbook
+    Agent -.->|reads approved documents| Temp
+    Sonar -.->|stores spike results| Library
+    Sonar -.->|looks up repositories| Charts
+```
+
+Solid lines are required. Dashed lines are optional: the module works without the other one, with less checking or context. A change is recorded in the Logbook, or, without it or on request, kept as an unrecorded change in the temporary folder `$TMPDIR/nautilus-bridge/<repository-id>/<slug>/` until the computer restarts.
+
+### Dependencies
+
+| Module | Needs | Uses when available |
+| --- | --- | --- |
+| Charts | nothing | – |
+| Logbook | nothing | – |
+| Library | nothing | – |
+| Bridge | Herdr for delegation | Logbook for recorded changes, Charts for repository paths and registration, Library for knowledge |
+| Sonar | not designed yet | Library, Charts |
+
+Only workflow modules (Bridge, Sonar) call other modules. Record modules (Charts, Logbook, Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
+
+Independence is a design rule: a module must keep working when another one is missing, unless that would cost a lot. Without the Logbook, the Bridge works only with unrecorded changes, which cannot be resumed after a restart or moved into the Logbook later. See [ADR 0001](adr/0001-unrecorded-changes-in-tmpdir.md).
+
+### Finding modules
+
+Modules live side by side in the folder that `NAUTILUS_HOME` names:
+
+```
+$NAUTILUS_HOME/
+├── nautilus-charts/
+├── nautilus-logbook/
+├── nautilus-library/
+├── nautilus-bridge/
+└── nautilus-sonar/
+```
+
+A workflow module looks for another module at `$NAUTILUS_HOME/nautilus-<name>`. An environment variable `NAUTILUS_<NAME>`, for example `NAUTILUS_CHARTS`, overrides one module's path, which is useful when testing against a worktree. A missing folder means the module is not available. Record modules call no other module, so they need neither setting.
+
+### Calling modules
+
+Workflow modules call other modules only through their npm scripts. `-s` keeps npm quiet, and `--json` gives machine-readable output:
+
+```bash
+npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts -- show pi-config --json
+npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- list --status draft
+npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library -- find beads --type how-to
+```
+
+No module reads another module's files directly, so each module stays the only one that defines its format. One exception is allowed because it is cheap and needs no installed dependencies:
+
+- The Bridge copies the Logbook's templates to create a new change folder.
+
+## The life of a change
+
+A change passes through the Bridge's three stages. Each stage ends with the change owner's approval, or for delegation, with a running implementation agent.
+
+```mermaid
+flowchart TD
+    Ask([Owner asks for a change]) --> Specify[Specify and plan<br/>bridge-specify]
+    Specify --> SpecOk{Owner approves<br/>spec and plan?}
+    SpecOk -->|no, revise| Specify
+    SpecOk -->|yes| Tasks[Draft tasks<br/>bridge-tasks]
+    Tasks --> TasksOk{Owner approves<br/>tasks?}
+    TasksOk -->|no, revise| Tasks
+    TasksOk -->|yes| Delegate{Owner asks<br/>to delegate?}
+    Delegate -->|not yet| Waiting([Change stays approved])
+    Delegate -->|yes| Run[bridge delegate<br/>Herdr worktree and agent]
+    Run --> Implement[Agent implements tasks<br/>and commits on its branch]
+    Implement -.->|spec or plan does not fit| Owner([Agent stops and asks the owner])
+    Implement --> Which{Implementation<br/>agent?}
+    Which -->|Claude| CodeReview[Agent reviews the branch<br/>and fixes small findings]
+    CodeReview -->|no open findings| Report[Agent reports changed files,<br/>checks, and review results]
+    CodeReview -.->|open findings| Decide[Owner decides on<br/>open findings]
+    Decide -.-> Report
+    Which -->|Pi| Warn[Agent reports changed files<br/>and warns that review is manual]
+    Warn --> Review[Owner reviews the branch]
+    Report --> Merge[Owner merges the branch]
+    Review --> Merge
+    Merge --> Recorded{Recorded<br/>change?}
+    Recorded -->|yes| Done([Owner marks it done<br/>logbook-status])
+    Recorded -->|no| Nothing([Nothing to mark done])
+```
+
+A recorded change commits each approval in the Logbook's `changes/` repository. An unrecorded change only sets the documents' frontmatter.
+
+1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge gets the repository ID and key from Charts. If Charts does not list the repository or its key, the Bridge asks the owner to confirm any missing value. Without Charts, the owner confirms the ID and key. The Logbook assigns a four-digit number for the repository; the change ID combines that number with the key, such as `NBR-0006`. The Bridge checks for a different key in the Logbook, reads the repository's instructions, looks up related knowledge in the Library, and clarifies the change. It asks once for an optional ticket and adds it to `spec.md` only when the owner names one. It does not contact a ticket tracker. It drafts both documents in `nautilus-logbook/changes/<repository-id>/<change-id>-<slug>/`. `changes/` is a separate Git repository that the Logbook ignores. The owner approves both, and the approval is committed in the `changes/` repository.
+2. **Tasks.** The Bridge drafts `tasks.md`. The change owner approves it, and the approval is committed.
+3. **Delegate.** On the change owner's explicit request, `bridge delegate` checks that all three documents are approved and committed, creates a Herdr worktree of the target repository, and delegates the change to the implementation agent that Herdr starts there. The implementation agent implements the tasks in order, commits on its branch, and never pushes or edits Logbook documents.
+
+The change is finished outside the Bridge. A Claude implementation agent runs a code review of its branch after the last task: `/code-review` for correctness and a sub-agent that checks the branch against `spec.md` and `plan.md`. It fixes clear, small findings itself and asks the change owner about the rest. Its report adds the review results. A Pi implementation agent has no code review yet: it reports what it changed and which checks passed, then warns that review is still manual, and the change owner reviews the branch. After the merge, the change owner marks a recorded change `done` with the Logbook's `logbook-status` skill.
+
+Knowledge found along the way is written to the Library as drafts, and the owner approves it before the session ends.
+
+## Principles
+
+- **The owner approves.** Agents draft and edit, but never set `approved` on their own. Every approval is committed with a fixed message, so it can be found in `git log`.
+- **Git is the record.** Documents and entries are plain files in Git. History replaces fingerprints, copies, and run records.
+- **Save tokens.** One small file per entry, a one-line summary for every Library entry, compact one-line script output, `--json` for scripts, and `show --section` to read only what is needed.
+- **Fixed vocabularies.** IDs are lowercase kebab-case and equal to the file name. Tags and statuses come from fixed lists that the checks enforce.
+- **Small fixes, explicit changes.** Typos, wording that keeps the meaning, formatting, and broken links can be fixed without a new approval. Any other change to an approved document or entry sets it back to `draft`.
+- **Agent-neutral.** Skills live in `.agents/skills/` and work with any coding agent.
+- **One stack.** All tooling is TypeScript on Node 20 or later, with `tsx`, `tsc --noEmit`, and `node:test`, and as few runtime dependencies as possible.
+
+## Getting started
+
+1. Install Node 20 or later.
+2. Set the folder that holds the modules in your shell profile:
+
+   ```bash
+   export NAUTILUS_HOME="$HOME/path/to/nautilus"
+   ```
+
+3. Install each module's dependencies:
+
+   ```bash
+   for m in charts logbook library; do npm --prefix "$NAUTILUS_HOME/nautilus-$m" install; done
+   ```
+
+4. In Charts, create `local/paths.toml` with the local paths of your repositories. Git ignores it.
+5. Check each module:
+
+   ```bash
+   for m in charts logbook library; do npm --prefix "$NAUTILUS_HOME/nautilus-$m" run -s check; done
+   ```
+
+6. Make the skills available to your agent. Pi reads `.agents/skills/`. For Claude, link each module's skills into `.claude/skills/`.
+
+Optional aliases for direct use:
+
+```bash
+alias charts='npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts --'
+alias logbook='npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook --'
+alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
+```
+
+## Current limitations
+
+- **Code review for Claude only.** A Claude implementation agent reviews its own branch before it reports. A Pi implementation agent only warns that review is still manual, so the change owner reviews its branch. Nothing sets a change to `done` except the change owner.
+- **No progress tracking.** There are no run records and no Beads. The owner follows the agent in its Herdr pane, and the agent's commits show what is done.
+- **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
+- **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
+- **No shared command.** Each module has its own npm script; there is no `nautilus` command yet.
+- **Sonar is not designed.** Spike results are not yet moved to the Library automatically.

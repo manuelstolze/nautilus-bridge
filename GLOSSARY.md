@@ -1,0 +1,131 @@
+# Nautilus Bridge
+
+The Bridge is the Nautilus module that takes a change from the first idea to a delegated implementation. This glossary covers the Nautilus terms the Bridge uses, including terms owned by other modules, until those modules have their own glossaries.
+
+## Language
+
+**Change**:
+One unit of work on one target repository. A change recorded in the Logbook is identified by its change ID.
+_Avoid_: Work, ticket, feature
+
+**Change ID**:
+The repository key followed by a number that the Logbook counts per repository, for example `NBR-0001`. It is unique across the Logbook and never taken from a ticket.
+_Avoid_: Change number, ticket number
+
+**Ticket**:
+An issue in an external tracker that a change refers to. A change has at most one ticket, and many changes have none.
+_Avoid_: Issue, story
+
+**Unrecorded change**:
+A change that is not recorded in the Logbook. It is identified as `<repository-id>/<slug>`, and its documents last only until the computer restarts.
+_Avoid_: Temporary change, draft change, local change
+
+**Delegation**:
+Giving an approved change to one implementation agent in its own worktree of the target repository. Resuming continues an earlier delegation.
+_Avoid_: Handoff, dispatch
+
+**Target repository**:
+The repository a change modifies, identified by its repository ID.
+_Avoid_: Project, repo
+
+**Repository ID**:
+The short name that identifies a target repository, taken from Charts or, when Charts has none, chosen by the change owner.
+
+**Repository key**:
+The short uppercase code that starts every change ID of one target repository, for example `NBR` for the Bridge. It is taken from Charts or, when Charts has none, chosen by the change owner, and it never changes once a change uses it.
+_Avoid_: Prefix, project key
+
+**Stage**:
+One of the Bridge's three stages for a change: specify and plan, tasks, and delegate. Each ends with an approval or, for delegation, a running implementation agent.
+_Avoid_: Step, phase
+
+**Worktree**:
+The separate Git worktree of the target repository that a delegation creates on the change's branch, where the implementation agent works.
+_Avoid_: Workspace, sandbox
+
+**Main checkout**:
+The folder at the target repository's local path, from which delegations create worktrees.
+_Avoid_: Repository path, main repo
+
+**Code review**:
+Checking a change's committed result against its specification and for correctness, done by the implementation agent after its last task and before it reports. Findings within the plan deviation limits are fixed directly; the change owner decides the rest.
+_Avoid_: Review (unqualified), verification
+
+**Plan deviation**:
+A difference between an implementation and its plan that the implementation agent chose without asking, while still meeting the specification. Each one is reported to the change owner.
+_Avoid_: Workaround, change of plan
+
+**Specification**:
+What a change must achieve and why, recorded as `spec.md`.
+_Avoid_: Spec (in prose), requirements document
+
+**Plan**:
+How a change will be made and checked, recorded as `plan.md`.
+
+**Task list**:
+The ordered tasks that implement a plan, each with an observable check, recorded as `tasks.md`.
+_Avoid_: Todo list, backlog
+
+**Approval**:
+The change owner's explicit confirmation of a document in the current session. Only the change owner approves; agents draft and edit, but never approve.
+
+## Modules and catalogs
+
+**Module**:
+One part of Nautilus with its own repository, named after a part of a ship, for example the Bridge or the Logbook.
+_Avoid_: Component, service, package
+
+**Workflow module**:
+A module that drives work across other modules, for example the Bridge or Sonar. Only workflow modules call other modules.
+_Avoid_: Orchestrator, hub
+
+**Record module**:
+A module that keeps only its own data and knows no other module: Charts, the Logbook, and the Library.
+_Avoid_: Catalog module, data module
+
+**Overview**:
+The one document that describes Nautilus as a whole: its modules, how they connect, its limitations, and its open points. The Bridge keeps it.
+_Avoid_: Root README, Nautilus README
+
+**Logbook**:
+The module that records the specification, plan, and task list of a change, with their statuses and approvals. Without it, a change is an unrecorded change.
+
+**Charts**:
+The module that catalogs systems, repositories, externals, and their dependencies, and resolves local paths.
+_Avoid_: Catalog (unqualified)
+
+**Library**:
+The module that holds short, approved knowledge entries.
+_Avoid_: Knowledge base, wiki
+
+**System**:
+A named bundle of repositories in Charts that together form one product or platform.
+
+**Entry**:
+One record in a module's catalog, such as a repository in Charts or a piece of knowledge in the Library.
+
+## People and agents
+
+**Change owner**:
+The one person who drives a change: they clarify it, approve its documents, confirm its delegation, and close it.
+_Avoid_: Owner (unqualified), user, requester, approver
+
+**System owner**:
+The team or person responsible for a system, recorded in Charts.
+_Avoid_: Owner (unqualified), maintainer
+
+**Repository owner**:
+The team or person responsible for a repository, recorded in Charts.
+_Avoid_: Owner (unqualified), maintainer
+
+**Bridge agent**:
+The coding agent, for example Pi or Claude, that runs the Bridge skills with the change owner and drafts the documents.
+_Avoid_: Assistant, drafting agent
+
+**Implementation agent**:
+The one agent a delegation starts in the worktree to implement the task list.
+_Avoid_: Worker, coder, sub-agent
+
+**Agent picker**:
+The prompt in a new worktree's first pane where the implementation agent is chosen, Pi or Claude. `bridge delegate --agent` answers it.
+_Avoid_: Agent menu, launcher

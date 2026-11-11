@@ -1,0 +1,61 @@
+# Delegation prompt
+
+Implement the approved change in the worktree at `{{worktree_path}}`.
+Use branch `{{branch}}` with base `{{base}}`.
+
+This delegation approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. Do not ask for routine confirmation.
+
+Read these {{documents}} at their absolute paths:
+
+- Specification: `{{spec_path}}`
+- Plan: `{{plan_path}}`
+- Tasks: `{{tasks_path}}`
+
+Implement the tasks in order.
+Before running checks, install the worktree's dependencies as the target repository's
+instructions describe, for example `npm ci` or `mvn install`. If the instructions
+name no method, say so in your report.
+Run the checks named in the plan and tasks.
+Commit in small steps and follow the target repository's commit rules. Do not push or merge. Change files only inside this worktree.
+You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
+
+At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
+
+# Resume prompt
+
+Continue `tasks.md`, and check `git log` for the tasks already done.
+Continue the approved change in the worktree at `{{worktree_path}}`.
+Use branch `{{branch}}` with base `{{base}}`.
+
+This delegation approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. Do not ask for routine confirmation.
+
+Read these {{documents}} at their absolute paths:
+
+- Specification: `{{spec_path}}`
+- Plan: `{{plan_path}}`
+- Tasks: `{{tasks_path}}`
+
+Implement the remaining tasks in order.
+Before running checks, install the worktree's dependencies as the target repository's
+instructions describe, for example `npm ci` or `mvn install`. If the instructions
+name no method, say so in your report.
+Run the checks named in the plan and tasks.
+Commit in small steps and follow the target repository's commit rules. Do not push or merge. Change files only inside this worktree.
+You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
+
+At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
+
+# Review: claude
+
+After the last task, review the whole branch, the changes from `{{base}}` to `HEAD`, before you report. If all tasks are committed and the code review has not run, run it now.
+Run `/code-review` at effort `high` on the branch for correctness. In parallel, start a separate sub-agent that checks the branch against `{{spec_path}}` and `{{plan_path}}` for missing or partial requirements, behavior that was not asked for, requirements that look implemented but wrong, and plan deviations you did not report.
+If `/code-review` or sub-agents are not available, stop and ask the change owner.
+Fix a finding without asking when the fix stays within the plan deviation limits, run the checks again, and commit the fixes as their own commits. For every other finding, stop, list the open findings with a recommendation for each, and wait for the change owner's decision.
+
+In the report, add a "Code review" section with the findings and results for Correctness and Spec, the fix commits, and the change owner's decisions. End the report with the next step for the change owner{{done}}
+
+# Review: pi
+
+Then include this warning:
+
+> ⚠️ **Code review is not automated yet.** Check the result against `{{spec_path}}`{{finish}}

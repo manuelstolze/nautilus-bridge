@@ -1,0 +1,136 @@
+---
+name: bridge-specify
+description: Use when the owner wants to define and plan a change to a repository, in the Nautilus Logbook or as an unrecorded change.
+---
+
+# Specify and plan a change
+
+Draft an approved specification and plan with the owner. Do not start implementation.
+
+## Choose the path
+
+1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `scripts/bridge.ts`.
+2. Take the unrecorded path when the owner asks for an unrecorded change, even when the Logbook is available.
+3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
+4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.
+
+An unrecorded change is not recorded in the Logbook. It is identified as `<repository-id>/<slug>`, and its documents live in `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/`. They last only until the computer restarts and cannot be moved into the Logbook later.
+
+## Find the repository
+
+1. If Charts is available at `NAUTILUS_CHARTS`, else `$NAUTILUS_HOME/nautilus-charts`, search by the repository name or path, then read the matching entry:
+
+   ```sh
+   npm --prefix "$CHARTS" run -s charts -- find <text> --json
+   npm --prefix "$CHARTS" run -s charts -- show <repository-id> --json
+   ```
+
+   Use the ID in the Charts entry. Use `local_path` only when `local_path_status` is `ok`. Ask the owner to choose when the result is unclear. If the path is missing or unusable, ask the owner for the local path.
+2. If Charts lists the repository with a key, use that key. If the entry has no key, ask the owner for one. The key must follow ADR 0003 and must not belong to another repository in Charts or the Logbook. Check a proposed key with:
+
+   ```sh
+   npm --prefix "$CHARTS" run -s charts -- find <key> --json
+   npm --prefix "$LOGBOOK" run -s logbook -- list --json
+   ```
+
+   Inspect the key fields in the results. Do not treat any text match as a key match.
+3. If Charts is available but does not list the repository, ask the owner to choose its repository ID. You may suggest the last folder in the local path, but do not use that ID until the owner confirms it. Ask the owner for a key and check it with the commands in step 2.
+4. If Charts has no entry, offer to register the confirmed repository ID, key, and local path. If an entry has no key, offer to add the key and local path to that entry. Make no change unless the owner agrees. With agreement, follow `$CHARTS/.agents/skills/charts/SKILL.md`, then run `charts check` through the Charts npm script. Stop if the check fails. If the owner declines, continue with the confirmed ID and key, and say once that Charts does not list the repository or key.
+5. Without Charts, ask the owner to choose the repository ID, local path, and key. You may suggest the last path folder as an ID, but use it only after the owner confirms it. Check the key against `logbook list --json`; do not offer Charts registration.
+6. After you have the repository ID and key, check for key drift:
+
+   ```sh
+   npm --prefix "$LOGBOOK" run -s logbook -- list --repo <repository-id> --json
+   ```
+
+   If the Logbook shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch.
+7. Read the target repository's instructions and only the files needed to understand the request.
+8. If the Library is available at `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`, look up relevant knowledge. Read only sections needed:
+
+   ```sh
+   npm --prefix "$LIBRARY" run -s library -- find <topic> --json
+   npm --prefix "$LIBRARY" run -s library -- show <entry-id> --section <section-name> --json
+   ```
+
+   If Library is missing or the search has no useful entries, continue and state that once.
+
+## Clarify the change
+
+1. Load and follow `.agents/skills/engineering/grilling/SKILL.md`. Ask the owner about any decision that affects scope, acceptance, or risk.
+2. Continue until the problem, outcome, scope, requirements, acceptance criteria, constraints, and non-goals are clear. Keep open questions that do not block approval in the documents.
+3. Confirm the repository ID and a short lowercase kebab-case change slug. For an unrecorded change, the slug must not be four digits only.
+4. For a recorded change, ask once whether it has a ticket, such as `TKT-123`. Do not contact a ticket tracker.
+
+## Draft the documents
+
+1. Check the Logbook's `changes/` repository as described in "Check the changes repository" below.
+2. Get the next change ID and its folder for the confirmed key, repository ID, and slug. The command writes nothing and returns `key`, `next`, and `path`:
+
+   ```sh
+   npm --prefix "$LOGBOOK" run -s logbook -- --json next <key> --repo <repository-id> --slug <slug>
+   ```
+3. Create `$LOGBOOK/<path>`, with `path` from step 2. It is relative to the Logbook root and starts with `changes/`. Copy `spec.md` and `plan.md` from `$LOGBOOK/templates/`.
+4. Draft both documents together. Keep the template section names and order. The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
+5. Add `ticket: <ID>` to `spec.md` frontmatter only when the owner names a ticket. Do not contact a ticket tracker.
+6. Keep both documents at `status: draft`. Do not add approval dates.
+7. Run `npm --prefix "$LOGBOOK" run -s logbook -- check`. Resolve errors that relate to this change.
+8. Show the owner both complete documents and ask for approval. Do not approve them yourself.
+
+For an unrecorded change, follow these steps instead of steps 1 to 6 above. There is no template to copy, and you do not run `logbook next` or `logbook check`.
+
+1. Show the owner the change ID `<repository-id>/<slug>` and ask them to confirm it before you create anything. The slug becomes the folder name and cannot change later. Refuse a slug of four digits only.
+2. Use the folder `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/`. If it already exists, show the owner the `status` of each document in it and ask how to continue. Never overwrite its documents.
+3. Create the folder and write `spec.md` and `plan.md`, each starting with this frontmatter:
+
+   ```yaml
+   ---
+   status: draft
+   ---
+   ```
+
+4. Draft both documents together with these sections in this order. They match the Logbook templates:
+   - `spec.md`, titled `# Specification: <title>`: Problem and outcome; Scope; Requirements; Acceptance criteria; Context and constraints; Open questions.
+   - `plan.md`, titled `# Plan: <title>`: Context and evidence; Approach; Verification; Risks and open points.
+
+   The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
+5. Keep both documents at `status: draft`. Do not add approval dates.
+
+Then continue with step 8.
+
+## Record approval
+
+Only after the owner clearly approves both documents in this session:
+
+1. Set both statuses to `approved` and add the same current `approved: YYYY-MM-DD` date.
+2. Run `npm --prefix "$LOGBOOK" run -s logbook -- check` and confirm it passes.
+3. Check the `changes/` repository as described in "Check the changes repository" below.
+4. Review the changes with `git -C "$LOGBOOK/changes" status` and `git -C "$LOGBOOK/changes" diff`. New files show only in the status. Stage only `spec.md` and `plan.md` for this change, with paths relative to `changes/`. `<folder>` is the change `path` without its leading `changes/`:
+
+   ```sh
+   git -C "$LOGBOOK/changes" add <folder>/spec.md <folder>/plan.md
+   ```
+5. Commit in the `changes/` repository with this exact message:
+
+   ```sh
+   git -C "$LOGBOOK/changes" commit -m "📝 docs(logbook): approve <change-id> spec and plan"
+   ```
+
+For an unrecorded change, do only step 1. Do not run `logbook check` and do not commit.
+
+## Check the changes repository
+
+The Logbook keeps change folders in `changes/`, a separate Git repository that the Logbook ignores. Run:
+
+```sh
+npm --prefix "$LOGBOOK" run -s logbook -- check --json
+```
+
+If a warning starts with `changes/ not found` or `changes/ is not a Git repository`, stop before creating or committing anything. Show the warning and tell the owner to set the repository up with the absolute path:
+
+```sh
+git init "$LOGBOOK/changes"
+```
+
+Show other warnings and continue.
+
+If an approved document needs a change that changes its meaning, stop and ask the owner before editing it. Follow the Logbook's rules for renewed approval. For an unrecorded change, set the document back to `status: draft`, remove its `approved` date, and ask the owner to approve it again.
