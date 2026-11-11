@@ -180,17 +180,18 @@ Knowledge found along the way is written to the Library as drafts, and the owner
 3. Install each module's dependencies:
 
    ```bash
-   for m in charts logbook library; do npm --prefix "$NAUTILUS_HOME/nautilus-$m" install; done
+   for m in charts logbook library bridge; do npm --prefix "$NAUTILUS_HOME/nautilus-$m" install; done
    ```
 
 4. In Charts, create `local/paths.toml` with the local paths of your repositories. Git ignores it.
 5. Check each module:
 
    ```bash
-   for m in charts logbook library; do npm --prefix "$NAUTILUS_HOME/nautilus-$m" run -s check; done
+   for m in charts logbook library bridge; do npm --prefix "$NAUTILUS_HOME/nautilus-$m" run -s check; done
    ```
 
 6. Make the skills available to your agent. Pi reads `.agents/skills/`. For Claude, link each module's skills into `.claude/skills/`.
+7. To delegate, install [Herdr](https://herdr.dev) and run your agent session inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
 
 Optional aliases for direct use:
 

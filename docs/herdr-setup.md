@@ -2,6 +2,12 @@
 
 `bridge delegate` runs inside [Herdr](https://herdr.dev) and starts the implementation agent in a new Herdr worktree. This guide explains how to set up Herdr so the change owner can choose the agent, Pi or Claude, for each delegation and for worktrees opened by hand.
 
+## Install Herdr
+
+1. Install Herdr as described on [herdr.dev](https://herdr.dev).
+2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt.
+3. Open the Bridge repository in Herdr and start your agent session there. `bridge delegate` stops when it does not run inside Herdr, that is, when `HERDR_ENV` is not `1`.
+
 ## The agent picker
 
 `scripts/start-agent.sh` is the agent picker. Run in a pane, it prints one line and waits, without a time limit, for one key:

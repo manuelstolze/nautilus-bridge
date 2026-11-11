@@ -65,7 +65,7 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 | --- | --- |
 | Node 20 or later | The Bridge does not run. |
 | `nautilus-logbook` | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
-| Herdr | Delegation is not possible. The other stages work. |
+| [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
 | `nautilus-charts` | The Bridge asks for the target repository's local path. |
 | `nautilus-library` | The Bridge skips the knowledge lookup. |
 
@@ -88,7 +88,7 @@ for skill in .agents/skills/bridge-* .agents/skills/engineering/*; do
 done
 ```
 
-To choose the implementation agent per delegation, set up Herdr as described in [docs/herdr-setup.md](docs/herdr-setup.md).
+To delegate, install Herdr and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the implementation agent per delegation.
 
 ## Responsible for
 
