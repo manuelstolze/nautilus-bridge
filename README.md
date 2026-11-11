@@ -64,10 +64,10 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 | Needs | Without it |
 | --- | --- |
 | Node 20 or later | The Bridge does not run. |
-| `nautilus-logbook` | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
-| `nautilus-charts` | The Bridge asks for the target repository's local path. |
-| `nautilus-library` | The Bridge skips the knowledge lookup. |
+| [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
+| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | The Bridge asks for the target repository's local path. |
+| [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup. |
 
 Modules are found in `NAUTILUS_HOME`. `NAUTILUS_<NAME>`, for example `NAUTILUS_LOGBOOK`, overrides one module's path.
 
