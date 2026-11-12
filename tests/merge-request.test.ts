@@ -122,11 +122,11 @@ function failed(stderr: string): CommandResult {
 }
 
 function gh(state: string, isDraft = false, createdAt = "2026-11-12T10:00:00Z", url = URL_ONE): Record<string, unknown> {
-  return { url, state, isDraft, createdAt };
+  return { url, state, isDraft, createdAt, isCrossRepository: false };
 }
 
 function glab(state: string, draft = false, createdAt = "2026-11-12T10:00:00Z", url = "https://gitlab.example/group/demo/-/merge_requests/3"): Record<string, unknown> {
-  return { web_url: url, state, draft, created_at: createdAt };
+  return { web_url: url, state, draft, created_at: createdAt, source_project_id: 5, target_project_id: 5 };
 }
 
 type Fixture = { root: string; logbook: string; changesRoot: string; runner: HostRunner };
@@ -278,6 +278,35 @@ test("takes the newest of several merge requests", async () => {
   });
 });
 
+test("ignores merge requests from a fork's branch of the same name", async () => {
+  for (const remote of [GITHUB, GITLAB]) {
+    const item = change({ remote });
+    const fork = "https://example.test/fork/1";
+    await withLogbook([item], async (fixture) => {
+      fixture.runner.host.set(item.branch!, remote === GITHUB
+        ? [gh("OPEN"), { ...gh("MERGED", false, "2026-11-13T10:00:00Z", fork), isCrossRepository: true }]
+        : [glab("opened"), { ...glab("merged", false, "2026-11-13T10:00:00Z", fork), source_project_id: 9 }]);
+      const result = await refresh(fixture, [item.id]);
+      assert.equal(result.code, 0, result.stderr);
+      const text = await spec(fixture, item);
+      assert.match(text, /^merge-request-status: open$/m);
+      assert.match(text, /^status: approved$/m);
+      assert.doesNotMatch(text, /fork/);
+    });
+  }
+});
+
+test("reads a GitLab draft from work_in_progress when draft is missing", async () => {
+  const item = change({ remote: GITLAB });
+  await withLogbook([item], async (fixture) => {
+    const { draft: _draft, ...older } = glab("opened");
+    fixture.runner.host.set(item.branch!, [{ ...older, work_in_progress: true }]);
+    const result = await refresh(fixture, [item.id]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(await spec(fixture, item), /^merge-request-status: draft$/m);
+  });
+});
+
 test("makes no commit when the recorded values are unchanged", async () => {
   const item = change({ merge_request: URL_ONE, merge_request_status: "open" });
   await withLogbook([item], async (fixture) => {
@@ -308,8 +337,9 @@ test("uses gh for github.com and glab for every other host", async () => {
   for (const [remote, command, repo] of [
     [GITHUB, "gh", "github.com/example/demo"],
     ["git@github.com:example/demo.git", "gh", "github.com/example/demo"],
-    ["https://gitlab.example/group/demo.git", "glab", "https://gitlab.example/group/demo.git"],
-    ["ssh://git@gitlab.example:2222/group/demo.git", "glab", "ssh://git@gitlab.example:2222/group/demo.git"],
+    ["https://gitlab.example/group/demo.git", "glab", "https://gitlab.example/group/demo"],
+    ["ssh://git@gitlab.example:2222/group/demo.git", "glab", "https://gitlab.example/group/demo"],
+    [GITLAB, "glab", "https://gitlab.example/group/demo"],
   ] as const) {
     const item = change({ remote });
     await withLogbook([item], async (fixture) => {
@@ -318,7 +348,7 @@ test("uses gh for github.com and glab for every other host", async () => {
       const [call] = fixture.runner.hostCalls();
       assert.equal(call.command, command);
       const expected = command === "gh"
-        ? ["pr", "list", "--repo", repo, "--head", item.branch!, "--state", "all", "--json", "url,state,isDraft,createdAt"]
+        ? ["pr", "list", "--repo", repo, "--head", item.branch!, "--state", "all", "--json", "url,state,isDraft,createdAt,isCrossRepository"]
         : ["mr", "list", "--repo", repo, "--source-branch", item.branch!, "--all", "--output", "json"];
       assert.deepEqual(call.args, expected);
     });
@@ -379,7 +409,7 @@ test("continues after a failing gh call and exits 1", async () => {
 test("reports an error for host output without a needed field", async () => {
   const item = change();
   await withLogbook([item], async (fixture) => {
-    fixture.runner.host.set(item.branch!, [{ url: URL_ONE, state: "OPEN", createdAt: "2026-11-12T10:00:00Z" }]);
+    fixture.runner.host.set(item.branch!, [{ url: URL_ONE, state: "OPEN", createdAt: "2026-11-12T10:00:00Z", isCrossRepository: false }]);
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 1);
     assert.match(result.stdout, /^NBR-0006: skipped: gh pr list returned a merge request without isDraft/);

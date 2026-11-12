@@ -7,6 +7,7 @@ import {
   parseJson,
   pathIsWithin,
   record,
+  requireObject,
   safeRelativePath,
   successful,
   type Runner,
@@ -18,6 +19,9 @@ export type MergeRequestDependencies = { runner: Runner; environment: Environmen
 type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
 type Found = { url: string; status: MergeRequestStatus; createdAt: number };
 type Outcome = "recorded" | "done" | "unchanged" | "none" | "skipped" | "error";
+// A host that does not answer must not block the refresh of other changes.
+const HOST_TIMEOUT_MS = 60_000;
+
 type ChangeResult = {
   change: string;
   outcome: Outcome;
@@ -52,7 +56,7 @@ function remoteLocation(remote: string): { host: string; path: string } | undefi
   return { host: match[1].replace(/:\d+$/, "").toLowerCase(), path: match[2].replace(/^\/+/, "").replace(/\.git$/, "") };
 }
 
-function field<T>(item: JsonRecord, name: string, type: "string" | "boolean", label: string): T {
+function field<T>(item: JsonRecord, name: string, type: "string" | "boolean" | "number", label: string): T {
   if (typeof item[name] !== type) throw new Error(`${label} returned a merge request without ${name}`);
   return item[name] as T;
 }
@@ -87,7 +91,14 @@ function gitlabStatus(state: string, draft: boolean): MergeRequestStatus {
   throw new Error(`glab mr list returned an unknown state: ${state}`);
 }
 
-// Lists the merge requests from a branch and returns the newest one.
+// GitLab names a draft `draft`; older versions only `work_in_progress`.
+function gitlabDraft(item: JsonRecord, label: string): boolean {
+  if (typeof item.draft === "boolean") return item.draft;
+  return field<boolean>(item, "work_in_progress", "boolean", label);
+}
+
+// Lists the merge requests from a branch of the recorded repository itself,
+// not from a fork, and returns the newest one.
 function findMergeRequest(runner: Runner, remote: string, branch: string): Found | undefined {
   const location = remoteLocation(remote);
   if (!location) throw new Error(`the recorded remote has an unknown form: ${remote}`);
@@ -96,9 +107,10 @@ function findMergeRequest(runner: Runner, remote: string, branch: string): Found
     const label = "gh pr list";
     const output = successful(runner.run("gh", [
       "pr", "list", "--repo", `${location.host}/${location.path}`, "--head", branch,
-      "--state", "all", "--json", "url,state,isDraft,createdAt",
-    ]), label);
-    found = hostList(output, label).map((item) => ({
+      "--state", "all", "--json", "url,state,isDraft,createdAt,isCrossRepository",
+    ], { timeoutMs: HOST_TIMEOUT_MS }), label);
+    const own = hostList(output, label).filter((item) => !field<boolean>(item, "isCrossRepository", "boolean", label));
+    found = own.map((item) => ({
       url: field<string>(item, "url", "string", label),
       status: githubStatus(field(item, "state", "string", label), field(item, "isDraft", "boolean", label)),
       createdAt: createdAt(field(item, "createdAt", "string", label), label),
@@ -106,11 +118,14 @@ function findMergeRequest(runner: Runner, remote: string, branch: string): Found
   } else {
     const label = "glab mr list";
     const output = successful(runner.run("glab", [
-      "mr", "list", "--repo", remote, "--source-branch", branch, "--all", "--output", "json",
-    ]), label);
-    found = hostList(output, label).map((item) => ({
+      "mr", "list", "--repo", `https://${location.host}/${location.path}`, "--source-branch", branch,
+      "--all", "--output", "json",
+    ], { timeoutMs: HOST_TIMEOUT_MS }), label);
+    const own = hostList(output, label).filter((item) =>
+      field<number>(item, "source_project_id", "number", label) === field<number>(item, "target_project_id", "number", label));
+    found = own.map((item) => ({
       url: field<string>(item, "web_url", "string", label),
-      status: gitlabStatus(field(item, "state", "string", label), field(item, "draft", "boolean", label)),
+      status: gitlabStatus(field(item, "state", "string", label), gitlabDraft(item, label)),
       createdAt: createdAt(field(item, "created_at", "string", label), label),
     }));
   }
@@ -216,9 +231,7 @@ export function runMergeRequest(args: string[], dependencies: MergeRequestDepend
   try {
     if (changeId) {
       const output = successful(moduleCommand(runner, logbook.path, "logbook", ["show", changeId, "--json"]), "Logbook show");
-      const change = record(parseJson(output, "Logbook show"));
-      if (!change) throw new Error("Logbook show returned an invalid record");
-      changes = [change];
+      changes = [requireObject(parseJson(output, "Logbook show"), "Logbook show returned an invalid record")];
     } else {
       const output = successful(moduleCommand(runner, logbook.path, "logbook", ["list", "--json"]), "Logbook list");
       const list = parseJson(output, "Logbook list");
