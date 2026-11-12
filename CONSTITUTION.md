@@ -1,6 +1,19 @@
 <!--
 Sync Impact Report
 
+2.0.0 (2026-11-12)
+- Version: 1.0.1 → 2.0.0
+- Changed rules: IV. The Bridge now records a recorded change's remote, branch, and
+  merge request in the Logbook, and marks the change done when the change owner runs
+  `bridge merge-request` after the merge. It contacts the target repository's host only
+  through `gh` or `glab`. The implementation agent pushes its branch and opens a draft
+  merge request. "Marking a change done" leaves the list of what the Bridge is not
+  responsible for; merging, approving, or marking a merge request ready joins it
+  (ADR 0005, NBR-0013).
+- Affected guidance: docs/structure.md, docs/overview.md,
+  .agents/skills/bridge-delegate/SKILL.md, templates/delegate-prompt.md, README.md.
+- Open follow-up: none new.
+
 1.0.1 (2026-11-12)
 - Version: 1.0.0 → 1.0.1
 - Changed rules: none.
@@ -24,7 +37,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 1.0.1
+Version 2.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -58,7 +71,8 @@ The Bridge is responsible for:
 
 - Clarifying a change with the change owner and drafting its specification, plan, and task list.
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
-- Delegating an approved change to an implementation agent, and resuming it.
+- Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass and no code review finding is open.
+- Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when the change owner runs `bridge merge-request` after the merge. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0005).
 - Showing recorded and unrecorded changes in a read-only viewer.
 - Keeping the overview of all Nautilus modules.
 
@@ -68,7 +82,7 @@ The Bridge is not responsible for:
 - The system catalog, which is Charts, or storing knowledge, which is the Library.
 - Contacting a ticket tracker. A ticket is only an optional reference on a change (ADR 0003).
 - Reviewing code. The implementation agent reviews its own branch.
-- Marking a change done. The change owner does this after the merge.
+- Merging, approving, or marking a merge request ready. The change owner does this on the host.
 
 Work that belongs to another module goes to that module.
 
