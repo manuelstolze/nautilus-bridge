@@ -527,12 +527,46 @@ async function readDocument(source: ViewSource, state: ViewState): Promise<Docum
   return source.readDocument(record, state.documentKind);
 }
 
-export async function runViewer(source: ViewSource): Promise<number> {
+export type ViewerOptions = {
+  logbook: { path: string; available: boolean };
+  temporaryDirectory: string;
+  run?: AsyncRunner;
+};
+
+// The viewer needs the Logbook and its changes/ folder. Other warnings, such
+// as changes/ not being a Git repository, and errors in the Logbook's content
+// do not stop it. If check cannot run, the refresh shows the list errors.
+export async function startupProblem(
+  logbook: ViewerOptions["logbook"],
+  run: AsyncRunner = systemRunner,
+): Promise<string | undefined> {
+  if (!logbook.available) return `The Logbook was not found at ${logbook.path}.`;
+  const result = await run("npm", logbookArgs(logbook.path, ["check", "--json"]));
+  let warnings: unknown;
+  try {
+    warnings = jsonRecord(JSON.parse(result.stdout))?.warnings;
+  } catch {
+    return undefined;
+  }
+  const noChanges = Array.isArray(warnings) &&
+    warnings.some((warning) => typeof warning === "string" && warning.startsWith("changes/ not found"));
+  return noChanges ? `The Logbook has no changes folder: ${join(logbook.path, "changes")}.` : undefined;
+}
+
+export async function runViewer(options: ViewerOptions): Promise<number> {
   if (!process.stdin.isTTY || !process.stdout.isTTY || typeof process.stdin.setRawMode !== "function") {
     process.stderr.write("view needs an interactive terminal\n");
     return 2;
   }
 
+  const run = options.run ?? systemRunner;
+  const problem = await startupProblem(options.logbook, run);
+  if (problem) {
+    process.stderr.write(`${problem}\n`);
+    return 1;
+  }
+
+  const source = viewSource(options.logbook.path, options.temporaryDirectory, run);
   const loaded = await loadRows(source, []);
   const input = process.stdin;
   const output = process.stdout;

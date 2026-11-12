@@ -10,12 +10,15 @@ import {
   loadRecorded,
   loadRows,
   loadUnrecorded,
+  runViewer,
+  startupProblem,
   renderList,
   renderReader,
   visibleRows,
   viewSource,
   type AsyncRunner,
   type ChangeRow,
+  type ViewerOptions,
   type ViewSource,
   type ViewState,
 } from "../scripts/view.ts";
@@ -642,6 +645,103 @@ test("the reader does not read a document outside the Logbook or a linked unreco
     const result = await source.readDocument({ ...linked, source: { type: "unrecorded", folder } }, "spec");
     assert.equal(result.text, null);
     assert.match(result.error ?? "", /not safe to read: .*spec\.md is a link/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+// Runs the viewer as if in a terminal, recording what it writes. Raw mode
+// would only be set once the screen is drawn.
+async function runInTerminal(options: ViewerOptions): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
+  const saved = {
+    inputTTY: process.stdin.isTTY,
+    outputTTY: process.stdout.isTTY,
+    setRawMode: process.stdin.setRawMode,
+    stdout: process.stdout.write,
+    stderr: process.stderr.write,
+  };
+  let stdout = "";
+  let stderr = "";
+  let raw = false;
+  process.stdin.isTTY = true;
+  process.stdout.isTTY = true;
+  process.stdin.setRawMode = ((mode: boolean) => {
+    raw = mode;
+    return process.stdin;
+  }) as typeof process.stdin.setRawMode;
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    stdout += String(chunk);
+    return true;
+  }) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += String(chunk);
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const code = await runViewer(options);
+    return { code, stdout, stderr, raw };
+  } finally {
+    process.stdin.isTTY = saved.inputTTY;
+    process.stdout.isTTY = saved.outputTTY;
+    process.stdin.setRawMode = saved.setRawMode;
+    process.stdout.write = saved.stdout;
+    process.stderr.write = saved.stderr;
+  }
+}
+
+const checkOutput = (warnings: string[], errors: string[] = []) =>
+  ({ code: errors.length ? 1 : 0, stdout: JSON.stringify({ ok: errors.length === 0, errors, warnings }) });
+
+test("without the Logbook the viewer exits with code 1, names the path, and draws no screen", async () => {
+  const { run, calls } = fakeRunner(checkOutput([]));
+  const result = await runInTerminal({
+    logbook: { path: "/nowhere/nautilus-logbook", available: false },
+    temporaryDirectory: "/nowhere/tmp",
+    run,
+  });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, "The Logbook was not found at /nowhere/nautilus-logbook.\n");
+  assert.equal(result.stdout, "");
+  assert.equal(result.raw, false);
+  assert.equal(calls.length, 0);
+});
+
+test("without changes/ the viewer exits with code 1, names the folder, and draws no screen", async () => {
+  const { run, calls } = fakeRunner(checkOutput([
+    "changes/ not found; the Logbook has no changes. Set it up with: git init changes",
+  ]));
+  const result = await runInTerminal({ logbook: { path: LOGBOOK, available: true }, temporaryDirectory: "/nowhere/tmp", run });
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, `The Logbook has no changes folder: ${LOGBOOK}/changes.\n`);
+  assert.equal(result.stdout, "");
+  assert.equal(result.raw, false);
+  assert.deepEqual(calls.map(({ args }) => args.slice(-2)), [["check", "--json"]]);
+});
+
+test("the viewer starts when changes/ is not a Git repository, the Logbook has errors, or check cannot run", async () => {
+  const logbook = { path: LOGBOOK, available: true };
+  for (const output of [
+    checkOutput(["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"]),
+    checkOutput([], ["invalid change folder name: changes/demo/x"]),
+    { code: 127, stderr: "npm: command not found" },
+    { stdout: "not json" },
+  ]) {
+    assert.equal(await startupProblem(logbook, fakeRunner(output).run), undefined);
+  }
+});
+
+test("a changes/ folder that is not a Git repository still shows its changes", async () => {
+  const temporary = await temporaryFolder();
+  try {
+    const logbook = join(temporary, "nautilus-logbook");
+    await mkdir(join(logbook, "changes", "demo", "NBR-0001-first"), { recursive: true });
+    const { run } = fakeRunner(
+      checkOutput(["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"]),
+      { stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) },
+    );
+    assert.equal(await startupProblem({ path: logbook, available: true }, run), undefined);
+    const rows = await loadRows(viewSource(logbook, temporary, run), []);
+    assert.deepEqual(rows, { records: [record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" })], errors: [] });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
