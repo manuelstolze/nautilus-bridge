@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
+import { readdir } from "node:fs/promises";
 import { emitKeypressEvents } from "node:readline";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   parseJson,
   pathIsWithin,
+  readFrontmatter,
   record as jsonRecord,
   safeRelativePath,
   successful,
+  unsafeUnrecordedPath,
   type CommandResult,
 } from "./bridge.ts";
 
@@ -424,6 +427,44 @@ export async function loadRecorded(logbook: string, run: AsyncRunner = systemRun
   const list = parseJson(successful(result, "Logbook list"), "Logbook list");
   if (!Array.isArray(list)) throw new Error("Logbook list returned no change list");
   return list.flatMap((item) => recordedRow(logbook, item) ?? []);
+}
+
+async function folders(path: string): Promise<string[]> {
+  try {
+    const entries = await readdir(path, { withFileTypes: true });
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+// Lists <temporary folder>/nautilus-bridge/<repository-id>/<slug>/, the layout
+// `bridge delegate --unrecorded` reads. Links and entries of another user are
+// skipped, as `delegate` rejects them.
+export async function loadUnrecorded(temporaryDirectory: string): Promise<ChangeRow[]> {
+  const root = resolve(temporaryDirectory, "nautilus-bridge");
+  const rows: ChangeRow[] = [];
+  for (const repository of await folders(root)) {
+    for (const slug of await folders(join(root, repository))) {
+      const folder = join(root, repository, slug);
+      if (unsafeUnrecordedPath(root, folder)) continue;
+      const statuses = {} as Record<DocumentKind, string>;
+      for (const kind of DOCUMENT_KINDS) {
+        const fields = readFrontmatter(join(folder, `${kind}.md`));
+        statuses[kind] = fields === undefined ? "missing" : fields.status || "invalid";
+      }
+      rows.push({
+        id: `${repository}/${slug}`,
+        repository,
+        slug,
+        ticket: null,
+        statuses,
+        source: { type: "unrecorded", folder },
+      });
+    }
+  }
+  return rows;
 }
 
 export type LoadedRows = { records: ChangeRow[]; errors: string[] };

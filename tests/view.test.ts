@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   applyLoad,
@@ -6,6 +9,7 @@ import {
   handleKey,
   loadRecorded,
   loadRows,
+  loadUnrecorded,
   renderList,
   renderReader,
   visibleRows,
@@ -479,4 +483,94 @@ test("a failing unrecorded loader keeps the last unrecorded rows and the recorde
   current = applyLoad(current, await loadRows(source, current.records));
   assert.deepEqual(visibleRows(current).map(({ id }) => id), ["NBR-0001", "demo/draft"]);
   assert.equal(current.error, "tmp unreadable");
+});
+
+async function temporaryFolder(): Promise<string> {
+  return mkdtemp(join(tmpdir(), "bridge-view-test-"));
+}
+
+// Writes an unrecorded change; a status of undefined leaves the document out.
+async function seedUnrecorded(
+  temporary: string,
+  id: string,
+  documents: Partial<Record<"spec" | "plan" | "tasks", string>>,
+): Promise<string> {
+  const folder = join(temporary, "nautilus-bridge", ...id.split("/"));
+  await mkdir(folder, { recursive: true });
+  for (const [name, text] of Object.entries(documents)) await writeFile(join(folder, `${name}.md`), text);
+  return folder;
+}
+
+const frontmatter = (status: string) => `---\nstatus: ${status}\n---\n\n# Document\n`;
+
+test("the unrecorded loader lists each change folder with the status of its three documents", async () => {
+  const temporary = await temporaryFolder();
+  try {
+    await seedUnrecorded(temporary, "zeta/later", {
+      spec: frontmatter("approved"),
+      plan: frontmatter("approved"),
+      tasks: frontmatter("draft"),
+    });
+    const folder = await seedUnrecorded(temporary, "demo/sample", {
+      spec: frontmatter("approved"),
+      plan: "# No frontmatter\n",
+    });
+    const rows = await loadUnrecorded(temporary);
+    const sample = rows.find(({ id }) => id === "demo/sample");
+    assert.deepEqual(sample, {
+      id: "demo/sample",
+      repository: "demo",
+      slug: "sample",
+      ticket: null,
+      statuses: { spec: "approved", plan: "invalid", tasks: "missing" },
+      source: { type: "unrecorded", folder },
+    });
+    assert.deepEqual(
+      visibleRows(state({ records: rows })).map(({ id, statuses }) => `${id} ${statuses.spec}/${statuses.plan}/${statuses.tasks}`),
+      ["demo/sample approved/invalid/missing", "zeta/later approved/approved/draft"],
+    );
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("the unrecorded loader gives no rows and no error without a nautilus-bridge folder", async () => {
+  const temporary = await temporaryFolder();
+  try {
+    assert.deepEqual(await loadUnrecorded(temporary), []);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("the unrecorded loader skips a linked folder and a change with a linked document", async () => {
+  const temporary = await temporaryFolder();
+  try {
+    const elsewhere = await seedUnrecorded(join(temporary, "elsewhere"), "demo/target", { spec: frontmatter("approved") });
+    await seedUnrecorded(temporary, "demo/safe", { spec: frontmatter("draft") });
+    await mkdir(join(temporary, "nautilus-bridge", "linked"), { recursive: true });
+    await symlink(join(elsewhere, ".."), join(temporary, "nautilus-bridge", "linked", "repository"));
+    await symlink(elsewhere, join(temporary, "nautilus-bridge", "demo", "linked-folder"));
+    const linkedDocument = await seedUnrecorded(temporary, "demo/linked-spec", {});
+    await symlink(join(elsewhere, "spec.md"), join(linkedDocument, "spec.md"));
+    assert.deepEqual((await loadUnrecorded(temporary)).map(({ id }) => id), ["demo/safe"]);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("the unrecorded loader skips folders and documents of another user", async () => {
+  const temporary = await temporaryFolder();
+  const getuid = process.getuid;
+  try {
+    await seedUnrecorded(temporary, "demo/sample", { spec: frontmatter("approved") });
+    assert.equal((await loadUnrecorded(temporary)).length, 1);
+    const user = getuid?.call(process);
+    if (user === undefined) return;
+    process.getuid = () => user + 1;
+    assert.deepEqual(await loadUnrecorded(temporary), []);
+  } finally {
+    process.getuid = getuid;
+    await rm(temporary, { recursive: true, force: true });
+  }
 });

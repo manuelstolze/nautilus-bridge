@@ -374,7 +374,7 @@ function findPane(
 }
 
 // Reads `key: value` lines between the first two `---` lines of a document.
-function readFrontmatter(path: string): Record<string, string> | undefined {
+export function readFrontmatter(path: string): Record<string, string> | undefined {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -394,7 +394,7 @@ function readFrontmatter(path: string): Record<string, string> | undefined {
 
 // Another user can write to a shared /tmp, so every folder and document of an
 // unrecorded change must be the current user's own and must not be a link.
-function unsafeUnrecordedPath(temporaryRoot: string, changePath: string): string | undefined {
+export function unsafeUnrecordedPath(temporaryRoot: string, changePath: string): string | undefined {
   const parts = relative(temporaryRoot, changePath).split(sep);
   const paths = [temporaryRoot, ...parts.map((_, index) => join(temporaryRoot, ...parts.slice(0, index + 1)))];
   paths.push(...["spec", "plan", "tasks"].map((name) => join(changePath, `${name}.md`)));
