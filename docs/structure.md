@@ -61,7 +61,7 @@ npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- show NBR-0001 -
 npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts -- show pi-integrations --json
 ```
 
-The Bridge never reads another module's files directly, so each module stays the only one that defines its format. There are four exceptions:
+The Bridge reaches other modules only through their commands, with text in and out and no path into their store ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). The Logbook file access below is a temporary exception from rule III of the [constitution](../CONSTITUTION.md), and each one ends when the Logbook offers its command. The cases are:
 
 - The Bridge copies the Logbook's templates to create a new change folder.
 - The [viewer](#view) reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder. `delegate` likewise uses the document paths that `logbook show --json` returns.
