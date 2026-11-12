@@ -1,6 +1,18 @@
 <!--
 Sync Impact Report
 
+3.0.0 (2026-11-12)
+- Version: 2.1.0 → 3.0.0
+- Changed rules: III. The Bridge reaches another module only through its commands, with
+  text in and out and no path into the other module's store (ADR 0006). The three Logbook
+  file exceptions from 2.1.0 become temporary and end as the Logbook's commands land.
+  Reading another module's source as a target repository stays allowed.
+- Affected guidance: docs/overview.md, docs/structure.md.
+- Open follow-up: a Logbook change that adds the commands and `logbook sync`; a Bridge
+  change that uses them and copies the approved documents into the worktree; Charts and
+  Library changes that remove any store path from their output. NBR-0014 restructures
+  docs/overview.md and docs/structure.md and must keep these edits.
+
 2.1.0 (2026-11-12)
 - Version: 2.0.0 → 2.1.0
 - Changed rules: III. The exceptions to "reads no other module's files" now cover what the
@@ -50,7 +62,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 2.1.0
+Version 3.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -76,11 +88,15 @@ The Bridge delegates or resumes a change only when the change owner directly ask
 
 The Bridge works without the Logbook, Charts, and the Library. Without the Logbook, it offers an unrecorded change (ADR 0001).
 
-It calls another module only through that module's npm script, with `-s` and `--json`. It reads and writes no other module's files, with these exceptions in the Logbook:
+It reaches another module only through that module's commands, with text in and out: arguments, standard input, and `--json`. No file path into another module's store crosses between them. Today the commands run as npm scripts with `-s`; the transport may change, the contract does not (ADR 0006). It reads and writes no other module's files and makes no commits in another module's repositories.
 
-- Its skills copy the Logbook templates into the change folder that `logbook next` returns, and write and approve `spec.md`, `plan.md`, and `tasks.md` there.
-- The viewer and `delegate` read change documents only at the paths that `logbook list --json` or `logbook show --json` returns (ADR 0004).
-- `delegate` and `merge-request` set only the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in a recorded change's `spec.md`, and commit only that file (ADR 0005).
+This binds the workflow, not development. When another module is the target repository of a change, the Bridge agent reads its source like that of any target repository.
+
+Until the Logbook offers the commands for them, these temporary exceptions remain. Each ends when its command lands:
+
+- The skills copy the Logbook templates, write and approve change documents in the folder that `logbook next` returns, and commit them in `changes/`.
+- The viewer and `delegate` read change documents at the paths that `logbook list --json` or `logbook show --json` returns.
+- `delegate` and `merge-request` set the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in a recorded change's `spec.md`, and commit only that file.
 
 As a workflow module, it resolves IDs through Charts when it writes them (ADR 0002).
 
