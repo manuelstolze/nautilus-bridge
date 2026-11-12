@@ -212,5 +212,4 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
 - **No shared command.** Each module has its own npm script; there is no `nautilus` command yet.
 - **Not autonomous yet.** The change owner approves every document, asks for every delegation, and resolves every conflict with a target repository's constitution, as rules I, II, and V of the [Bridge constitution](../CONSTITUTION.md) require. The goal is an autonomous workflow. Relaxing these rules is a major constitution change that the owner must approve.
-- **One constitution so far.** Only the Bridge has a `CONSTITUTION.md`. The other modules' rules are still in their READMEs and `CONTRIBUTING.md`.
 - **Sonar is not designed.** Spike results are not yet moved to the Library automatically.
