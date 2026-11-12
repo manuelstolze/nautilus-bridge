@@ -60,7 +60,7 @@ npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- show NBR-0001 -
 npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts -- show pi-integrations --json
 ```
 
-The Bridge never reads another module's files directly, so each module stays the only one that defines its format. There are three exceptions:
+The Bridge never reads another module's files directly, so each module stays the only one that defines its format. There are four exceptions:
 
 - The Bridge copies the Logbook's templates to create a new change folder.
 - The [viewer](#view) reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder. `delegate` likewise uses the document paths that `logbook show --json` returns.
@@ -174,7 +174,7 @@ flowchart TD
    With `--unrecorded`, steps 2 and 3 are replaced: it makes no Logbook call and no `git status` check. It stops with "The unrecorded change was not found at <folder>. Unrecorded changes do not survive a restart." when the folder is missing, also with `--resume`. It stops with "<name>.md must be approved before delegation." unless `spec.md`, `plan.md`, and `tasks.md` exist with `status: approved` in their frontmatter. Because `/tmp` can be shared, it also stops when a folder or document of the change is a link or belongs to another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is not available, and reads its `origin` remote with `git remote get-url origin`. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. For a recorded change with an `origin` remote, records where its merge request will come from, before any worktree exists:
-   - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `https://` remote loses its user information, such as a token. It runs `logbook check --json`, and on failure restores `spec.md` and stops. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
+   - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `http://` or `https://` remote loses its user information, such as a token, and any other URL loses its password. It runs `logbook check --json`, and on failure restores `spec.md` and stops. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
    - When the recorded values match, it writes nothing.
    - When `spec.md` records a different remote or branch, it stops, names both, and sends no prompt.
 
@@ -293,7 +293,7 @@ npm run -s bridge -- merge-request [<change-id>] [--json]
 For each change, it:
 
 1. Skips the change when `spec.md` has uncommitted edits in `changes/` or records no branch.
-2. Lists the merge requests from the recorded branch on the host of the recorded remote: `gh pr list --repo <host>/<owner>/<repo> --head <branch> --state all --json url,state,isDraft,createdAt` for `github.com`, and `glab mr list --repo <remote> --source-branch <branch> --all --output json` for every other host. A failing or missing `gh` or `glab`, or output without a needed field, skips the change.
+2. Lists the merge requests from the recorded branch on the host of the recorded remote: `gh pr list --repo <host>/<owner>/<repo> --head <branch> --state all --json url,state,isDraft,createdAt,isCrossRepository` for `github.com`, and `glab mr list --repo https://<host>/<path> --source-branch <branch> --all --output json` for every other host. It ignores merge requests from a fork's branch of the same name. A failing, missing, or silent `gh` or `glab`, after 60 seconds, or output without a needed field, skips the change.
 3. Takes the newest merge request by creation time. Without one, it changes nothing and prints `no merge request`.
 4. Maps its state to `draft`, `open`, `merged`, or `closed`. GitLab's `locked` counts as `closed`.
 5. Writes `merge-request` and `merge-request-status` into `spec.md` when they differ from the recorded values. When the status is `merged` and `spec.md`, `plan.md`, and `tasks.md` are `approved`, it also sets `spec.md` to `done` and keeps its `approved` date. A `closed` merge request is only recorded.
