@@ -1,4 +1,14 @@
+import { execFile } from "node:child_process";
 import { emitKeypressEvents } from "node:readline";
+import { resolve } from "node:path";
+import {
+  parseJson,
+  pathIsWithin,
+  record as jsonRecord,
+  safeRelativePath,
+  successful,
+  type CommandResult,
+} from "./bridge.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 export type ViewScreen = "list" | "reader";
@@ -355,6 +365,64 @@ function terminalKey(text: string, key: { name?: string; ctrl?: boolean }): stri
     default:
       return text || key.name || "";
   }
+}
+
+export type AsyncRunner = (command: string, args: string[]) => Promise<CommandResult>;
+
+// Runs a command without blocking the screen while the viewer waits for it.
+const systemRunner: AsyncRunner = (command, args) =>
+  new Promise((resolveResult) => {
+    execFile(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: process.env }, (error, stdout, stderr) => {
+      const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+      resolveResult({ code, stdout, stderr: error && !stderr ? error.message : stderr });
+    });
+  });
+
+function logbookArgs(logbook: string, args: string[]): string[] {
+  return ["--prefix", logbook, "run", "-s", "logbook", "--", ...args];
+}
+
+// A recorded document is read only at a relative path inside the Logbook folder.
+function logbookDocument(logbook: string, path: unknown): string | undefined {
+  if (!safeRelativePath(path)) return undefined;
+  const absolute = resolve(logbook, path);
+  return pathIsWithin(logbook, absolute) ? absolute : undefined;
+}
+
+function recordedRow(logbook: string, value: unknown): ChangeRow | undefined {
+  const item = jsonRecord(value);
+  const documents = jsonRecord(item?.documents);
+  if (!item || !documents) return undefined;
+  const { id, repository, slug, ticket } = item;
+  if (typeof id !== "string" || typeof repository !== "string" || typeof slug !== "string") return undefined;
+  const statuses = {} as Record<DocumentKind, string>;
+  const paths = {} as Record<DocumentKind, string>;
+  for (const kind of DOCUMENT_KINDS) {
+    const document = jsonRecord(documents[kind]);
+    const path = document?.path;
+    if (typeof document?.status !== "string" || typeof path !== "string" || !logbookDocument(logbook, path)) {
+      return undefined;
+    }
+    statuses[kind] = document.status;
+    paths[kind] = path;
+  }
+  return {
+    id,
+    repository,
+    slug,
+    ticket: typeof ticket === "string" ? ticket : null,
+    statuses,
+    source: { type: "recorded", paths },
+  };
+}
+
+// Reads the change list only through the Logbook's npm script. Records with
+// an unexpected shape or an unsafe document path are dropped.
+export async function loadRecorded(logbook: string, run: AsyncRunner = systemRunner): Promise<ChangeRow[]> {
+  const result = await run("npm", logbookArgs(logbook, ["list", "--json"]));
+  const list = parseJson(successful(result, "Logbook list"), "Logbook list");
+  if (!Array.isArray(list)) throw new Error("Logbook list returned no change list");
+  return list.flatMap((item) => recordedRow(logbook, item) ?? []);
 }
 
 async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {

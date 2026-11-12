@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 type Environment = Record<string, string | undefined>;
-type CommandResult = { code: number; stdout: string; stderr: string };
+export type CommandResult = { code: number; stdout: string; stderr: string };
 type RunOptions = { cwd?: string; timeoutMs?: number };
 export type Runner = {
   run(command: string, args: string[], options?: RunOptions): CommandResult;
@@ -222,13 +222,13 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   };
 }
 
-function record(value: unknown): JsonRecord | undefined {
+export function record(value: unknown): JsonRecord | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as JsonRecord
     : undefined;
 }
 
-function parseJson(output: string, label: string): unknown {
+export function parseJson(output: string, label: string): unknown {
   try {
     return JSON.parse(output) as unknown;
   } catch {
@@ -236,7 +236,7 @@ function parseJson(output: string, label: string): unknown {
   }
 }
 
-function successful(result: CommandResult, label: string): string {
+export function successful(result: CommandResult, label: string): string {
   if (result.code !== 0) {
     const detail = (result.stderr || result.stdout).trim();
     throw new Error(detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`);
@@ -253,13 +253,13 @@ function moduleCommand(
   return runner.run("npm", ["--prefix", modulePath, "run", "-s", script, "--", ...args]);
 }
 
-function safeRelativePath(value: unknown): value is string {
+export function safeRelativePath(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0 || isAbsolute(value)) return false;
   const parts = value.replaceAll("\\", "/").split("/");
   return parts.every((part) => part !== ".." && part !== ".");
 }
 
-function pathIsWithin(root: string, path: string): boolean {
+export function pathIsWithin(root: string, path: string): boolean {
   const rel = relative(resolve(root), resolve(path));
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }

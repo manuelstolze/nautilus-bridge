@@ -3,12 +3,16 @@ import test from "node:test";
 import {
   applyRefresh,
   handleKey,
+  loadRecorded,
   renderList,
   renderReader,
   visibleRows,
+  type AsyncRunner,
   type ChangeRow,
   type ViewState,
 } from "../scripts/view.ts";
+
+const LOGBOOK = "/work/nautilus-logbook";
 
 function record(options: {
   id: string;
@@ -355,4 +359,69 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "alpha/draft", documentKind: "spec" });
   const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[0]);
   assert.match(header, /^alpha\/draft · spec\.md/);
+});
+
+// The shape `logbook list --json` returns for one change.
+function listed(id: string, repository: string, slug: string, path = `changes/${repository}/${id}-${slug}`) {
+  const document = (name: string, status: string) => ({ status, path: `${path}/${name}.md` });
+  return {
+    id,
+    key: id.split("-")[0],
+    ticket: null,
+    repository,
+    number: id.split("-")[1],
+    slug,
+    path,
+    documents: { spec: document("spec", "approved"), plan: document("plan", "draft"), tasks: document("tasks", "missing") },
+  };
+}
+
+function fakeRunner(...outputs: Array<{ code?: number; stdout?: string; stderr?: string }>) {
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const run: AsyncRunner = async (command, args) => {
+    calls.push({ command, args });
+    const output = outputs[Math.min(calls.length, outputs.length) - 1];
+    return { code: output.code ?? 0, stdout: output.stdout ?? "", stderr: output.stderr ?? "" };
+  };
+  return { run, calls };
+}
+
+test("the recorded loader reads the change list through the Logbook's npm script", async () => {
+  const { run, calls } = fakeRunner({ stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) });
+  const rows = await loadRecorded(LOGBOOK, run);
+  assert.deepEqual(calls, [{
+    command: "npm",
+    args: ["--prefix", LOGBOOK, "run", "-s", "logbook", "--", "list", "--json"],
+  }]);
+  assert.deepEqual(rows, [{
+    id: "NBR-0001",
+    repository: "demo",
+    slug: "first",
+    ticket: null,
+    statuses: { spec: "approved", plan: "draft", tasks: "missing" },
+    source: {
+      type: "recorded",
+      paths: {
+        spec: "changes/demo/NBR-0001-first/spec.md",
+        plan: "changes/demo/NBR-0001-first/plan.md",
+        tasks: "changes/demo/NBR-0001-first/tasks.md",
+      },
+    },
+  }]);
+});
+
+test("the recorded loader drops records with unsafe paths or an unexpected shape", async () => {
+  const outside = listed("NBR-0002", "demo", "outside", "../x");
+  const absolute = listed("NBR-0003", "demo", "absolute", "/etc");
+  const { run } = fakeRunner({
+    stdout: JSON.stringify([listed("NBR-0001", "demo", "first"), outside, absolute, { id: "NBR-0004" }, null]),
+  });
+  assert.equal(outside.documents.spec.path, "../x/spec.md");
+  assert.deepEqual((await loadRecorded(LOGBOOK, run)).map(({ id }) => id), ["NBR-0001"]);
+});
+
+test("the recorded loader raises an error for a failing command, invalid JSON, or no list", async () => {
+  await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ code: 1, stderr: "boom" }).run), /Logbook list failed: boom/);
+  await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ stdout: "not json" }).run), /Logbook list returned invalid JSON/);
+  await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ stdout: "{}" }).run), /Logbook list returned no change list/);
 });
