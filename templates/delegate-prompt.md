@@ -17,6 +17,7 @@ instructions describe, for example `npm ci` or `mvn install`. If the instruction
 name no method, say so in your report.
 Run the checks named in the plan and tasks.
 Commit in small steps and follow the target repository's commit rules. Do not push or merge. Change files only inside this worktree.
+If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
 You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
 
 At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
@@ -41,6 +42,7 @@ instructions describe, for example `npm ci` or `mvn install`. If the instruction
 name no method, say so in your report.
 Run the checks named in the plan and tasks.
 Commit in small steps and follow the target repository's commit rules. Do not push or merge. Change files only inside this worktree.
+If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
 You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
 
 At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}

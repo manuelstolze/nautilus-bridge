@@ -1,12 +1,11 @@
 # Contributing to nautilus-bridge
 
-nautilus-bridge is the specification workflow of Nautilus. Read [the README](./README.md) and [the structure](./docs/structure.md) before contributing.
+nautilus-bridge is the specification workflow of Nautilus. Read [the README](./README.md), [the constitution](./CONSTITUTION.md), and [the structure](./docs/structure.md) before contributing. The constitution's rules are mandatory; this guide holds the conventions.
 
 ## Scope and change discipline
 
 - Keep changes small, focused, and easy to review.
 - Read the relevant instructions, skills, templates, and documents before changing them.
-- Keep the module within its responsibilities in the README. Work that belongs to another module goes there.
 - Update documentation when a change affects how the module is used.
 - Check changes with commands or examples suited to the files changed.
 - Do not commit credentials, secrets, personal settings, or machine-specific paths.
@@ -70,11 +69,7 @@ Include exactly one matching emoji and type. Use `bridge` as the scope, or a nar
 
 ## Workflow
 
-Read [docs/structure.md](./docs/structure.md) for the stages, skills, and the `delegate` command. Keep the process in the Bridge and the document format in `nautilus-logbook`. The one exception is the section lists for unrecorded changes in the skills: they must follow the Logbook's templates, so update them when those templates change.
-
-Call other modules only through their npm scripts, with `-s` and `--json`. Do not read their files directly, except the Logbook templates when creating a change folder. The Bridge must keep working without the Logbook, Charts, and the Library. Without the Logbook, it offers an unrecorded change.
-
-Only the owner approves. Do not set `approved` without the owner's explicit approval in the current session. For a recorded change, commit every approval in the Logbook with the fixed message `📝 docs(logbook): approve <change-id> <documents>`. An unrecorded change is approved in its documents' frontmatter, without a commit.
+Read [docs/structure.md](./docs/structure.md) for the stages, skills, and the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When a Logbook template changes, update the section lists for unrecorded changes in the skills to match it.
 
 ## Validation
 

@@ -87,15 +87,9 @@ flowchart TD
 
 ## Approval
 
-Only the change owner approves. An agent sets `approved` only after the change owner's explicit approval in the current session, and never on its own judgment.
+Only the change owner approves, as [rule I of the constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
 
-`changes/` in the Logbook is a separate Git repository that the Logbook ignores. Every approval of a recorded change is committed there with `git -C "$LOGBOOK/changes"` and a fixed message, so approvals are easy to find in `git log`:
-
-```text
-📝 docs(logbook): approve <change-id> <documents>
-```
-
-For example `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
+`changes/` in the Logbook is a separate Git repository that the Logbook ignores. Every approval of a recorded change is committed there with `git -C "$LOGBOOK/changes"` and the fixed message from rule I, so approvals are easy to find in `git log`. For example `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
 
 Before the skills create a change folder or commit an approval, they run `logbook check --json`. When it warns that `changes/` is missing or is not a Git repository, they stop and give the fix `git init <LOGBOOK>/changes` with the absolute path.
 
@@ -106,7 +100,7 @@ For an unrecorded change, approval sets `status: approved` and `approved: YYYY-M
 The `bridge-specify` skill:
 
 1. Finds the target repository in Charts and uses its repository ID and key. If Charts does not list the repository or its key, it asks the owner to confirm them. Without Charts, it asks the owner to confirm the repository ID and key. It checks for key drift in the Logbook before creating a change. The owner can agree to register the repository or key in Charts by following the Charts skill.
-2. Reads the target repository's instructions, such as `AGENTS.md` and `CONTRIBUTING.md`, and the files needed to understand the change. It reads only what the change needs.
+2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge with `library find` and `library show --section`, when the Library is available.
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket. It does not contact a ticket tracker.
 5. Gets the next change ID and its folder with `logbook --json next <key> --repo <repository-id> --slug <slug>`, creates the returned `changes/<repository-id>/<change-id>-<slug>/` from the Logbook templates, and drafts `spec.md` and `plan.md` together.
@@ -199,6 +193,8 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
   checks. If the instructions name no method, report that.
 - Run the checks named in the plan and tasks.
 - Commit in small steps following the target repository's rules. Do not push or merge.
+- Follow the target repository's `CONSTITUTION.md` when it has one, and stop and ask the change
+  owner when a task conflicts with it.
 - State that the delegation approves implementing the change, editing files in the worktree,
   running the listed checks, and committing locally. The agent should not ask for routine
   confirmation.

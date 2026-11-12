@@ -69,6 +69,10 @@ _Avoid_: Todo list, backlog
 **Approval**:
 The change owner's explicit confirmation of a document in the current session. Only the change owner approves; agents draft and edit, but never approve.
 
+**Constitution**:
+The mandatory rules of one repository, which every change to that repository must follow. Each module has its own, and a target repository may have one.
+_Avoid_: Charter, principles, rules file
+
 ## Modules and catalogs
 
 **Module**:

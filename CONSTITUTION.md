@@ -1,0 +1,75 @@
+<!--
+Sync Impact Report
+
+1.0.0 (2026-11-12)
+- Version: unversioned → 1.0.0
+- Changed rules: added rules I to V. Rules I to IV move existing rules here from CONTRIBUTING.md,
+  README.md, and docs/structure.md without changing their meaning. Rule V is new: the Bridge
+  follows the target repository's constitution.
+- Affected guidance: README.md, CONTRIBUTING.md, GLOSSARY.md, docs/structure.md,
+  docs/overview.md, .agents/skills/bridge-specify/SKILL.md, templates/delegate-prompt.md.
+- Open follow-up: docs/adr/README.md, which the update-constitution skill names, does not exist.
+  Charts, the Logbook, the Library, and Sonar have no constitution yet.
+  The goal is an autonomous workflow, which will relax rules I, II, and V. See the limitations
+  in docs/overview.md.
+-->
+
+# nautilus-bridge Constitution
+
+Version 1.0.0
+
+These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Rules
+
+### I. Only the change owner approves
+
+Agents draft and edit documents, but never approve them. An agent sets `approved` only after the change owner's explicit approval in the current session, and never on its own judgment. Approval from an earlier session or request does not carry over.
+
+Every approval of a recorded change is committed in the Logbook's `changes/` repository with this message:
+
+```text
+📝 docs(logbook): approve <change-id> <documents>
+```
+
+An unrecorded change is approved in its documents' frontmatter, without a commit (ADR 0001).
+
+### II. Delegate only on direct request
+
+The Bridge delegates or resumes a change only when the change owner directly asks for it in the current session, and only when `spec.md`, `plan.md`, and `tasks.md` are approved. It never infers the request from an earlier one.
+
+### III. Other modules stay optional
+
+The Bridge works without the Logbook, Charts, and the Library. Without the Logbook, it offers an unrecorded change (ADR 0001).
+
+It calls another module only through that module's npm script, with `-s` and `--json`. It reads no other module's files, except the Logbook templates when it creates a change folder. As a workflow module, it resolves IDs through Charts when it writes them (ADR 0002).
+
+### IV. The Bridge stays within its responsibilities
+
+The Bridge is responsible for:
+
+- Clarifying a change with the change owner and drafting its specification, plan, and task list.
+- Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
+- Delegating an approved change to an implementation agent, and resuming it.
+- Showing recorded and unrecorded changes in a read-only viewer.
+- Keeping the overview of all Nautilus modules.
+
+The Bridge is not responsible for:
+
+- Storing specifications, plans, and task lists, or defining their format. The Logbook does both. The Bridge keeps unrecorded changes only in the temporary folder, and their section lists follow the Logbook's templates.
+- The system catalog, which is Charts, or storing knowledge, which is the Library.
+- Contacting a ticket tracker. A ticket is only an optional reference on a change (ADR 0003).
+- Reviewing code. The implementation agent reviews its own branch.
+- Marking a change done. The change owner does this after the merge.
+
+Work that belongs to another module goes to that module.
+
+### V. The target repository's constitution comes first
+
+When the target repository has a `CONSTITUTION.md`, the Bridge checks the specification and plan against it, and the delegation tells the implementation agent to follow it. When a change conflicts with it, work stops until the change owner resolves the conflict. The Bridge never changes a target repository's constitution as a side effect of another change.
+
+## Governance
+
+- This file is the only source of the Bridge's mandatory rules. Other documents and skills link to a rule instead of copying it.
+- A rule that comes from an architecture decision names its ADR. The ADR keeps the reasons and the rejected options.
+- Change these rules only through the `update-constitution` skill and with the repository owner's explicit approval. That skill sets the version and adds a Sync Impact Report at the top of this file.

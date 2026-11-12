@@ -44,7 +44,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows recorded and unrecorded changes in a viewer. | Version 1 on `main`, including the workflow and engineering skills |
 | `nautilus-sonar` | Sonar | **Research workspace.** Runs spikes and hands finished results to the Library. | README and CONTRIBUTING only, not committed |
 
-Each module has its own README, `CONTRIBUTING.md`, and, once designed, `docs/structure.md` with the full design.
+Each module has its own README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design.
 
 ## How the modules connect
 
@@ -211,4 +211,6 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
 - **No shared command.** Each module has its own npm script; there is no `nautilus` command yet.
+- **Not autonomous yet.** The change owner approves every document, asks for every delegation, and resolves every conflict with a target repository's constitution, as rules I, II, and V of the [Bridge constitution](../CONSTITUTION.md) require. The goal is an autonomous workflow. Relaxing these rules is a major constitution change that the owner must approve.
+- **One constitution so far.** Only the Bridge has a `CONSTITUTION.md`. The other modules' rules are still in their READMEs and `CONTRIBUTING.md`.
 - **Sonar is not designed.** Spike results are not yet moved to the Library automatically.

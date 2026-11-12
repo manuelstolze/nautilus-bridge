@@ -92,23 +92,13 @@ done
 
 To delegate, install Herdr and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the implementation agent per delegation.
 
-## Responsible for
+## Rules
 
-- Clarifying a change with the change owner and drafting its specification, plan, and task list.
-- Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
-- Delegating an approved change to an implementation agent, and resuming it.
-- Showing recorded and unrecorded changes in a read-only viewer.
-
-## Not responsible for
-
-- Storing the specifications, plans, and task lists. They live in `nautilus-logbook`, which also defines their format. Unrecorded changes are kept only in the temporary folder, until a restart, and cannot be moved into the Logbook later.
-- The system catalog. The Bridge uses `nautilus-charts` when it is available.
-- Storing knowledge. The Bridge reads it from `nautilus-library` when it is available.
-- Code review for a Pi implementation agent. This is not automated yet.
-- Marking a change done after the merge. The change owner does this.
+[CONSTITUTION.md](CONSTITUTION.md) holds the Bridge's mandatory rules, including what the Bridge is and is not responsible for.
 
 ## More
 
 - [docs/structure.md](docs/structure.md): stages, approval, and the `delegate` and `view` commands in detail.
+- [CONSTITUTION.md](CONSTITUTION.md): the mandatory rules.
 - [GLOSSARY.md](GLOSSARY.md): the terms the Bridge uses.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to change the Bridge.

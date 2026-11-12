@@ -44,7 +44,7 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
    ```
 
    If the Logbook shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch.
-7. Read the target repository's instructions and only the files needed to understand the request.
+7. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
 8. If the Library is available at `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`, look up relevant knowledge. Read only sections needed:
 
    ```sh
@@ -58,8 +58,9 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
 1. Load and follow `.agents/skills/engineering/grilling/SKILL.md`. Ask the owner about any decision that affects scope, acceptance, or risk.
 2. Continue until the problem, outcome, scope, requirements, acceptance criteria, constraints, and non-goals are clear. Keep open questions that do not block approval in the documents.
-3. Confirm the repository ID and a short lowercase kebab-case change slug. For an unrecorded change, the slug must not be four digits only.
-4. For a recorded change, ask once whether it has a ticket, such as `TKT-123`. Do not contact a ticket tracker.
+3. Check the change against the target repository's constitution. When it conflicts, show the conflicting rule, stop drafting, and ask the owner to resolve the conflict. Do not change that constitution as a side effect of this change.
+4. Confirm the repository ID and a short lowercase kebab-case change slug. For an unrecorded change, the slug must not be four digits only.
+5. For a recorded change, ask once whether it has a ticket, such as `TKT-123`. Do not contact a ticket tracker.
 
 ## Draft the documents
 
