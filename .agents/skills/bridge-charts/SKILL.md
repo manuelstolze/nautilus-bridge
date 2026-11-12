@@ -37,7 +37,7 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
 
    Find Logbook using the same module path rules as `bridge-specify`. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the owner for a different key. If Logbook is unavailable, do not add the key; ask the owner to omit it or stop.
 5. A repository's local path is optional. Before `charts add`, expand a leading `~` to the owner's home folder and resolve a relative path against the directory the owner means, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
-6. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Use only these tags: `utility`, `library`, or `service`. Do not add a dependency unless the owner confirms the dependency and its ID. Do not add a repository key unless the owner provides or confirms it.
+6. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Include tags only when the owner provides or confirms them. Do not keep a fixed tag list in this skill. `charts add` validates tags; if it rejects a tag, report failure and stop. Do not add a dependency unless the owner confirms the dependency and its ID. Do not add a repository key unless the owner provides or confirms it.
 7. Search for the ID and the intended name before adding:
 
    ```sh
