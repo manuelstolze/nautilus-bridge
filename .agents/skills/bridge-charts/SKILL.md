@@ -23,7 +23,7 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
 ## Gather and check details
 
 1. Confirm the type: `system`, `repository`, or `external`. Ask if it is unclear.
-2. Get an explicit lowercase kebab-case ID and a description from the owner. Ask for either value when it is missing. Do not make up an ID or a repository key, and do not derive either from a name or path.
+2. Get an explicit lowercase kebab-case ID and a description from the owner. Ask for either value when it is missing. Do not make up an ID or repository key, or derive either from a name or path. For a `bridge-specify` handoff, reuse the values that the owner confirmed there. An ID suggested from the last path folder counts as explicit after the owner confirms it.
 3. Gather only fields that the owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. These are the supported fields:
    - **System:** `name`, `description`, `owner`, `status`.
    - **Repository:** `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, `depends-on` (each dependency has an `id` and optional `via`). A local path is optional and is passed as `--local-path`, not in the JSON data.
