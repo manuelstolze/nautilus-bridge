@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  applyLoad,
   applyRefresh,
   handleKey,
   loadRecorded,
+  loadRows,
   renderList,
   renderReader,
   visibleRows,
   type AsyncRunner,
   type ChangeRow,
+  type ViewSource,
   type ViewState,
 } from "../scripts/view.ts";
 
@@ -424,4 +427,56 @@ test("the recorded loader raises an error for a failing command, invalid JSON, o
   await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ code: 1, stderr: "boom" }).run), /Logbook list failed: boom/);
   await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ stdout: "not json" }).run), /Logbook list returned invalid JSON/);
   await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ stdout: "{}" }).run), /Logbook list returned no change list/);
+});
+
+test("a failing or invalid logbook list keeps the last rows, shows the error, and recovers", async () => {
+  const { run } = fakeRunner(
+    { stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) },
+    { code: 1, stderr: "list exploded" },
+    { stdout: "{not json" },
+    { stdout: JSON.stringify([listed("NBR-0001", "demo", "first"), listed("NBR-0002", "demo", "second")]) },
+  );
+  let unrecordedRows = [unrecorded({ repository: "demo", slug: "draft" })];
+  const source: ViewSource = {
+    recorded: () => loadRecorded(LOGBOOK, run),
+    unrecorded: async () => unrecordedRows,
+    readDocument: async () => ({ text: null }),
+  };
+  const refresh = async (current: ViewState) => applyLoad(current, await loadRows(source, current.records));
+  const ids = (current: ViewState) => visibleRows(current).map(({ id }) => id);
+
+  let current = await refresh(state());
+  assert.deepEqual(ids(current), ["NBR-0001", "demo/draft"]);
+  assert.equal(current.error, undefined);
+
+  unrecordedRows = [...unrecordedRows, unrecorded({ repository: "demo", slug: "later" })];
+  current = await refresh(current);
+  assert.deepEqual(ids(current), ["NBR-0001", "demo/draft", "demo/later"]);
+  assert.match(current.error ?? "", /Logbook list failed: list exploded/);
+  assert.match(plain(renderList(current).join("\n")), /Error: Logbook list failed: list exploded/);
+
+  current = await refresh(current);
+  assert.deepEqual(ids(current), ["NBR-0001", "demo/draft", "demo/later"]);
+  assert.match(current.error ?? "", /Logbook list returned invalid JSON/);
+
+  current = await refresh(current);
+  assert.deepEqual(ids(current), ["NBR-0001", "NBR-0002", "demo/draft", "demo/later"]);
+  assert.equal(current.error, undefined);
+});
+
+test("a failing unrecorded loader keeps the last unrecorded rows and the recorded rows still load", async () => {
+  let fail = false;
+  const source: ViewSource = {
+    recorded: async () => [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
+    unrecorded: async () => {
+      if (fail) throw new Error("tmp unreadable");
+      return [unrecorded({ repository: "demo", slug: "draft" })];
+    },
+    readDocument: async () => ({ text: null }),
+  };
+  let current = applyLoad(state(), await loadRows(source, []));
+  fail = true;
+  current = applyLoad(current, await loadRows(source, current.records));
+  assert.deepEqual(visibleRows(current).map(({ id }) => id), ["NBR-0001", "demo/draft"]);
+  assert.equal(current.error, "tmp unreadable");
 });

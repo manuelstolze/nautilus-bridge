@@ -32,6 +32,7 @@ export type DocumentResult = { text: string | null; error?: string };
 
 export type ViewSource = {
   recorded(): Promise<ChangeRow[]>;
+  unrecorded(): Promise<ChangeRow[]>;
   readDocument(row: ChangeRow, documentKind: DocumentKind): Promise<DocumentResult>;
 };
 
@@ -425,6 +426,30 @@ export async function loadRecorded(logbook: string, run: AsyncRunner = systemRun
   return list.flatMap((item) => recordedRow(logbook, item) ?? []);
 }
 
+export type LoadedRows = { records: ChangeRow[]; errors: string[] };
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// Loads recorded and unrecorded changes. A source that fails keeps its last
+// rows and reports its error, so the other source is still shown.
+export async function loadRows(source: ViewSource, previous: ChangeRow[]): Promise<LoadedRows> {
+  const results = await Promise.allSettled([source.recorded(), source.unrecorded()]);
+  const errors: string[] = [];
+  const records = results.flatMap((result, index) => {
+    if (result.status === "fulfilled") return result.value;
+    errors.push(errorMessage(result.reason));
+    const type = index === 0 ? "recorded" : "unrecorded";
+    return previous.filter((record) => record.source.type === type);
+  });
+  return { records, errors };
+}
+
+export function applyLoad(state: ViewState, loaded: LoadedRows): ViewState {
+  return { ...applyRefresh(state, loaded.records), error: loaded.errors.join("; ") || undefined };
+}
+
 async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
   const record = state.records.find((item) => item.id === state.selectedId);
   if (!record) return { text: null };
@@ -437,19 +462,12 @@ export async function runViewer(source: ViewSource): Promise<number> {
     return 2;
   }
 
-  let records: ChangeRow[];
-  try {
-    records = await source.recorded();
-  } catch (error) {
-    process.stderr.write(`ERROR: ${error instanceof Error ? error.message : String(error)}\n`);
-    return 1;
-  }
-
+  const loaded = await loadRows(source, []);
   const input = process.stdin;
   const output = process.stdout;
   let viewState: ViewState = {
     screen: "list",
-    records,
+    records: [],
     showAll: false,
     filter: "",
     filterEditing: false,
@@ -461,7 +479,7 @@ export async function runViewer(source: ViewSource): Promise<number> {
     height: output.rows || 24,
     color: !Object.hasOwn(process.env, "NO_COLOR"),
   };
-  viewState = applyRefresh(viewState, records);
+  viewState = applyLoad(viewState, loaded);
 
   return new Promise<number>((resolveResult) => {
     let restored = false;
@@ -532,17 +550,17 @@ export async function runViewer(source: ViewSource): Promise<number> {
       if (polling || finished) return;
       polling = true;
       try {
-        const nextRecords = await source.recorded();
-        let next = applyRefresh(viewState, nextRecords);
-        next = { ...next, error: undefined };
+        const loaded = await loadRows(source, viewState.records);
+        let next = applyLoad(viewState, loaded);
         if (next.screen === "reader") {
           const result = await readDocument(source, next);
-          next = applyRefresh(next, nextRecords, result.text);
-          next = { ...next, error: result.error };
+          next = applyRefresh(next, next.records, result.text);
+          const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
+          next = { ...next, error: errors.join("; ") || undefined };
         }
         viewState = next;
       } catch (error) {
-        viewState = { ...viewState, error: error instanceof Error ? error.message : String(error) };
+        viewState = { ...viewState, error: errorMessage(error) };
       } finally {
         polling = false;
         draw();
