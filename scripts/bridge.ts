@@ -135,8 +135,11 @@ export function discoverModules(
 
 function helpText(): string {
   return [
-    "Usage: bridge delegate <change-id> --branch <branch> --base <ref> [options]",
+    "Usage: bridge view",
+    "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+    "",
+    "view shows recorded and unrecorded changes in a read-only terminal viewer.",
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
@@ -941,6 +944,14 @@ export async function main(
   if (command === "--help" || command === "-h" || command === "help") {
     process.stdout.write(`${helpText()}\n`);
     return 0;
+  }
+  if (command === "view") {
+    if (args.length > 0) {
+      process.stderr.write(`view takes no arguments\n${helpText()}\n`);
+      return 2;
+    }
+    const { runViewer } = await import("./view.ts");
+    return runViewer({ logbook: discoverModules(environment, homedir()).logbook, temporaryDirectory: tmpdir() });
   }
   if (command !== "delegate") {
     process.stderr.write(`${helpText()}\n`);

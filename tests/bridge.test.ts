@@ -1413,3 +1413,43 @@ test("the unrecorded Claude prompts review the branch and have nothing to mark d
     });
   }
 });
+
+async function captureStderr(run: () => Promise<number>): Promise<{ code: number; output: string }> {
+  let output = "";
+  const originalWrite = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    output += String(chunk);
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const code = await run();
+    return { code, output };
+  } finally {
+    process.stderr.write = originalWrite;
+  }
+}
+
+test("view without an interactive terminal exits with code 2", async () => {
+  const inputTTY = process.stdin.isTTY;
+  process.stdin.isTTY = false;
+  try {
+    const { code, output } = await captureStderr(() => main(["view"]));
+    assert.equal(code, 2);
+    assert.equal(output, "view needs an interactive terminal\n");
+  } finally {
+    process.stdin.isTTY = inputTTY;
+  }
+});
+
+test("view rejects arguments with exit code 2", async () => {
+  const { code, output } = await captureStderr(() => main(["view", "extra"]));
+  assert.equal(code, 2);
+  assert.match(output, /^view takes no arguments\n/);
+});
+
+test("usage output lists the view command", async () => {
+  const { code, output } = await captureStdout(() => main(["--help"]));
+  assert.equal(code, 0);
+  assert.match(output, /Usage: bridge view\n/);
+  assert.match(output, /view shows recorded and unrecorded changes/);
+});
