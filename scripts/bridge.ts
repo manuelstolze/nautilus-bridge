@@ -418,9 +418,24 @@ export function setFrontmatter(path: string, values: Record<string, string>): vo
   writeFileSync(path, lines.join(newline));
 }
 
+// Runs `logbook check --json` and returns its errors, or a message when the
+// check could not run or gave no error list.
+function logbookErrors(runner: Runner, logbookPath: string): string[] | string {
+  const check = moduleCommand(runner, logbookPath, "logbook", ["check", "--json"]);
+  if (check.code === 0) return [];
+  try {
+    const errors = record(JSON.parse(check.stdout))?.errors;
+    if (Array.isArray(errors) && errors.length) return errors.map(String);
+  } catch {
+    // Report the raw output below.
+  }
+  return (check.stderr || check.stdout).trim() || `exit code ${check.code}`;
+}
+
 // Writes frontmatter values to a recorded change's spec.md and commits only
-// that file in changes/. If `logbook check` or Git fails, the file is
-// restored and the error is returned.
+// that file in changes/. Errors the Logbook already had do not count: only an
+// error the write adds, or a failing Git command, restores the file and is
+// returned.
 export function commitSpec(
   runner: Runner,
   logbookPath: string,
@@ -430,6 +445,8 @@ export function commitSpec(
 ): string | undefined {
   const changesRoot = join(logbookPath, "changes");
   const file = relative(changesRoot, specPath);
+  const before = logbookErrors(runner, logbookPath);
+  if (typeof before === "string") return `Logbook check could not run: ${before}.`;
   const original = readFileSync(specPath);
   const restore = (reason: string): string => {
     writeFileSync(specPath, original);
@@ -441,17 +458,9 @@ export function commitSpec(
   } catch (error) {
     return restore(`Could not write spec.md: ${error instanceof Error ? error.message : String(error)}.`);
   }
-  const check = moduleCommand(runner, logbookPath, "logbook", ["check", "--json"]);
-  if (check.code !== 0) {
-    let detail = (check.stderr || check.stdout).trim();
-    try {
-      const errors = record(JSON.parse(check.stdout))?.errors;
-      if (Array.isArray(errors) && errors.length) detail = errors.join("; ");
-    } catch {
-      // Keep the raw output.
-    }
-    return restore(`Logbook check failed after writing spec.md: ${detail || `exit code ${check.code}`}.`);
-  }
+  const after = logbookErrors(runner, logbookPath);
+  const added = typeof after === "string" ? [after] : after.filter((error) => !before.includes(error));
+  if (added.length) return restore(`Logbook check failed after writing spec.md: ${added.join("; ")}.`);
   for (const args of [["add", "--", file], ["commit", "-q", "-m", message, "--", file]]) {
     const result = runner.run("git", ["-C", changesRoot, ...args]);
     if (result.code !== 0) {
@@ -503,6 +512,15 @@ const REVIEW_HEADING = "# Review: ";
 const MERGE_REQUEST_HEADING = "# Merge request";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
+
+const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
+
+// The forms `logbook check` accepts for `remote`. Another form, such as a
+// local path or an ssh alias, cannot be recorded.
+export function recordableRemote(url: string): boolean {
+  return !/[?#\s]/.test(url) &&
+    (/^https:\/\/[^/@]+/.test(url) || /^ssh:\/\/(?:[^/@:]+@)?[^/@]+/.test(url) || /^[^/@:]+@[^/@:]+:/.test(url));
+}
 
 function refreshStep(changeId: string): string {
   return `After the merge, run \`npm run bridge -- merge-request ${changeId}\` to record the merge request and mark the change done.`;
@@ -827,6 +845,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const origin = originResult.code === 0 && originResult.stdout.trim()
     ? withoutUserInfo(originResult.stdout.trim())
     : undefined;
+  const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
+  const warning = !options.unrecorded && origin !== undefined && !trackable
+    ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and bridge merge-request cannot find the merge request.`
+    : "";
 
   let template: string;
   try {
@@ -836,6 +858,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
   let promptValues: Record<string, string>;
   try {
+    // Without a recorded branch, bridge merge-request cannot find the merge
+    // request, so the change owner marks the change done by hand.
+    const nextStep = options.unrecorded
+      ? NOTHING_TO_MARK_DONE
+      : trackable ? refreshStep(options.changeId) : LOGBOOK_STATUS_STEP;
     const slug = options.changeId.split("/").at(-1)!;
     const title = specificationTitle(pathFor("spec"), options.unrecorded ? slug : options.changeId);
     promptValues = {
@@ -846,8 +873,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       branch: options.branch,
       base: options.base,
       documents: options.unrecorded ? "change documents" : "Logbook documents",
-      finish: `. ${options.unrecorded ? NOTHING_TO_MARK_DONE : refreshStep(options.changeId)}`,
-      done: `: "${options.unrecorded ? NOTHING_TO_MARK_DONE : refreshStep(options.changeId)}"`,
+      finish: `. ${nextStep}`,
+      done: `: "${nextStep}"`,
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
@@ -865,7 +892,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   // Record where the merge request will come from before any Herdr call, so a
   // mismatch or a failed check stops before a worktree exists. A later stop
   // keeps the commit.
-  if (recordedChange && origin !== undefined) {
+  if (recordedChange && trackable) {
     const recordedRemote = typeof recordedChange.remote === "string" ? recordedChange.remote : undefined;
     const recordedBranch = typeof recordedChange.branch === "string" ? recordedChange.branch : undefined;
     if (recordedRemote === undefined && recordedBranch === undefined) {
@@ -1058,7 +1085,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   status = finalStatus.status === "missing" ? status! : finalStatus.status;
   workspace = finalStatus.workspace ?? workspace;
 
-  return reportStatus(true, mode, mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent.", {
+  return reportStatus(true, mode, `${mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent."}${warning}`, {
     ...baseDetails,
     workspace,
     worktree: worktreePath,

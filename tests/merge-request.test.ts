@@ -75,7 +75,11 @@ class HostRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
   // Host output per branch: a JSON list, or a failure.
   readonly host = new Map<string, unknown[] | { error: string }>();
+  // Errors `logbook check` reports before every write, and the errors a write
+  // adds after it.
+  existingErrors: string[] = [];
   checkErrors: string[] = [];
+  private checks = 0;
 
   constructor(readonly logbook: string, readonly changes: Change[]) {}
 
@@ -93,8 +97,9 @@ class HostRunner implements Runner {
         return item ? ok(JSON.stringify(logbookRecord(item))) : failed(`Change not found: ${commandArgs[1]}`);
       }
       if (commandArgs[0] === "check") {
-        const passed = this.checkErrors.length === 0;
-        return { code: passed ? 0 : 1, stdout: JSON.stringify({ ok: passed, errors: this.checkErrors, warnings: [] }), stderr: "" };
+        const errors = this.checks++ % 2 === 0 ? this.existingErrors : [...this.existingErrors, ...this.checkErrors];
+        const passed = errors.length === 0;
+        return { code: passed ? 0 : 1, stdout: JSON.stringify({ ok: passed, errors, warnings: [] }), stderr: "" };
       }
       return failed("unexpected npm call");
     }
@@ -429,6 +434,17 @@ test("restores spec.md and reports an error when logbook check fails", async () 
     assert.deepEqual(await readFile(join(fixture.changesRoot, folder(item), "spec.md")), before);
     assert.equal(commits(fixture), 1);
     assert.equal(git(fixture.changesRoot, "status", "--porcelain"), "");
+  });
+});
+
+test("errors the Logbook already had do not stop the refresh", async () => {
+  const item = change();
+  await withLogbook([item], async (fixture) => {
+    fixture.runner.host.set(item.branch!, [gh("OPEN")]);
+    fixture.runner.existingErrors = ["changes/other/NBR-0011-x: task list requires an approved specification and plan"];
+    const result = await refresh(fixture, [item.id]);
+    assert.equal(result.code, 0, result.stderr);
+    await assertRecorded(fixture, item, "open", URL_ONE);
   });
 });
 
