@@ -1527,9 +1527,9 @@ test("without an origin remote, the prompt skips the push and the merge request"
       const result = await delegate(options({ agent, agentGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = runner.promptLines[0];
-      assert.ok(prompt.includes("The target repository has no `origin` remote. Do not push or open a merge request, and say so in your report."));
+      assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report."));
       assert.doesNotMatch(prompt, /git push/);
-      assert.doesNotMatch(prompt, /Do not push or merge/);
+      assert.doesNotMatch(prompt, /Do not push/);
       assert.ok(prompt.includes("Do not merge."));
     });
   }

@@ -74,4 +74,4 @@ If the push or the merge request creation fails, for example because `gh` or `gl
 
 # Merge request: no remote
 
-The target repository has no `origin` remote. Do not push or open a merge request, and say so in your report.
+The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report.
