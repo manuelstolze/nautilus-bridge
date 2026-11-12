@@ -10,8 +10,8 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
 ## Find Charts
 
 1. Find Charts at `NAUTILUS_CHARTS`, else `$NAUTILUS_HOME/nautilus-charts`, else `$HOME/work/nautilus/nautilus-charts`.
-2. If that folder is missing, explain that Charts is unavailable and stop without a change.
-3. Run its `charts` command through the npm script. Use `-s` and `--json` for results:
+2. If the folder or its `charts` command is unavailable, explain this and stop without a change.
+3. Run its `charts` command through the npm script. Use `-s` and `--json` for results. If a `find` command fails, report the error and do not add an entry:
 
    ```sh
    npm --prefix "$CHARTS" run -s charts -- find <text> --json
