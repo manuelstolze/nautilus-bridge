@@ -427,31 +427,65 @@ function renderPrompt(
   agent: AgentName,
   values: Record<string, string>,
 ): string {
-  const start = mode === "delegate" ? "# Delegation prompt" : "# Resume prompt";
-  const end = mode === "delegate" ? "# Resume prompt" : REVIEW_HEADING;
-  const content = templateSection(template, start, end);
+  const content = templateSection(template, mode === "delegate" ? "# Delegation prompt" : "# Resume prompt");
   if (!content) throw new Error(`prompt template has no content for '${mode}'`);
   const review = fillTemplate(reviewSection(template, agent), values);
   return fillTemplate(content, { ...values, review });
 }
 
 const REVIEW_HEADING = "# Review: ";
+const MERGE_REQUEST_HEADING = "# Merge request";
+const NO_REMOTE_HEADING = "# Merge request: no remote";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
+
+function refreshStep(changeId: string): string {
+  return `After the merge, run \`npm run bridge -- merge-request ${changeId}\` to record the merge request and mark the change done.`;
+}
 
 // The review step differs per agent. The review sections follow the prompts and
 // are never sent as prompts themselves.
 function reviewSection(template: string, agent: AgentName): string {
-  const content = templateSection(template, `${REVIEW_HEADING}${agent}\n`, REVIEW_HEADING);
+  const content = templateSection(template, `${REVIEW_HEADING}${agent}`);
   if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}${agent}'`);
   return content;
 }
 
-function templateSection(template: string, start: string, end: string): string {
-  const startIndex = template.indexOf(start);
-  if (startIndex < 0) throw new Error(`prompt template is missing '${start.trim()}'`);
-  const contentStart = startIndex + start.length;
-  const endIndex = template.indexOf(end, contentStart);
-  return template.slice(contentStart, endIndex < 0 ? template.length : endIndex).trim();
+// The merge request step depends on whether the target repository has an
+// `origin` remote. Both sections must exist, whichever one is used.
+function mergeRequestSection(template: string, hasRemote: boolean): string {
+  const sections = [MERGE_REQUEST_HEADING, NO_REMOTE_HEADING].map((heading) => {
+    const content = templateSection(template, heading);
+    if (!content) throw new Error(`prompt template has no content for '${heading}'`);
+    return content;
+  });
+  return hasRemote ? sections[0] : sections[1];
+}
+
+// A section runs from its heading line to the next `# ` heading.
+function templateSection(template: string, heading: string): string {
+  const lines = template.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trimEnd() === heading);
+  if (start < 0) throw new Error(`prompt template is missing '${heading}'`);
+  const next = lines.findIndex((line, index) => index > start && line.startsWith("# "));
+  return lines.slice(start + 1, next < 0 ? lines.length : next).join("\n").trim();
+}
+
+// The merge request title is the specification's title. A document without a
+// heading falls back to the given name.
+function specificationTitle(path: string, fallback: string): string {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return fallback;
+  }
+  const heading = /^# (?:Specification: *)?(.+)$/m.exec(text);
+  return heading?.[1].trim() || fallback;
+}
+
+// Credentials in an https:// remote must not reach the Logbook.
+export function withoutUserInfo(url: string): string {
+  return url.replace(/^(https:\/\/)[^/@]*@/i, "$1");
 }
 
 function fillTemplate(content: string, values: Record<string, string>): string {
@@ -709,6 +743,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop(`Repository path is not a Git worktree: ${repositoryPath}.`, baseDetails);
   }
   repositoryPath = resolve(rootResult.stdout.trim());
+  const originResult = runner.run("git", ["-C", repositoryPath, "remote", "get-url", "origin"]);
+  const origin = originResult.code === 0 && originResult.stdout.trim()
+    ? withoutUserInfo(originResult.stdout.trim())
+    : undefined;
 
   let template: string;
   try {
@@ -718,6 +756,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
   let promptValues: Record<string, string>;
   try {
+    const slug = options.changeId.split("/").at(-1)!;
+    const title = specificationTitle(pathFor("spec"), options.unrecorded ? slug : options.changeId);
     promptValues = {
       change_path: changePath,
       spec_path: pathFor("spec"),
@@ -726,13 +766,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       branch: options.branch,
       base: options.base,
       documents: options.unrecorded ? "change documents" : "Logbook documents",
-      finish: options.unrecorded
-        ? `. ${NOTHING_TO_MARK_DONE}`
-        : ", then mark the change done with the `logbook-status` skill.",
-      done: options.unrecorded
-        ? `: "${NOTHING_TO_MARK_DONE}"`
-        : ': "After the merge, mark the change done with the `logbook-status` skill."',
+      finish: `. ${options.unrecorded ? NOTHING_TO_MARK_DONE : refreshStep(options.changeId)}`,
+      done: `: "${options.unrecorded ? NOTHING_TO_MARK_DONE : refreshStep(options.changeId)}"`,
+      title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
+    promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
     // Check every prompt before Herdr is asked about the worktree: the mode and
     // a resume's agent are only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
