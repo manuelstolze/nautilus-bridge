@@ -59,6 +59,8 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 - "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr. The Bridge delegates only when the change owner asks for it directly.
 - Add "as an unrecorded change" to any of these, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
+Run `npm run bridge -- view` in a terminal to see the changes. The read-only viewer lists the Logbook's changes and, in a separate `Unrecorded` section, the unrecorded changes. It needs the Logbook and its `changes/` folder.
+
 ## Requirements
 
 | Needs | Without it |
@@ -95,6 +97,7 @@ To delegate, install Herdr and start your agent session inside it, as described 
 - Clarifying a change with the change owner and drafting its specification, plan, and task list.
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it.
+- Showing recorded and unrecorded changes in a read-only viewer.
 
 ## Not responsible for
 
@@ -106,6 +109,6 @@ To delegate, install Herdr and start your agent session inside it, as described 
 
 ## More
 
-- [docs/structure.md](docs/structure.md): stages, approval, and the `delegate` command in detail.
+- [docs/structure.md](docs/structure.md): stages, approval, and the `delegate` and `view` commands in detail.
 - [GLOSSARY.md](GLOSSARY.md): the terms the Bridge uses.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to change the Bridge.

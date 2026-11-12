@@ -28,7 +28,8 @@ nautilus-bridge/
 │   ├── delegate-prompt.md
 │   └── herdr-plus-worktree.toml  # example layout with the agent picker
 ├── scripts/
-│   ├── bridge.ts              # delegate
+│   ├── bridge.ts              # delegate and view
+│   ├── view.ts                # change viewer
 │   └── start-agent.sh         # agent picker
 ├── tests/
 ├── GLOSSARY.md
@@ -58,9 +59,10 @@ npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- show NBR-0001 -
 npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts -- show pi-integrations --json
 ```
 
-The Bridge never reads another module's files directly, so each module stays the only one that defines its format. There are two exceptions:
+The Bridge never reads another module's files directly, so each module stays the only one that defines its format. There are three exceptions:
 
 - The Bridge copies the Logbook's templates to create a new change folder.
+- The [viewer](#view) reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder. `delegate` likewise uses the document paths that `logbook show --json` returns.
 - After the owner agrees, the Bridge may register a repository or add its key in Charts by following the Charts skill. It runs `charts check` after the change.
 
 ## Unrecorded changes
@@ -244,6 +246,37 @@ For an unrecorded change, the Pi warning ends instead:
 The resume prompt is the same, but starts with: continue `tasks.md`, and check `git log` for the
 tasks already done. For Claude, it runs the code review when all tasks are committed and the
 review has not run.
+
+## View
+
+`npm run bridge -- view` opens a read-only viewer of the changes. It takes no arguments. It needs an interactive terminal and exits with code 2 otherwise.
+
+### Startup checks
+
+The viewer runs only when the Logbook and its `changes/` folder are in place. Before it draws the screen:
+
+- Without the Logbook, found as in [Finding them](#finding-them), it prints `The Logbook was not found at <logbook>.` and exits with code 1.
+- It runs `logbook check --json` once. When a warning starts with `changes/ not found`, it prints `The Logbook has no changes folder: <logbook>/changes.` and exits with code 1.
+
+Other warnings, such as `changes/` not being a Git repository, and errors in the Logbook's content do not stop it. If `check` itself cannot run, the viewer starts and the refresh shows the `list` errors. The checks run only at startup: if the Logbook or `changes/` disappears later, the list shows the error until the viewer is restarted.
+
+### The list
+
+The list shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID, with the status of each document. Below them, a section `Unrecorded` lists the [unrecorded changes](#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. Each unrecorded row shows `<repository-id>/<slug>` and the status of `spec.md`, `plan.md`, and `tasks.md` from their frontmatter, or `missing` for an absent document. The viewer skips folders and documents that `delegate` rejects as unsafe: links, and entries of another user.
+
+The list shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. Use `↑`/`↓` or `k`/`j` to select a change, also across the `Unrecorded` section. Press `Enter` to open its reader. Press `q` to quit.
+
+### The reader
+
+The reader opens `spec.md` first. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen. A missing document shows `<document>.md does not exist yet`.
+
+### Refresh and layout
+
+The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID and keeps the reader scroll position when the document text does not change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
+
+At 60 columns or more, list rows show all fields. From 40 to 59 columns, rows show only the change ID and specification status. Below 40 columns, the viewer shows `Pane too narrow` until the terminal is resized. `NO_COLOR` disables colors and text styles. The viewer never writes files. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
+
+The Logbook still has its own `npm run logbook -- view` until the Herdr project tab uses the Bridge viewer. A later Logbook change then removes it. Until then, fixes to the viewer go to the Bridge copy.
 
 ## Not in version 1
 

@@ -41,7 +41,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Version 1 on `main` |
 | `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals. | Version 1 on `main` |
 | `nautilus-library` | Library | **Knowledge catalog.** Short, approved entries: concepts, how-tos, spike results, reference facts, troubleshooting. | Version 1 on `main` |
-| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, and delegates the approved change to an implementation agent. | Version 1 on `main`, including the workflow and engineering skills |
+| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows recorded and unrecorded changes in a viewer. | Version 1 on `main`, including the workflow and engineering skills |
 | `nautilus-sonar` | Sonar | **Research workspace.** Runs spikes and hands finished results to the Library. | README and CONTRIBUTING only, not committed |
 
 Each module has its own README, `CONTRIBUTING.md`, and, once designed, `docs/structure.md` with the full design.
@@ -86,6 +86,8 @@ Solid lines are required. Dashed lines are optional: the module works without th
 
 Only workflow modules (Bridge, Sonar) call other modules. Record modules (Charts, Logbook, Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
 
+For this reason, the change viewer lives in the Bridge: `npm run bridge -- view` shows the Logbook's changes and the unrecorded changes, and can later start work from the viewer. The Logbook's own `npm run logbook -- view` is due to be removed once the Herdr project tab uses the Bridge viewer.
+
 Independence is a design rule: a module must keep working when another one is missing, unless that would cost a lot. Without the Logbook, the Bridge works only with unrecorded changes, which cannot be resumed after a restart or moved into the Logbook later. See [ADR 0001](adr/0001-unrecorded-changes-in-tmpdir.md).
 
 ### Finding modules
@@ -113,9 +115,10 @@ npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- list --status d
 npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library -- find beads --type how-to
 ```
 
-No module reads another module's files directly, so each module stays the only one that defines its format. One exception is allowed because it is cheap and needs no installed dependencies:
+No module reads another module's files directly, so each module stays the only one that defines its format. Two exceptions are allowed because they are cheap and need no installed dependencies:
 
 - The Bridge copies the Logbook's templates to create a new change folder.
+- The Bridge's viewer reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder.
 
 ## The life of a change
 
