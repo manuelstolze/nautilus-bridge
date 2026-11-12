@@ -96,6 +96,9 @@ function selectedIndex(rows: ChangeRow[], id: string | null): number {
 function keepVisibleSelection(previous: ViewState, next: ViewState): ViewState {
   const rows = visibleRows(next);
   if (rows.some((record) => record.id === next.selectedId)) return next;
+  // The reader stays on its change while the change exists, even when a
+  // refresh hides it from the list, for example once its spec is done.
+  if (next.screen === "reader" && next.records.some((record) => record.id === next.selectedId)) return next;
   const oldIndex = Math.max(0, selectedIndex(visibleRows(previous), previous.selectedId));
   return { ...next, selectedId: rows[Math.min(oldIndex, rows.length - 1)]?.id ?? null };
 }
@@ -119,11 +122,6 @@ function wrapLine(line: string, width: number): string[] {
   return result;
 }
 
-function documentLines(state: Pick<ViewState, "documentKind" | "documentText" | "width">): string[] {
-  const text = state.documentText ?? `${state.documentKind}.md does not exist yet`;
-  return text.split(/\r?\n/).flatMap((line) => wrapLine(line, state.width));
-}
-
 function readerHeader(state: ViewState): string[] {
   const record = state.records.find((item) => item.id === state.selectedId);
   const name = record && (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`);
@@ -136,7 +134,12 @@ function readerHeader(state: ViewState): string[] {
 function maxReaderScroll(state: ViewState): number {
   const headerCount = readerHeader(state).length;
   const contentHeight = Math.max(0, Math.max(1, state.height) - headerCount - 1);
-  return Math.max(0, documentLines(state).length - contentHeight);
+  return Math.max(0, styledDocumentLines(state).length - contentHeight);
+}
+
+// Clears the previous document, so it never shows under the new title.
+function openDocument(state: ViewState, documentKind: DocumentKind): ViewState {
+  return { ...state, documentKind, documentText: "", error: undefined, scroll: 0 };
 }
 
 export function handleKey(state: ViewState, key: string): KeyResult {
@@ -175,7 +178,7 @@ export function handleKey(state: ViewState, key: string): KeyResult {
     if (lower === "enter" || lower === "return") {
       const record = visibleRows(state).find((item) => item.id === state.selectedId);
       if (!record) return { state };
-      const next = { ...state, screen: "reader" as const, documentKind: "spec" as const, scroll: 0 };
+      const next = { ...openDocument(state, "spec"), screen: "reader" as const };
       return {
         state: next,
         effect: { type: "load-document", changeId: record.id, documentKind: "spec" },
@@ -190,9 +193,9 @@ export function handleKey(state: ViewState, key: string): KeyResult {
   }
   if (key === "1" || key === "2" || key === "3") {
     const documentKind = DOCUMENT_KINDS[Number(key) - 1];
-    if (!state.selectedId) return { state: { ...state, documentKind, scroll: 0 } };
+    if (!state.selectedId) return { state: openDocument(state, documentKind) };
     return {
-      state: { ...state, documentKind, scroll: 0 },
+      state: openDocument(state, documentKind),
       effect: { type: "load-document", changeId: state.selectedId, documentKind },
     };
   }
@@ -302,7 +305,7 @@ function screenLines(headers: string[], body: DisplayLine[], help: string, state
     body = body.slice(0, bodyHeight);
   }
 
-  const lines = [...headers, ...body.map((line) => {
+  const lines = [...headers.map((line) => fitLine(line, state.width)), ...body.map((line) => {
     const fitted = fitLine(line.text, state.width);
     return line.id === state.selectedId && state.color ? `\u001b[7m${fitted}${RESET}` : fitted;
   })];
@@ -373,14 +376,21 @@ function terminalKey(text: string, key: { name?: string; ctrl?: boolean }): stri
 
 export type AsyncRunner = (command: string, args: string[]) => Promise<CommandResult>;
 
+const COMMAND_TIMEOUT_MS = 30_000;
+
 // Runs a command without blocking the screen while the viewer waits for it.
-const systemRunner: AsyncRunner = (command, args) =>
-  new Promise((resolveResult) => {
-    execFile(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: process.env }, (error, stdout, stderr) => {
-      const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-      resolveResult({ code, stdout, stderr: error && !stderr ? error.message : stderr });
+// The signal stops a running command when the viewer quits; the timeout ends
+// a hanging one, so later refreshes run again.
+function commandRunner(signal?: AbortSignal): AsyncRunner {
+  return (command, args) =>
+    new Promise((resolveResult) => {
+      const options = { encoding: "utf8" as const, maxBuffer: 64 * 1024 * 1024, env: process.env, timeout: COMMAND_TIMEOUT_MS, signal };
+      execFile(command, args, options, (error, stdout, stderr) => {
+        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+        resolveResult({ code, stdout, stderr: error && !stderr ? error.message : stderr });
+      });
     });
-  });
+}
 
 function logbookArgs(logbook: string, args: string[]): string[] {
   return ["--prefix", logbook, "run", "-s", "logbook", "--", ...args];
@@ -422,19 +432,22 @@ function recordedRow(logbook: string, value: unknown): ChangeRow | undefined {
 
 // Reads the change list only through the Logbook's npm script. Records with
 // an unexpected shape or an unsafe document path are dropped.
-export async function loadRecorded(logbook: string, run: AsyncRunner = systemRunner): Promise<ChangeRow[]> {
+export async function loadRecorded(logbook: string, run: AsyncRunner = commandRunner()): Promise<ChangeRow[]> {
   const result = await run("npm", logbookArgs(logbook, ["list", "--json"]));
   const list = parseJson(successful(result, "Logbook list"), "Logbook list");
   if (!Array.isArray(list)) throw new Error("Logbook list returned no change list");
   return list.flatMap((item) => recordedRow(logbook, item) ?? []);
 }
 
-async function folders(path: string): Promise<string[]> {
+// Lists the subfolders of a folder that is the user's own and not a link. A
+// folder that is missing or cannot be read has no subfolders.
+async function folders(root: string, path: string): Promise<string[]> {
+  if (unsafeUnrecordedPath(root, path)) return [];
   try {
     const entries = await readdir(path, { withFileTypes: true });
     return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (["ENOENT", "EACCES", "EPERM", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return [];
     throw error;
   }
 }
@@ -445,8 +458,8 @@ async function folders(path: string): Promise<string[]> {
 export async function loadUnrecorded(temporaryDirectory: string): Promise<ChangeRow[]> {
   const root = resolve(temporaryDirectory, "nautilus-bridge");
   const rows: ChangeRow[] = [];
-  for (const repository of await folders(root)) {
-    for (const slug of await folders(join(root, repository))) {
+  for (const repository of await folders(root, root)) {
+    for (const slug of await folders(root, join(root, repository))) {
       const folder = join(root, repository, slug);
       if (unsafeUnrecordedPath(root, folder)) continue;
       const statuses = {} as Record<DocumentKind, string>;
@@ -469,7 +482,7 @@ export async function loadUnrecorded(temporaryDirectory: string): Promise<Change
 
 // Builds the viewer's source. A document is read only inside the Logbook
 // folder or inside an unrecorded change folder that is still safe to read.
-export function viewSource(logbook: string, temporaryDirectory: string, run: AsyncRunner = systemRunner): ViewSource {
+export function viewSource(logbook: string, temporaryDirectory: string, run: AsyncRunner = commandRunner()): ViewSource {
   const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
   return {
     recorded: () => loadRecorded(logbook, run),
@@ -499,8 +512,10 @@ export function viewSource(logbook: string, temporaryDirectory: string, run: Asy
 
 export type LoadedRows = { records: ChangeRow[]; errors: string[] };
 
+// Errors are shown on one header line, so line breaks in a command's output
+// must not break the screen layout.
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
 }
 
 // Loads recorded and unrecorded changes. A source that fails keeps its last
@@ -538,7 +553,7 @@ export type ViewerOptions = {
 // do not stop it. If check cannot run, the refresh shows the list errors.
 export async function startupProblem(
   logbook: ViewerOptions["logbook"],
-  run: AsyncRunner = systemRunner,
+  run: AsyncRunner = commandRunner(),
 ): Promise<string | undefined> {
   if (!logbook.available) return `The Logbook was not found at ${logbook.path}.`;
   const result = await run("npm", logbookArgs(logbook.path, ["check", "--json"]));
@@ -559,7 +574,8 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     return 2;
   }
 
-  const run = options.run ?? systemRunner;
+  const commands = new AbortController();
+  const run = options.run ?? commandRunner(commands.signal);
   const problem = await startupProblem(options.logbook, run);
   if (problem) {
     process.stderr.write(`${problem}\n`);
@@ -598,6 +614,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (restored) return;
       restored = true;
       clearInterval(interval);
+      commands.abort();
       input.off("keypress", onKeypress);
       output.off("resize", onResize);
       process.off("SIGTERM", onSigterm);
@@ -621,12 +638,14 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       finished = true;
       restore();
       if (error !== undefined) {
-        process.stderr.write(`ERROR: ${error instanceof Error ? error.message : String(error)}\n`);
+        process.stderr.write(`ERROR: ${errorMessage(error)}\n`);
       }
       resolveResult(code);
     };
 
     const draw = () => {
+      // A load that ends after quitting must not draw on the restored terminal.
+      if (finished) return;
       const frame = (viewState.screen === "list" ? renderList(viewState) : renderReader(viewState)).join("\r\n");
       if (frame === lastFrame) return;
       lastFrame = frame;
@@ -655,15 +674,24 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (polling || finished) return;
       polling = true;
       try {
+        // Each result is applied to the state as it is then, so keys pressed
+        // while a load runs are kept.
         const loaded = await loadRows(source, viewState.records);
-        let next = applyLoad(viewState, loaded);
-        if (next.screen === "reader") {
-          const result = await readDocument(source, next);
-          next = applyRefresh(next, next.records, result.text);
-          const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
-          next = { ...next, error: errors.join("; ") || undefined };
+        viewState = applyLoad(viewState, loaded);
+        if (viewState.screen === "reader") {
+          const loadId = ++documentLoad;
+          const { selectedId, documentKind } = viewState;
+          const result = await readDocument(source, viewState);
+          if (
+            loadId === documentLoad &&
+            viewState.screen === "reader" &&
+            viewState.selectedId === selectedId &&
+            viewState.documentKind === documentKind
+          ) {
+            const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
+            viewState = { ...applyRefresh(viewState, viewState.records, result.text), error: errors.join("; ") || undefined };
+          }
         }
-        viewState = next;
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
       } finally {

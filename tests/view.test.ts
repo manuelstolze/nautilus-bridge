@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -742,6 +742,73 @@ test("a changes/ folder that is not a Git repository still shows its changes", a
     assert.equal(await startupProblem({ path: logbook, available: true }, run), undefined);
     const rows = await loadRows(viewSource(logbook, temporary, run), []);
     assert.deepEqual(rows, { records: [record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" })], errors: [] });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("the reader stays on its change when a refresh hides it from the list", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+  ];
+  const reading = state({ records, screen: "reader", selectedId: "NBR-0002", documentText: "text" });
+  const done = [records[0], record({ id: "NBR-0002", repository: "repo", slug: "second", spec: "done" })];
+  const refreshed = applyRefresh(reading, done);
+  assert.equal(refreshed.selectedId, "NBR-0002");
+  const back = handleKey(refreshed, "escape").state;
+  assert.equal(back.screen, "list");
+  assert.equal(applyRefresh(back, done).selectedId, "NBR-0001");
+  assert.equal(applyRefresh(state({ records, selectedId: "NBR-0002" }), done).selectedId, "NBR-0001");
+});
+
+test("opening a change or another document clears the previous document and error", () => {
+  const records = [record({ id: "NBR-0001", repository: "repo", slug: "first" })];
+  const opened = handleKey(state({ records, documentText: "old tasks", error: "old error" }), "enter").state;
+  assert.equal(opened.documentText, "");
+  assert.equal(opened.error, undefined);
+  const switched = handleKey({ ...opened, documentText: "spec text", error: "read error" }, "2").state;
+  assert.equal(switched.documentText, "");
+  assert.equal(switched.error, undefined);
+  assert.doesNotMatch(plain(renderReader(switched).join("\n")), /spec text|does not exist yet/);
+});
+
+test("a long or multi-line error stays on one header line within the pane", async () => {
+  const records = [record({ id: "NBR-0001", repository: "repo", slug: "first" })];
+  const source: ViewSource = {
+    recorded: async () => {
+      throw new Error(`Logbook list failed: ${"x".repeat(200)}\n    at stack line`);
+    },
+    unrecorded: async () => [],
+    readDocument: async () => ({ text: null }),
+  };
+  const current = applyLoad(state({ records, height: 8 }), await loadRows(source, records));
+  assert.doesNotMatch(current.error ?? "", /\n/);
+  const lines = renderList({ ...current, filter: "f".repeat(200) });
+  assert.equal(lines.length, 8);
+  for (const line of lines) assert.ok(Array.from(plain(line)).length <= 80);
+});
+
+test("the unrecorded loader skips a linked nautilus-bridge folder and folders it cannot read", async () => {
+  const temporary = await temporaryFolder();
+  try {
+    const elsewhere = await temporaryFolder();
+    try {
+      await seedUnrecorded(elsewhere, "demo/sample", { spec: frontmatter("draft") });
+      await symlink(join(elsewhere, "nautilus-bridge"), join(temporary, "nautilus-bridge"));
+      assert.deepEqual(await loadUnrecorded(temporary), []);
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+    await rm(join(temporary, "nautilus-bridge"));
+    await seedUnrecorded(temporary, "demo/sample", { spec: frontmatter("draft") });
+    await mkdir(join(temporary, "nautilus-bridge", "closed", "hidden"), { recursive: true });
+    await chmod(join(temporary, "nautilus-bridge", "closed"), 0o000);
+    try {
+      assert.deepEqual((await loadUnrecorded(temporary)).map(({ id }) => id), ["demo/sample"]);
+    } finally {
+      await chmod(join(temporary, "nautilus-bridge", "closed"), 0o700);
+    }
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
