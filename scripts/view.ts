@@ -65,7 +65,14 @@ export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filt
         value.toLocaleLowerCase().includes(filter),
       );
     })
-    .sort((left, right) => left.repository.localeCompare(right.repository) || left.id.localeCompare(right.id));
+    .sort((left, right) =>
+      Number(isUnrecorded(left)) - Number(isUnrecorded(right)) ||
+      left.repository.localeCompare(right.repository) ||
+      (isUnrecorded(left) ? left.slug.localeCompare(right.slug) : left.id.localeCompare(right.id)));
+}
+
+function isUnrecorded(record: ChangeRow): boolean {
+  return record.source.type === "unrecorded";
 }
 
 function selectedIndex(rows: ChangeRow[], id: string | null): number {
@@ -105,8 +112,9 @@ function documentLines(state: Pick<ViewState, "documentKind" | "documentText" | 
 
 function readerHeader(state: ViewState): string[] {
   const record = state.records.find((item) => item.id === state.selectedId);
-  const title = record
-    ? `${record.repository}/${record.id}-${record.slug} · ${state.documentKind}.md`
+  const name = record && (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`);
+  const title = name
+    ? `${name} · ${state.documentKind}.md`
     : `${state.selectedId ?? "Logbook"} · ${state.documentKind}.md`;
   return state.error ? [title, `Error: ${state.error}`] : [title];
 }
@@ -213,9 +221,15 @@ function fitLine(text: string, width: number): string {
   return text + " ".repeat(safeWidth - characters.length);
 }
 
-function fullRow(record: ChangeRow): string {
+// The ID of an unrecorded change already holds its repository and slug.
+function rowName(record: ChangeRow): string {
+  if (isUnrecorded(record)) return record.id;
   const ticket = record.ticket ? ` ${record.ticket}` : "";
-  return `${record.id} ${record.slug}${ticket}  spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
+  return `${record.id} ${record.slug}${ticket}`;
+}
+
+function fullRow(record: ChangeRow): string {
+  return `${rowName(record)}  spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
 }
 
 function shortRow(record: ChangeRow): string {
@@ -233,8 +247,14 @@ function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; bo
 
   const body: DisplayLine[] = [];
   let repository = "";
+  let unrecorded = false;
   for (const record of rows) {
-    if (record.repository !== repository) {
+    if (isUnrecorded(record)) {
+      if (!unrecorded) {
+        unrecorded = true;
+        body.push({ text: "Unrecorded" });
+      }
+    } else if (record.repository !== repository) {
       repository = record.repository;
       body.push({ text: repository });
     }
@@ -246,8 +266,7 @@ function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; bo
       if (Array.from(row).length <= state.width) {
         body.push({ text: row, id: record.id });
       } else {
-        const ticket = record.ticket ? ` ${record.ticket}` : "";
-        body.push({ text: `${marker}${record.id} ${record.slug}${ticket}`, id: record.id });
+        body.push({ text: `${marker}${rowName(record)}`, id: record.id });
         body.push({
           text: `  spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`,
         });

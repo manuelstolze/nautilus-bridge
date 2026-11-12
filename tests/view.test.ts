@@ -37,6 +37,27 @@ function record(options: {
   };
 }
 
+function unrecorded(options: {
+  repository: string;
+  slug: string;
+  spec?: string;
+  plan?: string;
+  tasks?: string;
+}): ChangeRow {
+  return {
+    id: `${options.repository}/${options.slug}`,
+    ticket: null,
+    repository: options.repository,
+    slug: options.slug,
+    statuses: {
+      spec: options.spec ?? "draft",
+      plan: options.plan ?? "missing",
+      tasks: options.tasks ?? "missing",
+    },
+    source: { type: "unrecorded", folder: `/tmp/nautilus-bridge/${options.repository}/${options.slug}` },
+  };
+}
+
 function state(overrides: Partial<ViewState> = {}): ViewState {
   const records = overrides.records ?? [];
   return {
@@ -253,4 +274,85 @@ test("refresh keeps selection by ID, chooses the nearest row, and resets scroll 
   const removed = applyRefresh(current, [records[0], records[2]]);
   assert.equal(removed.selectedId, "NBR-0003");
   assert.equal(removed.scroll, 4);
+});
+
+test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted by repository and slug", () => {
+  const records = [
+    unrecorded({ repository: "zeta", slug: "alpha" }),
+    record({ id: "NBR-0001", repository: "zeta", slug: "first" }),
+    unrecorded({ repository: "demo", slug: "second", spec: "approved", plan: "draft" }),
+    unrecorded({ repository: "demo", slug: "first", spec: "approved", plan: "approved", tasks: "draft" }),
+    record({ id: "NCH-0001", repository: "alpha", slug: "first" }),
+  ];
+  const current = state({ records, height: 20 });
+  assert.deepEqual(
+    visibleRows(current).map(({ id }) => id),
+    ["NCH-0001", "NBR-0001", "demo/first", "demo/second", "zeta/alpha"],
+  );
+  const lines = renderList(current).map(plain).map((line) => line.trimEnd());
+  assert.match(lines[0], /Logbook · 5 changes/);
+  const section = lines.indexOf("Unrecorded");
+  assert.ok(section > lines.findIndex((line) => line.includes("NBR-0001")));
+  assert.deepEqual(lines.slice(section, section + 4), [
+    "Unrecorded",
+    "  demo/first  spec=approved plan=approved tasks=draft",
+    "  demo/second  spec=approved plan=draft tasks=missing",
+    "  zeta/alpha  spec=draft plan=missing tasks=missing",
+  ]);
+  const short = plain(renderList({ ...current, width: 50 }).join("\n"));
+  assert.match(short, /demo\/first {2}spec=approved/);
+});
+
+test("without unrecorded rows the list has no Unrecorded section", () => {
+  const records = [record({ id: "NBR-0001", repository: "repo", slug: "first" })];
+  assert.doesNotMatch(plain(renderList(state({ records })).join("\n")), /Unrecorded/);
+});
+
+test("the filter matches the repository and slug of unrecorded rows", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "orchid", slug: "warm-start" }),
+    unrecorded({ repository: "coral", slug: "fast-path" }),
+    unrecorded({ repository: "orchid", slug: "cold-start" }),
+  ];
+  for (const [filter, expected] of [
+    ["CORAL", ["coral/fast-path"]],
+    ["fast", ["coral/fast-path"]],
+    ["orchid", ["NBR-0001", "orchid/cold-start"]],
+    ["cold-start", ["orchid/cold-start"]],
+    ["coral/fast", ["coral/fast-path"]],
+  ] as const) {
+    assert.deepEqual(visibleRows(state({ records, filter })).map(({ id }) => id), expected);
+  }
+  const lines = plain(renderList(state({ records, filter: "warm" })).join("\n"));
+  assert.doesNotMatch(lines, /Unrecorded/);
+});
+
+test("the open/all toggle hides and shows done and abandoned unrecorded rows", () => {
+  const records = [
+    unrecorded({ repository: "demo", slug: "open" }),
+    unrecorded({ repository: "demo", slug: "done", spec: "done" }),
+    unrecorded({ repository: "demo", slug: "abandoned", spec: "abandoned" }),
+  ];
+  const initial = state({ records });
+  assert.deepEqual(visibleRows(initial).map(({ id }) => id), ["demo/open"]);
+  const toggled = handleKey(initial, "a").state;
+  assert.deepEqual(visibleRows(toggled).map(({ id }) => id), ["demo/abandoned", "demo/done", "demo/open"]);
+  assert.deepEqual(visibleRows(handleKey(toggled, "a").state).map(({ id }) => id), ["demo/open"]);
+});
+
+test("moving the selection crosses from recorded to unrecorded rows in display order", () => {
+  const records = [
+    unrecorded({ repository: "alpha", slug: "draft" }),
+    record({ id: "NBR-0001", repository: "zeta", slug: "first" }),
+  ];
+  let current = state({ records });
+  assert.equal(current.selectedId, "NBR-0001");
+  current = handleKey(current, "j").state;
+  assert.equal(current.selectedId, "alpha/draft");
+  assert.equal(handleKey(current, "j").state.selectedId, "alpha/draft");
+  assert.equal(handleKey(current, "k").state.selectedId, "NBR-0001");
+  const opened = handleKey(current, "enter");
+  assert.deepEqual(opened.effect, { type: "load-document", changeId: "alpha/draft", documentKind: "spec" });
+  const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[0]);
+  assert.match(header, /^alpha\/draft · spec\.md/);
 });
