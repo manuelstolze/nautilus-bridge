@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -247,7 +247,7 @@ export function successful(result: CommandResult, label: string): string {
   return result.stdout.trim();
 }
 
-function moduleCommand(
+export function moduleCommand(
   runner: Runner,
   modulePath: string,
   script: string,
@@ -393,6 +393,69 @@ export function readFrontmatter(path: string): Record<string, string> | undefine
     if (match) fields[match[1]] = match[2].replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2");
   }
   return {};
+}
+
+// Sets `key: value` lines in the frontmatter of a document and keeps every
+// other line. A key that is not there yet is added at the end of the block.
+export function setFrontmatter(path: string, values: Record<string, string>): void {
+  const text = readFileSync(path, "utf8");
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(newline);
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (lines[0]?.trim() !== "---" || end < 0) throw new Error(`${path} has no frontmatter`);
+  const remaining = new Map(Object.entries(values));
+  for (let index = 1; index < end; index += 1) {
+    const key = /^([A-Za-z_][\w-]*):/.exec(lines[index])?.[1];
+    if (key !== undefined && remaining.has(key)) {
+      lines[index] = `${key}: ${remaining.get(key)}`;
+      remaining.delete(key);
+    }
+  }
+  lines.splice(end, 0, ...[...remaining].map(([key, value]) => `${key}: ${value}`));
+  writeFileSync(path, lines.join(newline));
+}
+
+// Writes frontmatter values to a recorded change's spec.md and commits only
+// that file in changes/. If `logbook check` or Git fails, the file is
+// restored and the error is returned.
+export function commitSpec(
+  runner: Runner,
+  logbookPath: string,
+  specPath: string,
+  values: Record<string, string>,
+  message: string,
+): string | undefined {
+  const changesRoot = join(logbookPath, "changes");
+  const file = relative(changesRoot, specPath);
+  const original = readFileSync(specPath);
+  const restore = (reason: string): string => {
+    writeFileSync(specPath, original);
+    runner.run("git", ["-C", changesRoot, "reset", "-q", "--", file]);
+    return `${reason} spec.md was restored.`;
+  };
+  try {
+    setFrontmatter(specPath, values);
+  } catch (error) {
+    return restore(`Could not write spec.md: ${error instanceof Error ? error.message : String(error)}.`);
+  }
+  const check = moduleCommand(runner, logbookPath, "logbook", ["check", "--json"]);
+  if (check.code !== 0) {
+    let detail = (check.stderr || check.stdout).trim();
+    try {
+      const errors = record(JSON.parse(check.stdout))?.errors;
+      if (Array.isArray(errors) && errors.length) detail = errors.join("; ");
+    } catch {
+      // Keep the raw output.
+    }
+    return restore(`Logbook check failed after writing spec.md: ${detail || `exit code ${check.code}`}.`);
+  }
+  for (const args of [["add", "--", file], ["commit", "-q", "-m", message, "--", file]]) {
+    const result = runner.run("git", ["-C", changesRoot, ...args]);
+    if (result.code !== 0) {
+      return restore(`git ${args[0]} failed in ${changesRoot}: ${(result.stderr || result.stdout).trim()}.`);
+    }
+  }
+  return undefined;
 }
 
 // Another user can write to a shared /tmp, so every folder and document of an
@@ -627,6 +690,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let changePath: string;
   let repositoryId: string;
   let pathFor: (name: string) => string;
+  let recordedChange: JsonRecord | undefined;
   if (options.unrecorded) {
     const temporaryRoot = resolve(dependencies.temporaryDirectory ?? tmpdir(), "nautilus-bridge");
     repositoryId = options.changeId.split("/")[0];
@@ -703,6 +767,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       return stop(`The Logbook change folder has uncommitted changes: ${change.path}.`, baseDetails);
     }
 
+    recordedChange = change;
     pathFor = (name) => {
       const document = record(documents[name]);
       const value = document?.path;
@@ -780,6 +845,29 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     }
   } catch (error) {
     return stop(error instanceof Error ? error.message : String(error), baseDetails);
+  }
+
+  // Record where the merge request will come from before any worktree exists,
+  // so a stop leaves nothing behind.
+  if (recordedChange && origin !== undefined) {
+    const recordedRemote = typeof recordedChange.remote === "string" ? recordedChange.remote : undefined;
+    const recordedBranch = typeof recordedChange.branch === "string" ? recordedChange.branch : undefined;
+    if (recordedRemote === undefined && recordedBranch === undefined) {
+      const problem = commitSpec(
+        runner,
+        modules.logbook.path,
+        promptValues.spec_path,
+        { remote: origin, branch: options.branch },
+        `🔗 chore(logbook): record ${options.changeId} branch`,
+      );
+      if (problem) return stop(problem, baseDetails);
+    } else if (recordedRemote !== origin || recordedBranch !== options.branch) {
+      return stop(
+        `spec.md records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
+          `but this delegation uses remote ${origin} and branch ${options.branch}. No prompt was sent.`,
+        baseDetails,
+      );
+    }
   }
 
   let worktrees: JsonRecord[];
