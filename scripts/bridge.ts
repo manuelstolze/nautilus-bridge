@@ -60,7 +60,7 @@ type JsonRecord = Record<string, unknown>;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_TIMEOUT_MS = 120_000;
-const CHANGE_ID = /^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$/;
+export const CHANGE_ID = /^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$/;
 const POLL_INTERVAL_MS = 1_000;
 // Herdr Plus fills a new root pane within a second; wait longer before
 // treating the pane as a plain shell.
@@ -138,8 +138,11 @@ function helpText(): string {
     "Usage: bridge view",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+    "       bridge merge-request [<change-id>] [--json]",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "merge-request records a recorded change's merge request and marks it done after the merge.",
+    "Run bridge merge-request --help for its options.",
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
@@ -1078,6 +1081,10 @@ export async function main(
     }
     const { runViewer } = await import("./view.ts");
     return runViewer({ logbook: discoverModules(environment, homedir()).logbook, temporaryDirectory: tmpdir() });
+  }
+  if (command === "merge-request") {
+    const { runMergeRequest } = await import("./merge-request.ts");
+    return runMergeRequest(args, { runner, environment, homeDirectory: homedir() });
   }
   if (command !== "delegate") {
     process.stderr.write(`${helpText()}\n`);
