@@ -13,6 +13,7 @@ import {
   renderList,
   renderReader,
   visibleRows,
+  viewSource,
   type AsyncRunner,
   type ChangeRow,
   type ViewSource,
@@ -571,6 +572,77 @@ test("the unrecorded loader skips folders and documents of another user", async 
     assert.deepEqual(await loadUnrecorded(temporary), []);
   } finally {
     process.getuid = getuid;
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("the reader opens recorded and unrecorded documents with the same keys", async () => {
+  const temporary = await temporaryFolder();
+  try {
+    const logbook = join(temporary, "nautilus-logbook");
+    const change = join(logbook, "changes", "demo", "NBR-0001-first");
+    await mkdir(change, { recursive: true });
+    await writeFile(join(change, "spec.md"), "# Recorded spec\n");
+    await writeFile(join(change, "plan.md"), "# Recorded plan\n");
+    await seedUnrecorded(temporary, "demo/draft", { spec: "# Unrecorded spec\n" });
+    const { run } = fakeRunner({ stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) });
+    const source = viewSource(logbook, temporary, run);
+    let current = applyLoad(state(), await loadRows(source, []));
+    const open = async (key: string) => {
+      const { state: next, effect } = handleKey(current, key);
+      current = next;
+      if (effect?.type !== "load-document") return;
+      const row = current.records.find(({ id }) => id === effect.changeId)!;
+      const document = await source.readDocument(row, effect.documentKind);
+      current = { ...current, documentText: document.text, error: document.error };
+    };
+    const shown = () => plain(renderReader(current).join("\n"));
+
+    await open("enter");
+    assert.match(shown(), /demo\/NBR-0001-first · spec\.md/);
+    assert.match(shown(), /# Recorded spec/);
+    await open("2");
+    assert.match(shown(), /# Recorded plan/);
+    await open("3");
+    assert.match(shown(), /tasks\.md does not exist yet/);
+    assert.equal(current.error, undefined);
+
+    await open("q");
+    await open("j");
+    await open("enter");
+    assert.match(shown(), /demo\/draft · spec\.md/);
+    assert.match(shown(), /# Unrecorded spec/);
+    await open("2");
+    assert.match(shown(), /plan\.md does not exist yet/);
+    assert.equal(current.error, undefined);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("the reader does not read a document outside the Logbook or a linked unrecorded document", async () => {
+  const temporary = await temporaryFolder();
+  try {
+    const logbook = join(temporary, "nautilus-logbook");
+    await mkdir(join(temporary, "x"), { recursive: true });
+    await writeFile(join(temporary, "x", "spec.md"), "secret");
+    const source = viewSource(logbook, temporary);
+    const outside: ChangeRow = {
+      ...record({ id: "NBR-0002", repository: "demo", slug: "outside" }),
+      source: { type: "recorded", paths: { spec: "../x/spec.md", plan: "../x/plan.md", tasks: "../x/tasks.md" } },
+    };
+    assert.deepEqual(await source.readDocument(outside, "spec"), {
+      text: null,
+      error: "spec.md path is outside the Logbook folder",
+    });
+
+    const folder = await seedUnrecorded(temporary, "demo/linked", {});
+    await symlink(join(temporary, "x", "spec.md"), join(folder, "spec.md"));
+    const linked = unrecorded({ repository: "demo", slug: "linked" });
+    const result = await source.readDocument({ ...linked, source: { type: "unrecorded", folder } }, "spec");
+    assert.equal(result.text, null);
+    assert.match(result.error ?? "", /not safe to read: .*spec\.md is a link/);
+  } finally {
     await rm(temporary, { recursive: true, force: true });
   }
 });

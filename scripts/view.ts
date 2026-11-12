@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
 import {
@@ -465,6 +465,36 @@ export async function loadUnrecorded(temporaryDirectory: string): Promise<Change
     }
   }
   return rows;
+}
+
+// Builds the viewer's source. A document is read only inside the Logbook
+// folder or inside an unrecorded change folder that is still safe to read.
+export function viewSource(logbook: string, temporaryDirectory: string, run: AsyncRunner = systemRunner): ViewSource {
+  const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
+  return {
+    recorded: () => loadRecorded(logbook, run),
+    unrecorded: () => loadUnrecorded(temporaryDirectory),
+    async readDocument(row, documentKind) {
+      let path: string | undefined;
+      if (row.source.type === "recorded") {
+        path = logbookDocument(logbook, row.source.paths[documentKind]);
+        if (!path) return { text: null, error: `${documentKind}.md path is outside the Logbook folder` };
+      } else {
+        const folder = row.source.folder;
+        const unsafe = pathIsWithin(temporaryRoot, folder)
+          ? unsafeUnrecordedPath(temporaryRoot, folder)
+          : `${folder} is outside the temporary folder`;
+        if (unsafe) return { text: null, error: `The unrecorded change is not safe to read: ${unsafe}` };
+        path = join(folder, `${documentKind}.md`);
+      }
+      try {
+        return { text: await readFile(path, "utf8") };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { text: null };
+        return { text: null, error: errorMessage(error) };
+      }
+    },
+  };
 }
 
 export type LoadedRows = { records: ChangeRow[]; errors: string[] };
