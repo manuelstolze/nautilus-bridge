@@ -28,6 +28,8 @@ export type ChangeRow = {
   slug: string;
   ticket: string | null;
   statuses: Record<DocumentKind, string>;
+  // A recorded change's merge request status from `logbook list`.
+  mergeRequestStatus?: string | null;
   source: RowSource;
 };
 
@@ -245,8 +247,13 @@ function rowName(record: ChangeRow): string {
   return `${record.id} ${record.slug}${ticket}`;
 }
 
+function statusText(record: ChangeRow): string {
+  const statuses = `spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
+  return isUnrecorded(record) ? statuses : `${statuses}  mr=${record.mergeRequestStatus ?? "-"}`;
+}
+
 function fullRow(record: ChangeRow): string {
-  return `${rowName(record)}  spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
+  return `${rowName(record)}  ${statusText(record)}`;
 }
 
 function shortRow(record: ChangeRow): string {
@@ -284,9 +291,7 @@ function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; bo
         body.push({ text: row, id: record.id });
       } else {
         body.push({ text: `${marker}${rowName(record)}`, id: record.id });
-        body.push({
-          text: `  spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`,
-        });
+        body.push({ text: `  ${statusText(record)}` });
       }
     }
   }
@@ -407,7 +412,7 @@ function recordedRow(logbook: string, value: unknown): ChangeRow | undefined {
   const item = jsonRecord(value);
   const documents = jsonRecord(item?.documents);
   if (!item || !documents) return undefined;
-  const { id, repository, slug, ticket } = item;
+  const { id, repository, slug, ticket, merge_request_status: mergeRequestStatus } = item;
   if (typeof id !== "string" || typeof repository !== "string" || typeof slug !== "string") return undefined;
   const statuses = {} as Record<DocumentKind, string>;
   const paths = {} as Record<DocumentKind, string>;
@@ -426,6 +431,7 @@ function recordedRow(logbook: string, value: unknown): ChangeRow | undefined {
     slug,
     ticket: typeof ticket === "string" ? ticket : null,
     statuses,
+    mergeRequestStatus: typeof mergeRequestStatus === "string" ? mergeRequestStatus : null,
     source: { type: "recorded", paths },
   };
 }

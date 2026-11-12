@@ -410,6 +410,7 @@ test("the recorded loader reads the change list through the Logbook's npm script
     slug: "first",
     ticket: null,
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
+    mergeRequestStatus: null,
     source: {
       type: "recorded",
       paths: {
@@ -419,6 +420,26 @@ test("the recorded loader reads the change list through the Logbook's npm script
       },
     },
   }]);
+});
+
+test("a recorded row shows its merge request status at 60 columns or more", async () => {
+  const open = { ...listed("NBR-0001", "demo", "first"), merge_request_status: "open" };
+  const none = { ...listed("NBR-0002", "demo", "second"), merge_request_status: null };
+  const records = [
+    ...await loadRecorded(LOGBOOK, fakeRunner({ stdout: JSON.stringify([open, none]) }).run),
+    unrecorded({ repository: "demo", slug: "third" }),
+  ];
+  const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map((line) => plain(line).trimEnd());
+  assert.ok(lines.includes("> NBR-0001 first  spec=approved plan=draft tasks=missing  mr=open"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0002 second  spec=approved plan=draft tasks=missing  mr=-"), lines.join("\n"));
+  assert.ok(lines.includes("  demo/third  spec=draft plan=missing tasks=missing"), lines.join("\n"));
+  // At 60 columns the row wraps, and the status line keeps the column.
+  const wrapped = renderList(state({ records, showAll: true, height: 12, width: 60 })).map((line) => plain(line).trimEnd());
+  assert.ok(wrapped.includes("  spec=approved plan=draft tasks=missing  mr=-"), wrapped.join("\n"));
+  assert.ok(wrapped.includes("  demo/third  spec=draft plan=missing tasks=missing"), wrapped.join("\n"));
+  const short = plain(renderList(state({ records, showAll: true, height: 12, width: 50 })).join("\n"));
+  assert.match(short, /> NBR-0001 {2}spec=approved +\n/);
+  assert.doesNotMatch(short, /mr=/);
 });
 
 test("the recorded loader drops records with unsafe paths or an unexpected shape", async () => {
@@ -741,7 +762,8 @@ test("a changes/ folder that is not a Git repository still shows its changes", a
     );
     assert.equal(await startupProblem({ path: logbook, available: true }, run), undefined);
     const rows = await loadRows(viewSource(logbook, temporary, run), []);
-    assert.deepEqual(rows, { records: [record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" })], errors: [] });
+    const expected = { ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null };
+    assert.deepEqual(rows, { records: [expected], errors: [] });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

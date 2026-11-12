@@ -16,11 +16,13 @@ Before running checks, install the worktree's dependencies as the target reposit
 instructions describe, for example `npm ci` or `mvn install`. If the instructions
 name no method, say so in your report.
 Run the checks named in the plan and tasks.
-Commit in small steps and follow the target repository's commit rules. Do not push or merge. Change files only inside this worktree.
+Commit in small steps and follow the target repository's commit rules. Do not merge. Change files only inside this worktree.
 If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
 You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
 
 At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
+
+{{merge_request}}
 
 # Resume prompt
 
@@ -41,11 +43,13 @@ Before running checks, install the worktree's dependencies as the target reposit
 instructions describe, for example `npm ci` or `mvn install`. If the instructions
 name no method, say so in your report.
 Run the checks named in the plan and tasks.
-Commit in small steps and follow the target repository's commit rules. Do not push or merge. Change files only inside this worktree.
+Commit in small steps and follow the target repository's commit rules. Do not merge. Change files only inside this worktree.
 If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
 You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
 
 At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
+
+{{merge_request}}
 
 # Review: claude
 
@@ -61,3 +65,13 @@ In the report, add a "Code review" section with the findings and results for Cor
 Then include this warning:
 
 > ⚠️ **Code review is not automated yet.** Check the result against `{{spec_path}}`{{finish}}
+
+# Merge request
+
+Before you write the report, open the merge request. Push and open it only when every check passes and no code review finding is open. Otherwise stop and ask the change owner, and push nothing.
+Push the branch with `git push -u origin {{branch}}`. If a merge request for `{{branch}}` already exists, for example on a resume, only push. Otherwise open a draft merge request from `{{branch}}` into `{{base}}`: with `gh pr create --draft --base {{base}} --head {{branch}}` when the host of the `origin` remote is `github.com`, and with `glab mr create --draft --target-branch {{base}} --source-branch {{branch}}` for every other host. Title it "{{title}}". For the body, use the target repository's merge request template, `.github/pull_request_template.md` or `.gitlab/merge_request_templates/Default.md`, when it has one, and otherwise your report.
+If the push or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry. Add the merge request link to your report.
+
+# Merge request: no remote
+
+The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report.

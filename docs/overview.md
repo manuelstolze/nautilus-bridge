@@ -60,7 +60,7 @@ flowchart LR
     Temp[Unrecorded change<br/>temporary folder]
 
     Owner -->|requests and approves| Bridge
-    Owner -.->|marks done after the merge| Logbook
+    Owner -->|refreshes merge requests| Bridge
     Bridge -.->|writes and reads documents| Logbook
     Bridge -.->|writes unrecorded documents| Temp
     Bridge -.->|finds and adds catalog entries| Charts
@@ -68,6 +68,8 @@ flowchart LR
     Bridge -->|delegates approved changes| Agent
     Agent -.->|reads approved documents| Logbook
     Agent -.->|reads approved documents| Temp
+    Agent -.->|pushes and opens a draft merge request| Host[Code host<br/>GitHub or GitLab]
+    Bridge -.->|finds merge requests| Host
     Sonar -.->|stores spike results| Library
     Sonar -.->|looks up repositories| Charts
 ```
@@ -139,15 +141,14 @@ flowchart TD
     Implement -.->|spec or plan does not fit| Owner([Agent stops and asks the owner])
     Implement --> Which{Implementation<br/>agent?}
     Which -->|Claude| CodeReview[Agent reviews the branch<br/>and fixes small findings]
-    CodeReview -->|no open findings| Report[Agent reports changed files,<br/>checks, and review results]
+    CodeReview -->|no open findings| Open[Agent pushes and opens<br/>a draft merge request]
     CodeReview -.->|open findings| Decide[Owner decides on<br/>open findings]
-    Decide -.-> Report
-    Which -->|Pi| Warn[Agent reports changed files<br/>and warns that review is manual]
-    Warn --> Review[Owner reviews the branch]
-    Report --> Merge[Owner merges the branch]
-    Review --> Merge
-    Merge --> Recorded{Recorded<br/>change?}
-    Recorded -->|yes| Done([Owner marks it done<br/>logbook-status])
+    Decide -.-> Open
+    Which -->|Pi| Open
+    Open --> Report[Agent reports changed files, checks,<br/>review results, and the link]
+    Report --> Review[Owner reviews the merge request<br/>and merges it on the host]
+    Review --> Recorded{Recorded<br/>change?}
+    Recorded -->|yes| Done([bridge merge-request<br/>marks it done])
     Recorded -->|no| Nothing([Nothing to mark done])
 ```
 
@@ -155,9 +156,9 @@ A recorded change commits each approval in the Logbook's `changes/` repository. 
 
 1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge gets the repository ID and key from Charts. If Charts does not list the repository, the Bridge asks the owner to confirm the ID and key, then offers to register it. After the owner agrees, `bridge-specify` passes the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`, which adds the entry through `charts add`. If the owner declines, the Bridge leaves Charts unchanged, continues with the confirmed ID and key, and says once that Charts does not list the repository or key. For an existing entry without a key, `bridge-specify` asks the owner to add one with the Charts module's own `charts` skill and stops until Charts lists it. For an entry without a usable local path, it asks the owner to add one with that skill and provide an absolute path for this change. When the owner later asks to delegate, they provide the path again with `--repo-path`; the Logbook does not store it. The Bridge does not change existing Charts entries, read Charts files, or call `bridge-charts` for them. Without Charts, the owner confirms the ID, local path, and key. The Bridge checks the key in the Logbook and continues without registration. The Logbook assigns a four-digit number for the repository; the change ID combines that number with the key, such as `NBR-0006`. The Bridge reads the repository's instructions, looks up related knowledge in the Library, and clarifies the change. It asks once for an optional ticket and adds it to `spec.md` only when the owner names one. It does not contact a ticket tracker. It drafts both documents in `nautilus-logbook/changes/<repository-id>/<change-id>-<slug>/`. `changes/` is a separate Git repository that the Logbook ignores. The owner approves both, and the approval is committed in the `changes/` repository.
 2. **Tasks.** The Bridge drafts `tasks.md`. The change owner approves it, and the approval is committed.
-3. **Delegate.** On the change owner's explicit request, `bridge delegate` checks that all three documents are approved and committed, creates a Herdr worktree of the target repository, and delegates the change to the implementation agent that Herdr starts there. The implementation agent implements the tasks in order, commits on its branch, and never pushes or edits Logbook documents.
+3. **Delegate.** On the change owner's explicit request, `bridge delegate` checks that all three documents are approved and committed, creates a Herdr worktree of the target repository, and delegates the change to the implementation agent that Herdr starts there. For a recorded change, it first records the target repository's `origin` remote and the branch in `spec.md`. The implementation agent implements the tasks in order, commits on its branch, and never edits Logbook documents. Once its checks pass and no code review finding is open, it pushes the branch and opens a draft merge request.
 
-The change is finished outside the Bridge. A Claude implementation agent runs a code review of its branch after the last task: `/code-review` for correctness and a sub-agent that checks the branch against `spec.md` and `plan.md`. It fixes clear, small findings itself and asks the change owner about the rest. Its report adds the review results. A Pi implementation agent has no code review yet: it reports what it changed and which checks passed, then warns that review is still manual, and the change owner reviews the branch. After the merge, the change owner marks a recorded change `done` with the Logbook's `logbook-status` skill.
+The change is finished outside the Bridge. A Claude implementation agent runs a code review of its branch after the last task: `/code-review` for correctness and a sub-agent that checks the branch against `spec.md` and `plan.md`. It fixes clear, small findings itself and asks the change owner about the rest. Its report adds the review results. A Pi implementation agent has no code review yet: it reports what it changed and which checks passed, then warns that review is still manual, and the change owner reviews the branch. Both agents end by pushing the branch and opening a draft merge request, with `gh` on GitHub and `glab` on GitLab, and report its link. The change owner reviews and merges it on the host. After the merge, the change owner runs `bridge merge-request`, which finds the merge request by the recorded branch, records its status in the Logbook, and marks a recorded change `done`.
 
 Knowledge found along the way is written to the Library as drafts, and the owner approves it before the session ends.
 
@@ -234,7 +235,7 @@ Still open: who approves documents if the change owner ever stops doing it, and 
 
 ## Current limitations
 
-- **Code review for Claude only.** A Claude implementation agent reviews its own branch before it reports. A Pi implementation agent only warns that review is still manual, so the change owner reviews its branch. Nothing sets a change to `done` except the change owner.
+- **Code review for Claude only.** A Claude implementation agent reviews its own branch before it reports. A Pi implementation agent only warns that review is still manual, so the change owner reviews its branch. A change becomes `done` only when the change owner runs `bridge merge-request` after the merge.
 - **No progress tracking.** There are no run records and no Beads. The owner follows the agent in its Herdr pane, and the agent's commits show what is done.
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.

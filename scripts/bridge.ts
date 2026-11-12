@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -60,7 +60,7 @@ type JsonRecord = Record<string, unknown>;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_TIMEOUT_MS = 120_000;
-const CHANGE_ID = /^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$/;
+export const CHANGE_ID = /^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$/;
 const POLL_INTERVAL_MS = 1_000;
 // Herdr Plus fills a new root pane within a second; wait longer before
 // treating the pane as a plain shell.
@@ -138,8 +138,11 @@ function helpText(): string {
     "Usage: bridge view",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+    "       bridge merge-request [<change-id>] [--json]",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "merge-request records a recorded change's merge request and marks it done after the merge.",
+    "Run bridge merge-request --help for its options.",
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
@@ -247,7 +250,7 @@ export function successful(result: CommandResult, label: string): string {
   return result.stdout.trim();
 }
 
-function moduleCommand(
+export function moduleCommand(
   runner: Runner,
   modulePath: string,
   script: string,
@@ -395,6 +398,78 @@ export function readFrontmatter(path: string): Record<string, string> | undefine
   return {};
 }
 
+// Sets `key: value` lines in the frontmatter of a document and keeps every
+// other line. A key that is not there yet is added at the end of the block.
+export function setFrontmatter(path: string, values: Record<string, string>): void {
+  const text = readFileSync(path, "utf8");
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(newline);
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (lines[0]?.trim() !== "---" || end < 0) throw new Error(`${path} has no frontmatter`);
+  const remaining = new Map(Object.entries(values));
+  for (let index = 1; index < end; index += 1) {
+    const key = /^([A-Za-z_][\w-]*):/.exec(lines[index])?.[1];
+    if (key !== undefined && remaining.has(key)) {
+      lines[index] = `${key}: ${remaining.get(key)}`;
+      remaining.delete(key);
+    }
+  }
+  lines.splice(end, 0, ...[...remaining].map(([key, value]) => `${key}: ${value}`));
+  writeFileSync(path, lines.join(newline));
+}
+
+// Runs `logbook check --json` and returns its errors, or a message when the
+// check could not run or gave no error list.
+function logbookErrors(runner: Runner, logbookPath: string): string[] | string {
+  const check = moduleCommand(runner, logbookPath, "logbook", ["check", "--json"]);
+  if (check.code === 0) return [];
+  try {
+    const errors = record(JSON.parse(check.stdout))?.errors;
+    if (Array.isArray(errors) && errors.length) return errors.map(String);
+  } catch {
+    // Report the raw output below.
+  }
+  return (check.stderr || check.stdout).trim() || `exit code ${check.code}`;
+}
+
+// Writes frontmatter values to a recorded change's spec.md and commits only
+// that file in changes/. Errors the Logbook already had do not count: only an
+// error the write adds, or a failing Git command, restores the file and is
+// returned.
+export function commitSpec(
+  runner: Runner,
+  logbookPath: string,
+  specPath: string,
+  values: Record<string, string>,
+  message: string,
+): string | undefined {
+  const changesRoot = join(logbookPath, "changes");
+  const file = relative(changesRoot, specPath);
+  const before = logbookErrors(runner, logbookPath);
+  if (typeof before === "string") return `Logbook check could not run: ${before}.`;
+  const original = readFileSync(specPath);
+  const restore = (reason: string): string => {
+    writeFileSync(specPath, original);
+    runner.run("git", ["-C", changesRoot, "reset", "-q", "--", file]);
+    return `${reason} spec.md was restored.`;
+  };
+  try {
+    setFrontmatter(specPath, values);
+  } catch (error) {
+    return restore(`Could not write spec.md: ${error instanceof Error ? error.message : String(error)}.`);
+  }
+  const after = logbookErrors(runner, logbookPath);
+  const added = typeof after === "string" ? [after] : after.filter((error) => !before.includes(error));
+  if (added.length) return restore(`Logbook check failed after writing spec.md: ${added.join("; ")}.`);
+  for (const args of [["add", "--", file], ["commit", "-q", "-m", message, "--", file]]) {
+    const result = runner.run("git", ["-C", changesRoot, ...args]);
+    if (result.code !== 0) {
+      return restore(`git ${args[0]} failed in ${changesRoot}: ${(result.stderr || result.stdout).trim()}.`);
+    }
+  }
+  return undefined;
+}
+
 // Another user can write to a shared /tmp, so every folder and document of an
 // unrecorded change must be the current user's own and must not be a link.
 export function unsafeUnrecordedPath(temporaryRoot: string, changePath: string): string | undefined {
@@ -415,7 +490,7 @@ export function unsafeUnrecordedPath(temporaryRoot: string, changePath: string):
   return undefined;
 }
 
-function requireObject(value: unknown, message: string): JsonRecord {
+export function requireObject(value: unknown, message: string): JsonRecord {
   const result = record(value);
   if (!result) throw new Error(message);
   return result;
@@ -427,31 +502,86 @@ function renderPrompt(
   agent: AgentName,
   values: Record<string, string>,
 ): string {
-  const start = mode === "delegate" ? "# Delegation prompt" : "# Resume prompt";
-  const end = mode === "delegate" ? "# Resume prompt" : REVIEW_HEADING;
-  const content = templateSection(template, start, end);
+  const content = templateSection(template, mode === "delegate" ? "# Delegation prompt" : "# Resume prompt");
   if (!content) throw new Error(`prompt template has no content for '${mode}'`);
   const review = fillTemplate(reviewSection(template, agent), values);
   return fillTemplate(content, { ...values, review });
 }
 
 const REVIEW_HEADING = "# Review: ";
+const MERGE_REQUEST_HEADING = "# Merge request";
+const NO_REMOTE_HEADING = "# Merge request: no remote";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
+
+const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
+
+// The forms `logbook check` accepts for `remote`. Another form, such as a
+// local path or an ssh alias, cannot be recorded.
+export function recordableRemote(url: string): boolean {
+  return !/[?#\s]/.test(url) &&
+    (/^https:\/\/[^/@]+/.test(url) || /^ssh:\/\/(?:[^/@:]+@)?[^/@]+/.test(url) || /^[^/@:]+@[^/@:]+:/.test(url));
+}
+
+function refreshStep(changeId: string): string {
+  return `After the merge, run \`npm run bridge -- merge-request ${changeId}\` to record the merge request and mark the change done.`;
+}
 
 // The review step differs per agent. The review sections follow the prompts and
 // are never sent as prompts themselves.
 function reviewSection(template: string, agent: AgentName): string {
-  const content = templateSection(template, `${REVIEW_HEADING}${agent}\n`, REVIEW_HEADING);
+  const content = templateSection(template, `${REVIEW_HEADING}${agent}`);
   if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}${agent}'`);
   return content;
 }
 
-function templateSection(template: string, start: string, end: string): string {
-  const startIndex = template.indexOf(start);
-  if (startIndex < 0) throw new Error(`prompt template is missing '${start.trim()}'`);
-  const contentStart = startIndex + start.length;
-  const endIndex = template.indexOf(end, contentStart);
-  return template.slice(contentStart, endIndex < 0 ? template.length : endIndex).trim();
+// The merge request step depends on whether the target repository has an
+// `origin` remote. Both sections must exist, whichever one is used.
+function mergeRequestSection(template: string, hasRemote: boolean): string {
+  const sections = [MERGE_REQUEST_HEADING, NO_REMOTE_HEADING].map((heading) => {
+    const content = templateSection(template, heading);
+    if (!content) throw new Error(`prompt template has no content for '${heading}'`);
+    return content;
+  });
+  return hasRemote ? sections[0] : sections[1];
+}
+
+// A section runs from its heading line to the next `# ` heading.
+function templateSection(template: string, heading: string): string {
+  const lines = template.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trimEnd() === heading);
+  if (start < 0) throw new Error(`prompt template is missing '${heading}'`);
+  const next = lines.findIndex((line, index) => index > start && line.startsWith("# "));
+  return lines.slice(start + 1, next < 0 ? lines.length : next).join("\n").trim();
+}
+
+// The merge request title is the specification's title. A document without a
+// heading falls back to the given name.
+function specificationTitle(path: string, fallback: string): string {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return fallback;
+  }
+  const lines = text.split(/\r?\n/);
+  let start = 0;
+  if (lines[0]?.trim() === "---") start = lines.findIndex((line, index) => index > 0 && line.trim() === "---") + 1;
+  let fenced = false;
+  const headings: string[] = [];
+  for (const line of lines.slice(start)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    else if (!fenced && line.startsWith("# ")) headings.push(line.slice(2).trim());
+  }
+  const title = headings.find((heading) => heading.startsWith("Specification:"))?.replace(/^Specification: */, "") ?? headings[0];
+  return title?.trim() || fallback;
+}
+
+// Credentials in a remote must not reach the Logbook or the output: an
+// http(s):// URL loses its user information, and any other URL its password.
+export function withoutUserInfo(url: string): string {
+  return url
+    .replace(/^(https?:\/\/)[^/@]*@/i, "$1")
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, "$1@");
 }
 
 function fillTemplate(content: string, values: Record<string, string>): string {
@@ -593,6 +723,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let changePath: string;
   let repositoryId: string;
   let pathFor: (name: string) => string;
+  let recordedChange: JsonRecord | undefined;
   if (options.unrecorded) {
     const temporaryRoot = resolve(dependencies.temporaryDirectory ?? tmpdir(), "nautilus-bridge");
     repositoryId = options.changeId.split("/")[0];
@@ -669,6 +800,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       return stop(`The Logbook change folder has uncommitted changes: ${change.path}.`, baseDetails);
     }
 
+    recordedChange = change;
     pathFor = (name) => {
       const document = record(documents[name]);
       const value = document?.path;
@@ -709,6 +841,14 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop(`Repository path is not a Git worktree: ${repositoryPath}.`, baseDetails);
   }
   repositoryPath = resolve(rootResult.stdout.trim());
+  const originResult = runner.run("git", ["-C", repositoryPath, "remote", "get-url", "origin"]);
+  const origin = originResult.code === 0 && originResult.stdout.trim()
+    ? withoutUserInfo(originResult.stdout.trim())
+    : undefined;
+  const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
+  const warning = !options.unrecorded && origin !== undefined && !trackable
+    ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and bridge merge-request cannot find the merge request.`
+    : "";
 
   let template: string;
   try {
@@ -718,6 +858,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
   let promptValues: Record<string, string>;
   try {
+    // Without a recorded branch, bridge merge-request cannot find the merge
+    // request, so the change owner marks the change done by hand.
+    const nextStep = options.unrecorded
+      ? NOTHING_TO_MARK_DONE
+      : trackable ? refreshStep(options.changeId) : LOGBOOK_STATUS_STEP;
+    const slug = options.changeId.split("/").at(-1)!;
+    const title = specificationTitle(pathFor("spec"), options.unrecorded ? slug : options.changeId);
     promptValues = {
       change_path: changePath,
       spec_path: pathFor("spec"),
@@ -726,13 +873,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       branch: options.branch,
       base: options.base,
       documents: options.unrecorded ? "change documents" : "Logbook documents",
-      finish: options.unrecorded
-        ? `. ${NOTHING_TO_MARK_DONE}`
-        : ", then mark the change done with the `logbook-status` skill.",
-      done: options.unrecorded
-        ? `: "${NOTHING_TO_MARK_DONE}"`
-        : ': "After the merge, mark the change done with the `logbook-status` skill."',
+      finish: `. ${nextStep}`,
+      done: `: "${nextStep}"`,
+      title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
+    promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
     // Check every prompt before Herdr is asked about the worktree: the mode and
     // a resume's agent are only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
@@ -742,6 +887,30 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     }
   } catch (error) {
     return stop(error instanceof Error ? error.message : String(error), baseDetails);
+  }
+
+  // Record where the merge request will come from before any Herdr call, so a
+  // mismatch or a failed check stops before a worktree exists. A later stop
+  // keeps the commit.
+  if (recordedChange && trackable) {
+    const recordedRemote = typeof recordedChange.remote === "string" ? recordedChange.remote : undefined;
+    const recordedBranch = typeof recordedChange.branch === "string" ? recordedChange.branch : undefined;
+    if (recordedRemote === undefined && recordedBranch === undefined) {
+      const problem = commitSpec(
+        runner,
+        modules.logbook.path,
+        promptValues.spec_path,
+        { remote: origin, branch: options.branch },
+        `🔗 chore(logbook): record ${options.changeId} branch`,
+      );
+      if (problem) return stop(problem, baseDetails);
+    } else if (recordedRemote !== origin || recordedBranch !== options.branch) {
+      return stop(
+        `spec.md records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
+          `but this delegation uses remote ${origin} and branch ${options.branch}. No prompt was sent.`,
+        baseDetails,
+      );
+    }
   }
 
   let worktrees: JsonRecord[];
@@ -916,7 +1085,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   status = finalStatus.status === "missing" ? status! : finalStatus.status;
   workspace = finalStatus.workspace ?? workspace;
 
-  return reportStatus(true, mode, mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent.", {
+  return reportStatus(true, mode, `${mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent."}${warning}`, {
     ...baseDetails,
     workspace,
     worktree: worktreePath,
@@ -952,6 +1121,10 @@ export async function main(
     }
     const { runViewer } = await import("./view.ts");
     return runViewer({ logbook: discoverModules(environment, homedir()).logbook, temporaryDirectory: tmpdir() });
+  }
+  if (command === "merge-request") {
+    const { runMergeRequest } = await import("./merge-request.ts");
+    return runMergeRequest(args, { runner, environment, homeDirectory: homedir() });
   }
   if (command !== "delegate") {
     process.stderr.write(`${helpText()}\n`);

@@ -42,7 +42,7 @@ Delegate the approved change to one implementation agent in a Herdr worktree. Th
 
    A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`.
 
-3. The command checks approval, committed Logbook documents, repository path, and existing worktree state. With `--unrecorded`, it reads approval from the documents' frontmatter, does not check for uncommitted changes, and stops when the folder is gone, because unrecorded changes do not survive a restart. It stops rather than sending another prompt to an agent that is working or blocked, when the worktree runs a different agent than `--agent` names, or when the worktree's agent is unknown and `--agent` is not given. If it stops and names `docs/herdr-setup.md`, point the owner to that guide.
+3. The command checks approval, committed Logbook documents, repository path, and existing worktree state. With `--unrecorded`, it reads approval from the documents' frontmatter, does not check for uncommitted changes, and stops when the folder is gone, because unrecorded changes do not survive a restart. For a recorded change whose target repository has an `origin` remote, it records `remote` and `branch` in `spec.md` and commits that file in `changes/` before it creates a worktree. It stops and names both values when `spec.md` already records a different remote or branch; show them to the owner and ask how to continue. It stops rather than sending another prompt to an agent that is working or blocked, when the worktree runs a different agent than `--agent` names, or when the worktree's agent is unknown and `--agent` is not given. If it stops and names `docs/herdr-setup.md`, point the owner to that guide.
 4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the owner to inspect. Do not retry the prompt yourself.
 
 The implementation agent must end with a report of changed files; checks that passed, failed, or
@@ -53,12 +53,19 @@ For Claude, the prompt adds a code review after the last task: `/code-review` at
 for correctness, and a sub-agent that checks the branch against `spec.md` and `plan.md`. The
 agent fixes findings within the plan deviation limits in their own commits, and stops and asks
 the change owner about the rest, or when review tools are missing. Its report adds a "Code review"
-section and says to mark the change done with the Logbook's `logbook-status` skill after the
-merge.
+section.
 
 For Pi, code review remains manual. The prompt tells the agent to warn that code review is not
-automated, check the result against the absolute `spec.md` path, and use the Logbook's
-`logbook-status` skill.
+automated and to check the result against the absolute `spec.md` path.
 
-For an unrecorded change, both prompts say instead that the change is not in the Logbook, so
-there is nothing to mark done. Marking a change done stays with the change owner.
+Both prompts end with the merge request step: when every check passes and no code review finding
+is open, the agent pushes its branch to `origin` and opens a draft merge request into the base,
+with `gh` for `github.com` and `glab` for every other host, and adds its link to the report.
+Without an `origin` remote, it pushes nothing and says so. The agent never merges.
+
+When no branch could be recorded, because the repository has no `origin` or one the Logbook cannot
+record, the prompts tell the change owner to use the Logbook's `logbook-status` skill instead, and
+`delegate` warns about such a remote. Otherwise, after the merge, the change owner runs
+`npm run bridge -- merge-request <change-id>` to record the
+merge request and mark the change done. For an unrecorded change, both prompts say instead that
+the change is not in the Logbook, so there is nothing to mark done.

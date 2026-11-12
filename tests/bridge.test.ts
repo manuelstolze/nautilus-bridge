@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
@@ -29,6 +30,7 @@ type Fixture = {
 };
 type Environment = Record<string, string | undefined>;
 
+const RECORDED_NEXT_STEP = "After the merge, run `npm run bridge -- merge-request NBR-0006` to record the merge request and mark the change done.";
 const TEMPLATE = fileURLToPath(new URL("../templates/delegate-prompt.md", import.meta.url));
 const BRIDGE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PICKER = fileURLToPath(new URL("../scripts/start-agent.sh", import.meta.url));
@@ -69,6 +71,15 @@ class FakeRunner implements Runner {
   paneGetError = false;
   openError = false;
   gitRootError = false;
+  // The target repository's `origin` remote, or undefined when it has none.
+  origin?: string;
+  // Errors `logbook check` reports before every write, and the errors a write
+  // adds after it. The check passes when there are none.
+  existingErrors: string[] = [];
+  checkErrors: string[] = [];
+  private checks = 0;
+  // Runs Git for real inside the Logbook's changes folder.
+  realGit = false;
   // What `git rev-parse --show-toplevel` returns for the Logbook's changes
   // folder: its own path by default, or undefined when Git fails there.
   changesTopLevel?: string;
@@ -120,6 +131,11 @@ class FakeRunner implements Runner {
       if (script === "logbook" && commandArgs[0] === "show") {
         return this.result(0, JSON.stringify(this.change));
       }
+      if (script === "logbook" && commandArgs[0] === "check") {
+        const errors = this.checks++ % 2 === 0 ? this.existingErrors : [...this.existingErrors, ...this.checkErrors];
+        const ok = errors.length === 0;
+        return this.result(ok ? 0 : 1, JSON.stringify({ ok, errors, warnings: [] }));
+      }
       if (script === "charts" && commandArgs[0] === "show") {
         return this.result(0, JSON.stringify({
           local_path: this.repositoryPath,
@@ -130,6 +146,16 @@ class FakeRunner implements Runner {
     }
 
     if (command === "git") {
+      if (this.realGit && args[0] === "-C" && args[1] === this.changesPath) {
+        const git = spawnSync("git", args, { encoding: "utf8" });
+        return this.result(git.status ?? 1, git.stdout, git.stderr);
+      }
+      if (args.includes("add") || args.includes("commit")) return this.result(0, "");
+      if (args.includes("remote")) {
+        return this.origin === undefined
+          ? this.result(2, "", "error: No such remote 'origin'")
+          : this.result(0, `${this.origin}\n`);
+      }
       if (args.includes("status")) return this.result(0, this.dirtyOutput);
       if (args.includes("rev-parse") && args[1] === this.changesPath) {
         return this.changesTopLevel === undefined
@@ -1326,15 +1352,18 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
   }
 });
 
-test("the recorded prompt names the Logbook documents and logbook-status", async () => {
+test("the recorded prompt names the Logbook documents and the merge-request command", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     const prompt = runner.promptLines[0];
     assert.match(prompt, /Read these Logbook documents at their absolute paths/);
     assert.match(prompt, /Never edit Logbook documents\./);
-    assert.ok(prompt.endsWith(`Check the result against \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md")}\`, then mark the change done with the \`logbook-status\` skill.`));
+    assert.ok(prompt.includes(`Check the result against \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md")}\`. ${RECORDED_NEXT_STEP}`));
+    assert.doesNotMatch(prompt, /logbook-status/);
   });
 });
 
@@ -1373,6 +1402,8 @@ test("the Claude prompts review the branch for a new delegation and a resume", a
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.layoutAgent = "claude";
+      runner.origin = "https://github.com/example/demo.git";
+      runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
       if (resume) {
         seedExisting(runner, "idle");
         runner.panes[0].agent = "claude";
@@ -1387,7 +1418,8 @@ test("the Claude prompts review the branch for a new delegation and a resume", a
       assert.ok(prompt.includes("the changes from `main` to `HEAD`"));
       assert.ok(prompt.includes(`against \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md")}\``));
       assert.ok(prompt.includes(`and \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/plan.md")}\``));
-      assert.ok(prompt.endsWith('End the report with the next step for the change owner: "After the merge, mark the change done with the `logbook-status` skill."'));
+      assert.ok(prompt.includes(`End the report with the next step for the change owner: "${RECORDED_NEXT_STEP}"`));
+      assert.doesNotMatch(prompt, /logbook-status/);
     });
   }
 });
@@ -1408,10 +1440,332 @@ test("the unrecorded Claude prompts review the branch and have nothing to mark d
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
       const prompt = runner.promptLines[0];
       assertClaudeReviewPrompt(prompt);
-      assert.ok(prompt.endsWith('End the report with the next step for the change owner: "This change is not in the Logbook, so there is nothing to mark done."'));
+      assert.ok(prompt.includes('End the report with the next step for the change owner: "This change is not in the Logbook, so there is nothing to mark done."'));
       assert.doesNotMatch(prompt, /logbook-status/);
     });
   }
+});
+
+const SPEC_TITLE = "Sample change";
+
+async function writeSpec(path: string, frontmatter = "status: approved"): Promise<void> {
+  await mkdir(join(path, ".."), { recursive: true });
+  await writeFile(path, `---\n${frontmatter}\n---\n\n# Specification: ${SPEC_TITLE}\n\nBody.\n`);
+}
+
+function recordedSpecPath(fixture: Fixture): string {
+  return join(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md");
+}
+
+function assertMergeRequestPrompt(prompt: string, branch: string, base: string, title: string): void {
+  assert.ok(prompt.includes("Do not merge."));
+  assert.doesNotMatch(prompt, /Do not push/);
+  assert.ok(prompt.includes("Push and open it only when every check passes and no code review finding is open. Otherwise stop and ask the change owner, and push nothing."));
+  assert.ok(prompt.includes(`\`git push -u origin ${branch}\``));
+  assert.ok(prompt.includes(`open a draft merge request from \`${branch}\` into \`${base}\``));
+  assert.ok(prompt.includes("`gh pr create --draft"));
+  assert.ok(prompt.includes("`origin` remote is `github.com`"));
+  assert.ok(prompt.includes("`glab mr create --draft"));
+  assert.ok(prompt.includes("for every other host"));
+  assert.ok(prompt.includes("`.github/pull_request_template.md`"));
+  assert.ok(prompt.includes("`.gitlab/merge_request_templates/Default.md`"));
+  assert.ok(prompt.includes("and otherwise your report"));
+  assert.ok(prompt.includes(`Title it "${title}".`));
+  assert.ok(prompt.includes(`If a merge request for \`${branch}\` already exists, for example on a resume, only push.`));
+  assert.ok(prompt.includes("If the push or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry."));
+  assert.ok(prompt.includes("Add the merge request link to your report."));
+}
+
+test("the recorded prompts push and open a draft merge request for both agents", async () => {
+  for (const agent of ["claude", "pi"] as const) {
+    for (const resume of [false, true]) {
+      await withFixture(async (fixture) => {
+        await writeSpec(recordedSpecPath(fixture));
+        const runner = new FakeRunner(fixture);
+        runner.origin = "https://github.com/example/demo.git";
+        runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+        runner.layoutAgent = agent;
+        if (resume) {
+          seedExisting(runner, "idle");
+          runner.panes[0].agent = agent;
+        }
+        const result = await delegate(options(resume ? { resume } : { agent, agentGiven: true }), dependencies(fixture, runner));
+        assert.equal(result.ok, true, result.message);
+        const prompt = runner.promptLines[0];
+        assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`);
+        assert.ok(prompt.includes(RECORDED_NEXT_STEP));
+        assert.doesNotMatch(prompt, /logbook-status/);
+        const review = agent === "claude" ? "`/code-review`" : "Code review is not automated yet.";
+        assert.ok(prompt.indexOf(review) < prompt.indexOf("git push -u origin"), `${agent}: review before the merge request step`);
+      });
+    }
+  }
+});
+
+test("the unrecorded prompts open a merge request titled with the specification title", async () => {
+  for (const agent of ["claude", "pi"] as const) {
+    for (const resume of [false, true]) {
+      await withFixture(async (fixture) => {
+        const folder = await seedUnrecorded(fixture);
+        await writeSpec(join(folder, "spec.md"));
+        const { runner, deps } = unrecordedSetup(fixture);
+        runner.origin = "git@gitlab.example:group/demo.git";
+        runner.layoutAgent = agent;
+        if (resume) {
+          runner.worktrees = [{ branch: "feat/sample", path: runner.worktreePath, open_workspace_id: "workspace-old" }];
+          runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent }];
+          runner.setPaneStatus("pane-old", "idle");
+        }
+        const result = await delegate(unrecordedOptions(resume ? { resume } : { agent, agentGiven: true }), deps);
+        assert.equal(result.ok, true, result.message);
+        const prompt = runner.promptLines[0];
+        assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE);
+        assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
+        assert.doesNotMatch(prompt, /merge-request demo|logbook-status/);
+      });
+    }
+  }
+});
+
+test("without an origin remote, the prompt skips the push and the merge request", async () => {
+  for (const agent of ["claude", "pi"] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.layoutAgent = agent;
+      const result = await delegate(options({ agent, agentGiven: true }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = runner.promptLines[0];
+      assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report."));
+      assert.doesNotMatch(prompt, /git push/);
+      assert.doesNotMatch(prompt, /Do not push/);
+      assert.ok(prompt.includes("Do not merge."));
+      assert.ok(prompt.includes("After the merge, mark the change done with the `logbook-status` skill."));
+      assert.doesNotMatch(prompt, /merge-request NBR-0006/);
+    });
+  }
+});
+
+test("stops on a template without a merge request section before any Herdr call", async () => {
+  for (const heading of ["# Merge request\n", "# Merge request: no remote\n"]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const templatePath = join(fixture.root, "broken-template.md");
+      const template = readFileSync(TEMPLATE, "utf8").replace(heading, "# Other\n");
+      assert.notEqual(template, readFileSync(TEMPLATE, "utf8"));
+      await writeFile(templatePath, template);
+      const result = await delegate(options(), { ...dependencies(fixture, runner), templatePath });
+      assert.equal(result.ok, false);
+      assert.ok(result.message.includes(`prompt template is missing '${heading.trim()}'`), result.message);
+      assert.equal(herdrCalls(runner, "worktree", "list"), 0);
+    });
+  }
+});
+
+function changesGit(fixture: Fixture, ...args: string[]): string {
+  const result = spawnSync("git", ["-C", join(fixture.logbook, "changes"), ...args], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+// A Logbook whose changes folder is a Git repository with the change's
+// spec.md committed, and a runner that runs Git there for real.
+async function recordingSetup(fixture: Fixture, frontmatter = "status: approved\napproved: 2026-11-12"): Promise<FakeRunner> {
+  await writeSpec(recordedSpecPath(fixture), frontmatter);
+  changesGit(fixture, "init", "-q");
+  changesGit(fixture, "config", "user.name", "Test");
+  changesGit(fixture, "config", "user.email", "test@example.com");
+  changesGit(fixture, "add", ".");
+  changesGit(fixture, "commit", "-q", "-m", "seed");
+  const runner = new FakeRunner(fixture);
+  runner.realGit = true;
+  runner.changesTopLevel = undefined;
+  return runner;
+}
+
+function callIndex(runner: FakeRunner, matches: (call: { command: string; args: string[] }) => boolean): number {
+  return runner.calls.findIndex(matches);
+}
+
+test("delegate records the remote without user information and the branch before Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = await recordingSetup(fixture);
+    runner.origin = "https://user:token@github.com/example/x.git";
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+
+    const spec = await readFile(recordedSpecPath(fixture), "utf8");
+    assert.equal(spec, `---\nstatus: approved\napproved: 2026-11-12\nremote: https://github.com/example/x.git\nbranch: feat/NBR-0006-sample\n---\n\n# Specification: ${SPEC_TITLE}\n\nBody.\n`);
+    assert.equal(changesGit(fixture, "rev-list", "--count", "HEAD"), "2");
+    assert.equal(changesGit(fixture, "log", "-1", "--format=%s"), "🔗 chore(logbook): record NBR-0006 branch");
+    assert.equal(changesGit(fixture, "show", "--name-only", "--format=", "HEAD"), "demo/NBR-0006-sample/spec.md");
+    assert.equal(changesGit(fixture, "status", "--porcelain"), "");
+    const commit = callIndex(runner, (call) => call.command === "git" && call.args.includes("commit"));
+    const create = callIndex(runner, (call) => call.command === "herdr" && call.args[0] === "worktree" && call.args[1] === "create");
+    assert.ok(commit >= 0 && commit < create, "commit before herdr worktree create");
+    assert.doesNotMatch(runner.promptLines[0], /token/);
+  });
+});
+
+test("delegate keeps credentials out of the stop message", async () => {
+  for (const [origin, kept] of [
+    ["https://user:token@gitlab.example/group/x.git", "https://gitlab.example/group/x.git"],
+    ["ssh://git:token@gitlab.example/group/x.git", "ssh://git@gitlab.example/group/x.git"],
+  ]) {
+    await withFixture(async (fixture) => {
+      const runner = await recordingSetup(fixture, "status: approved\nremote: https://other.example/x.git\nbranch: feat/NBR-0006-sample");
+      runner.origin = origin;
+      runner.change = { ...runner.change, remote: "https://other.example/x.git", branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      const result = await delegate(options(), dependencies(fixture, runner));
+      assert.equal(result.ok, false);
+      assert.ok(result.message.includes(kept), result.message);
+      assert.doesNotMatch(result.message, /token/);
+    });
+  }
+});
+
+test("the title comes from the specification heading, not from comments or code", async () => {
+  await withFixture(async (fixture) => {
+    await mkdir(join(recordedSpecPath(fixture), ".."), { recursive: true });
+    await writeFile(recordedSpecPath(fixture), "---\nstatus: approved\n# a comment\n---\n\n```sh\n# install deps\n```\n\n# Specification: Real title\n");
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.ok(runner.promptLines[0].includes('Title it "NBR-0006: Real title".'));
+  });
+});
+
+test("a remote the Logbook cannot record is not recorded, and delegation still runs", async () => {
+  for (const origin of ["http://user:token@gitlab.example/group/x.git", "/srv/git/x.git", "gh-work:org/x.git"]) {
+    await withFixture(async (fixture) => {
+      const runner = await recordingSetup(fixture);
+      runner.origin = origin;
+      const before = await readFile(recordedSpecPath(fixture), "utf8");
+      const result = await delegate(options(), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      assert.match(result.message, /has a form the Logbook cannot record, so no branch was recorded/);
+      assert.doesNotMatch(result.message, /token/);
+      assert.equal(await readFile(recordedSpecPath(fixture), "utf8"), before);
+      assert.equal(changesGit(fixture, "rev-list", "--count", "HEAD"), "1");
+      const prompt = runner.promptLines[0];
+      assert.ok(prompt.includes("`git push -u origin feat/NBR-0006-sample`"));
+      assert.ok(prompt.includes("After the merge, mark the change done with the `logbook-status` skill."));
+    });
+  }
+});
+
+test("errors the Logbook already had do not stop the recording", async () => {
+  await withFixture(async (fixture) => {
+    const runner = await recordingSetup(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.existingErrors = ["changes/other/NBR-0011-x: task list requires an approved specification and plan"];
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(changesGit(fixture, "log", "-1", "--format=%s"), "🔗 chore(logbook): record NBR-0006 branch");
+  });
+});
+
+test("delegate records an scp-style remote unchanged", async () => {
+  await withFixture(async (fixture) => {
+    const runner = await recordingSetup(fixture);
+    runner.origin = "git@gitlab.example:group/x.git";
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    const spec = await readFile(recordedSpecPath(fixture), "utf8");
+    assert.match(spec, /^remote: git@gitlab\.example:group\/x\.git$/m);
+    assert.match(spec, /^branch: feat\/NBR-0006-sample$/m);
+  });
+});
+
+test("delegate writes nothing when the recorded remote and branch match", async () => {
+  await withFixture(async (fixture) => {
+    const frontmatter = "status: approved\napproved: 2026-11-12\nremote: git@gitlab.example:group/x.git\nbranch: feat/NBR-0006-sample";
+    const runner = await recordingSetup(fixture, frontmatter);
+    runner.origin = "git@gitlab.example:group/x.git";
+    runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+    const before = await readFile(recordedSpecPath(fixture), "utf8");
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(await readFile(recordedSpecPath(fixture), "utf8"), before);
+    assert.equal(changesGit(fixture, "rev-list", "--count", "HEAD"), "1");
+    assert.equal(runner.calls.some((call) => call.args.includes("check")), false);
+  });
+});
+
+test("delegate stops without a prompt when the recorded remote or branch differs", async () => {
+  for (const recorded of [
+    { remote: "git@gitlab.example:group/other.git", branch: "feat/NBR-0006-sample" },
+    { remote: "git@gitlab.example:group/x.git", branch: "feat/NBR-0006-other" },
+  ]) {
+    await withFixture(async (fixture) => {
+      const runner = await recordingSetup(fixture, `status: approved\nremote: ${recorded.remote}\nbranch: ${recorded.branch}`);
+      runner.origin = "git@gitlab.example:group/x.git";
+      runner.change = { ...runner.change, ...recorded } as typeof runner.change;
+      const result = await delegate(options(), dependencies(fixture, runner));
+      assert.equal(result.ok, false);
+      for (const value of [recorded.remote, recorded.branch, runner.origin, "feat/NBR-0006-sample"]) {
+        assert.ok(result.message.includes(value), `${value} missing from: ${result.message}`);
+      }
+      assert.equal(herdrCalls(runner, "worktree", "create"), 0);
+      assert.equal(herdrCalls(runner, "pane", "run"), 0);
+      assert.equal(changesGit(fixture, "rev-list", "--count", "HEAD"), "1");
+    });
+  }
+});
+
+test("delegate restores spec.md and stops when logbook check fails after the write", async () => {
+  await withFixture(async (fixture) => {
+    const runner = await recordingSetup(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.checkErrors = ["spec.md: remote is not valid"];
+    const before = await readFile(recordedSpecPath(fixture));
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, false);
+    assert.match(result.message, /remote is not valid/);
+    assert.deepEqual(await readFile(recordedSpecPath(fixture)), before);
+    assert.equal(changesGit(fixture, "rev-list", "--count", "HEAD"), "1");
+    assert.equal(changesGit(fixture, "status", "--porcelain"), "");
+    assert.equal(runner.calls.filter((call) => call.command === "herdr").length, 0);
+  });
+});
+
+test("delegate records nothing without an origin remote", async () => {
+  await withFixture(async (fixture) => {
+    const runner = await recordingSetup(fixture);
+    const before = await readFile(recordedSpecPath(fixture), "utf8");
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(await readFile(recordedSpecPath(fixture), "utf8"), before);
+    assert.equal(changesGit(fixture, "rev-list", "--count", "HEAD"), "1");
+  });
+});
+
+test("delegate records nothing for an unrecorded change", async () => {
+  await withFixture(async (fixture) => {
+    const folder = await seedUnrecorded(fixture);
+    const before = await readFile(join(folder, "spec.md"), "utf8");
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    const result = await delegate(unrecordedOptions(), deps);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(await readFile(join(folder, "spec.md"), "utf8"), before);
+    assert.equal(runner.calls.some((call) => call.args.includes("add") || call.args.includes("commit") || call.args.includes("check")), false);
+  });
+});
+
+test("a resume records the remote and branch when none are recorded", async () => {
+  await withFixture(async (fixture) => {
+    const runner = await recordingSetup(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    seedExisting(runner, "idle");
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, "resumed");
+    const spec = await readFile(recordedSpecPath(fixture), "utf8");
+    assert.match(spec, /^remote: https:\/\/github\.com\/example\/x\.git$/m);
+    assert.equal(changesGit(fixture, "log", "-1", "--format=%s"), "🔗 chore(logbook): record NBR-0006 branch");
+  });
 });
 
 async function captureStderr(run: () => Promise<number>): Promise<{ code: number; output: string }> {
