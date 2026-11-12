@@ -86,7 +86,7 @@ Solid lines are required. Dashed lines are optional: the module works without th
 
 Only workflow modules (Bridge, Sonar) call other modules. Record modules (Charts, Logbook, Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
 
-For this reason, the change viewer lives in the Bridge: `npm run bridge -- view` shows the Logbook's changes and the unrecorded changes, and can later start work from the viewer. The Logbook's own `npm run logbook -- view` is due to be removed once the Herdr project tab uses the Bridge viewer.
+The Logbook is only storage: it gives other modules its data through `list`, `show`, `next`, and `check`, and has no viewer. The one change viewer, `npm run bridge -- view`, lives in the Bridge and shows recorded and unrecorded changes. See [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md). `NLO-0005` removes `logbook view`.
 
 Independence is a design rule: a module must keep working when another one is missing, unless that would cost a lot. Without the Logbook, the Bridge works only with unrecorded changes, which cannot be resumed after a restart or moved into the Logbook later. See [ADR 0001](adr/0001-unrecorded-changes-in-tmpdir.md).
 

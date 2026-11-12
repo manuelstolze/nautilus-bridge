@@ -272,7 +272,7 @@ The viewer refreshes every 2 seconds without blocking the keys. It keeps the sel
 
 At 60 columns or more, list rows show all fields. From 40 to 59 columns, rows show only the change ID and specification status. Below 40 columns, the viewer shows `Pane too narrow` until the terminal is resized. `NO_COLOR` disables colors and text styles. The viewer never writes files. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
 
-The Logbook still has its own `npm run logbook -- view` until the Herdr project tab uses the Bridge viewer. A later Logbook change then removes it. Until then, fixes to the viewer go to the Bridge copy.
+The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
 ## Not in version 1
 
