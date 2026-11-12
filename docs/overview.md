@@ -63,7 +63,7 @@ flowchart LR
     Owner -->|refreshes merge requests| Bridge
     Bridge -.->|writes and reads documents| Logbook
     Bridge -.->|writes unrecorded documents| Temp
-    Bridge -.->|finds and registers repositories| Charts
+    Bridge -.->|finds and adds catalog entries| Charts
     Bridge -.->|looks up knowledge| Library
     Bridge -->|delegates approved changes| Agent
     Agent -.->|reads approved documents| Logbook
@@ -154,7 +154,7 @@ flowchart TD
 
 A recorded change commits each approval in the Logbook's `changes/` repository. An unrecorded change only sets the documents' frontmatter.
 
-1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge gets the repository ID and key from Charts. If Charts does not list the repository or its key, the Bridge asks the owner to confirm any missing value. Without Charts, the owner confirms the ID and key. The Logbook assigns a four-digit number for the repository; the change ID combines that number with the key, such as `NBR-0006`. The Bridge checks for a different key in the Logbook, reads the repository's instructions, looks up related knowledge in the Library, and clarifies the change. It asks once for an optional ticket and adds it to `spec.md` only when the owner names one. It does not contact a ticket tracker. It drafts both documents in `nautilus-logbook/changes/<repository-id>/<change-id>-<slug>/`. `changes/` is a separate Git repository that the Logbook ignores. The owner approves both, and the approval is committed in the `changes/` repository.
+1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge gets the repository ID and key from Charts. If Charts does not list the repository, the Bridge asks the owner to confirm the ID and key, then offers to register it. After the owner agrees, `bridge-specify` passes the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`, which adds the entry through `charts add`. If the owner declines, the Bridge leaves Charts unchanged, continues with the confirmed ID and key, and says once that Charts does not list the repository or key. For an existing entry without a key, `bridge-specify` asks the owner to add one with the Charts module's own `charts` skill and stops until Charts lists it. For an entry without a usable local path, it asks the owner to add one with that skill and provide an absolute path for this change. When the owner later asks to delegate, they provide the path again with `--repo-path`; the Logbook does not store it. The Bridge does not change existing Charts entries, read Charts files, or call `bridge-charts` for them. Without Charts, the owner confirms the ID, local path, and key. The Bridge checks the key in the Logbook and continues without registration. The Logbook assigns a four-digit number for the repository; the change ID combines that number with the key, such as `NBR-0006`. The Bridge reads the repository's instructions, looks up related knowledge in the Library, and clarifies the change. It asks once for an optional ticket and adds it to `spec.md` only when the owner names one. It does not contact a ticket tracker. It drafts both documents in `nautilus-logbook/changes/<repository-id>/<change-id>-<slug>/`. `changes/` is a separate Git repository that the Logbook ignores. The owner approves both, and the approval is committed in the `changes/` repository.
 2. **Tasks.** The Bridge drafts `tasks.md`. The change owner approves it, and the approval is committed.
 3. **Delegate.** On the change owner's explicit request, `bridge delegate` checks that all three documents are approved and committed, creates a Herdr worktree of the target repository, and delegates the change to the implementation agent that Herdr starts there. For a recorded change, it first records the target repository's `origin` remote and the branch in `spec.md`. The implementation agent implements the tasks in order, commits on its branch, and never edits Logbook documents. Once its checks pass and no code review finding is open, it pushes the branch and opens a draft merge request.
 
@@ -205,6 +205,34 @@ alias logbook='npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook --'
 alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 ```
 
+## Target workflow
+
+This is where the workflow is going. It is decided but not designed in detail, and none of it is built yet. Everything runs on the change owner's machine, and the Bridge stays the workflow module that drives each change.
+
+1. **Specify and plan.** As today. The specification also names the change's prerequisites: other changes, in any target repository, that must be done before this one may be delegated. A prerequisite is recorded only on the change it blocks.
+2. **Tasks.** As today.
+3. **Queue.** Any time after the task list is approved, the change owner may flag the change for the watcher, which makes it a queued change. The owner can remove the flag until the change is delegated. A change without the flag is delegated on the owner's request, as today. Unrecorded changes are never queued.
+4. **Delegate.** The watcher, `bridge watch` in a Herdr pane, delegates a queued change once every prerequisite is `done` and, when it records a merge request, that merge request is merged. The watcher reads only the Logbook; keeping local checkouts up to date is the change owner's job. A change whose prerequisite is abandoned is shown as blocked in the viewer, and the owner revises or abandons it. The watcher takes the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing.
+5. **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to fit the target repository's constitution within the plan deviation limits and reports that as a plan deviation; when the change cannot fit, it stops and asks. Herdr notifies the change owner when an agent waits. When the gate passes, it pushes and opens a draft merge request (`NBR-0013`).
+6. **Merge.** The change owner reviews the merge request, marks it ready, and merges it on the host.
+7. **Done.** On each poll, the watcher refreshes the merge request status of delegated changes. A merged merge request with an approved plan and task list sets the change to `done`, which unblocks the changes that name it as a prerequisite.
+
+The change owner keeps writing and approving every document and merging every change. Rule I stays.
+
+Not in the target:
+
+- Remote or cloud runners, and issues on the host. Moving implementation off the change owner's machine would need its own decision on how the agent gets the documents and where it asks the change owner.
+- Handling review comments or failed CI on a merge request. The change owner handles them.
+- A relation between changes other than prerequisite.
+
+Follow-up changes:
+
+- A Logbook change that adds the prerequisite and queue fields to `spec.md`, with their checks.
+- A Bridge change that adds the watcher, including the automatic merge request refresh that `NBR-0013` leaves out.
+- A constitution change that relaxes rules II, IV, and V. It is a major version that the owner must approve, and it ships with the watcher. `NBR-0013` already needs rule IV amended, because `bridge merge-request` sets `done`.
+
+Still open: who approves documents if the change owner ever stops doing it, and who starts a change.
+
 ## Current limitations
 
 - **Code review for Claude only.** A Claude implementation agent reviews its own branch before it reports. A Pi implementation agent only warns that review is still manual, so the change owner reviews its branch. A change becomes `done` only when the change owner runs `bridge merge-request` after the merge.
@@ -212,11 +240,5 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
 - **No shared command.** Each module has its own npm script; there is no `nautilus` command yet.
-- **Not autonomous yet.** The Bridge delegates only when the change owner asks, and stops on every conflict with a target repository's constitution, as rules II and V of the [Bridge constitution](../CONSTITUTION.md) require. The goal, decided but not designed in detail:
-  - The change owner still writes and approves the specification, plan, and task list, and merges. Rule I stays.
-  - Autonomy is the default for every recorded change. A `bridge watch` command, started in a Herdr pane, polls the Logbook and delegates each change whose task list is approved. Unrecorded changes stay manual.
-  - The watcher infers the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing.
-  - The implementation agent adapts a change to fit the target repository's constitution within the plan deviation limits and reports it as a plan deviation. When the change cannot fit, it stops and asks the change owner.
-  - Still open: who approves documents if the change owner ever stops doing it, and who starts a change.
-  - Relaxing rules II and V is a major constitution change that the owner must approve. It ships together with the watcher.
+- **Not autonomous yet.** The Bridge delegates only when the change owner asks, stops on every conflict with a target repository's constitution, and never marks a change done, as rules II, IV, and V of the [Bridge constitution](../CONSTITUTION.md) require. See [Target workflow](#target-workflow).
 - **Sonar is not designed.** Spike results are not yet moved to the Library automatically.

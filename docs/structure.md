@@ -22,6 +22,7 @@ nautilus-bridge/
 │   ├── bridge-specify/SKILL.md
 │   ├── bridge-tasks/SKILL.md
 │   ├── bridge-delegate/SKILL.md
+│   ├── bridge-charts/SKILL.md
 │   └── engineering/           # grilling, domain modeling, and related skills
 ├── docs/herdr-setup.md        # Herdr and agent picker setup
 ├── templates/
@@ -48,7 +49,7 @@ Modules live in `NAUTILUS_HOME`, as `<NAUTILUS_HOME>/nautilus-<name>`. An enviro
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID and key in the Charts entry. If either is missing, it asks the owner to confirm it. | The Bridge asks the owner to confirm the repository ID, local path, and key. It may suggest the last path folder as an ID, but does not use it without confirmation. |
+| `nautilus-charts` | The Bridge uses the repository ID, key, and local path in the Charts entry. It registers a missing repository only after the owner agrees. If an existing entry has no key, `bridge-specify` asks the owner to add one with the Charts skill and stops until Charts lists it. If the entry has no usable local path, it asks the owner to add one with the Charts skill and provide an absolute path for this change. When the owner later asks to delegate, they provide the path again with `--repo-path`; the Logbook does not store it. The Bridge does not change existing entries. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner to confirm the repository ID, local path, and key, checks the key against the Logbook, then continues without registration. It may suggest the last path folder as an ID, but does not use it without confirmation. |
 | `nautilus-library` | The Bridge looks up related knowledge. | The Bridge skips the knowledge lookup and says so once. |
 
 ### Calling them
@@ -64,7 +65,8 @@ The Bridge never reads another module's files directly, so each module stays the
 
 - The Bridge copies the Logbook's templates to create a new change folder.
 - The [viewer](#view) reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder. `delegate` likewise uses the document paths that `logbook show --json` returns.
-- After the owner agrees, the Bridge may register a repository or add its key in Charts by following the Charts skill. It runs `charts check` after the change.
+- When Charts does not list a repository, `bridge-specify` offers to register the confirmed ID, key, and local path. After the owner agrees, it hands the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`, which adds the entry through `charts add`. The handoff does not ask for the same general confirmation again. A direct `bridge-charts` request is already intent to add and does not ask for a second general confirmation. A repository remote still needs the confirmation set by the Charts rules.
+- When an existing Charts repository entry lacks a key, `bridge-specify` names the missing key and asks the owner to add it with the Charts module's own `charts` skill in the Charts repository. It stops until `charts show` lists a key. When the entry lacks a usable local path, `bridge-specify` names the missing path and asks the owner to add one with that skill and provide a path for this change. It does not change the entry, read Charts files, or call `bridge-charts`. When the owner later asks to delegate, they provide the owner-given path again with `--repo-path`; the Logbook does not store it.
 - `delegate` and `merge-request` set the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in the frontmatter of a recorded change's `spec.md`, at the path that `logbook show --json` or `logbook list --json` returns. They run `logbook check --json` before and after the write, stop only on an error the write added, and commit only that `spec.md`.
 
 ## Unrecorded changes
@@ -101,7 +103,7 @@ For an unrecorded change, approval sets `status: approved` and `approved: YYYY-M
 
 The `bridge-specify` skill:
 
-1. Finds the target repository in Charts and uses its repository ID and key. If Charts does not list the repository or its key, it asks the owner to confirm them. Without Charts, it asks the owner to confirm the repository ID and key. It checks for key drift in the Logbook before creating a change. The owner can agree to register the repository or key in Charts by following the Charts skill.
+1. Finds the target repository in Charts and uses its repository ID and key. If Charts does not list the repository, it asks the owner to confirm the ID and key, then offers to register it. After agreement, it hands the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`; a declined offer leaves Charts unchanged. If an existing entry lacks a key, it asks the owner to add it with the Charts module's own `charts` skill and stops until Charts lists it. If an existing entry lacks a usable local path, it asks the owner to add one with that skill and provide an absolute path for this change. It continues with that path during this session. When the owner later asks to delegate, they provide the path again with `--repo-path`; the Logbook does not store it. It does not change existing entries, read Charts files, or call `bridge-charts` for either missing value. Without Charts, it asks the owner to confirm the repository ID, local path, and key, checks the key in the Logbook, and continues without registration. It checks for key drift in the Logbook before creating a change.
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge with `library find` and `library show --section`, when the Library is available.
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket. It does not contact a ticket tracker.
@@ -172,7 +174,7 @@ flowchart TD
 3. Stops if the change folder is outside the Logbook's `changes/` folder. Stops if `changes/` is not the top level of its own Git repository, and names the fix `git init <logbook>/changes` with the absolute path; otherwise Git would use the Logbook repository, which ignores `changes/`. Stops if `git status` in the `changes/` repository shows uncommitted changes in the change folder.
 
    With `--unrecorded`, steps 2 and 3 are replaced: it makes no Logbook call and no `git status` check. It stops with "The unrecorded change was not found at <folder>. Unrecorded changes do not survive a restart." when the folder is missing, also with `--resume`. It stops with "<name>.md must be approved before delegation." unless `spec.md`, `plan.md`, and `tasks.md` exist with `status: approved` in their frontmatter. Because `/tmp` can be shared, it also stops when a folder or document of the change is a link or belongs to another user.
-4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is not available, and reads its `origin` remote with `git remote get-url origin`. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
+4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path, and reads its `origin` remote with `git remote get-url origin`. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. For a recorded change with an `origin` remote, records where its merge request will come from, before any worktree exists:
    - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `http://` or `https://` remote loses its user information, such as a token, and any other URL loses its password. It runs `logbook check --json` before and after the write. When the write adds an error, it restores `spec.md` and stops; errors the Logbook already had do not count. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
    - When the recorded values match, it writes nothing.

@@ -12,6 +12,10 @@ _Avoid_: Work, ticket, feature
 The repository key followed by a number that the Logbook counts per repository, for example `NBR-0001`. It is unique across the Logbook and never taken from a ticket.
 _Avoid_: Change number, ticket number
 
+**Prerequisite**:
+A change that must be done and merged before another change may be delegated. It is recorded only on the change it blocks, and it may belong to another target repository.
+_Avoid_: Dependency, blocker, linked change
+
 **Ticket**:
 An issue in an external tracker that a change refers to. A change has at most one ticket, and many changes have none.
 _Avoid_: Issue, story
@@ -24,6 +28,14 @@ _Avoid_: Temporary change, draft change, local change
 Giving an approved change to one implementation agent in its own worktree of the target repository. Resuming continues an earlier delegation.
 _Avoid_: Handoff, dispatch
 
+**Queued change**:
+A recorded change with an approved task list that the change owner has flagged for the watcher. The change owner can remove the flag until the change is delegated.
+_Avoid_: Auto change, scheduled change
+
+**Watcher**:
+The part of the Bridge that delegates queued changes on its own once their prerequisites are done. It is the only watcher in Nautilus; record modules have none.
+_Avoid_: Watchdog, daemon, scheduler
+
 **Target repository**:
 The repository a change modifies, identified by its repository ID.
 _Avoid_: Project, repo
@@ -32,7 +44,7 @@ _Avoid_: Project, repo
 The short name that identifies a target repository, taken from Charts or, when Charts has none, chosen by the change owner.
 
 **Repository key**:
-The short uppercase code that starts every change ID of one target repository, for example `NBR` for the Bridge. It is taken from Charts or, when Charts has none, chosen by the change owner, and it never changes once a change uses it.
+The short uppercase code that starts the change ID of a recorded change, for example `NBR` for the Bridge. When Charts is available, a recorded change uses a key listed in Charts. If an entry has no key, the owner adds it to Charts before specifying continues. When Charts is unavailable, the owner chooses the key. An unrecorded change does not use a repository key. A key never changes after a recorded change uses it.
 _Avoid_: Prefix, project key
 
 **Stage**:
