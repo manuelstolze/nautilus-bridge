@@ -18,7 +18,7 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
    npm --prefix "$CHARTS" run -s charts -- add <type> <id> --data '<JSON>' [--local-path <path>] --json
    ```
 
-   Use `charts find` and `charts add` for all catalog reads and writes. Do not read or write entry TOML files or `local/paths.toml` directly.
+   Use `charts find` and `charts add` for all catalog reads and writes. Do not read or write entry TOML files or `local/paths.toml` directly. These files are local and ignored by Git. Never stage or commit catalog data.
 
 ## Gather and check details
 
