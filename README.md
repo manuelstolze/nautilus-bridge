@@ -57,7 +57,8 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 - "Specify a change to `<repository>`: …" starts `bridge-specify`. The agent asks questions until the change is clear, then drafts the specification and plan for approval.
 - "Draft the tasks for `<change-id>`" starts `bridge-tasks`.
 - "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr. The Bridge delegates only when the change owner asks for it directly.
-- Add "as an unrecorded change" to any of these, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
+- "Add a system, repository, or external service to Charts" starts `bridge-charts`. A direct request does not need another general confirmation. When `bridge-specify` finds a missing repository, it offers to register it. Only after the owner agrees does it hand the confirmed ID, key, and local path to `bridge-charts`.
+- Add "as an unrecorded change" to a specify, tasks, or delegate request, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
 Run `npm run bridge -- view` in a terminal to see the changes. The read-only viewer lists the Logbook's changes and, in a separate `Unrecorded` section, the unrecorded changes. It needs the Logbook and its `changes/` folder.
 
@@ -68,7 +69,7 @@ Run `npm run bridge -- view` in a terminal to see the changes. The read-only vie
 | Node 20 or later | The Bridge does not run. |
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
-| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | The Bridge asks for the target repository's local path. |
+| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | A direct `bridge-charts` request stops without a change. `bridge-specify` asks for the repository ID, local path, and key, checks the key with the Logbook, then continues without registration. |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup. |
 
 Modules are found in `NAUTILUS_HOME`. `NAUTILUS_<NAME>`, for example `NAUTILUS_LOGBOOK`, overrides one module's path.

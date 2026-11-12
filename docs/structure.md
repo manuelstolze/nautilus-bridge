@@ -22,6 +22,7 @@ nautilus-bridge/
 │   ├── bridge-specify/SKILL.md
 │   ├── bridge-tasks/SKILL.md
 │   ├── bridge-delegate/SKILL.md
+│   ├── bridge-charts/SKILL.md
 │   └── engineering/           # grilling, domain modeling, and related skills
 ├── docs/herdr-setup.md        # Herdr and agent picker setup
 ├── templates/
@@ -47,7 +48,7 @@ Modules live in `NAUTILUS_HOME`, as `<NAUTILUS_HOME>/nautilus-<name>`. An enviro
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID and key in the Charts entry. If either is missing, it asks the owner to confirm it. | The Bridge asks the owner to confirm the repository ID, local path, and key. It may suggest the last path folder as an ID, but does not use it without confirmation. |
+| `nautilus-charts` | The Bridge uses the repository ID and key in the Charts entry. If either is missing, it asks the owner to confirm it. A missing repository is registered only after the owner agrees. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner to confirm the repository ID, local path, and key, checks the key against the Logbook, then continues without registration. It may suggest the last path folder as an ID, but does not use it without confirmation. |
 | `nautilus-library` | The Bridge looks up related knowledge. | The Bridge skips the knowledge lookup and says so once. |
 
 ### Calling them
@@ -63,7 +64,8 @@ The Bridge never reads another module's files directly, so each module stays the
 
 - The Bridge copies the Logbook's templates to create a new change folder.
 - The [viewer](#view) reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder. `delegate` likewise uses the document paths that `logbook show --json` returns.
-- After the owner agrees, the Bridge may register a repository or add its key in Charts by following the Charts skill. It runs `charts check` after the change.
+- When Charts does not list a repository, `bridge-specify` offers to register the confirmed ID, key, and local path. After the owner agrees, it hands those values to `bridge-charts`, which adds the entry through `charts add`. The handoff does not ask for the same general confirmation again. A direct `bridge-charts` request is already intent to add and does not ask for a second general confirmation. A repository remote still needs the confirmation set by the Charts rules.
+- When an existing Charts repository entry lacks a key or usable local path, `bridge-specify` keeps its current offer to add the missing values to that entry. After agreement, it follows the Charts skill and runs `charts check` through the Charts npm script.
 
 ## Unrecorded changes
 
@@ -99,7 +101,7 @@ For an unrecorded change, approval sets `status: approved` and `approved: YYYY-M
 
 The `bridge-specify` skill:
 
-1. Finds the target repository in Charts and uses its repository ID and key. If Charts does not list the repository or its key, it asks the owner to confirm them. Without Charts, it asks the owner to confirm the repository ID and key. It checks for key drift in the Logbook before creating a change. The owner can agree to register the repository or key in Charts by following the Charts skill.
+1. Finds the target repository in Charts and uses its repository ID and key. If Charts does not list the repository, it asks the owner to confirm the ID and key, then offers to register the repository. After agreement, it hands the confirmed ID, key, and local path to `bridge-charts`; a declined offer leaves Charts unchanged. If an existing entry lacks a key or usable local path, it keeps its current offer to add the missing values. Without Charts, it asks the owner to confirm the repository ID, local path, and key, checks the key in the Logbook, and continues without registration. It checks for key drift in the Logbook before creating a change.
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge with `library find` and `library show --section`, when the Library is available.
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket. It does not contact a ticket tracker.
