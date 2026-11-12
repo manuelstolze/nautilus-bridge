@@ -51,6 +51,10 @@ _Avoid_: Repository path, main repo
 Checking a change's committed result against its specification and for correctness, done by the implementation agent after its last task and before it reports. Findings within the plan deviation limits are fixed directly; the change owner decides the rest.
 _Avoid_: Review (unqualified), verification
 
+**Merge request**:
+A request on the target repository's host to merge a change's branch into its base, such as a GitLab merge request or a GitHub pull request. The implementation agent opens it as a draft once the checks pass and no code review finding is open. A merged merge request makes a recorded change done.
+_Avoid_: Pull request, PR, MR (in prose)
+
 **Plan deviation**:
 A difference between an implementation and its plan that the implementation agent chose without asking, while still meeting the specification. Each one is reported to the change owner.
 _Avoid_: Workaround, change of plan
