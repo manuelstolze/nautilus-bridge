@@ -48,7 +48,7 @@ Without the Logbook, or when the change owner asks for it, a change is an unreco
 
 A recorded change ID combines a repository key with a four-digit number that the Logbook assigns. Charts stores each repository's key. If Charts is missing, or does not list the repository or its key, the Bridge asks the owner to supply or confirm the missing values. A ticket is optional. The Bridge does not contact a ticket tracker.
 
-A Claude implementation agent reviews its own branch before it reports: `/code-review` for correctness, and a sub-agent that checks the branch against the specification and plan. It fixes clear, small findings and asks the change owner about the rest. A Pi implementation agent has no code review yet and ends with a warning that code review is not automated. After the merge, the change owner marks a recorded change done.
+A Claude implementation agent reviews its own branch before it reports: `/code-review` for correctness, and a sub-agent that checks the branch against the specification and plan. It fixes clear, small findings and asks the change owner about the rest. A Pi implementation agent has no code review yet and ends with a warning that code review is not automated. When the checks pass and no code review finding is open, the agent pushes its branch and opens a draft merge request. After the merge, the change owner runs `bridge merge-request` to mark a recorded change done.
 
 ## Use
 
@@ -59,7 +59,9 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 - "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr. The Bridge delegates only when the change owner asks for it directly.
 - Add "as an unrecorded change" to any of these, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
-Run `npm run bridge -- view` in a terminal to see the changes. The read-only viewer lists the Logbook's changes and, in a separate `Unrecorded` section, the unrecorded changes. It needs the Logbook and its `changes/` folder.
+Run `npm run bridge -- view` in a terminal to see the changes. The read-only viewer lists the Logbook's changes and, in a separate `Unrecorded` section, the unrecorded changes, with the merge request status of each recorded change. It needs the Logbook and its `changes/` folder.
+
+After a merge request is merged, run `npm run bridge -- merge-request <change-id>`. It finds the merge request by the branch that `delegate` recorded, records its link and status in `spec.md`, and marks the change done. Without a change ID, it refreshes every approved change that records a branch.
 
 ## Requirements
 
@@ -67,6 +69,7 @@ Run `npm run bridge -- view` in a terminal to see the changes. The read-only vie
 | --- | --- |
 | Node 20 or later | The Bridge does not run. |
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
+| [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | The Bridge asks for the target repository's local path. |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup. |
@@ -98,7 +101,7 @@ To delegate, install Herdr and start your agent session inside it, as described 
 
 ## More
 
-- [docs/structure.md](docs/structure.md): stages, approval, and the `delegate` and `view` commands in detail.
+- [docs/structure.md](docs/structure.md): stages, approval, and the `delegate`, `merge-request`, and `view` commands in detail.
 - [CONSTITUTION.md](CONSTITUTION.md): the mandatory rules.
 - [GLOSSARY.md](GLOSSARY.md): the terms the Bridge uses.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to change the Bridge.
