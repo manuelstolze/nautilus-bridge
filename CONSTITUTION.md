@@ -1,6 +1,19 @@
 <!--
 Sync Impact Report
 
+2.1.0 (2026-11-12)
+- Version: 2.0.0 → 2.1.0
+- Changed rules: III. The exceptions to "reads no other module's files" now cover what the
+  Bridge already does: its skills write and approve change documents in the folder that
+  `logbook next` returns, the viewer and `delegate` read change documents at the paths that
+  `logbook list` and `logbook show` return (ADR 0004), and `delegate` and `merge-request` set
+  only the implementation fields and `status` in `spec.md` (ADR 0005). Rule III also names
+  writes now. No behavior changes.
+- Affected guidance: none in this change. docs/structure.md already describes these
+  exceptions.
+- Open follow-up: docs/structure.md announces "four exceptions" and lists five. NBR-0014
+  fixes it.
+
 2.0.0 (2026-11-12)
 - Version: 1.0.1 → 2.0.0
 - Changed rules: IV. The Bridge now records a recorded change's remote, branch, and
@@ -37,7 +50,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 2.0.0
+Version 2.1.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -63,7 +76,13 @@ The Bridge delegates or resumes a change only when the change owner directly ask
 
 The Bridge works without the Logbook, Charts, and the Library. Without the Logbook, it offers an unrecorded change (ADR 0001).
 
-It calls another module only through that module's npm script, with `-s` and `--json`. It reads no other module's files, except the Logbook templates when it creates a change folder. As a workflow module, it resolves IDs through Charts when it writes them (ADR 0002).
+It calls another module only through that module's npm script, with `-s` and `--json`. It reads and writes no other module's files, with these exceptions in the Logbook:
+
+- Its skills copy the Logbook templates into the change folder that `logbook next` returns, and write and approve `spec.md`, `plan.md`, and `tasks.md` there.
+- The viewer and `delegate` read change documents only at the paths that `logbook list --json` or `logbook show --json` returns (ADR 0004).
+- `delegate` and `merge-request` set only the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in a recorded change's `spec.md`, and commit only that file (ADR 0005).
+
+As a workflow module, it resolves IDs through Charts when it writes them (ADR 0002).
 
 ### IV. The Bridge stays within its responsibilities
 
