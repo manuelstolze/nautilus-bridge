@@ -28,9 +28,17 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
    - **System:** `name`, `description`, `owner`, `status`.
    - **Repository:** `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, `depends-on` (each dependency has an `id` and optional `via`). A local path is optional and is passed as `--local-path`, not in the JSON data.
    - **External:** `name`, `description`, `provider`, `kind`, `status`.
-4. A repository's local path is optional. Before `charts add`, expand a leading `~` to the owner's home folder and resolve a relative path against the directory the owner means, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
-5. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Use only these tags: `utility`, `library`, or `service`. Do not add a dependency unless the owner confirms the dependency and its ID. Do not add a repository key unless the owner provides or confirms it.
-6. Search for the ID and the intended name before adding:
+4. If a repository key is included, check it against Charts and the Logbook before adding:
+
+   ```sh
+   npm --prefix "$CHARTS" run -s charts -- find "$KEY" --json
+   npm --prefix "$LOGBOOK" run -s logbook -- list --json
+   ```
+
+   Find Logbook using the same module path rules as `bridge-specify`. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the owner for a different key. If Logbook is unavailable, do not add the key; ask the owner to omit it or stop.
+5. A repository's local path is optional. Before `charts add`, expand a leading `~` to the owner's home folder and resolve a relative path against the directory the owner means, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
+6. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Use only these tags: `utility`, `library`, or `service`. Do not add a dependency unless the owner confirms the dependency and its ID. Do not add a repository key unless the owner provides or confirms it.
+7. Search for the ID and the intended name before adding:
 
    ```sh
    npm --prefix "$CHARTS" run -s charts -- find "$ID" --json
@@ -38,7 +46,7 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
    ```
 
    If `name` is not supplied, search the ID as the name. Check returned records by their ID and name. If any entry has the same ID, show its type and name, then ask the owner for a different ID. Charts IDs are unique across all three entry types. If an entry may already be the requested system, repository, or service, show its type, ID, and name, then ask the owner whether to stop or continue with a distinct ID. Wait for that answer before adding.
-7. For a repository with a remote, inspect local Git remote settings when its local repository is available:
+8. For a repository with a remote, inspect local Git remote settings when its local repository is available:
 
    ```sh
    git -C "$LOCAL_PATH" remote -v
