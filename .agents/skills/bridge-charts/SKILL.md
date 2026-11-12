@@ -52,7 +52,7 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
    git -C "$LOCAL_PATH" remote -v
    ```
 
-   Never show raw command output or credential text. Only record a credential-free URL that exactly matches a local Git remote. Show that exact URL and ask the owner to confirm it before adding it. If the matching local remote contains a password or token, do not show or record it; tell the owner that the remote contains credentials and ask them to replace it with a credential-free remote or omit the remote field. If no local repository is available, ask the owner to provide and confirm a remote, but do not record it until an exact, credential-free local match is available. Never guess a remote, connect to it, clone, or fetch.
+   Never show raw command output or credential text. When a local repository is available, record only a credential-free URL that exactly matches a local Git remote. Show that exact URL and ask the owner to confirm it before adding it. If the matching local remote contains a password or token, do not show or record it; tell the owner that the remote contains credentials and ask them to replace it with a credential-free remote or omit the remote field. When no local repository is available, ask the owner to provide and confirm a remote. Record it if it contains no credentials; a local match is not required in this case. If the owner-provided URL contains credentials, do not show or record it, and tell the owner why. Never guess a remote, connect to it, clone, or fetch.
 
 ## Add and report
 
