@@ -56,4 +56,4 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
      --data '{"description":"Purpose of this repository."}' \
      --local-path "$LOCAL_PATH" --json
    ```
-3. Check the command's exit status and result. On success, report the type, ID, path, and validation result returned by `charts add`. If it fails, report the error as a failure and do not claim that the entry was added. Do not edit catalog files to repair a failed command.
+3. Check the `charts add` exit status and result. If it fails, report the error as a failure and stop. After success, run `charts show <id> --json` through the Charts npm script. If `show` fails or does not return the added ID and type, report failure and stop. On success, report the registered type, ID, key if present, path, and validation result returned by `charts add`. Do not edit catalog files to repair a failed command.
