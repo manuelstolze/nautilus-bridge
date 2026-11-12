@@ -1,6 +1,14 @@
 <!--
 Sync Impact Report
 
+1.0.1 (2026-11-12)
+- Version: 1.0.0 → 1.0.1
+- Changed rules: none.
+- Correction: the 1.0.0 follow-up said autonomy will relax rules I, II, and V.
+  The change owner keeps approving, so it relaxes rules II and V only. See docs/overview.md.
+- Affected guidance: none.
+- Open follow-up: none.
+
 1.0.0 (2026-11-12)
 - Version: unversioned → 1.0.0
 - Changed rules: added rules I to V. Rules I to IV move existing rules here from CONTRIBUTING.md,
@@ -16,7 +24,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 1.0.0
+Version 1.0.1
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
