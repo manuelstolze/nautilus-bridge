@@ -52,7 +52,7 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
    git -C "$LOCAL_PATH" remote -v
    ```
 
-   Show the exact remote value and ask the owner to confirm it before including it. If no local repository is available and the entry needs a remote, ask the owner to provide and confirm the exact value. Never guess a remote, include credentials, connect to it, clone, or fetch.
+   Before showing this output, redact credentials from remote URLs. Show the credential-free URL and ask the owner to confirm it before including it. If no local repository is available and the entry needs a remote, ask the owner to provide and confirm a credential-free URL. Never show or record credentials, guess a remote, connect to it, clone, or fetch.
 
 ## Add and report
 
