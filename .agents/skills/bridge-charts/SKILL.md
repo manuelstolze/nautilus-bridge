@@ -46,13 +46,13 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
    ```
 
    If `name` is not supplied, search the ID as the name. Check returned records by their ID and name. If any entry has the same ID, show its type and name, then ask the owner for a different ID. Charts IDs are unique across all three entry types. If an entry may already be the requested system, repository, or service, show its type, ID, and name, then ask the owner whether to stop or continue with a distinct ID. Wait for that answer before adding.
-8. For a repository with a remote, inspect local Git remote settings when its local repository is available:
+8. Before adding a repository remote, inspect its local Git remotes when the repository is available:
 
    ```sh
    git -C "$LOCAL_PATH" remote -v
    ```
 
-   Before showing this output, redact credentials from remote URLs. Show the credential-free URL and ask the owner to confirm it before including it. If no local repository is available and the entry needs a remote, ask the owner to provide and confirm a credential-free URL. Never show or record credentials, guess a remote, connect to it, clone, or fetch.
+   Never show raw command output or credential text. Only record a credential-free URL that exactly matches a local Git remote. Show that exact URL and ask the owner to confirm it before adding it. If the matching local remote contains a password or token, do not show or record it; tell the owner that the remote contains credentials and ask them to replace it with a credential-free remote or omit the remote field. If no local repository is available, ask the owner to provide and confirm a remote, but do not record it until an exact, credential-free local match is available. Never guess a remote, connect to it, clone, or fetch.
 
 ## Add and report
 
