@@ -63,6 +63,9 @@ is open, the agent pushes its branch to `origin` and opens a draft merge request
 with `gh` for `github.com` and `glab` for every other host, and adds its link to the report.
 Without an `origin` remote, it pushes nothing and says so. The agent never merges.
 
-After the merge, the change owner runs `npm run bridge -- merge-request <change-id>` to record the
+When no branch could be recorded, because the repository has no `origin` or one the Logbook cannot
+record, the prompts tell the change owner to use the Logbook's `logbook-status` skill instead, and
+`delegate` warns about such a remote. Otherwise, after the merge, the change owner runs
+`npm run bridge -- merge-request <change-id>` to record the
 merge request and mark the change done. For an unrecorded change, both prompts say instead that
 the change is not in the Logbook, so there is nothing to mark done.

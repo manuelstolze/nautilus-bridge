@@ -65,7 +65,7 @@ The Bridge never reads another module's files directly, so each module stays the
 - The Bridge copies the Logbook's templates to create a new change folder.
 - The [viewer](#view) reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder. `delegate` likewise uses the document paths that `logbook show --json` returns.
 - After the owner agrees, the Bridge may register a repository or add its key in Charts by following the Charts skill. It runs `charts check` after the change.
-- `delegate` and `merge-request` set the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in the frontmatter of a recorded change's `spec.md`, at the path that `logbook show --json` or `logbook list --json` returns. They run `logbook check --json` after the write and commit only that `spec.md`.
+- `delegate` and `merge-request` set the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in the frontmatter of a recorded change's `spec.md`, at the path that `logbook show --json` or `logbook list --json` returns. They run `logbook check --json` before and after the write, stop only on an error the write added, and commit only that `spec.md`.
 
 ## Unrecorded changes
 
@@ -174,11 +174,11 @@ flowchart TD
    With `--unrecorded`, steps 2 and 3 are replaced: it makes no Logbook call and no `git status` check. It stops with "The unrecorded change was not found at <folder>. Unrecorded changes do not survive a restart." when the folder is missing, also with `--resume`. It stops with "<name>.md must be approved before delegation." unless `spec.md`, `plan.md`, and `tasks.md` exist with `status: approved` in their frontmatter. Because `/tmp` can be shared, it also stops when a folder or document of the change is a link or belongs to another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is not available, and reads its `origin` remote with `git remote get-url origin`. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. For a recorded change with an `origin` remote, records where its merge request will come from, before any worktree exists:
-   - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `http://` or `https://` remote loses its user information, such as a token, and any other URL loses its password. It runs `logbook check --json`, and on failure restores `spec.md` and stops. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
+   - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `http://` or `https://` remote loses its user information, such as a token, and any other URL loses its password. It runs `logbook check --json` before and after the write. When the write adds an error, it restores `spec.md` and stops; errors the Logbook already had do not count. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
    - When the recorded values match, it writes nothing.
    - When `spec.md` records a different remote or branch, it stops, names both, and sends no prompt.
 
-   An unrecorded change, or a repository without `origin`, records nothing.
+   An unrecorded change, or a repository without `origin`, records nothing. An `origin` in a form the Logbook cannot record, such as a local path, an `http://` URL, or an ssh alias without `user@`, records nothing either: `delegate` still sends the merge request prompt and adds a warning to its output.
 6. Looks for an existing Herdr worktree for the branch:
    - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
    - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
@@ -245,11 +245,15 @@ text, without a reference to the Bridge, so an agent without the Bridge can foll
   Spec, the fix commits, and the change owner's decisions.
 - End the report with the next step for the change owner: after the merge, run
   `npm run bridge -- merge-request <change-id>` to record the merge request and mark the change
-  done. For an unrecorded change, there is nothing to mark done.
+  done. When no branch could be recorded, because the repository has no `origin` or one the
+  Logbook cannot record, the step says instead to mark the change done with the
+  `logbook-status` skill. For an unrecorded change, there is nothing to mark done.
 
 For Pi, the prompt has no code review yet. The report is followed by this warning:
 
 > ⚠️ **Code review is not automated yet.** Check the result against `<absolute path to spec.md>`. After the merge, run `npm run bridge -- merge-request <change-id>` to record the merge request and mark the change done.
+
+When no branch could be recorded, the Pi warning ends instead with "After the merge, mark the change done with the `logbook-status` skill."
 
 For an unrecorded change, the Pi warning ends instead:
 
@@ -297,7 +301,7 @@ For each change, it:
 3. Takes the newest merge request by creation time. Without one, it changes nothing and prints `no merge request`.
 4. Maps its state to `draft`, `open`, `merged`, or `closed`. GitLab's `locked` counts as `closed`.
 5. Writes `merge-request` and `merge-request-status` into `spec.md` when they differ from the recorded values. When the status is `merged` and `spec.md`, `plan.md`, and `tasks.md` are `approved`, it also sets `spec.md` to `done` and keeps its `approved` date. A `closed` merge request is only recorded.
-6. Runs `logbook check --json`. On failure, it restores `spec.md` and reports an error. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> merge request`, or `✅ chore(logbook): mark <change-id> done` when it set `done`.
+6. Runs `logbook check --json` before and after the write. When the write adds an error, it restores `spec.md` and reports an error; errors the Logbook already had do not count. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> merge request`, or `✅ chore(logbook): mark <change-id> done` when it set `done`.
 
 It prints one line per change, `<change-id>: <status> <link>`, `<change-id>: no merge request`, or `<change-id>: skipped: <reason>`, or with `--json` one record per change with its ID, outcome, status, and link. It continues after a skipped or failed change and then exits with code 1. A change ID that is not in the Logbook, or a missing Logbook, is an error.
 
