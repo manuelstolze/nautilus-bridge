@@ -211,5 +211,11 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
 - **No shared command.** Each module has its own npm script; there is no `nautilus` command yet.
-- **Not autonomous yet.** The change owner approves every document, asks for every delegation, and resolves every conflict with a target repository's constitution, as rules I, II, and V of the [Bridge constitution](../CONSTITUTION.md) require. The goal is an autonomous workflow. Relaxing these rules is a major constitution change that the owner must approve.
+- **Not autonomous yet.** The Bridge delegates only when the change owner asks, and stops on every conflict with a target repository's constitution, as rules II and V of the [Bridge constitution](../CONSTITUTION.md) require. The goal, decided but not designed in detail:
+  - The change owner still writes and approves the specification, plan, and task list, and merges. Rule I stays.
+  - Autonomy is the default for every recorded change. A `bridge watch` command, started in a Herdr pane, polls the Logbook and delegates each change whose task list is approved. Unrecorded changes stay manual.
+  - The watcher infers the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing.
+  - The implementation agent adapts a change to fit the target repository's constitution within the plan deviation limits and reports it as a plan deviation. When the change cannot fit, it stops and asks the change owner.
+  - Still open: who approves documents if the change owner ever stops doing it, and who starts a change.
+  - Relaxing rules II and V is a major constitution change that the owner must approve. It ships together with the watcher.
 - **Sonar is not designed.** Spike results are not yet moved to the Library automatically.
