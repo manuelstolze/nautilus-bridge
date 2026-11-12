@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  applyRefresh,
+  handleKey,
+  renderList,
+  renderReader,
+  visibleRows,
+  type ChangeRow,
+  type ViewState,
+} from "../scripts/view.ts";
+
+function record(options: {
+  id: string;
+  repository: string;
+  slug: string;
+  ticket?: string | null;
+  spec?: string;
+  plan?: string;
+  tasks?: string;
+}): ChangeRow {
+  const path = `changes/${options.repository}/${options.id}-${options.slug}`;
+  return {
+    id: options.id,
+    ticket: options.ticket ?? null,
+    repository: options.repository,
+    slug: options.slug,
+    statuses: {
+      spec: options.spec ?? "approved",
+      plan: options.plan ?? "approved",
+      tasks: options.tasks ?? "draft",
+    },
+    source: {
+      type: "recorded",
+      paths: { spec: `${path}/spec.md`, plan: `${path}/plan.md`, tasks: `${path}/tasks.md` },
+    },
+  };
+}
+
+function state(overrides: Partial<ViewState> = {}): ViewState {
+  const records = overrides.records ?? [];
+  return {
+    screen: "list",
+    records,
+    showAll: false,
+    filter: "",
+    filterEditing: false,
+    selectedId: visibleRows({ records, showAll: false, filter: "" } as ViewState)[0]?.id ?? null,
+    documentKind: "spec",
+    documentText: "",
+    scroll: 0,
+    width: 80,
+    height: 12,
+    color: false,
+    ...overrides,
+  };
+}
+
+function plain(text: string): string {
+  return text.replace(/\u001b\[[0-9;]*m/g, "");
+}
+
+test("an empty Logbook shows the empty list state", () => {
+  const lines = renderList(state()).map(plain);
+  assert.match(lines.join("\n"), /No changes match\./);
+  assert.match(lines.at(-1) ?? "", /q/);
+});
+
+test("visible rows group by repository and sort by change ID", () => {
+  const records = [
+    record({ id: "NBR-0002", repository: "zeta", slug: "second" }),
+    record({ id: "NCH-0002", repository: "alpha", slug: "second" }),
+    record({ id: "NBR-0001", repository: "zeta", slug: "first" }),
+    record({ id: "NCH-0001", repository: "alpha", slug: "first" }),
+  ];
+  assert.deepEqual(
+    visibleRows(state({ records })).map(({ repository, id }) => `${repository}/${id}`),
+    ["alpha/NCH-0001", "alpha/NCH-0002", "zeta/NBR-0001", "zeta/NBR-0002"],
+  );
+});
+
+test("open rows hide done and abandoned specifications until toggled", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "open", spec: "approved" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "done", spec: "done" }),
+    record({ id: "NBR-0003", repository: "repo", slug: "abandoned", spec: "abandoned" }),
+  ];
+  const initial = state({ records });
+  assert.deepEqual(visibleRows(initial).map(({ id }) => id), ["NBR-0001"]);
+  const toggled = handleKey(initial, "a").state;
+  assert.equal(toggled.showAll, true);
+  assert.deepEqual(visibleRows(toggled).map(({ id }) => id), ["NBR-0001", "NBR-0002", "NBR-0003"]);
+  assert.deepEqual(visibleRows(handleKey(toggled, "a").state).map(({ id }) => id), ["NBR-0001"]);
+  const selectedClosed = state({ records, showAll: true, selectedId: "NBR-0003" });
+  assert.equal(handleKey(selectedClosed, "a").state.selectedId, "NBR-0001");
+});
+
+test("the filter matches ID, slug, repository, and ticket without case sensitivity", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "orchid", slug: "warm-start", ticket: "ABC-12345" }),
+    record({ id: "NCH-0002", repository: "coral", slug: "fast-path", ticket: "OPS-88" }),
+  ];
+  for (const [filter, expected] of [
+    ["nbr-0001", "NBR-0001"],
+    ["WARM", "NBR-0001"],
+    ["ORCHID", "NBR-0001"],
+    ["abc-12345", "NBR-0001"],
+    ["fast-path", "NCH-0002"],
+  ]) {
+    assert.deepEqual(visibleRows(state({ records, filter })).map(({ id }) => id), [expected]);
+  }
+});
+
+test("slash edits a filter, Enter keeps it, and Escape clears it", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+  ];
+  let current = handleKey(state({ records }), "/").state;
+  assert.equal(current.filterEditing, true);
+  for (const character of "SECOND") current = handleKey(current, character).state;
+  current = handleKey(current, "enter").state;
+  assert.equal(current.filterEditing, false);
+  assert.equal(current.filter, "SECOND");
+  assert.deepEqual(visibleRows(current).map(({ id }) => id), ["NBR-0002"]);
+  current = handleKey(current, "escape").state;
+  assert.equal(current.filter, "");
+  assert.equal(current.filterEditing, false);
+  assert.equal(visibleRows(current).length, 2);
+});
+
+test("list navigation stops at both ends and Enter and q return effects", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+  ];
+  let current = state({ records, selectedId: "NBR-0001" });
+  assert.equal(handleKey(current, "up").state.selectedId, "NBR-0001");
+  current = handleKey(current, "j").state;
+  assert.equal(current.selectedId, "NBR-0002");
+  assert.equal(handleKey(current, "down").state.selectedId, "NBR-0002");
+  current = handleKey(current, "k").state;
+  assert.equal(current.selectedId, "NBR-0001");
+  const opened = handleKey(current, "enter");
+  assert.equal(opened.state.screen, "reader");
+  assert.deepEqual(opened.effect, { type: "load-document", changeId: "NBR-0001", documentKind: "spec" });
+  assert.deepEqual(handleKey(current, "q").effect, { type: "quit" });
+});
+
+test("reader keys switch documents, scroll, and return to the same selection", () => {
+  const current = state({
+    screen: "reader",
+    selectedId: "NBR-0001",
+    documentText: Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join("\n"),
+    height: 8,
+  });
+  for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"]] as const) {
+    const result = handleKey(current, key);
+    assert.equal(result.state.documentKind, documentKind);
+    assert.deepEqual(result.effect, { type: "load-document", changeId: "NBR-0001", documentKind });
+  }
+  assert.equal(handleKey(current, "down").state.scroll, 1);
+  assert.equal(handleKey(current, "j").state.scroll, 1);
+  assert.equal(handleKey(current, "k").state.scroll, 0);
+  assert.ok(handleKey(current, "pagedown").state.scroll > 0);
+  assert.equal(handleKey({ ...current, scroll: 5 }, "pageup").state.scroll, 0);
+  assert.equal(handleKey({ ...current, scroll: 5 }, "g").state.scroll, 0);
+  const last = handleKey(current, "G").state;
+  assert.ok(last.scroll > 0);
+  assert.equal(handleKey(last, "G").state.scroll, last.scroll);
+  for (const key of ["escape", "q"]) {
+    const result = handleKey(current, key);
+    assert.equal(result.state.screen, "list");
+    assert.equal(result.state.selectedId, "NBR-0001");
+  }
+});
+
+test("list rows use full, short, and narrow layouts at 80, 50, and 30 columns", () => {
+  const records = [record({ id: "NBR-0001", repository: "repo", slug: "sample-change", ticket: "ABC-12345" })];
+  const full = plain(renderList(state({ records, height: 8, width: 80 })).join("\n"));
+  assert.match(full, /NBR-0001/);
+  assert.match(full, /sample-change/);
+  assert.match(full, /ABC-12345/);
+  assert.match(full, /spec=approved/);
+  assert.match(full, /plan=approved/);
+  assert.match(full, /tasks=draft/);
+
+  const medium = plain(renderList(state({ records, height: 8, width: 60 })).join("\n"));
+  assert.match(medium, /NBR-0001/);
+  assert.match(medium, /sample-change/);
+  assert.match(medium, /ABC-12345/);
+  assert.match(medium, /spec=approved/);
+  assert.match(medium, /plan=approved/);
+  assert.match(medium, /tasks=draft/);
+
+  const short = plain(renderList(state({ records, height: 8, width: 50 })).join("\n"));
+  assert.match(short, /NBR-0001/);
+  assert.match(short, /spec=approved/);
+  assert.doesNotMatch(short, /sample-change|ABC-12345|plan=|tasks=/);
+
+  const narrowLines = renderList(state({ records, height: 8, width: 30 })).map(plain);
+  assert.match(narrowLines.join("\n"), /Pane too narrow/);
+  assert.match(narrowLines.at(-1) ?? "", /q/);
+});
+
+test("reader wraps long lines, styles frontmatter and headings, and shows missing text", () => {
+  const documentText = "---\nstatus: approved\n---\n\n# Heading\nA long line that must wrap at the pane width.";
+  const styled = renderReader(state({
+    screen: "reader",
+    documentText,
+    width: 16,
+    height: 14,
+    color: true,
+  })).join("\n");
+  const visible = plain(styled);
+  assert.match(visible, /A long line that/);
+  assert.match(visible, /must wrap at th/);
+  assert.match(visible, /e pane width\./);
+  assert.match(styled, /\u001b\[2m/);
+  assert.match(styled, /\u001b\[1m/);
+
+  const unstyled = renderReader(state({ screen: "reader", documentText, width: 16, color: false })).join("\n");
+  assert.doesNotMatch(unstyled, /\u001b\[[0-9;]*m/);
+  const missing = plain(renderReader(state({ screen: "reader", documentText: null })).join("\n"));
+  assert.match(missing, /spec\.md does not exist yet/);
+});
+
+test("both screens keep their help line last and name the current screen keys", () => {
+  const records = [record({ id: "NBR-0001", repository: "repo", slug: "sample" })];
+  const list = plain(renderList(state({ records })).at(-1) ?? "");
+  assert.match(list, /j|k|↑|↓/);
+  assert.match(list, /enter/i);
+  assert.match(list, /q/);
+  const reader = plain(renderReader(state({ screen: "reader", documentText: "# Heading" })).at(-1) ?? "");
+  assert.match(reader, /1|2|3/);
+  assert.match(reader, /PgUp|PgDn|g|G/);
+  assert.match(reader, /q|Esc/i);
+});
+
+test("refresh keeps selection by ID, chooses the nearest row, and resets scroll only on text change", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+    record({ id: "NBR-0003", repository: "repo", slug: "third" }),
+  ];
+  const current = state({ records, screen: "reader", selectedId: "NBR-0002", documentText: "same", scroll: 4 });
+  const kept = applyRefresh(current, [...records]);
+  assert.equal(kept.selectedId, "NBR-0002");
+  assert.equal(kept.scroll, 4);
+  const changedText = applyRefresh(current, [...records], "changed");
+  assert.equal(changedText.scroll, 0);
+
+  const removed = applyRefresh(current, [records[0], records[2]]);
+  assert.equal(removed.selectedId, "NBR-0003");
+  assert.equal(removed.scroll, 4);
+});

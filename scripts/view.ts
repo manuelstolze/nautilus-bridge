@@ -1,0 +1,499 @@
+import { emitKeypressEvents } from "node:readline";
+
+export type DocumentKind = "spec" | "plan" | "tasks";
+export type ViewScreen = "list" | "reader";
+
+// A recorded change comes from `logbook list`, with document paths relative to
+// the Logbook. An unrecorded change is a folder in the temporary folder.
+export type RowSource =
+  | { type: "recorded"; paths: Record<DocumentKind, string> }
+  | { type: "unrecorded"; folder: string };
+
+export type ChangeRow = {
+  id: string;
+  repository: string;
+  slug: string;
+  ticket: string | null;
+  statuses: Record<DocumentKind, string>;
+  source: RowSource;
+};
+
+export type DocumentResult = { text: string | null; error?: string };
+
+export type ViewSource = {
+  recorded(): Promise<ChangeRow[]>;
+  readDocument(row: ChangeRow, documentKind: DocumentKind): Promise<DocumentResult>;
+};
+
+export type ViewState = {
+  screen: ViewScreen;
+  records: ChangeRow[];
+  showAll: boolean;
+  filter: string;
+  filterEditing: boolean;
+  selectedId: string | null;
+  documentKind: DocumentKind;
+  documentText: string | null;
+  scroll: number;
+  width: number;
+  height: number;
+  color: boolean;
+  error?: string;
+};
+
+export type ViewEffect =
+  | { type: "quit" }
+  | { type: "load-document"; changeId: string; documentKind: DocumentKind };
+
+type KeyResult = { state: ViewState; effect?: ViewEffect };
+type DisplayLine = { text: string; id?: string };
+
+const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
+const ALT_SCREEN_ON = "\u001b[?1049h";
+const ALT_SCREEN_OFF = "\u001b[?1049l";
+const CURSOR_HIDE = "\u001b[?25l";
+const CURSOR_SHOW = "\u001b[?25h";
+const RESET = "\u001b[0m";
+
+export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filter">): ChangeRow[] {
+  const filter = state.filter.toLocaleLowerCase();
+  return state.records
+    .filter((record) => state.showAll || !["done", "abandoned"].includes(record.statuses.spec))
+    .filter((record) => {
+      if (!filter) return true;
+      return [record.id, record.slug, record.repository, record.ticket ?? ""].some((value) =>
+        value.toLocaleLowerCase().includes(filter),
+      );
+    })
+    .sort((left, right) => left.repository.localeCompare(right.repository) || left.id.localeCompare(right.id));
+}
+
+function selectedIndex(rows: ChangeRow[], id: string | null): number {
+  return rows.findIndex((record) => record.id === id);
+}
+
+function keepVisibleSelection(previous: ViewState, next: ViewState): ViewState {
+  const rows = visibleRows(next);
+  if (rows.some((record) => record.id === next.selectedId)) return next;
+  const oldIndex = Math.max(0, selectedIndex(visibleRows(previous), previous.selectedId));
+  return { ...next, selectedId: rows[Math.min(oldIndex, rows.length - 1)]?.id ?? null };
+}
+
+function moveSelection(state: ViewState, direction: -1 | 1): ViewState {
+  const rows = visibleRows(state);
+  if (rows.length === 0) return { ...state, selectedId: null };
+  const index = selectedIndex(rows, state.selectedId);
+  const next = index < 0 ? (direction > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, index + direction));
+  return { ...state, selectedId: rows[next].id };
+}
+
+function wrapLine(line: string, width: number): string[] {
+  const characters = Array.from(line);
+  const safeWidth = Math.max(1, width);
+  if (characters.length === 0) return [""];
+  const result: string[] = [];
+  for (let offset = 0; offset < characters.length; offset += safeWidth) {
+    result.push(characters.slice(offset, offset + safeWidth).join(""));
+  }
+  return result;
+}
+
+function documentLines(state: Pick<ViewState, "documentKind" | "documentText" | "width">): string[] {
+  const text = state.documentText ?? `${state.documentKind}.md does not exist yet`;
+  return text.split(/\r?\n/).flatMap((line) => wrapLine(line, state.width));
+}
+
+function readerHeader(state: ViewState): string[] {
+  const record = state.records.find((item) => item.id === state.selectedId);
+  const title = record
+    ? `${record.repository}/${record.id}-${record.slug} · ${state.documentKind}.md`
+    : `${state.selectedId ?? "Logbook"} · ${state.documentKind}.md`;
+  return state.error ? [title, `Error: ${state.error}`] : [title];
+}
+
+function maxReaderScroll(state: ViewState): number {
+  const headerCount = readerHeader(state).length;
+  const contentHeight = Math.max(0, Math.max(1, state.height) - headerCount - 1);
+  return Math.max(0, documentLines(state).length - contentHeight);
+}
+
+export function handleKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (key === "ctrl-c") return { state, effect: { type: "quit" } };
+
+  if (state.screen === "list") {
+    if (state.filterEditing) {
+      if (lower === "enter" || lower === "return") return { state: { ...state, filterEditing: false } };
+      if (lower === "escape" || key === "\u001b") {
+        const next = { ...state, filter: "", filterEditing: false };
+        return { state: keepVisibleSelection(state, next) };
+      }
+      if (lower === "backspace" || key === "\u007f" || key === "\b") {
+        const next = { ...state, filter: Array.from(state.filter).slice(0, -1).join("") };
+        return { state: keepVisibleSelection(state, next) };
+      }
+      if (Array.from(key).length === 1 && key >= " ") {
+        const next = { ...state, filter: state.filter + key };
+        return { state: keepVisibleSelection(state, next) };
+      }
+      return { state };
+    }
+
+    if (lower === "escape" || key === "\u001b") {
+      const next = { ...state, filter: "" };
+      return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
+    }
+    if (key === "/") return { state: { ...state, filterEditing: true } };
+    if (lower === "a") {
+      const next = { ...state, showAll: !state.showAll };
+      return { state: keepVisibleSelection(state, next) };
+    }
+    if (lower === "up" || lower === "k") return { state: moveSelection(state, -1) };
+    if (lower === "down" || lower === "j") return { state: moveSelection(state, 1) };
+    if (lower === "enter" || lower === "return") {
+      const record = visibleRows(state).find((item) => item.id === state.selectedId);
+      if (!record) return { state };
+      const next = { ...state, screen: "reader" as const, documentKind: "spec" as const, scroll: 0 };
+      return {
+        state: next,
+        effect: { type: "load-document", changeId: record.id, documentKind: "spec" },
+      };
+    }
+    if (lower === "q") return { state, effect: { type: "quit" } };
+    return { state };
+  }
+
+  if (lower === "escape" || key === "\u001b" || lower === "q") {
+    return { state: { ...state, screen: "list" } };
+  }
+  if (key === "1" || key === "2" || key === "3") {
+    const documentKind = DOCUMENT_KINDS[Number(key) - 1];
+    if (!state.selectedId) return { state: { ...state, documentKind, scroll: 0 } };
+    return {
+      state: { ...state, documentKind, scroll: 0 },
+      effect: { type: "load-document", changeId: state.selectedId, documentKind },
+    };
+  }
+
+  if (lower === "up" || lower === "k") return { state: { ...state, scroll: Math.max(0, state.scroll - 1) } };
+  if (lower === "down" || lower === "j") {
+    return { state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + 1) } };
+  }
+  if (lower === "pageup" || lower === "pgup") {
+    return { state: { ...state, scroll: Math.max(0, state.scroll - Math.max(1, state.height - 2)) } };
+  }
+  if (lower === "pagedown" || lower === "pgdn") {
+    return {
+      state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + Math.max(1, state.height - 2)) },
+    };
+  }
+  if (key === "g") return { state: { ...state, scroll: 0 } };
+  if (key === "G") return { state: { ...state, scroll: maxReaderScroll(state) } };
+  return { state };
+}
+
+export function applyRefresh(state: ViewState, records: ChangeRow[], documentText?: string | null): ViewState {
+  const next = keepVisibleSelection(state, { ...state, records });
+  const textChanged = documentText !== undefined && documentText !== state.documentText;
+  return {
+    ...next,
+    documentText: documentText === undefined ? state.documentText : documentText,
+    scroll: textChanged ? 0 : state.scroll,
+  };
+}
+
+function fitLine(text: string, width: number): string {
+  const safeWidth = Math.max(0, width);
+  const characters = Array.from(text);
+  if (characters.length > safeWidth) {
+    if (safeWidth === 0) return "";
+    if (safeWidth === 1) return "…";
+    return `${characters.slice(0, safeWidth - 1).join("")}…`;
+  }
+  return text + " ".repeat(safeWidth - characters.length);
+}
+
+function fullRow(record: ChangeRow): string {
+  const ticket = record.ticket ? ` ${record.ticket}` : "";
+  return `${record.id} ${record.slug}${ticket}  spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
+}
+
+function shortRow(record: ChangeRow): string {
+  return `${record.id}  spec=${record.statuses.spec}`;
+}
+
+function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; body: DisplayLine[] } {
+  const count = rows.length;
+  const headers = [
+    `Logbook · ${count} ${count === 1 ? "change" : "changes"} · ${state.showAll ? "All changes" : "Open changes only"}`,
+  ];
+  if (state.filter || state.filterEditing) headers.push(`Filter: ${state.filter}${state.filterEditing ? "▌" : ""}`);
+  if (state.error) headers.push(`Error: ${state.error}`);
+  if (state.width < 40) return { headers, body: [{ text: "Pane too narrow" }] };
+
+  const body: DisplayLine[] = [];
+  let repository = "";
+  for (const record of rows) {
+    if (record.repository !== repository) {
+      repository = record.repository;
+      body.push({ text: repository });
+    }
+    if (state.width < 60) {
+      body.push({ text: `${record.id === state.selectedId ? "> " : "  "}${shortRow(record)}`, id: record.id });
+    } else {
+      const marker = record.id === state.selectedId ? "> " : "  ";
+      const row = `${marker}${fullRow(record)}`;
+      if (Array.from(row).length <= state.width) {
+        body.push({ text: row, id: record.id });
+      } else {
+        const ticket = record.ticket ? ` ${record.ticket}` : "";
+        body.push({ text: `${marker}${record.id} ${record.slug}${ticket}`, id: record.id });
+        body.push({
+          text: `  spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`,
+        });
+      }
+    }
+  }
+  if (body.length === 0) body.push({ text: "No changes match." });
+  return { headers, body };
+}
+
+function screenLines(headers: string[], body: DisplayLine[], help: string, state: ViewState): string[] {
+  const height = Math.max(1, state.height);
+  const bodyHeight = Math.max(0, height - headers.length - 1);
+  let selectedAt = body.findIndex((line) => line.id === state.selectedId);
+  if (bodyHeight > 0 && body.length > bodyHeight && selectedAt >= 0) {
+    const start = Math.max(0, Math.min(selectedAt - Math.floor(bodyHeight / 2), body.length - bodyHeight));
+    body = body.slice(start, start + bodyHeight);
+  } else {
+    body = body.slice(0, bodyHeight);
+  }
+
+  const lines = [...headers, ...body.map((line) => {
+    const fitted = fitLine(line.text, state.width);
+    return line.id === state.selectedId && state.color ? `\u001b[7m${fitted}${RESET}` : fitted;
+  })];
+  while (lines.length < height - 1) lines.push(" ".repeat(Math.max(0, state.width)));
+  lines.push(fitLine(help, state.width));
+  return lines.slice(0, height - 1).concat(lines.at(-1) ?? fitLine(help, state.width));
+}
+
+const LIST_HELP = "↑/↓ or j/k move · Enter open · a all/open · / filter · q quit";
+const LIST_HELP_COMPACT = "j/k ↑↓ Enter / a q";
+const READER_HELP = "1/2/3 documents · ↑/↓ or j/k scroll · PgUp/PgDn · g/G · Esc or q list";
+const READER_HELP_COMPACT = "1-3 ↑↓ j/k PgUp/Dn g/G Esc q";
+
+export function renderList(state: ViewState): string[] {
+  const rows = visibleRows(state);
+  const { headers, body } = listLines(state, rows);
+  const help = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
+  return screenLines(headers, body, help, state);
+}
+
+function styledDocumentLines(state: ViewState): string[] {
+  const text = state.documentText ?? `${state.documentKind}.md does not exist yet`;
+  const source = text.split(/\r?\n/);
+  let frontmatter = source[0] === "---";
+  const result: string[] = [];
+  for (let index = 0; index < source.length; index += 1) {
+    const line = source[index];
+    const inFrontmatter = frontmatter;
+    const wrapped = wrapLine(line, state.width);
+    if (!state.color) result.push(...wrapped);
+    else if (inFrontmatter) result.push(...wrapped.map((part) => `\u001b[2m${part}${RESET}`));
+    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => `\u001b[1m${part}${RESET}`));
+    else result.push(...wrapped);
+    if (frontmatter && index > 0 && line === "---") frontmatter = false;
+  }
+  return result;
+}
+
+export function renderReader(state: ViewState): string[] {
+  const headers = readerHeader(state).map((line) => fitLine(line, state.width));
+  const height = Math.max(1, state.height);
+  const contentHeight = Math.max(0, height - headers.length - 1);
+  const lines = styledDocumentLines(state);
+  const maxScroll = Math.max(0, lines.length - contentHeight);
+  const start = Math.min(Math.max(0, state.scroll), maxScroll);
+  const content = lines.slice(start, start + contentHeight);
+  while (content.length < contentHeight) content.push("");
+  const help = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
+  const result = [...headers, ...content, fitLine(help, state.width)];
+  return result.slice(0, height - 1).concat(result.at(-1) ?? fitLine(READER_HELP, state.width));
+}
+
+function terminalKey(text: string, key: { name?: string; ctrl?: boolean }): string {
+  if (key.ctrl && key.name === "c") return "ctrl-c";
+  switch (key.name) {
+    case "up":
+    case "down":
+    case "pageup":
+    case "pagedown":
+    case "escape":
+    case "return":
+    case "backspace":
+      return key.name === "return" ? "enter" : key.name;
+    default:
+      return text || key.name || "";
+  }
+}
+
+async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
+  const record = state.records.find((item) => item.id === state.selectedId);
+  if (!record) return { text: null };
+  return source.readDocument(record, state.documentKind);
+}
+
+export async function runViewer(source: ViewSource): Promise<number> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || typeof process.stdin.setRawMode !== "function") {
+    process.stderr.write("view needs an interactive terminal\n");
+    return 2;
+  }
+
+  let records: ChangeRow[];
+  try {
+    records = await source.recorded();
+  } catch (error) {
+    process.stderr.write(`ERROR: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+
+  const input = process.stdin;
+  const output = process.stdout;
+  let viewState: ViewState = {
+    screen: "list",
+    records,
+    showAll: false,
+    filter: "",
+    filterEditing: false,
+    selectedId: null,
+    documentKind: "spec",
+    documentText: null,
+    scroll: 0,
+    width: output.columns || 80,
+    height: output.rows || 24,
+    color: !Object.hasOwn(process.env, "NO_COLOR"),
+  };
+  viewState = applyRefresh(viewState, records);
+
+  return new Promise<number>((resolveResult) => {
+    let restored = false;
+    let finished = false;
+    let lastFrame = "";
+    let documentLoad = 0;
+    let polling = false;
+    let interval: NodeJS.Timeout;
+
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      clearInterval(interval);
+      input.off("keypress", onKeypress);
+      output.off("resize", onResize);
+      process.off("SIGTERM", onSigterm);
+      process.off("uncaughtException", onUncaught);
+      process.off("unhandledRejection", onUncaught);
+      try {
+        if (input.isRaw) input.setRawMode(false);
+      } catch {
+        // Keep cleanup going if the terminal has already closed.
+      }
+      try {
+        output.write(`${CURSOR_SHOW}${ALT_SCREEN_OFF}`);
+      } catch {
+        // The terminal may be closed while the viewer exits.
+      }
+      input.pause();
+    };
+
+    const finish = (code: number, error?: unknown) => {
+      if (finished) return;
+      finished = true;
+      restore();
+      if (error !== undefined) {
+        process.stderr.write(`ERROR: ${error instanceof Error ? error.message : String(error)}\n`);
+      }
+      resolveResult(code);
+    };
+
+    const draw = () => {
+      const frame = (viewState.screen === "list" ? renderList(viewState) : renderReader(viewState)).join("\r\n");
+      if (frame === lastFrame) return;
+      lastFrame = frame;
+      output.write(`\u001b[H\u001b[2J${frame}`);
+    };
+
+    const loadCurrentDocument = async () => {
+      if (viewState.screen !== "reader") return;
+      const loadId = ++documentLoad;
+      const selectedId = viewState.selectedId;
+      const documentKind = viewState.documentKind;
+      const result = await readDocument(source, viewState);
+      if (
+        loadId !== documentLoad ||
+        viewState.screen !== "reader" ||
+        viewState.selectedId !== selectedId ||
+        viewState.documentKind !== documentKind
+      ) {
+        return;
+      }
+      viewState = { ...viewState, documentText: result.text, error: result.error };
+      draw();
+    };
+
+    const refresh = async () => {
+      if (polling || finished) return;
+      polling = true;
+      try {
+        const nextRecords = await source.recorded();
+        let next = applyRefresh(viewState, nextRecords);
+        next = { ...next, error: undefined };
+        if (next.screen === "reader") {
+          const result = await readDocument(source, next);
+          next = applyRefresh(next, nextRecords, result.text);
+          next = { ...next, error: result.error };
+        }
+        viewState = next;
+      } catch (error) {
+        viewState = { ...viewState, error: error instanceof Error ? error.message : String(error) };
+      } finally {
+        polling = false;
+        draw();
+      }
+    };
+
+    const onKeypress = (text: string, key: { name?: string; ctrl?: boolean }) => {
+      const result = handleKey(viewState, terminalKey(text, key));
+      viewState = result.state;
+      if (result.effect?.type === "quit") {
+        finish(0);
+        return;
+      }
+      draw();
+      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => finish(1, error));
+    };
+
+    const onResize = () => {
+      viewState = { ...viewState, width: output.columns || 80, height: output.rows || 24 };
+      draw();
+    };
+    const onSigterm = () => finish(143);
+    const onUncaught = (error: unknown) => finish(1, error);
+
+    try {
+      emitKeypressEvents(input);
+      input.setRawMode(true);
+      input.resume();
+      input.on("keypress", onKeypress);
+      output.on("resize", onResize);
+      process.once("SIGTERM", onSigterm);
+      process.once("uncaughtException", onUncaught);
+      process.once("unhandledRejection", onUncaught);
+      output.write(`${ALT_SCREEN_ON}${CURSOR_HIDE}`);
+      draw();
+      interval = setInterval(() => void refresh(), 2_000);
+    } catch (error) {
+      finish(1, error);
+    }
+  });
+}
