@@ -1462,7 +1462,7 @@ function assertMergeRequestPrompt(prompt: string, branch: string, base: string, 
   assert.ok(prompt.includes("`.github/pull_request_template.md`"));
   assert.ok(prompt.includes("`.gitlab/merge_request_templates/Default.md`"));
   assert.ok(prompt.includes("and otherwise your report"));
-  assert.ok(prompt.includes(`Title it \`${title}\`.`));
+  assert.ok(prompt.includes(`Title it "${title}".`));
   assert.ok(prompt.includes(`If a merge request for \`${branch}\` already exists, for example on a resume, only push.`));
   assert.ok(prompt.includes("If the push or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry."));
   assert.ok(prompt.includes("Add the merge request link to your report."));
@@ -1488,7 +1488,7 @@ test("the recorded prompts push and open a draft merge request for both agents",
         assert.ok(prompt.includes(RECORDED_NEXT_STEP));
         assert.doesNotMatch(prompt, /logbook-status/);
         const review = agent === "claude" ? "`/code-review`" : "Code review is not automated yet.";
-        assert.ok(prompt.indexOf(review) < prompt.indexOf("git push -u origin"), `${agent}: merge request step before the review`);
+        assert.ok(prompt.indexOf(review) < prompt.indexOf("git push -u origin"), `${agent}: review before the merge request step`);
       });
     }
   }
@@ -1593,6 +1593,36 @@ test("delegate records the remote without user information and the branch before
     const create = callIndex(runner, (call) => call.command === "herdr" && call.args[0] === "worktree" && call.args[1] === "create");
     assert.ok(commit >= 0 && commit < create, "commit before herdr worktree create");
     assert.doesNotMatch(runner.promptLines[0], /token/);
+  });
+});
+
+test("delegate keeps credentials out of the Logbook and the stop message", async () => {
+  for (const [origin, kept] of [
+    ["http://user:token@gitlab.example/group/x.git", "http://gitlab.example/group/x.git"],
+    ["ssh://git:token@gitlab.example/group/x.git", "ssh://git@gitlab.example/group/x.git"],
+  ]) {
+    await withFixture(async (fixture) => {
+      const runner = await recordingSetup(fixture, "status: approved\nremote: https://other.example/x.git\nbranch: feat/NBR-0006-sample");
+      runner.origin = origin;
+      runner.change = { ...runner.change, remote: "https://other.example/x.git", branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      const result = await delegate(options(), dependencies(fixture, runner));
+      assert.equal(result.ok, false);
+      assert.ok(result.message.includes(kept), result.message);
+      assert.doesNotMatch(result.message, /token/);
+    });
+  }
+});
+
+test("the title comes from the specification heading, not from comments or code", async () => {
+  await withFixture(async (fixture) => {
+    await mkdir(join(recordedSpecPath(fixture), ".."), { recursive: true });
+    await writeFile(recordedSpecPath(fixture), "---\nstatus: approved\n# a comment\n---\n\n```sh\n# install deps\n```\n\n# Specification: Real title\n");
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.ok(runner.promptLines[0].includes('Title it "NBR-0006: Real title".'));
   });
 });
 

@@ -68,8 +68,8 @@ Then include this warning:
 
 # Merge request
 
-Then open the merge request. Push and open it only when every check passes and no code review finding is open. Otherwise stop and ask the change owner, and push nothing.
-Push the branch with `git push -u origin {{branch}}`. If a merge request for `{{branch}}` already exists, for example on a resume, only push. Otherwise open a draft merge request from `{{branch}}` into `{{base}}`: with `gh pr create --draft --base {{base}} --head {{branch}}` when the host of the `origin` remote is `github.com`, and with `glab mr create --draft --target-branch {{base}} --source-branch {{branch}}` for every other host. Title it `{{title}}`. For the body, use the target repository's merge request template, `.github/pull_request_template.md` or `.gitlab/merge_request_templates/Default.md`, when it has one, and otherwise your report.
+Before you write the report, open the merge request. Push and open it only when every check passes and no code review finding is open. Otherwise stop and ask the change owner, and push nothing.
+Push the branch with `git push -u origin {{branch}}`. If a merge request for `{{branch}}` already exists, for example on a resume, only push. Otherwise open a draft merge request from `{{branch}}` into `{{base}}`: with `gh pr create --draft --base {{base}} --head {{branch}}` when the host of the `origin` remote is `github.com`, and with `glab mr create --draft --target-branch {{base}} --source-branch {{branch}}` for every other host. Title it "{{title}}". For the body, use the target repository's merge request template, `.github/pull_request_template.md` or `.gitlab/merge_request_templates/Default.md`, when it has one, and otherwise your report.
 If the push or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry. Add the merge request link to your report.
 
 # Merge request: no remote

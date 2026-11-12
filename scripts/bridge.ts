@@ -481,7 +481,7 @@ export function unsafeUnrecordedPath(temporaryRoot: string, changePath: string):
   return undefined;
 }
 
-function requireObject(value: unknown, message: string): JsonRecord {
+export function requireObject(value: unknown, message: string): JsonRecord {
   const result = record(value);
   if (!result) throw new Error(message);
   return result;
@@ -545,13 +545,25 @@ function specificationTitle(path: string, fallback: string): string {
   } catch {
     return fallback;
   }
-  const heading = /^# (?:Specification: *)?(.+)$/m.exec(text);
-  return heading?.[1].trim() || fallback;
+  const lines = text.split(/\r?\n/);
+  let start = 0;
+  if (lines[0]?.trim() === "---") start = lines.findIndex((line, index) => index > 0 && line.trim() === "---") + 1;
+  let fenced = false;
+  const headings: string[] = [];
+  for (const line of lines.slice(start)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    else if (!fenced && line.startsWith("# ")) headings.push(line.slice(2).trim());
+  }
+  const title = headings.find((heading) => heading.startsWith("Specification:"))?.replace(/^Specification: */, "") ?? headings[0];
+  return title?.trim() || fallback;
 }
 
-// Credentials in an https:// remote must not reach the Logbook.
+// Credentials in a remote must not reach the Logbook or the output: an
+// http(s):// URL loses its user information, and any other URL its password.
 export function withoutUserInfo(url: string): string {
-  return url.replace(/^(https:\/\/)[^/@]*@/i, "$1");
+  return url
+    .replace(/^(https?:\/\/)[^/@]*@/i, "$1")
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, "$1@");
 }
 
 function fillTemplate(content: string, values: Record<string, string>): string {
@@ -850,8 +862,9 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop(error instanceof Error ? error.message : String(error), baseDetails);
   }
 
-  // Record where the merge request will come from before any worktree exists,
-  // so a stop leaves nothing behind.
+  // Record where the merge request will come from before any Herdr call, so a
+  // mismatch or a failed check stops before a worktree exists. A later stop
+  // keeps the commit.
   if (recordedChange && origin !== undefined) {
     const recordedRemote = typeof recordedChange.remote === "string" ? recordedChange.remote : undefined;
     const recordedBranch = typeof recordedChange.branch === "string" ? recordedChange.branch : undefined;
