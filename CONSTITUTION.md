@@ -1,6 +1,16 @@
 <!--
 Sync Impact Report
 
+3.1.0 (2026-11-12)
+- Version: 3.0.0 → 3.1.0
+- Changed rules: III. The temporary Logbook exceptions now end when the Bridge change
+  that switches to the Logbook's commands lands, not when each command lands. The
+  Logbook adds its commands first and keeps document paths in its output, so the old
+  wording would have ended the exceptions while the Bridge still relied on them.
+- Affected guidance: docs/overview.md, docs/structure.md.
+- Open follow-up: the Logbook change for the commands (NLO), then the Bridge change
+  that uses them.
+
 3.0.0 (2026-11-12)
 - Version: 2.1.0 → 3.0.0
 - Changed rules: III. The Bridge reaches another module only through its commands, with
@@ -62,7 +72,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 3.0.0
+Version 3.1.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -92,7 +102,7 @@ It reaches another module only through that module's commands, with text in and 
 
 This binds the workflow, not development. When another module is the target repository of a change, the Bridge agent reads its source like that of any target repository.
 
-Until the Logbook offers the commands for them, these temporary exceptions remain. Each ends when its command lands:
+These temporary exceptions remain until the Bridge change that switches to the Logbook's commands lands:
 
 - The skills copy the Logbook templates, write and approve change documents in the folder that `logbook next` returns, and commit them in `changes/`.
 - The viewer and `delegate` read change documents at the paths that `logbook list --json` or `logbook show --json` returns.

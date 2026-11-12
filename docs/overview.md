@@ -119,7 +119,7 @@ npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library -- find beads --ty
 
 A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules, so each module stays the only one that defines its format, and a module could later run in its own container. npm is today's transport; the contract does not depend on it. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
 
-The Bridge still reads and writes Logbook files directly in a few places. These are temporary exceptions, listed in rule III of the [Bridge constitution](../CONSTITUTION.md), and each ends when the Logbook offers its command.
+The Bridge still reads and writes Logbook files directly in a few places. These are temporary exceptions, listed in rule III of the [Bridge constitution](../CONSTITUTION.md), until the Bridge switches to the Logbook's commands.
 
 ## The life of a change
 
