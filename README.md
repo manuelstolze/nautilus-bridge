@@ -38,19 +38,7 @@ Solid lines are required. Dashed lines are optional: the Bridge works without `n
 
 ## Stages
 
-| Stage | Skill | Result |
-| --- | --- | --- |
-| Specify and plan | `bridge-specify` | Approved `spec.md` and `plan.md` in the Logbook. |
-| Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook. |
-| Delegate | `bridge-delegate` | One implementation agent working on the change in a Herdr worktree of the target repository. |
-
-Without the Logbook, or when the change owner asks for it, a change is an unrecorded change. Its documents are kept only in the temporary folder, `$TMPDIR/nautilus-bridge/<repository-id>/<slug>/`, until the computer restarts. Approval sets their frontmatter and is not committed.
-
-A recorded change ID combines a repository key with a four-digit number that the Logbook assigns. Charts stores each repository's key and local path. If Charts does not list a repository, `bridge-specify` asks the owner to confirm the ID and key, then offers to register it. After agreement, it hands the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`.
-
-If an existing Charts entry has no key, `bridge-specify` asks the owner to add it with the Charts module's own `charts` skill and stops until Charts lists it. If the entry has no usable local path, it asks the owner to add one with that skill and provide an absolute local path for this change. The Bridge does not change existing Charts entries, read Charts files, or call `bridge-charts` for them. When the owner later asks to delegate, they provide the path again with `--repo-path`; the Logbook does not store it. Without Charts, `bridge-specify` asks for the repository ID, local path, and key, checks the key against the Logbook, and continues without registration. A ticket is optional. The Bridge does not contact a ticket tracker.
-
-A Claude implementation agent reviews its own branch before it reports: `/code-review` for correctness, and a sub-agent that checks the branch against the specification and plan. It fixes clear, small findings and asks the change owner about the rest. A Pi implementation agent has no code review yet and ends with a warning that code review is not automated. When the checks pass and no code review finding is open, the agent pushes its branch and opens a draft merge request. After the merge, the change owner runs `bridge merge-request` to mark a recorded change done.
+A change passes through three stages, specify and plan, tasks, and delegate, which [docs/structure.md](docs/structure.md#stages) describes. Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](docs/structure.md#delegation-prompt) sets out.
 
 ## Use
 
@@ -59,12 +47,12 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 - "Specify a change to `<repository>`: …" starts `bridge-specify`. The agent asks questions until the change is clear, then drafts the specification and plan for approval.
 - "Draft the tasks for `<change-id>`" starts `bridge-tasks`.
 - "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr. The Bridge delegates only when the change owner asks for it directly.
-- "Add a system, repository, or external service to Charts" starts `bridge-charts`. A direct request does not need another general confirmation. When `bridge-specify` finds a missing repository, it offers to register it. Only after the owner agrees does it hand the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`.
+- "Add a system, repository, or external service to Charts" starts [`bridge-charts`](.agents/skills/bridge-charts/SKILL.md).
 - Add "as an unrecorded change" to a specify, tasks, or delegate request, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
-Run `npm run bridge -- view` in a terminal to see the changes. The read-only viewer lists the Logbook's changes and, in a separate `Unrecorded` section, the unrecorded changes, with the merge request status of each recorded change. It needs the Logbook and its `changes/` folder.
+Run `npm run bridge -- view` in a terminal to see the changes in a read-only viewer, which needs the Logbook; see [View](docs/structure.md#view).
 
-After a merge request is merged, run `npm run bridge -- merge-request <change-id>`. It finds the merge request by the branch that `delegate` recorded, records its link and status in `spec.md`, and marks the change done. Without a change ID, it refreshes every approved change that records a branch.
+After a merge request is merged, run `npm run bridge -- merge-request <change-id>` to record it and mark the change done; see [Merge request](docs/structure.md#merge-request).
 
 ## Requirements
 
@@ -74,12 +62,14 @@ After a merge request is merged, run `npm run bridge -- merge-request <change-id
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
 | [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
-| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | A direct `bridge-charts` request stops without a change. `bridge-specify` asks for the repository ID, local path, and key, checks the key with the Logbook, then continues without registration. |
+| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds no entry, and the Bridge asks the owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup. |
 
-Modules are found in `NAUTILUS_HOME`. `NAUTILUS_<NAME>`, for example `NAUTILUS_LOGBOOK`, overrides one module's path.
+The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes.
 
 ## Setup
+
+These steps set up the Bridge. [Getting started](docs/overview.md#getting-started) sets up all modules.
 
 ```bash
 cd "$NAUTILUS_HOME/nautilus-bridge"

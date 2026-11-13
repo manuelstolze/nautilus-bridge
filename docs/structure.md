@@ -12,7 +12,7 @@ The Bridge owns the process. The documents and their format belong to `nautilus-
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
-A Claude implementation agent runs a **Code review** of its branch before it reports; see [Delegation prompt](#delegation-prompt). A Pi agent has no code review yet and ends with a warning that code review is still manual. When the checks pass and no code review finding is open, the agent pushes its branch and opens a draft **Merge request**. After the merge, the change owner runs [`bridge merge-request`](#merge-request), which marks a recorded change done.
+The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, the change owner marks a recorded change done, usually with [`bridge merge-request`](#merge-request).
 
 ## Layout
 
@@ -44,30 +44,22 @@ The tooling follows the setup of the other modules: TypeScript, Node 20 or later
 
 ### Finding them
 
-Modules live in `NAUTILUS_HOME`, as `<NAUTILUS_HOME>/nautilus-<name>`. An environment variable `NAUTILUS_<NAME>`, for example `NAUTILUS_LOGBOOK`, overrides the path of one module. A missing folder means the module is not available.
+The Bridge finds other modules as [Finding modules](overview.md#finding-modules) in the overview describes.
 
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID, key, and local path in the Charts entry. It registers a missing repository only after the owner agrees. If an existing entry has no key, `bridge-specify` asks the owner to add one with the Charts skill and stops until Charts lists it. If the entry has no usable local path, it asks the owner to add one with the Charts skill and provide an absolute path for this change. When the owner later asks to delegate, they provide the path again with `--repo-path`; the Logbook does not store it. The Bridge does not change existing entries. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner to confirm the repository ID, local path, and key, checks the key against the Logbook, then continues without registration. It may suggest the last path folder as an ID, but does not use it without confirmation. |
+| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing entry, key, or local path. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner for the repository ID, local path, and key, and continues without registration. |
 | `nautilus-library` | The Bridge looks up related knowledge. | The Bridge skips the knowledge lookup and says so once. |
 
 ### Calling them
 
-The Bridge and its skills call other modules only through their npm scripts, with `-s` to keep the output short and `--json` when a script reads the result:
+The Bridge reaches other modules only through their commands, with text in and out and no path into their store, except for the temporary Logbook file access that [rule III of the constitution](../CONSTITUTION.md#iii-other-modules-stay-optional) lists until the Bridge switches to the Logbook's commands ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). Within that access:
 
-```bash
-npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- show NBR-0001 --json
-npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts -- show pi-integrations --json
-```
+- The [viewer](#view) reads Logbook documents only inside the Logbook folder.
+- When `delegate` or `merge-request` writes a recorded change's `spec.md`, it runs `logbook check --json` before and after the write, stops only on an error the write added, and commits only that `spec.md`.
 
-The Bridge reaches other modules only through their commands, with text in and out and no path into their store ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). The Logbook file access below is a temporary exception from rule III of the [constitution](../CONSTITUTION.md), until the Bridge switches to the Logbook's commands. The cases are:
-
-- The Bridge copies the Logbook's templates to create a new change folder.
-- The [viewer](#view) reads Logbook documents at the paths that `logbook list --json` returns, and only inside the Logbook folder. `delegate` likewise uses the document paths that `logbook show --json` returns.
-- When Charts does not list a repository, `bridge-specify` offers to register the confirmed ID, key, and local path. After the owner agrees, it hands the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`, which adds the entry through `charts add`. The handoff does not ask for the same general confirmation again. A direct `bridge-charts` request is already intent to add and does not ask for a second general confirmation. A repository remote still needs the confirmation set by the Charts rules.
-- When an existing Charts repository entry lacks a key, `bridge-specify` names the missing key and asks the owner to add it with the Charts module's own `charts` skill in the Charts repository. It stops until `charts show` lists a key. When the entry lacks a usable local path, `bridge-specify` names the missing path and asks the owner to add one with that skill and provide a path for this change. It does not change the entry, read Charts files, or call `bridge-charts`. When the owner later asks to delegate, they provide the owner-given path again with `--repo-path`; the Logbook does not store it.
-- `delegate` and `merge-request` set the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in the frontmatter of a recorded change's `spec.md`, at the path that `logbook show --json` or `logbook list --json` returns. They run `logbook check --json` before and after the write, stop only on an error the write added, and commit only that `spec.md`.
+The Bridge adds Charts entries only through `bridge-charts` and `charts add`; [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
 ## Unrecorded changes
 
@@ -103,10 +95,10 @@ For an unrecorded change, approval sets `status: approved` and `approved: YYYY-M
 
 The `bridge-specify` skill:
 
-1. Finds the target repository in Charts and uses its repository ID and key. If Charts does not list the repository, it asks the owner to confirm the ID and key, then offers to register it. After agreement, it hands the confirmed ID, key when needed, and optional owner-provided local path to `bridge-charts`; a declined offer leaves Charts unchanged. If an existing entry lacks a key, it asks the owner to add it with the Charts module's own `charts` skill and stops until Charts lists it. If an existing entry lacks a usable local path, it asks the owner to add one with that skill and provide an absolute path for this change. It continues with that path during this session. When the owner later asks to delegate, they provide the path again with `--repo-path`; the Logbook does not store it. It does not change existing entries, read Charts files, or call `bridge-charts` for either missing value. Without Charts, it asks the owner to confirm the repository ID, local path, and key, checks the key in the Logbook, and continues without registration. It checks for key drift in the Logbook before creating a change.
+1. Finds the target repository's ID, key, and local path in Charts, or asks the owner for them, and for a recorded change checks the key against the Logbook; [the skill](../.agents/skills/bridge-specify/SKILL.md) holds the conditions.
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge with `library find` and `library show --section`, when the Library is available.
-4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket. It does not contact a ticket tracker.
+4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket.
 5. Gets the next change ID and its folder with `logbook --json next <key> --repo <repository-id> --slug <slug>`, creates the returned `changes/<repository-id>/<change-id>-<slug>/` from the Logbook templates, and drafts `spec.md` and `plan.md` together.
 6. Presents both and asks for approval. On approval, it sets both to `approved` with the current date, runs `logbook check`, and commits with the approval message.
 
@@ -123,8 +115,8 @@ For an unrecorded change, it stops when the temporary folder is missing or when 
 The `bridge-delegate` skill agrees the branch, base, and implementation agent with the owner, then runs:
 
 ```bash
-npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--agent <pi|claude>] [--resume]
-npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--agent <pi|claude>] [--resume]
+npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--agent <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--agent <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
 ```
 
 A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecorded` reads an unrecorded change from its temporary folder instead of the Logbook. Without it, `delegate` accepts only a change ID.
@@ -174,7 +166,7 @@ flowchart TD
 3. Stops if the change folder is outside the Logbook's `changes/` folder. Stops if `changes/` is not the top level of its own Git repository, and names the fix `git init <logbook>/changes` with the absolute path; otherwise Git would use the Logbook repository, which ignores `changes/`. Stops if `git status` in the `changes/` repository shows uncommitted changes in the change folder.
 
    With `--unrecorded`, steps 2 and 3 are replaced: it makes no Logbook call and no `git status` check. It stops with "The unrecorded change was not found at <folder>. Unrecorded changes do not survive a restart." when the folder is missing, also with `--resume`. It stops with "<name>.md must be approved before delegation." unless `spec.md`, `plan.md`, and `tasks.md` exist with `status: approved` in their frontmatter. Because `/tmp` can be shared, it also stops when a folder or document of the change is a link or belongs to another user.
-4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path, and reads its `origin` remote with `git remote get-url origin`. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
+4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path, and reads its `origin` remote with `git remote get-url origin`. The Logbook does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. For a recorded change with an `origin` remote, records where its merge request will come from, before any worktree exists:
    - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `http://` or `https://` remote loses its user information, such as a token, and any other URL loses its password. It runs `logbook check --json` before and after the write. When the write adds an error, it restores `spec.md` and stops; errors the Logbook already had do not count. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
    - When the recorded values match, it writes nothing.
@@ -187,11 +179,7 @@ flowchart TD
    - **Exists, agent idle, done, or missing**: stops unless `--resume` is given. The skill asks the owner before adding it. With `--resume`, it keeps the agent already in the worktree and sends the resume prompt. It stops if `--agent` names a different agent, or if Herdr does not name the worktree's agent as one it knows and `--agent` is not given. A worktree without an agent is reopened and prepared like a new one.
 7. Prints the workspace, worktree, branch, agent, and agent status.
 
-To prepare the agent in a new pane, `delegate` polls the pane until one of three outcomes:
-
-- **Agent picker shown**: it presses the requested agent's key.
-- **Agent started directly by a layout**: it continues if that is the requested agent. Otherwise it stops, sends nothing, and names [docs/herdr-setup.md](herdr-setup.md).
-- **Neither, shell prompt after a 10-second grace period**: it starts the requested agent with `herdr agent start`.
+To prepare the agent in a new pane, `delegate` polls the pane and answers what it shows, as [The agent picker](herdr-setup.md#the-agent-picker) in the Herdr setup lists.
 
 The started agent's name always meets Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters). A recorded change's agent is named after its change ID in lowercase. An unrecorded change's agent joins the repository ID and the slug with `_`, gets the prefix `u_` when that starts with a digit, and when it is longer than 32 characters keeps its first 25 characters followed by `_` and the first 6 hexadecimal characters of the SHA-256 hash of the change ID. In rare cases a cut name equals the name of another change; Herdr then refuses the second start, and `delegate` reports its error.
 
@@ -203,92 +191,24 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
 
 ### Delegation prompt
 
-`templates/delegate-prompt.md` holds the prompt, with the paths filled in. It names the worktree and tells the agent to:
+[`templates/delegate-prompt.md`](../templates/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. `delegate` fills in the worktree, branch, base, and the absolute paths of `spec.md`, `plan.md`, and `tasks.md`.
 
-- Change files only inside that worktree.
-- Read the change folder at its absolute path: `spec.md`, `plan.md`, and `tasks.md`.
-- Implement `tasks.md` in order.
-- Install dependencies as the target repository's instructions describe before running
-  checks. If the instructions name no method, report that.
-- Run the checks named in the plan and tasks.
-- Commit in small steps following the target repository's rules. Do not merge.
-- Follow the target repository's `CONSTITUTION.md` when it has one, and stop and ask the change
-  owner when a task conflicts with it.
-- State that the delegation approves implementing the change, editing files in the worktree,
-  running the listed checks, and committing locally. The agent should not ask for routine
-  confirmation.
-- Allow a **Plan deviation** without asking when the specification's requirements and scope
-  stay the same, no dependency is added, and no rule or configuration that others rely on
-  changes, such as compiler, lint, or CI settings.
-- Stop and ask the change owner when the specification does not fit the repository, a needed
-  plan deviation breaks one of those limits, or a precondition about the base or other changes
-  fails. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit
-  Logbook documents, or change documents for an unrecorded change.
-- End with a report of changed files, passed, failed, and skipped checks, and a "Deviations from
-  the plan" section that names each plan deviation, why it was made, and its commit, or says
-  "None".
+The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, commit without merging, and follow the target repository's constitution. It sets the **Plan deviation** limits and when to stop and ask the change owner, and asks for a final report with a "Deviations from the plan" section. The agent never edits the change documents.
 
-The end of the prompt depends on the implementation agent. The template keeps it in a
-`# Review: <agent>` section for each agent, and `delegate` fills in the section for the agent
-that gets the prompt. A resume uses the worktree's agent.
+The end of the prompt depends on the implementation agent. The template keeps it in a `# Review: <agent>` section for each agent, and `delegate` fills in the section for the agent that gets the prompt. A resume uses the worktree's agent.
 
-For Claude, the prompt adds a code review after the last task. It states the review as plain
-text, without a reference to the Bridge, so an agent without the Bridge can follow it:
+- **Claude**: a code review after the last task, with `/code-review` and a sub-agent that checks the branch against `spec.md` and `plan.md`. The prompt states it as plain text, without a reference to the Bridge, so an agent without the Bridge can follow it.
+- **Pi**: no code review yet, only a warning that code review is not automated, with the absolute path of `spec.md`.
 
-- Review the whole branch, the changes from the base to `HEAD`, before the report.
-- Run `/code-review` at effort `high` on the branch for correctness.
-- In parallel, start a separate sub-agent that checks the branch against `spec.md` and `plan.md`
-  for missing or partial requirements, behavior that was not asked for, requirements that look
-  implemented but wrong, and plan deviations that were not reported.
-- Stop and ask the change owner when `/code-review` or sub-agents are not available.
-- Fix a finding without asking when the fix stays within the plan deviation limits, run the
-  checks again, and commit the fixes as their own commits.
-- For every other finding, stop, list the open findings with a recommendation for each, and
-  wait for the change owner's decision.
-- Add a "Code review" section to the report with the findings and results for Correctness and
-  Spec, the fix commits, and the change owner's decisions.
-- End the report with the next step for the change owner: after the merge, run
-  `npm run bridge -- merge-request <change-id>` to record the merge request and mark the change
-  done. When no branch could be recorded, because the repository has no `origin` or one the
-  Logbook cannot record, the step says instead to mark the change done with the
-  `logbook-status` skill. For an unrecorded change, there is nothing to mark done.
+Both sections end with the next step for the change owner, which `delegate` fills in:
 
-For Pi, the prompt has no code review yet. The report is followed by this warning:
+- A recorded change with a recorded branch: after the merge, run `npm run bridge -- merge-request <change-id>`.
+- A recorded change without a recorded branch, because the repository has no `origin` or one the Logbook cannot record: after the merge, mark the change done with the Logbook's `logbook-status` skill.
+- An unrecorded change: it is not in the Logbook, so there is nothing to mark done.
 
-> ⚠️ **Code review is not automated yet.** Check the result against `<absolute path to spec.md>`. After the merge, run `npm run bridge -- merge-request <change-id>` to record the merge request and mark the change done.
+The prompt ends with the merge request step. The template keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills in the one that matches the target repository. With an `origin` remote, the agent pushes its branch and opens a draft merge request into the base when every check passes and no code review finding is open, and adds its link to the report. `delegate` fills in its title, `<change-id>: <specification title>`, or the specification title alone for an unrecorded change. Without an `origin` remote, the agent pushes nothing and says so in the report; delegation still runs.
 
-When no branch could be recorded, the Pi warning ends instead with "After the merge, mark the change done with the `logbook-status` skill."
-
-For an unrecorded change, the Pi warning ends instead:
-
-> ⚠️ **Code review is not automated yet.** Check the result against `<absolute path to spec.md>`. This change is not in the Logbook, so there is nothing to mark done.
-
-After the review, or the Pi warning, the prompt ends with the merge request step. The template
-keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills
-in the one that matches the target repository. With an `origin` remote, it tells the agent to:
-
-- Push and open the merge request only when every check passes and no code review finding is
-  open. Otherwise stop and ask the change owner, and push nothing.
-- Push the branch with `git push -u origin <branch>`. When a merge request for the branch already
-  exists, for example on a resume, only push.
-- Otherwise open a **draft** merge request from the branch into the base: with `gh pr create
-  --draft` when the remote's host is `github.com`, and with `glab mr create --draft` for every
-  other host, including self-hosted GitLab.
-- Title it `<change-id>: <specification title>`, or the specification title alone for an
-  unrecorded change.
-- Use the target repository's merge request template, `.github/pull_request_template.md` or
-  `.gitlab/merge_request_templates/Default.md`, for the body when it has one, and otherwise the
-  report.
-- Stop and report the error when the push or the merge request creation fails, for example
-  because `gh` or `glab` is missing or not logged in. Do not retry.
-- Add the merge request link to the report.
-
-Without an `origin` remote, the prompt tells the agent not to push or open a merge request, and
-to say so in the report. Delegation still runs.
-
-The resume prompt is the same, but starts with: continue `tasks.md`, and check `git log` for the
-tasks already done. For Claude, it runs the code review when all tasks are committed and the
-review has not run.
+The resume prompt is the same, but starts with: continue `tasks.md`, and check `git log` for the tasks already done. For Claude, it runs the code review when all tasks are committed and the review has not run.
 
 ## Merge request
 
