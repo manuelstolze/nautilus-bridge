@@ -157,13 +157,13 @@ flowchart TD
 2. **Tasks.** The Bridge drafts `tasks.md`, and the change owner approves it; see [Tasks](structure.md#tasks).
 3. **Delegate.** On the change owner's explicit request, `bridge delegate` creates a Herdr worktree of the target repository and starts the implementation agent there. The agent implements the tasks in order and commits on its branch, without editing the change documents. See [Delegate](structure.md#delegate).
 
-The change is finished outside the Bridge. A Claude implementation agent reviews its own branch before it reports, and a Pi implementation agent warns that review is still manual; then the agent pushes its branch and opens a draft merge request. The change owner reviews and merges it on the host, then runs `bridge merge-request`, which marks a recorded change `done`; see [Merge request](structure.md#merge-request).
+The change is finished outside the Bridge. A Claude implementation agent reviews its own branch before it reports, and a Pi implementation agent warns that review is still manual; then the agent can push its branch and open a draft merge request. The change owner reviews and merges it on the host, then marks a recorded change `done`, usually with `bridge merge-request`; see [Merge request](structure.md#merge-request).
 
 Knowledge found along the way is written to the Library as drafts, and the owner approves it before the session ends.
 
 ## Principles
 
-- **The owner approves.** Only the change owner approves documents, as [rule I of the Bridge constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
+- **The owner approves.** Only the change owner approves documents, and each approval is committed with a fixed message, as [rule I of the Bridge constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
 - **Git is the record.** Documents and entries are plain files in Git. History replaces fingerprints, copies, and run records.
 - **Save tokens.** One small file per entry, a one-line summary for every Library entry, compact one-line script output, `--json` for scripts, and `show --section` to read only what is needed.
 - **Fixed vocabularies.** IDs are lowercase kebab-case and equal to the file name. Tags and statuses come from fixed lists that the checks enforce.

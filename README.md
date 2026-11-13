@@ -50,7 +50,7 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 - "Add a system, repository, or external service to Charts" starts [`bridge-charts`](.agents/skills/bridge-charts/SKILL.md).
 - Add "as an unrecorded change" to a specify, tasks, or delegate request, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
-Run `npm run bridge -- view` in a terminal to see the changes in a read-only viewer; see [View](docs/structure.md#view).
+Run `npm run bridge -- view` in a terminal to see the changes in a read-only viewer, which needs the Logbook; see [View](docs/structure.md#view).
 
 After a merge request is merged, run `npm run bridge -- merge-request <change-id>` to record it and mark the change done; see [Merge request](docs/structure.md#merge-request).
 

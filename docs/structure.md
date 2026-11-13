@@ -12,7 +12,7 @@ The Bridge owns the process. The documents and their format belong to `nautilus-
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
-The implementation agent ends with a **Code review**, when it is Claude, and a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, the change owner runs [`bridge merge-request`](#merge-request), which marks a recorded change done.
+The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, the change owner marks a recorded change done, usually with [`bridge merge-request`](#merge-request).
 
 ## Layout
 
@@ -49,7 +49,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID, key, and local path in the Charts entry, as [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) describes. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner for the repository ID, local path, and key, and continues without registration. |
+| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing entry, key, or local path. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner for the repository ID, local path, and key, and continues without registration. |
 | `nautilus-library` | The Bridge looks up related knowledge. | The Bridge skips the knowledge lookup and says so once. |
 
 ### Calling them
@@ -115,8 +115,8 @@ For an unrecorded change, it stops when the temporary folder is missing or when 
 The `bridge-delegate` skill agrees the branch, base, and implementation agent with the owner, then runs:
 
 ```bash
-npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--agent <pi|claude>] [--resume]
-npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--agent <pi|claude>] [--resume]
+npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--agent <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--agent <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
 ```
 
 A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecorded` reads an unrecorded change from its temporary folder instead of the Logbook. Without it, `delegate` accepts only a change ID.
@@ -166,7 +166,7 @@ flowchart TD
 3. Stops if the change folder is outside the Logbook's `changes/` folder. Stops if `changes/` is not the top level of its own Git repository, and names the fix `git init <logbook>/changes` with the absolute path; otherwise Git would use the Logbook repository, which ignores `changes/`. Stops if `git status` in the `changes/` repository shows uncommitted changes in the change folder.
 
    With `--unrecorded`, steps 2 and 3 are replaced: it makes no Logbook call and no `git status` check. It stops with "The unrecorded change was not found at <folder>. Unrecorded changes do not survive a restart." when the folder is missing, also with `--resume`. It stops with "<name>.md must be approved before delegation." unless `spec.md`, `plan.md`, and `tasks.md` exist with `status: approved` in their frontmatter. Because `/tmp` can be shared, it also stops when a folder or document of the change is a link or belongs to another user.
-4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path, and reads its `origin` remote with `git remote get-url origin`. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
+4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path, and reads its `origin` remote with `git remote get-url origin`. The Logbook does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. For a recorded change with an `origin` remote, records where its merge request will come from, before any worktree exists:
    - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `http://` or `https://` remote loses its user information, such as a token, and any other URL loses its password. It runs `logbook check --json` before and after the write. When the write adds an error, it restores `spec.md` and stops; errors the Logbook already had do not count. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
    - When the recorded values match, it writes nothing.

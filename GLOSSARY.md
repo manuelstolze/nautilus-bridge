@@ -44,7 +44,7 @@ _Avoid_: Project, repo
 The short name that identifies a target repository, taken from Charts or, when Charts has none, chosen by the change owner.
 
 **Repository key**:
-The short uppercase code that starts the change ID of a recorded change, for example `NBR` for the Bridge. It is listed in Charts, or chosen by the change owner when Charts is unavailable, and never changes after a recorded change uses it.
+The short uppercase code that starts the change ID of a recorded change, for example `NBR` for the Bridge; an unrecorded change has none. It is listed in Charts or chosen by the change owner, and never changes after a recorded change uses it.
 _Avoid_: Prefix, project key
 
 **Stage**:
