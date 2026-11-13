@@ -67,6 +67,14 @@ const POLL_INTERVAL_MS = 1_000;
 const GRACE_PERIOD_MS = 10_000;
 const PICKER_MARKER = "Nautilus agent?";
 const SETUP_GUIDE = "docs/herdr-setup.md";
+// Herdr's rule for agent names, from its invalid_agent_name error.
+export const HERDR_AGENT_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+
+// Herdr agent names are unique across Herdr, so name the agent after the change.
+export function herdrAgentName(changeId: string, unrecorded: boolean): string {
+  const name = changeId.toLowerCase();
+  return unrecorded ? name.replace("/", "-") : name;
+}
 
 // Agents offered by the picker, with its keys. The first entry is the default.
 // Keep in sync with AGENTS in scripts/start-agent.sh.
