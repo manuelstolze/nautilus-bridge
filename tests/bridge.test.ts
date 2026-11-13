@@ -320,6 +320,10 @@ function herdrCalls(runner: FakeRunner, group: string, action: string): number {
   return runner.calls.filter((call) => call.command === "herdr" && call.args[0] === group && call.args[1] === action).length;
 }
 
+function agentStartName(runner: FakeRunner): string | undefined {
+  return runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start")?.args[2];
+}
+
 function assertWorktreePrompt(fixture: Fixture, prompt: string): void {
   assert.ok(prompt.includes(`in the worktree at \`${resolve(fixture.worktree)}\``));
   assert.equal(prompt.includes(resolve(fixture.repository)), false);
@@ -485,8 +489,7 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
     assert.deepEqual(chartsShow?.args, [
       "--prefix", fixture.charts, "run", "-s", "charts", "--", "show", "demo", "--json",
     ]);
-    const agentStart = runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
-    assert.equal(agentStart?.args[2], "nbr-0006");
+    assert.equal(agentStartName(runner), "nbr-0006");
   });
 });
 
@@ -1028,7 +1031,7 @@ test("starts the requested agent in a plain shell after the grace period", async
       assert.equal(result.agent, kind);
       assert.deepEqual(runner.startedKinds, [kind]);
       assert.ok(runtime.now() >= 10_000, "started before the grace period ended");
-      const start = runner.calls.find((call) => call.args[0] === "agent" && call.args[1] === "start");
+      const start = runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
       assert.deepEqual(start?.args, ["agent", "start", "nbr-0006", "--kind", kind, "--pane", "pane-new"]);
       assert.equal(runner.promptLines.length, 1);
     }
@@ -1232,12 +1235,12 @@ test("usage output describes --unrecorded and both change ID forms", async () =>
 
 type UnrecordedDocuments = Partial<Record<"spec" | "plan" | "tasks", string>>;
 
-function unrecordedFolder(fixture: Fixture): string {
-  return join(fixture.root, "tmp", "nautilus-bridge", "demo", "sample");
+function unrecordedFolder(fixture: Fixture, slug = "sample"): string {
+  return join(fixture.root, "tmp", "nautilus-bridge", "demo", slug);
 }
 
-async function seedUnrecorded(fixture: Fixture, statuses: UnrecordedDocuments = {}): Promise<string> {
-  const folder = unrecordedFolder(fixture);
+async function seedUnrecorded(fixture: Fixture, statuses: UnrecordedDocuments = {}, slug = "sample"): Promise<string> {
+  const folder = unrecordedFolder(fixture, slug);
   await mkdir(folder, { recursive: true });
   const all = { spec: "approved", plan: "approved", tasks: "approved", ...statuses };
   for (const [name, status] of Object.entries(all)) {
@@ -1809,10 +1812,6 @@ test("usage output lists the view command", async () => {
   assert.match(output, /view shows recorded and unrecorded changes/);
 });
 
-function agentStartName(runner: FakeRunner): string | undefined {
-  return runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start")?.args[2];
-}
-
 test("herdrAgentName lowercases the change ID and joins an unrecorded one with '-'", () => {
   assert.equal(herdrAgentName("NBR-0014", false), "nbr-0014");
   assert.equal(herdrAgentName("nautilus-bridge/fix-agent-name", true), "nautilus-bridge-fix-agent-name");
@@ -1841,19 +1840,10 @@ test("starts an unrecorded change's agent with the lowercase, '-'-joined name", 
   });
 });
 
-async function seedUnrecordedSlug(fixture: Fixture, slug: string): Promise<string> {
-  const folder = join(fixture.root, "tmp", "nautilus-bridge", "demo", slug);
-  await mkdir(folder, { recursive: true });
-  for (const name of ["spec", "plan", "tasks"]) {
-    await writeFile(join(folder, `${name}.md`), `---\nstatus: approved\n---\n\n# ${name}\n`);
-  }
-  return folder;
-}
-
 test("stops before any change when the Herdr agent name has 33 characters", async () => {
   await withFixture(async (fixture) => {
     const slug = "a".repeat(28);
-    const folder = await seedUnrecordedSlug(fixture, slug);
+    const folder = await seedUnrecorded(fixture, {}, slug);
     const before = await readFile(join(folder, "spec.md"), "utf8");
     const { runner, deps } = unrecordedSetup(fixture);
     runner.newPane = "shell";
@@ -1875,7 +1865,7 @@ test("stops before any change when the Herdr agent name has 33 characters", asyn
 test("accepts a Herdr agent name with 32 characters", async () => {
   await withFixture(async (fixture) => {
     const slug = "a".repeat(27);
-    await seedUnrecordedSlug(fixture, slug);
+    await seedUnrecorded(fixture, {}, slug);
     const { runner, deps } = unrecordedSetup(fixture);
     runner.newPane = "shell";
     const result = await delegate(unrecordedOptions({ changeId: `demo/${slug}`, timeoutMs: 120_000 }), deps);
