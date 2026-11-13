@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
@@ -1816,6 +1817,45 @@ test("usage output lists the view command", async () => {
 test("herdrAgentName lowercases a recorded ID and joins an unrecorded one with '_'", () => {
   assert.equal(herdrAgentName("NBR-0014", false), "nbr-0014");
   assert.equal(herdrAgentName("nautilus-bridge/fix-agent-name", true), "nautilus-bridge_fix-agent-name");
+});
+
+test("herdrAgentName gives different names to IDs that differ only around '/'", () => {
+  assert.equal(herdrAgentName("a-b/c", true), "a-b_c");
+  assert.equal(herdrAgentName("a/b-c", true), "a_b-c");
+});
+
+test("herdrAgentName prefixes a name that starts with a digit", () => {
+  assert.equal(herdrAgentName("1x/fix", true), "u_1x_fix");
+});
+
+test("herdrAgentName keeps a 32-character name as it is", () => {
+  const changeId = `demo/${"a".repeat(27)}`;
+  assert.equal(herdrAgentName(changeId, true), `demo_${"a".repeat(27)}`);
+  assert.equal(herdrAgentName(changeId, true).length, 32);
+});
+
+test("herdrAgentName cuts a longer name and ends it in a stable hash of the change ID", () => {
+  const changeId = "my-service/add-retry-to-webhook-sender";
+  const name = herdrAgentName(changeId, true);
+  assert.equal(name.length, 32);
+  assert.equal(name.slice(0, 26), "my-service_add-retry-to-w_");
+  assert.equal(name.slice(26), createHash("sha256").update(changeId).digest("hex").slice(0, 6));
+  assert.equal(herdrAgentName(changeId, true), name);
+  assert.notEqual(herdrAgentName("my-service/add-retry-to-webhook-receiver", true), name);
+});
+
+test("every name herdrAgentName builds matches Herdr's rule", () => {
+  const samples: Array<[string, boolean]> = [
+    ["NBR-0006", false], ["AB-0001", false], ["ABCDE-9999", false], ["N2-0001", false],
+    ["demo/sample", true], ["a/b", true], ["1x/fix", true], ["3d-viewer/fix-camera", true],
+    ["9/9-9", true], [`${"9".repeat(40)}/${"1".repeat(40)}`, true],
+    [`demo/${"a".repeat(27)}`, true], [`demo/${"a".repeat(28)}`, true],
+    ["my-service/add-retry-to-webhook-sender", true], [`a/${"b-".repeat(30)}c`, true],
+  ];
+  for (const [changeId, unrecorded] of samples) {
+    const name = herdrAgentName(changeId, unrecorded);
+    assert.match(name, HERDR_AGENT_NAME, `${changeId} gave ${name}`);
+  }
 });
 
 test("starts the agent of a reopened worktree with the lowercase name", async () => {
