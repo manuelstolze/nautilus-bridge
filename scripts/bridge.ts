@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -68,12 +69,23 @@ const GRACE_PERIOD_MS = 10_000;
 const PICKER_MARKER = "Nautilus agent?";
 const SETUP_GUIDE = "docs/herdr-setup.md";
 // Herdr's rule for agent names, from its invalid_agent_name error.
+// herdrAgentName always builds a name that matches it.
 export const HERDR_AGENT_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+const HERDR_AGENT_NAME_MAX = 32;
+const HERDR_AGENT_NAME_HASH = 6;
 
 // Herdr agent names are unique across Herdr, so name the agent after the change.
+// A recorded ID in lowercase always fits. An unrecorded ID joins its two
+// kebab-case parts with "_", which neither part contains, so different IDs
+// give different names; a leading digit gets "u_", and a long name is cut and
+// ends in a short hash of the change ID.
 export function herdrAgentName(changeId: string, unrecorded: boolean): string {
-  const name = changeId.toLowerCase();
-  return unrecorded ? name.replace("/", "-") : name;
+  if (!unrecorded) return changeId.toLowerCase();
+  let name = changeId.replace("/", "_");
+  if (/^[0-9]/.test(name)) name = `u_${name}`;
+  if (name.length <= HERDR_AGENT_NAME_MAX) return name;
+  const hash = createHash("sha256").update(changeId).digest("hex").slice(0, HERDR_AGENT_NAME_HASH);
+  return `${name.slice(0, HERDR_AGENT_NAME_MAX - HERDR_AGENT_NAME_HASH - 1)}_${hash}`;
 }
 
 // Agents offered by the picker, with its keys. The first entry is the default.
@@ -727,14 +739,6 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop("Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", baseDetails);
   }
 
-  const herdrName = herdrAgentName(options.changeId, options.unrecorded ?? false);
-  if (!HERDR_AGENT_NAME.test(herdrName)) {
-    return stop(
-      `The Herdr agent name '${herdrName}' breaks Herdr's rule: it must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters, ${HERDR_AGENT_NAME.source}). No change was made. Choose a shorter slug, or a repository ID that starts with a letter.`,
-      baseDetails,
-    );
-  }
-
   const modules = discoverModules(environment, homeDirectory);
   let changePath: string;
   let repositoryId: string;
@@ -1055,7 +1059,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   if (needsReadyWait) {
     const deadline = runtime.now() + options.timeoutMs;
     const prepared = await prepareAgent(
-      runner, paneId, promptAgent, herdrName, options.timeoutMs, runtime,
+      runner, paneId, promptAgent, herdrAgentName(options.changeId, options.unrecorded ?? false), options.timeoutMs, runtime,
     );
     if (prepared.error) {
       return stop(prepared.error, {
