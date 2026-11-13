@@ -191,7 +191,7 @@ To prepare the agent in a new pane, `delegate` polls the pane until one of three
 
 - **Agent picker shown**: it presses the requested agent's key.
 - **Agent started directly by a layout**: it continues if that is the requested agent. Otherwise it stops, sends nothing, and names [docs/herdr-setup.md](herdr-setup.md).
-- **Neither, shell prompt after a 10-second grace period**: it starts the requested agent with `herdr agent start`.
+- **Neither, shell prompt after a 10-second grace period**: it starts the requested agent with `herdr agent start`, named after the change ID in lowercase, with `/` replaced by `-` for an unrecorded change. When that name breaks Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters), `delegate` stops at the start, before it changes anything.
 
 A blocked agent, such as Claude asking whether to trust the new folder, stops the command before the prompt is sent. [docs/herdr-setup.md](herdr-setup.md) explains the Herdr setups and how to add an agent.
 
