@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
@@ -12,6 +13,8 @@ import {
   AGENTS,
   delegate,
   discoverModules,
+  HERDR_AGENT_NAME,
+  herdrAgentName,
   main,
   type DelegateOptions,
   type Dependencies,
@@ -319,6 +322,14 @@ function herdrCalls(runner: FakeRunner, group: string, action: string): number {
   return runner.calls.filter((call) => call.command === "herdr" && call.args[0] === group && call.args[1] === action).length;
 }
 
+function agentStartCall(runner: FakeRunner) {
+  return runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
+}
+
+function agentStartName(runner: FakeRunner): string | undefined {
+  return agentStartCall(runner)?.args[2];
+}
+
 function assertWorktreePrompt(fixture: Fixture, prompt: string): void {
   assert.ok(prompt.includes(`in the worktree at \`${resolve(fixture.worktree)}\``));
   assert.equal(prompt.includes(resolve(fixture.repository)), false);
@@ -484,8 +495,7 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
     assert.deepEqual(chartsShow?.args, [
       "--prefix", fixture.charts, "run", "-s", "charts", "--", "show", "demo", "--json",
     ]);
-    const agentStart = runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
-    assert.equal(agentStart?.args[2], "NBR-0006");
+    assert.equal(agentStartName(runner), "nbr-0006");
   });
 });
 
@@ -1027,8 +1037,8 @@ test("starts the requested agent in a plain shell after the grace period", async
       assert.equal(result.agent, kind);
       assert.deepEqual(runner.startedKinds, [kind]);
       assert.ok(runtime.now() >= 10_000, "started before the grace period ended");
-      const start = runner.calls.find((call) => call.args[0] === "agent" && call.args[1] === "start");
-      assert.deepEqual(start?.args, ["agent", "start", "NBR-0006", "--kind", kind, "--pane", "pane-new"]);
+      const start = agentStartCall(runner);
+      assert.deepEqual(start?.args, ["agent", "start", "nbr-0006", "--kind", kind, "--pane", "pane-new"]);
       assert.equal(runner.promptLines.length, 1);
     }
   });
@@ -1231,12 +1241,12 @@ test("usage output describes --unrecorded and both change ID forms", async () =>
 
 type UnrecordedDocuments = Partial<Record<"spec" | "plan" | "tasks", string>>;
 
-function unrecordedFolder(fixture: Fixture): string {
-  return join(fixture.root, "tmp", "nautilus-bridge", "demo", "sample");
+function unrecordedFolder(fixture: Fixture, slug = "sample"): string {
+  return join(fixture.root, "tmp", "nautilus-bridge", "demo", slug);
 }
 
-async function seedUnrecorded(fixture: Fixture, statuses: UnrecordedDocuments = {}): Promise<string> {
-  const folder = unrecordedFolder(fixture);
+async function seedUnrecorded(fixture: Fixture, statuses: UnrecordedDocuments = {}, slug = "sample"): Promise<string> {
+  const folder = unrecordedFolder(fixture, slug);
   await mkdir(folder, { recursive: true });
   const all = { spec: "approved", plan: "approved", tasks: "approved", ...statuses };
   for (const [name, status] of Object.entries(all)) {
@@ -1806,4 +1816,88 @@ test("usage output lists the view command", async () => {
   assert.equal(code, 0);
   assert.match(output, /Usage: bridge view\n/);
   assert.match(output, /view shows recorded and unrecorded changes/);
+});
+
+test("herdrAgentName lowercases a recorded ID and joins an unrecorded one with '_'", () => {
+  assert.equal(herdrAgentName("NBR-0014", false), "nbr-0014");
+  assert.equal(herdrAgentName("nautilus-bridge/fix-agent-name", true), "nautilus-bridge_fix-agent-name");
+});
+
+test("herdrAgentName gives different names to IDs that differ only around '/'", () => {
+  assert.equal(herdrAgentName("a-b/c", true), "a-b_c");
+  assert.equal(herdrAgentName("a/b-c", true), "a_b-c");
+});
+
+test("herdrAgentName prefixes a name that starts with a digit", () => {
+  assert.equal(herdrAgentName("1x/fix", true), "u_1x_fix");
+});
+
+test("herdrAgentName keeps a 32-character name as it is", () => {
+  const changeId = `demo/${"a".repeat(27)}`;
+  assert.equal(herdrAgentName(changeId, true), `demo_${"a".repeat(27)}`);
+  assert.equal(herdrAgentName(changeId, true).length, 32);
+});
+
+test("herdrAgentName cuts a longer name and ends it in a stable hash of the change ID", () => {
+  const changeId = "my-service/add-retry-to-webhook-sender";
+  const name = herdrAgentName(changeId, true);
+  assert.equal(name.length, 32);
+  assert.equal(name.slice(0, 26), "my-service_add-retry-to-w_");
+  assert.equal(name.slice(26), createHash("sha256").update(changeId).digest("hex").slice(0, 6));
+  assert.equal(herdrAgentName(changeId, true), name);
+  assert.notEqual(herdrAgentName("my-service/add-retry-to-webhook-receiver", true), name);
+});
+
+test("every name herdrAgentName builds matches Herdr's rule", () => {
+  const samples: Array<[string, boolean]> = [
+    ["NBR-0006", false], ["AB-0001", false], ["ABCDE-9999", false], ["N2-0001", false],
+    ["demo/sample", true], ["a/b", true], ["1x/fix", true], ["3d-viewer/fix-camera", true],
+    ["9/9-9", true], [`${"9".repeat(40)}/${"1".repeat(40)}`, true],
+    [`demo/${"a".repeat(27)}`, true], [`demo/${"a".repeat(28)}`, true],
+    ["my-service/add-retry-to-webhook-sender", true], [`a/${"b-".repeat(30)}c`, true],
+  ];
+  for (const [changeId, unrecorded] of samples) {
+    const name = herdrAgentName(changeId, unrecorded);
+    assert.match(name, HERDR_AGENT_NAME, `${changeId} gave ${name}`);
+  }
+});
+
+test("starts the agent of a reopened worktree with the lowercase name", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    seedExisting(runner, "missing");
+    runner.newPane = "shell";
+    const result = await delegate(options({ resume: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, "resumed");
+    assert.equal(agentStartName(runner), "nbr-0006");
+  });
+});
+
+test("starts an unrecorded change's agent with the '_'-joined name", async () => {
+  await withFixture(async (fixture) => {
+    await seedUnrecorded(fixture);
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.newPane = "shell";
+    const result = await delegate(unrecordedOptions({ timeoutMs: 120_000 }), deps);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(agentStartName(runner), "demo_sample");
+  });
+});
+
+test("starts an unrecorded change with a long ID under the cut, hashed name", async () => {
+  await withFixture(async (fixture) => {
+    const slug = "a".repeat(28);
+    await seedUnrecorded(fixture, {}, slug);
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.newPane = "shell";
+    const result = await delegate(unrecordedOptions({ changeId: `demo/${slug}`, timeoutMs: 120_000 }), deps);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, "delegated");
+    const name = agentStartName(runner);
+    assert.equal(name, herdrAgentName(`demo/${slug}`, true));
+    assert.equal(name?.length, 32);
+    assert.match(name ?? "", HERDR_AGENT_NAME);
+    assert.equal(runner.promptLines.length, 1);
+  });
 });
