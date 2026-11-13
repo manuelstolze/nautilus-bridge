@@ -71,6 +71,23 @@ Include exactly one matching emoji and type. Use `bridge` as the scope, or a nar
 
 Read [docs/structure.md](./docs/structure.md) for the stages, skills, and the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When a Logbook template changes, update the section lists for unrecorded changes in the skills to match it.
 
+## Documentation
+
+Each fact has one home. Other documents link to the home instead of copying it, in at most one sentence without conditions. Rules live in [CONSTITUTION.md](./CONSTITUTION.md), and the reasons for decisions in the [ADRs](./docs/adr/).
+
+| Document | Purpose and audience | Home of |
+| --- | --- | --- |
+| [README.md](./README.md) | Getting started with the Bridge, for a new user | How to ask for each stage and run each command, what the Bridge needs, and the Bridge's own setup |
+| [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, setup of all modules, the target workflow, and the limitations of Nautilus |
+| [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, the `delegate`, `merge-request`, and `view` commands, including `--repo-path`, recording `remote` and `branch`, and marking a change done, unrecorded changes, approval mechanics, the checks around a Logbook write, what the delegation prompt contains, and the Bridge's limitations and open points |
+| [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
+| [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the Charts lookup and handoff and the ticket question in `bridge-specify`, adding an entry in `bridge-charts`, and the owner-given repository path in `bridge-specify` and `bridge-delegate` |
+| [templates/delegate-prompt.md](./templates/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: plan deviation limits, the report, the code review, and the merge request step |
+| [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr and the agent picker, for the change owner | Agent picker outcomes |
+| CONTRIBUTING.md | Conventions, for contributors | Branches, commits, checks, and this map |
+
+Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills, "Check the changes repository" in two, and finding a module in four.
+
 ## Validation
 
 Install dependencies with `npm ci`. Run the TypeScript check and tests with:
