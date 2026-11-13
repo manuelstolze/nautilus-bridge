@@ -59,7 +59,7 @@ The Bridge reaches other modules only through their commands, with text in and o
 - The [viewer](#view) reads Logbook documents only inside the Logbook folder.
 - When `delegate` or `merge-request` writes a recorded change's `spec.md`, it runs `logbook check --json` before and after the write, stops only on an error the write added, and commits only that `spec.md`.
 
-Charts entries are added only through `bridge-charts` and `charts add`; [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
+The Bridge adds Charts entries only through `bridge-charts` and `charts add`; [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
 ## Unrecorded changes
 
@@ -95,7 +95,7 @@ For an unrecorded change, approval sets `status: approved` and `approved: YYYY-M
 
 The `bridge-specify` skill:
 
-1. Finds the target repository's ID, key, and local path in Charts, or asks the owner for them, and checks the key against the Logbook; [the skill](../.agents/skills/bridge-specify/SKILL.md) holds the conditions.
+1. Finds the target repository's ID, key, and local path in Charts, or asks the owner for them, and for a recorded change checks the key against the Logbook; [the skill](../.agents/skills/bridge-specify/SKILL.md) holds the conditions.
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge with `library find` and `library show --section`, when the Library is available.
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket.
@@ -206,7 +206,7 @@ Both sections end with the next step for the change owner, which `delegate` fill
 - A recorded change without a recorded branch, because the repository has no `origin` or one the Logbook cannot record: after the merge, mark the change done with the Logbook's `logbook-status` skill.
 - An unrecorded change: it is not in the Logbook, so there is nothing to mark done.
 
-The prompt ends with the merge request step. The template keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills in the one that matches the target repository. With an `origin` remote, the agent pushes its branch and opens a draft merge request into the base when every check passes and no code review finding is open, and adds its link to the report. `delegate` titles it `<change-id>: <specification title>`, or the specification title alone for an unrecorded change. Without an `origin` remote, the agent pushes nothing and says so in the report; delegation still runs.
+The prompt ends with the merge request step. The template keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills in the one that matches the target repository. With an `origin` remote, the agent pushes its branch and opens a draft merge request into the base when every check passes and no code review finding is open, and adds its link to the report. `delegate` fills in its title, `<change-id>: <specification title>`, or the specification title alone for an unrecorded change. Without an `origin` remote, the agent pushes nothing and says so in the report; delegation still runs.
 
 The resume prompt is the same, but starts with: continue `tasks.md`, and check `git log` for the tasks already done. For Claude, it runs the code review when all tasks are committed and the review has not run.
 

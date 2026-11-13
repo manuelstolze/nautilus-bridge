@@ -38,7 +38,7 @@ Solid lines are required. Dashed lines are optional: the Bridge works without `n
 
 ## Stages
 
-A change passes through three stages, specify and plan, tasks, and delegate, which [docs/structure.md](docs/structure.md#stages) describes. Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent opens a draft merge request, as the [delegation prompt](docs/structure.md#delegation-prompt) sets out.
+A change passes through three stages, specify and plan, tasks, and delegate, which [docs/structure.md](docs/structure.md#stages) describes. Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](docs/structure.md#delegation-prompt) sets out.
 
 ## Use
 
@@ -62,7 +62,7 @@ After a merge request is merged, run `npm run bridge -- merge-request <change-id
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
 | [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
-| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds no entry, and the Bridge asks the owner for the repository ID, local path, and key; see [Other modules](docs/structure.md#other-modules). |
+| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds no entry, and the Bridge asks the owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup. |
 
 The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes.
