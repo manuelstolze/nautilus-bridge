@@ -727,6 +727,14 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop("Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", baseDetails);
   }
 
+  const herdrName = herdrAgentName(options.changeId, options.unrecorded ?? false);
+  if (!HERDR_AGENT_NAME.test(herdrName)) {
+    return stop(
+      `The Herdr agent name '${herdrName}' breaks Herdr's rule: it must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters, ${HERDR_AGENT_NAME.source}). No change was made. Choose a shorter slug.`,
+      baseDetails,
+    );
+  }
+
   const modules = discoverModules(environment, homeDirectory);
   let changePath: string;
   let repositoryId: string;
@@ -1046,8 +1054,6 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   if (needsReadyWait) {
     const deadline = runtime.now() + options.timeoutMs;
-    // Herdr agent names are unique across Herdr, so name the agent after the change.
-    const herdrName = options.unrecorded ? options.changeId.replace("/", "-") : options.changeId;
     const prepared = await prepareAgent(
       runner, paneId, promptAgent, herdrName, options.timeoutMs, runtime,
     );

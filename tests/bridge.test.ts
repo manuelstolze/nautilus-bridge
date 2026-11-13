@@ -485,7 +485,7 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
       "--prefix", fixture.charts, "run", "-s", "charts", "--", "show", "demo", "--json",
     ]);
     const agentStart = runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
-    assert.equal(agentStart?.args[2], "NBR-0006");
+    assert.equal(agentStart?.args[2], "nbr-0006");
   });
 });
 
@@ -1028,7 +1028,7 @@ test("starts the requested agent in a plain shell after the grace period", async
       assert.deepEqual(runner.startedKinds, [kind]);
       assert.ok(runtime.now() >= 10_000, "started before the grace period ended");
       const start = runner.calls.find((call) => call.args[0] === "agent" && call.args[1] === "start");
-      assert.deepEqual(start?.args, ["agent", "start", "NBR-0006", "--kind", kind, "--pane", "pane-new"]);
+      assert.deepEqual(start?.args, ["agent", "start", "nbr-0006", "--kind", kind, "--pane", "pane-new"]);
       assert.equal(runner.promptLines.length, 1);
     }
   });
