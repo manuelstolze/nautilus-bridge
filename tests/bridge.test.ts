@@ -322,8 +322,12 @@ function herdrCalls(runner: FakeRunner, group: string, action: string): number {
   return runner.calls.filter((call) => call.command === "herdr" && call.args[0] === group && call.args[1] === action).length;
 }
 
+function agentStartCall(runner: FakeRunner) {
+  return runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
+}
+
 function agentStartName(runner: FakeRunner): string | undefined {
-  return runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start")?.args[2];
+  return agentStartCall(runner)?.args[2];
 }
 
 function assertWorktreePrompt(fixture: Fixture, prompt: string): void {
@@ -1033,7 +1037,7 @@ test("starts the requested agent in a plain shell after the grace period", async
       assert.equal(result.agent, kind);
       assert.deepEqual(runner.startedKinds, [kind]);
       assert.ok(runtime.now() >= 10_000, "started before the grace period ended");
-      const start = runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
+      const start = agentStartCall(runner);
       assert.deepEqual(start?.args, ["agent", "start", "nbr-0006", "--kind", kind, "--pane", "pane-new"]);
       assert.equal(runner.promptLines.length, 1);
     }
