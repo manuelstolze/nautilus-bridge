@@ -70,15 +70,16 @@ const PICKER_MARKER = "Nautilus agent?";
 const SETUP_GUIDE = "docs/herdr-setup.md";
 // Herdr's rule for agent names, from its invalid_agent_name error.
 // herdrAgentName always builds a name that matches it.
-export const HERDR_AGENT_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 const HERDR_AGENT_NAME_MAX = 32;
 const HERDR_AGENT_NAME_HASH = 6;
+export const HERDR_AGENT_NAME = new RegExp(`^[a-z][a-z0-9_-]{0,${HERDR_AGENT_NAME_MAX - 1}}$`);
 
 // Herdr agent names are unique across Herdr, so name the agent after the change.
-// A recorded ID in lowercase always fits. An unrecorded ID joins its two
-// kebab-case parts with "_", which neither part contains, so different IDs
-// give different names; a leading digit gets "u_", and a long name is cut and
-// ends in a short hash of the change ID.
+// A recorded ID, which CHANGE_ID has checked, always fits in lowercase. An
+// unrecorded ID joins its two kebab-case parts with "_", which neither part
+// contains, so short names differ for different IDs; a leading digit gets
+// "u_", and a long name is cut and ends in a short hash of the change ID. In
+// rare cases a cut name equals another name; Herdr then refuses the start.
 export function herdrAgentName(changeId: string, unrecorded: boolean): string {
   if (!unrecorded) return changeId.toLowerCase();
   let name = changeId.replace("/", "_");
