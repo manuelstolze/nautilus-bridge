@@ -12,6 +12,7 @@ import {
   AGENTS,
   delegate,
   discoverModules,
+  herdrAgentName,
   main,
   type DelegateOptions,
   type Dependencies,
@@ -1806,4 +1807,80 @@ test("usage output lists the view command", async () => {
   assert.equal(code, 0);
   assert.match(output, /Usage: bridge view\n/);
   assert.match(output, /view shows recorded and unrecorded changes/);
+});
+
+function agentStartName(runner: FakeRunner): string | undefined {
+  return runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start")?.args[2];
+}
+
+test("herdrAgentName lowercases the change ID and joins an unrecorded one with '-'", () => {
+  assert.equal(herdrAgentName("NBR-0014", false), "nbr-0014");
+  assert.equal(herdrAgentName("nautilus-bridge/fix-agent-name", true), "nautilus-bridge-fix-agent-name");
+});
+
+test("starts the agent of a reopened worktree with the lowercase name", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    seedExisting(runner, "missing");
+    runner.newPane = "shell";
+    const result = await delegate(options({ resume: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, "resumed");
+    assert.equal(agentStartName(runner), "nbr-0006");
+  });
+});
+
+test("starts an unrecorded change's agent with the lowercase, '-'-joined name", async () => {
+  await withFixture(async (fixture) => {
+    await seedUnrecorded(fixture);
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.newPane = "shell";
+    const result = await delegate(unrecordedOptions({ timeoutMs: 120_000 }), deps);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(agentStartName(runner), "demo-sample");
+  });
+});
+
+async function seedUnrecordedSlug(fixture: Fixture, slug: string): Promise<string> {
+  const folder = join(fixture.root, "tmp", "nautilus-bridge", "demo", slug);
+  await mkdir(folder, { recursive: true });
+  for (const name of ["spec", "plan", "tasks"]) {
+    await writeFile(join(folder, `${name}.md`), `---\nstatus: approved\n---\n\n# ${name}\n`);
+  }
+  return folder;
+}
+
+test("stops before any change when the Herdr agent name has 33 characters", async () => {
+  await withFixture(async (fixture) => {
+    const slug = "a".repeat(28);
+    const folder = await seedUnrecordedSlug(fixture, slug);
+    const before = await readFile(join(folder, "spec.md"), "utf8");
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.newPane = "shell";
+    const result = await delegate(unrecordedOptions({ changeId: `demo/${slug}`, timeoutMs: 120_000 }), deps);
+    assert.equal(`demo-${slug}`.length, 33);
+    assert.equal(result.ok, false);
+    assert.equal(result.outcome, "stopped");
+    assert.ok(result.message.includes(`demo-${slug}`), result.message);
+    assert.ok(result.message.includes("^[a-z][a-z0-9_-]{0,31}$"), result.message);
+    assert.match(result.message, /1-32 characters/);
+    assert.match(result.message, /No change was made/);
+    assert.match(result.message, /shorter slug/);
+    assert.equal(herdrCalls(runner, "worktree", "create"), 0);
+    assert.equal(runner.calls.length, 0);
+    assert.equal(await readFile(join(folder, "spec.md"), "utf8"), before);
+  });
+});
+
+test("accepts a Herdr agent name with 32 characters", async () => {
+  await withFixture(async (fixture) => {
+    const slug = "a".repeat(27);
+    await seedUnrecordedSlug(fixture, slug);
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.newPane = "shell";
+    const result = await delegate(unrecordedOptions({ changeId: `demo/${slug}`, timeoutMs: 120_000 }), deps);
+    assert.equal(`demo-${slug}`.length, 32);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(agentStartName(runner), `demo-${slug}`);
+  });
 });
