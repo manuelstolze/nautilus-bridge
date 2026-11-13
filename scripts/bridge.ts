@@ -730,7 +730,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const herdrName = herdrAgentName(options.changeId, options.unrecorded ?? false);
   if (!HERDR_AGENT_NAME.test(herdrName)) {
     return stop(
-      `The Herdr agent name '${herdrName}' breaks Herdr's rule: it must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters, ${HERDR_AGENT_NAME.source}). No change was made. Choose a shorter slug.`,
+      `The Herdr agent name '${herdrName}' breaks Herdr's rule: it must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters, ${HERDR_AGENT_NAME.source}). No change was made. Choose a shorter slug, or a repository ID that starts with a letter.`,
       baseDetails,
     );
   }
