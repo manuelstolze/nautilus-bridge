@@ -9,7 +9,7 @@ function expandPath(value: string, homeDirectory: string): string {
   return resolve(value);
 }
 
-function isDirectory(path: string): boolean {
+export function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
   } catch {

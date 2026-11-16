@@ -133,12 +133,22 @@ function importViolations(files: SourceFile[], sourceRoot: string): string[] {
     if (!sourceStation && !isShared) continue;
 
     for (const specifier of importSpecifiers(file.text)) {
-      if (!specifier.startsWith(".")) continue;
-      const target = relative(sourceRoot, resolve(dirname(file.path), specifier)).split(sep);
-      if (isShared && target[0] === "stations") {
-        violations.push(`${file.path} imports station code through ${specifier}`);
-      } else if (sourceStation && target[0] === "stations" && target[1] !== sourceStation) {
-        violations.push(`${file.path} imports station '${target[1]}' through ${specifier}`);
+      if (sourceStation) {
+        if (specifier.startsWith("node:")) continue;
+        if (!specifier.startsWith(".")) {
+          violations.push(`${file.path} imports non-Node module ${specifier}`);
+          continue;
+        }
+        const target = relative(sourceRoot, resolve(dirname(file.path), specifier)).split(sep);
+        if (target[0] === "shared" || (target[0] === "stations" && target[1] === sourceStation)) continue;
+        if (target[0] === "stations") {
+          violations.push(`${file.path} imports station '${target[1]}' through ${specifier}`);
+        } else {
+          violations.push(`${file.path} imports code outside its station and shared folders through ${specifier}`);
+        }
+      } else if (specifier.startsWith(".")) {
+        const target = relative(sourceRoot, resolve(dirname(file.path), specifier)).split(sep);
+        if (target[0] === "stations") violations.push(`${file.path} imports station code through ${specifier}`);
       }
     }
   }
@@ -185,6 +195,18 @@ test("a station can import shared code and Node modules", () => {
     },
   ]), sourceRoot);
   assert.deepEqual(violations, []);
+});
+
+test("stations cannot import scripts or external packages", () => {
+  const violations = importViolations(fixtures([
+    {
+      path: "stations/helm/helm.ts",
+      text: 'import "../../../scripts/bridge.ts"; import("typescript");',
+    },
+  ]), sourceRoot);
+  assert.equal(violations.length, 2);
+  assert.match(violations[0], /outside its station and shared folders/);
+  assert.match(violations[1], /non-Node module typescript/);
 });
 
 test("source files follow the station import rules", async () => {

@@ -9,21 +9,20 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { main } from "../../../scripts/bridge.ts";
 import {
   AGENTS,
-  delegate,
-  discoverModules,
   checkForegroundAgent,
+  delegate,
   HERDR_AGENT_NAME,
-  isLineLimitRefusal,
   herdrAgentName,
-  main,
-  type CommandResult,
+  isLineLimitRefusal,
   type DelegateOptions,
   type Dependencies,
-  type Runner,
   type Runtime,
-} from "../../../scripts/bridge.ts";
+} from "../../../src/stations/helm/helm.ts";
+import { discoverModules } from "../../../src/shared/modules.ts";
+import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 
 type Fixture = {
   root: string;

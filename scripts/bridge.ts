@@ -6,9 +6,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { discoverModules } from "../src/shared/modules.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
-import { bridgeHelpText, runDelegateCommand } from "../src/stations/helm/helm.ts";
-
-export * from "../src/stations/helm/helm.ts";
+import { AGENTS, runDelegateCommand, type DelegateReport } from "../src/stations/helm/helm.ts";
 
 const systemRunner: Runner = {
   run(command, args, options = {}) {
@@ -26,6 +24,41 @@ const systemRunner: Runner = {
   },
 };
 
+function helpText(): string {
+  const agentNames = AGENTS.map((agent) => agent.name);
+  const defaultAgent = AGENTS[0].name;
+  return [
+    "Usage: bridge view",
+    "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
+    "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+    "       bridge merge-request [<change-id>] [--json]",
+    "",
+    "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "merge-request records a recorded change's merge request and marks it done after the merge.",
+    "Run bridge merge-request --help for its options.",
+    "",
+    "Options:",
+    "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
+    `  --agent <${agentNames.join("|")}>    Implementation agent (default: ${defaultAgent}).`,
+    "  --resume               Resume an existing worktree after owner approval.",
+    "  --unrecorded           Read an unrecorded change from the temporary folder, not the Logbook.",
+    "  --timeout <seconds>   Wait limit for a new agent (default: 120).",
+    "  --json                 Print the compact result as JSON.",
+    "  -h, --help             Show this help.",
+  ].join("\n");
+}
+
+function printText(report: DelegateReport): string {
+  const lines = [report.message];
+  if (report.change) lines.push(`change: ${report.change}`);
+  if (report.workspace) lines.push(`workspace: ${report.workspace}`);
+  if (report.worktree) lines.push(`worktree: ${report.worktree}`);
+  if (report.branch) lines.push(`branch: ${report.branch}${report.base ? ` (base ${report.base})` : ""}`);
+  if (report.agent) lines.push(`agent: ${report.agent}`);
+  if (report.agent_status) lines.push(`agent status: ${report.agent_status}`);
+  return `${lines.join("\n")}\n`;
+}
+
 export async function main(
   argv = process.argv.slice(2),
   runner: Runner = systemRunner,
@@ -33,12 +66,12 @@ export async function main(
 ): Promise<number> {
   const [command, ...args] = argv;
   if (command === "--help" || command === "-h" || command === "help") {
-    process.stdout.write(`${bridgeHelpText()}\n`);
+    process.stdout.write(`${helpText()}\n`);
     return 0;
   }
   if (command === "view") {
     if (args.length > 0) {
-      process.stderr.write(`view takes no arguments\n${bridgeHelpText()}\n`);
+      process.stderr.write(`view takes no arguments\n${helpText()}\n`);
       return 2;
     }
     const { runViewer } = await import("../src/stations/viewer/view.ts");
@@ -49,10 +82,19 @@ export async function main(
     return runMergeRequest(args, { runner, environment, homeDirectory: homedir() });
   }
   if (command !== "delegate") {
-    process.stderr.write(`${bridgeHelpText()}\n`);
+    process.stderr.write(`${helpText()}\n`);
     return command ? 2 : 0;
   }
-  return runDelegateCommand(args, runner, environment);
+
+  const result = await runDelegateCommand(args, runner, environment);
+  if (result.kind === "help") {
+    process.stdout.write(`${helpText()}\n`);
+    return 0;
+  }
+  if (result.json) process.stdout.write(`${JSON.stringify(result.report)}\n`);
+  else if (result.code === 2) process.stderr.write(`${result.report.message}\n${helpText()}\n`);
+  else process.stdout.write(printText(result.report));
+  return result.code;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -1,18 +1,15 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commitSpec, readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
-import { discoverModules, moduleCommand } from "../../shared/modules.ts";
+import { discoverModules, isDirectory, moduleCommand } from "../../shared/modules.ts";
 import { pathIsWithin, safeRelativePath, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { CHANGE_ID, type CommandResult, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
-
-export { CHANGE_ID, commitSpec, discoverModules, moduleCommand, parseJson, pathIsWithin, readFrontmatter, record, requireObject, safeRelativePath, successful, unsafeUnrecordedPath };
-export type { CommandResult, Environment, JsonRecord, ModuleDiscovery, Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
   changeId: string;
@@ -39,6 +36,11 @@ type Report = {
   agent?: string;
   agent_status?: AgentStatus;
 };
+
+export type DelegateReport = Report;
+export type DelegateCommandResult =
+  | { kind: "help"; code: 0 }
+  | { kind: "report"; code: number; report: DelegateReport; json: boolean };
 export type Runtime = { now(): number; sleep(milliseconds: number): Promise<void> };
 export type Dependencies = {
   runner: Runner;
@@ -97,28 +99,6 @@ const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
 };
-
-export function bridgeHelpText(): string {
-  return [
-    "Usage: bridge view",
-    "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
-    "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
-    "       bridge merge-request [<change-id>] [--json]",
-    "",
-    "view shows recorded and unrecorded changes in a read-only terminal viewer.",
-    "merge-request records a recorded change's merge request and marks it done after the merge.",
-    "Run bridge merge-request --help for its options.",
-    "",
-    "Options:",
-    "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
-    `  --agent <${AGENT_NAMES.join("|")}>    Implementation agent (default: ${DEFAULT_AGENT}).`,
-    "  --resume               Resume an existing worktree after owner approval.",
-    "  --unrecorded           Read an unrecorded change from the temporary folder, not the Logbook.",
-    "  --timeout <seconds>   Wait limit for a new agent (default: 120).",
-    "  --json                 Print the compact result as JSON.",
-    "  -h, --help             Show this help.",
-  ].join("\n");
-}
 
 function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   if (args.includes("--help") || args.includes("-h")) return "help";
@@ -255,14 +235,6 @@ function worktreeList(runner: Runner, repositoryPath: string): JsonRecord[] {
   const result = herdrResult(output, "herdr worktree list");
   if (!Array.isArray(result.worktrees)) throw new Error("herdr worktree list returned no worktree list");
   return result.worktrees.map(record).filter((item): item is JsonRecord => Boolean(item));
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function realPath(path: string): string {
@@ -1035,22 +1007,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   });
 }
 
-function printText(report: Report): void {
-  const lines = [report.message];
-  if (report.change) lines.push(`change: ${report.change}`);
-  if (report.workspace) lines.push(`workspace: ${report.workspace}`);
-  if (report.worktree) lines.push(`worktree: ${report.worktree}`);
-  if (report.branch) lines.push(`branch: ${report.branch}${report.base ? ` (base ${report.base})` : ""}`);
-  if (report.agent) lines.push(`agent: ${report.agent}`);
-  if (report.agent_status) lines.push(`agent status: ${report.agent_status}`);
-  process.stdout.write(`${lines.join("\n")}\n`);
-}
-
 export async function runDelegateCommand(
   args: string[],
   runner: Runner,
   environment: Environment,
-): Promise<number> {
+): Promise<DelegateCommandResult> {
   let options: DelegateOptions | "help";
   try {
     options = parseDelegateOptions(args);
@@ -1060,14 +1021,9 @@ export async function runDelegateCommand(
       outcome: "stopped",
       message: error instanceof Error ? error.message : String(error),
     };
-    if (args.includes("--json")) process.stdout.write(`${JSON.stringify(report)}\n`);
-    else process.stderr.write(`${report.message}\n${bridgeHelpText()}\n`);
-    return 2;
+    return { kind: "report", code: 2, report, json: args.includes("--json") };
   }
-  if (options === "help") {
-    process.stdout.write(`${bridgeHelpText()}\n`);
-    return 0;
-  }
+  if (options === "help") return { kind: "help", code: 0 };
 
   const report = await delegate(options, {
     runner,
@@ -1077,7 +1033,5 @@ export async function runDelegateCommand(
     runtime: realRuntime,
     temporaryDirectory: tmpdir(),
   });
-  if (options.json) process.stdout.write(`${JSON.stringify(report)}\n`);
-  else printText(report);
-  return report.ok ? 0 : 1;
+  return { kind: "report", code: report.ok ? 0 : 1, report, json: options.json };
 }
