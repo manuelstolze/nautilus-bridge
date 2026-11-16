@@ -183,9 +183,13 @@ To prepare the agent in a new pane, `delegate` polls the pane and answers what i
 
 The started agent's name always meets Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters). A recorded change's agent is named after its change ID in lowercase. An unrecorded change's agent joins the repository ID and the slug with `_`, gets the prefix `u_` when that starts with a digit, and when it is longer than 32 characters keeps its first 25 characters followed by `_` and the first 6 hexadecimal characters of the SHA-256 hash of the change ID. In rare cases a cut name equals the name of another change; Herdr then refuses the second start, and `delegate` reports its error.
 
+### Prompt sending
+
 A blocked agent, such as Claude asking whether to trust the new folder, stops the command before the prompt is sent. [docs/herdr-setup.md](herdr-setup.md) explains the Herdr setups and how to add an agent.
 
-If no agent becomes ready within the timeout, `delegate` stops and reports the workspace so the owner can check it. It never retries sending a prompt on its own.
+If no agent becomes ready within the timeout, `delegate` stops and reports the workspace so the owner can check it.
+
+Before each send attempt, `delegate` checks that the expected agent is in the pane's foreground. Herdr can refuse a prompt before queuing it if it exceeds the terminal's 1,024-byte line-input limit. In that case, `delegate` waits and retries within the existing timeout while the same agent stays idle and in the foreground. It stops on other send failures. It never resends a prompt Herdr accepted.
 
 The worktree and the agent's state in Herdr are the run record. The Bridge stores no run data.
 

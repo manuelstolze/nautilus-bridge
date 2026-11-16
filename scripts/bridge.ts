@@ -63,6 +63,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_TIMEOUT_MS = 120_000;
 export const CHANGE_ID = /^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$/;
 const POLL_INTERVAL_MS = 1_000;
+const HERDR_LINE_LIMIT_BYTES = 1_024;
 // Herdr Plus fills a new root pane within a second; wait longer before
 // treating the pane as a plain shell.
 const GRACE_PERIOD_MS = 10_000;
@@ -269,6 +270,22 @@ export function successful(result: CommandResult, label: string): string {
     throw new Error(detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`);
   }
   return result.stdout.trim();
+}
+
+const HERDR_LINE_LIMIT_MESSAGE = new RegExp(
+  `^input contains a \\d+-byte line but the terminal is in canonical mode with a ${HERDR_LINE_LIMIT_BYTES}-byte limit; wait for the shell prompt and retry$`,
+);
+
+export function isLineLimitRefusal(result: CommandResult): boolean {
+  if (result.code === 0) return false;
+  try {
+    const response = record(JSON.parse(result.stderr));
+    const error = record(response?.error);
+    return error?.code === "pane_send_failed" && typeof error.message === "string" &&
+      HERDR_LINE_LIMIT_MESSAGE.test(error.message);
+  } catch {
+    return false;
+  }
 }
 
 export function moduleCommand(
@@ -640,6 +657,76 @@ async function waitForAgent(
   }
 }
 
+type PromptSendResult =
+  | { sent: true }
+  | { sent: false; message: string; workspace?: string; status?: AgentStatus };
+
+type PromptSendOptions = {
+  runner: Runner;
+  paneId: string;
+  agent: AgentName;
+  prompt: string;
+  deadline: number;
+  workspace?: string;
+  runtime: Runtime;
+};
+
+async function sendPrompt({
+  runner,
+  paneId,
+  agent,
+  prompt,
+  deadline,
+  workspace,
+  runtime,
+}: PromptSendOptions): Promise<PromptSendResult> {
+  let currentWorkspace = workspace;
+  let foreground = checkForegroundAgent(runner, paneId, agent);
+  const timedOut = (): PromptSendResult => ({
+    sent: false,
+    message: `No prompt was sent because the terminal still had the ${HERDR_LINE_LIMIT_BYTES}-byte line limit when the timeout ended. ` +
+      `Check workspace '${currentWorkspace ?? "(unknown)"}'.`,
+    workspace: currentWorkspace,
+  });
+  const notInForeground = (reason: string | undefined): PromptSendResult => ({
+    sent: false,
+    message: `No prompt was sent: ${reason ?? `the expected agent '${agent}' is not in the foreground`}.`,
+    workspace: currentWorkspace,
+  });
+
+  while (true) {
+    if (!foreground.inForeground) return notInForeground(foreground.reason);
+    const result = runner.run("herdr", ["pane", "run", paneId, prompt]);
+    if (result.code === 0) return { sent: true };
+    if (!isLineLimitRefusal(result)) {
+      return {
+        sent: false,
+        message: `Could not send the prompt. The failed send was not retried: ${(result.stderr || result.stdout).trim()}`,
+        workspace: currentWorkspace,
+      };
+    }
+
+    const remaining = deadline - runtime.now();
+    if (remaining > 0) await runtime.sleep(Math.min(POLL_INTERVAL_MS, remaining));
+
+    const current = getPaneStatus(runner, paneId);
+    currentWorkspace = current.workspace ?? currentWorkspace;
+    foreground = checkForegroundAgent(runner, paneId, agent);
+    if (runtime.now() >= deadline) return timedOut();
+    if (current.status !== "idle" || current.agent !== agent) {
+      const agentName = current.agent ?? "unknown";
+      const reason = current.error ? ` ${current.error}.` : "";
+      return {
+        sent: false,
+        message: `No prompt was sent: after Herdr refused the line-limit prompt, the pane did not show the same '${agent}' agent with status 'idle' (agent '${agentName}', status '${current.status}').${reason}${blockedHint(current.status)}`,
+        workspace: currentWorkspace,
+        status: current.status,
+      };
+    }
+    if (!foreground.inForeground) return notInForeground(foreground.reason);
+  }
+}
+
 function paneShowsPicker(runner: Runner, paneId: string): boolean {
   const result = runner.run("herdr", ["pane", "read", paneId, "--source", "recent-unwrapped", "--format", "text"]);
   if (result.code !== 0) return false;
@@ -648,15 +735,46 @@ function paneShowsPicker(runner: Runner, paneId: string): boolean {
   return lines.at(-1)?.includes(PICKER_MARKER) ?? false;
 }
 
-function shellInForeground(runner: Runner, paneId: string): boolean {
+function readPaneProcessInfo(
+  runner: Runner,
+  paneId: string,
+): { info?: JsonRecord; reason?: string } {
   const result = runner.run("herdr", ["pane", "process-info", "--pane", paneId]);
-  if (result.code !== 0) return false;
+  if (result.code !== 0) {
+    return { reason: (result.stderr || result.stdout).trim() || "process-info failed" };
+  }
   try {
     const info = record(herdrResult(result.stdout, "herdr pane process-info").process_info);
-    return typeof info?.shell_pid === "number" && info.foreground_process_group_id === info.shell_pid;
+    return info ? { info } : { reason: "Herdr returned no process_info details" };
   } catch {
-    return false;
+    return { reason: "could not read Herdr pane process information" };
   }
+}
+
+export function checkForegroundAgent(
+  runner: Runner,
+  paneId: string,
+  agent: AgentName,
+): { inForeground: boolean; reason?: string } {
+  const { info, reason } = readPaneProcessInfo(runner, paneId);
+  if (!info) return { inForeground: false, reason };
+  if (!Array.isArray(info.foreground_processes)) {
+    return { inForeground: false, reason: "Herdr returned no foreground_processes list" };
+  }
+  const inForeground = info.foreground_processes.some((entry) => {
+    const process = record(entry);
+    if (!process) return false;
+    const argv0 = typeof process.argv0 === "string" ? process.argv0.split(/[\\/]/).at(-1) : undefined;
+    return argv0 === agent || process.name === agent;
+  });
+  return inForeground
+    ? { inForeground: true }
+    : { inForeground: false, reason: `the expected agent '${agent}' is not listed in the pane's foreground processes` };
+}
+
+function shellInForeground(runner: Runner, paneId: string): boolean {
+  const { info } = readPaneProcessInfo(runner, paneId);
+  return typeof info?.shell_pid === "number" && info.foreground_process_group_id === info.shell_pid;
 }
 
 function blockedHint(status: AgentStatus): string {
@@ -951,6 +1069,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let status: AgentStatus = "missing";
   let mode: "delegated" | "resumed" = "delegated";
   let needsReadyWait = false;
+  let sendDeadline: number | undefined;
   let agent: string = options.agent;
 
   if (existing.length === 1) {
@@ -1058,7 +1177,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const promptAgent: AgentName = isAgentName(agent) ? agent : options.agent;
 
   if (needsReadyWait) {
-    const deadline = runtime.now() + options.timeoutMs;
+    sendDeadline = runtime.now() + options.timeoutMs;
     const prepared = await prepareAgent(
       runner, paneId, promptAgent, herdrAgentName(options.changeId, options.unrecorded ?? false), options.timeoutMs, runtime,
     );
@@ -1067,7 +1186,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         ...baseDetails, workspace: prepared.workspace ?? workspace, worktree: worktreePath, agent_status: prepared.status,
       });
     }
-    const ready = await waitForAgent(runner, paneId, Math.max(0, deadline - runtime.now()), runtime);
+    const ready = await waitForAgent(runner, paneId, Math.max(0, sendDeadline - runtime.now()), runtime);
     status = ready.status;
     workspace = ready.workspace ?? workspace;
     if (ready.timedOut) {
@@ -1094,10 +1213,22 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     });
   }
 
-  const promptResult = runner.run("herdr", ["pane", "run", paneId, oneLinePrompt(rendered)]);
-  if (promptResult.code !== 0) {
-    return stop(`Could not send the prompt. It was not retried: ${(promptResult.stderr || promptResult.stdout).trim()}`, {
-      ...baseDetails, workspace, worktree: worktreePath, agent_status: status,
+  sendDeadline ??= runtime.now() + options.timeoutMs;
+  const sent = await sendPrompt({
+    runner,
+    paneId,
+    agent: promptAgent,
+    prompt: oneLinePrompt(rendered),
+    deadline: sendDeadline,
+    workspace,
+    runtime,
+  });
+  if (!sent.sent) {
+    return stop(sent.message, {
+      ...baseDetails,
+      workspace: sent.workspace ?? workspace,
+      worktree: worktreePath,
+      agent_status: sent.status ?? status,
     });
   }
   const finalStatus = getPaneStatus(runner, paneId);

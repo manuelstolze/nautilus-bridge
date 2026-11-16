@@ -13,9 +13,12 @@ import {
   AGENTS,
   delegate,
   discoverModules,
+  checkForegroundAgent,
   HERDR_AGENT_NAME,
+  isLineLimitRefusal,
   herdrAgentName,
   main,
+  type CommandResult,
   type DelegateOptions,
   type Dependencies,
   type Runner,
@@ -69,6 +72,12 @@ class FakeRunner implements Runner {
   paneStatuses = new Map<string, string[]>();
   promptLines: string[] = [];
   sendError = false;
+  sendResults: CommandResult[] = [];
+  foregroundProcesses?: Array<{ argv0?: string; name?: string }>;
+  foregroundProcessGroupMatchesShell = false;
+  processInfoError = false;
+  paneAgentChanges = new Map<string, string[]>();
+  onWorktreeCreate?: () => void;
   worktreeListError = false;
   paneListError = false;
   paneGetError = false;
@@ -105,6 +114,10 @@ class FakeRunner implements Runner {
 
   setPaneStatus(paneId: string, ...statuses: string[]): void {
     this.paneStatuses.set(paneId, statuses.length ? statuses : ["idle"]);
+  }
+
+  setPaneAgents(paneId: string, ...agents: string[]): void {
+    this.paneAgentChanges.set(paneId, agents);
   }
 
   private openPane(paneId: string, workspaceId: string): void {
@@ -193,6 +206,11 @@ class FakeRunner implements Runner {
       const statuses = this.paneStatuses.get(paneId);
       if (!statuses?.length) return this.result(1, "pane not found");
       const status = statuses.length > 1 ? statuses.shift()! : statuses[0];
+      const agents = this.paneAgentChanges.get(paneId);
+      if (agents?.length) {
+        const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
+        if (pane) pane.agent = agents.length > 1 ? agents.shift()! : agents[0];
+      }
       const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
       const workspaceId = typeof pane?.workspace_id === "string" ? pane.workspace_id : "workspace-new";
       return this.result(0, JSON.stringify({
@@ -209,10 +227,22 @@ class FakeRunner implements Runner {
       return this.result(0, "");
     }
     if (group === "pane" && action === "process-info") {
+      if (this.processInfoError) return this.result(1, "", "process info failed");
+      const paneId = rest[rest.indexOf("--pane") + 1];
+      const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
+      const session = pane?.agent_session;
+      const sessionAgent = session && typeof session === "object" && !Array.isArray(session)
+        ? (session as Record<string, unknown>).agent
+        : undefined;
+      const agent = typeof pane?.agent === "string" ? pane.agent : typeof sessionAgent === "string" ? sessionAgent : undefined;
+      const foregroundProcesses = this.foregroundProcesses ?? (agent === "pi"
+        ? [{ argv0: "pi", name: "node" }]
+        : agent === "claude" ? [{ argv0: "claude", name: "claude" }] : []);
       const shellPid = 100;
       return this.result(0, JSON.stringify({ result: { process_info: {
         shell_pid: shellPid,
-        foreground_process_group_id: this.newPane === "shell" ? shellPid : 200,
+        foreground_process_group_id: this.newPane === "shell" || this.foregroundProcessGroupMatchesShell ? shellPid : 200,
+        foreground_processes: foregroundProcesses,
       } } }));
     }
     if (group === "agent" && action === "start") {
@@ -229,6 +259,7 @@ class FakeRunner implements Runner {
     if (group === "worktree" && action === "create") {
       const paneId = "pane-new";
       this.openPane(paneId, "workspace-new");
+      this.onWorktreeCreate?.();
       return this.result(0, JSON.stringify({ result: {
         root_pane: { pane_id: paneId, workspace_id: "workspace-new" },
         worktree: { path: this.worktreePath },
@@ -246,9 +277,13 @@ class FakeRunner implements Runner {
     }
     if (group === "pane" && action === "run") {
       this.promptLines.push(rest[1] ?? "");
+      const queuedResult = this.sendResults.shift();
+      if (queuedResult) {
+        if (queuedResult.code === 0) this.setPaneStatus(rest[0], "working");
+        return queuedResult;
+      }
       if (this.sendError) return this.result(1, "send failed");
-      const paneId = rest[0];
-      this.setPaneStatus(paneId, "working");
+      this.setPaneStatus(rest[0], "working");
       return this.result(0, "");
     }
     return this.result(2, `unexpected Herdr command: ${args.join(" ")}`);
@@ -864,6 +899,7 @@ test("resumes a worktree with an unnamed agent as the --agent given", async () =
     seedExisting(runner, "idle");
     delete runner.panes[0].agent;
     runner.panes[0].agent_session = {};
+    runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
     const result = await delegate(options({ resume: true, agent: "claude", agentGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
@@ -1104,13 +1140,204 @@ test("starts the agent in a plain shell when the timeout is shorter than the gra
   });
 });
 
+test("lists Pi by argv0 even when the shell and foreground process IDs match", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.foregroundProcessGroupMatchesShell = true;
+    runner.foregroundProcesses = [{ argv0: "pi", name: "node" }];
+    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "pi"), { inForeground: true });
+  });
+});
+
+test("lists Claude by argv0 and name", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
+    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "claude"), { inForeground: true });
+  });
+});
+
+test("does not list a shell as the expected foreground agent", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.foregroundProcesses = [{ argv0: "/bin/zsh", name: "zsh" }];
+    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
+  });
+});
+
+test("does not list an agent when pane process-info fails", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.processInfoError = true;
+    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
+  });
+});
+
+test("does not list an agent when foreground_processes is missing", () => {
+  const runner: Runner = {
+    run: () => ({ code: 0, stdout: JSON.stringify({ result: { process_info: {} } }), stderr: "" }),
+  };
+  assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
+});
+
+const lineLimitRefusal = (code = "pane_send_failed", message = "input contains a 1101-byte line but the terminal is in canonical mode with a 1024-byte limit; wait for the shell prompt and retry") => ({
+  code: 1,
+  stdout: "",
+  stderr: JSON.stringify({ error: { code, message }, id: "cli:request" }),
+});
+
+test("recognises Herdr's recorded line-limit refusal", () => {
+  assert.equal(isLineLimitRefusal(lineLimitRefusal()), true);
+});
+
+test("does not recognise pane_send_failed with another message", () => {
+  assert.equal(isLineLimitRefusal(lineLimitRefusal("pane_send_failed", "pane is not ready")), false);
+});
+
+test("does not recognise another Herdr error code", () => {
+  assert.equal(isLineLimitRefusal(lineLimitRefusal("pane_not_found")), false);
+});
+
+test("does not recognise unparsable Herdr error output", () => {
+  assert.equal(isLineLimitRefusal({ code: 1, stdout: "", stderr: "not JSON" }), false);
+});
+
+test("retries line-limit refusals twice and sends once when Herdr accepts on the third attempt", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.sendResults = [lineLimitRefusal(), lineLimitRefusal(), { code: 0, stdout: "", stderr: "" }];
+    const runtime = fakeRuntime();
+    const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner, environment(fixture), runtime));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.message, "Delegation prompt sent.");
+    assert.equal(herdrCalls(runner, "pane", "run"), 3);
+    assert.equal(runtime.now(), 2_000);
+    assert.ok(runtime.now() <= 5_000);
+  });
+});
+
+test("retries line-limit refusals on resume and reports a resume prompt", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    seedExisting(runner, "idle");
+    runner.sendResults = [lineLimitRefusal(), lineLimitRefusal(), { code: 0, stdout: "", stderr: "" }];
+    const runtime = fakeRuntime();
+    const result = await delegate(options({ resume: true, timeoutMs: 5_000 }), dependencies(fixture, runner, environment(fixture), runtime));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.message, "Resume prompt sent.");
+    assert.equal(herdrCalls(runner, "pane", "run"), 3);
+    assert.equal(runtime.now(), 2_000);
+    assert.ok(runtime.now() <= 5_000);
+  });
+});
+
+for (const [label, failure] of [
+  ["pane_send_failed with another message", lineLimitRefusal("pane_send_failed", "pane is not ready")],
+  ["another Herdr error code", lineLimitRefusal("pane_not_found")],
+  ["unparsable Herdr error output", { code: 1, stdout: "", stderr: "not JSON" }],
+] as const) {
+  test(`does not retry ${label}`, async () => {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.sendResults = [failure];
+      const result = await delegate(options(), dependencies(fixture, runner));
+      assert.equal(result.ok, false);
+      assert.match(result.message, /failed send was not retried/);
+      assert.ok(result.message.includes(failure.stderr || failure.stdout));
+      assert.equal(herdrCalls(runner, "pane", "run"), 1);
+    });
+  });
+}
+
+test("stops after a line-limit refusal when the pane becomes blocked", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.sendResults = [lineLimitRefusal()];
+    const runtime = fakeRuntime();
+    runner.onWorktreeCreate = () => runner.setPaneStatus("pane-new", "idle", "idle", "blocked");
+    const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner, environment(fixture), runtime));
+    assert.equal(result.ok, false);
+    assert.match(result.message, /No prompt was sent/);
+    assert.match(result.message, /status 'blocked'/);
+    assert.equal(result.agent_status, "blocked");
+    assert.equal(herdrCalls(runner, "pane", "run"), 1);
+    assert.equal(runtime.now(), 1_000);
+  });
+});
+
+test("stops after a line-limit refusal when another agent takes the pane", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.sendResults = [lineLimitRefusal()];
+    runner.onWorktreeCreate = () => {
+      runner.setPaneStatus("pane-new", "idle", "idle", "idle");
+      runner.setPaneAgents("pane-new", "pi", "pi", "claude");
+    };
+    const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner));
+    assert.equal(result.ok, false);
+    assert.match(result.message, /No prompt was sent/);
+    assert.match(result.message, /did not show the same 'pi' agent/);
+    assert.equal(herdrCalls(runner, "pane", "run"), 1);
+  });
+});
+
+for (const resume of [false, true]) {
+  for (const problem of ["agent absent", "process-info fails"] as const) {
+    test(`${resume ? "resume" : "new delegation"} sends no prompt when the foreground check reports ${problem}`, async () => {
+      await withFixture(async (fixture) => {
+        const runner = new FakeRunner(fixture);
+        if (resume) seedExisting(runner, "idle");
+        if (problem === "agent absent") runner.foregroundProcesses = [{ argv0: "/bin/zsh", name: "zsh" }];
+        else runner.processInfoError = true;
+        const result = await delegate(options({ resume }), dependencies(fixture, runner));
+        assert.equal(result.ok, false);
+        assert.match(result.message, /No prompt was sent/);
+        assert.equal(herdrCalls(runner, "pane", "run"), 0);
+      });
+    });
+  }
+}
+
+test("sends to exec-started Pi when its process group matches the shell ID", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.foregroundProcessGroupMatchesShell = true;
+    runner.foregroundProcesses = [{ argv0: "pi", name: "node" }];
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(herdrCalls(runner, "pane", "run"), 1);
+  });
+});
+
+test("stops when line-limit refusals continue until the timeout", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.sendResults = [lineLimitRefusal(), lineLimitRefusal()];
+    const runtime = fakeRuntime();
+    const result = await delegate(options({ timeoutMs: 2_000 }), dependencies(fixture, runner, environment(fixture), runtime));
+    assert.equal(result.ok, false);
+    assert.match(result.message, /No prompt was sent/);
+    assert.match(result.message, /1024-byte line limit/);
+    assert.match(result.message, /workspace 'workspace-new'/);
+    assert.equal(result.workspace, "workspace-new");
+    assert.equal(result.worktree, fixture.worktree);
+    assert.equal(herdrCalls(runner, "pane", "run"), 2);
+    assert.ok(runtime.now() <= 2_000);
+
+    const { code, output } = await captureStdout(() => main(["delegate", "--help"], runner, environment(fixture)));
+    assert.equal(code, 0);
+    assert.doesNotMatch(output, /--retry/);
+  });
+});
+
 test("does not retry a failed prompt send", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.sendError = true;
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, false);
-    assert.match(result.message, /It was not retried/);
+    assert.match(result.message, /failed send was not retried/);
+    assert.match(result.message, /send failed/);
     assert.equal(runner.calls.filter((call) => call.command === "herdr" && call.args[0] === "pane" && call.args[1] === "run").length, 1);
   });
 });
