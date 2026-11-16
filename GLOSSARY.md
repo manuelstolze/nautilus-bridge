@@ -99,6 +99,10 @@ _Avoid_: Component, service, package
 A module that drives work across other modules, for example the Bridge or Sonar. Only workflow modules call other modules.
 _Avoid_: Orchestrator, hub
 
+**Station**:
+One part of a workflow module with its own job, named after a station on a ship, for example the helm or the watch in the Bridge. Record modules have no stations. A station is a part of a module; a stage is a step in a change.
+_Avoid_: Submodule, component, stage
+
 **Record module**:
 A module that keeps only its own data and knows no other module: Charts, the Logbook, and the Library.
 _Avoid_: Catalog module, data module
