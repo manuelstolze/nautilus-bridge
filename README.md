@@ -58,7 +58,7 @@ After a merge request is merged, run `npm run bridge -- merge-request <change-id
 
 | Needs | Without it |
 | --- | --- |
-| Node 20 or later | The Bridge does not run. |
+| [Node 26 or later](docs/overview.md#toolchain) | The Bridge does not run. |
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
 | [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |

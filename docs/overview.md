@@ -169,11 +169,22 @@ Knowledge found along the way is written to the Library as drafts, and the owner
 - **Fixed vocabularies.** IDs are lowercase kebab-case and equal to the file name. Tags and statuses come from fixed lists that the checks enforce.
 - **Small fixes, explicit changes.** Typos, wording that keeps the meaning, formatting, and broken links can be fixed without a new approval. Any other change to an approved document or entry sets it back to `draft`.
 - **Agent-neutral.** Skills live in `.agents/skills/` and work with any coding agent.
-- **One stack.** All tooling is TypeScript on Node 20 or later, with `tsx`, `tsc --noEmit`, and `node:test`, and as few runtime dependencies as possible.
+- **One stack.** All tooling is TypeScript on Node 26 or later, with `tsx`, `tsc --noEmit`, and `node:test`, and as few runtime dependencies as possible. See [Toolchain](#toolchain) for the shared versions.
+
+## Toolchain
+
+| Tool | Version |
+| --- | --- |
+| Node | `>=26` |
+| `typescript` | `^7.0.2` |
+| `@types/node` | `^26.6.6` |
+| `tsx` | `^4.23.15` |
+
+Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires.
 
 ## Getting started
 
-1. Install Node 20 or later.
+1. Install Node 26 or later. See [Toolchain](#toolchain) for the shared versions.
 2. Set the folder that holds the modules in your shell profile:
 
    ```bash
