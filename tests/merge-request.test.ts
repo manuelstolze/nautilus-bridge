@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { CommandResult, Runner } from "../scripts/bridge.ts";
-import { runMergeRequest } from "../scripts/merge-request.ts";
+import { runMergeRequest } from "../src/stations/radio/merge-request.ts";
 
 type Statuses = { spec: string; plan: string; tasks: string };
 type Change = {

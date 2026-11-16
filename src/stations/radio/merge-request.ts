@@ -1,9 +1,9 @@
 import { join, relative, resolve } from "node:path";
-import { commitSpec } from "../src/shared/frontmatter.ts";
-import { parseJson, record, requireObject, successful } from "../src/shared/json.ts";
-import { discoverModules, moduleCommand } from "../src/shared/modules.ts";
-import { pathIsWithin, safeRelativePath } from "../src/shared/paths.ts";
-import { CHANGE_ID, type Environment, type JsonRecord, type Runner } from "../src/shared/types.ts";
+import { commitSpec } from "../../shared/frontmatter.ts";
+import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
+import { discoverModules, moduleCommand } from "../../shared/modules.ts";
+import { pathIsWithin, safeRelativePath } from "../../shared/paths.ts";
+import { CHANGE_ID, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
 export type MergeRequestDependencies = { runner: Runner; environment: Environment; homeDirectory: string };
 type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
 type Found = { url: string; status: MergeRequestStatus; createdAt: number };

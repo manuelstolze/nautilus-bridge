@@ -2,10 +2,10 @@ import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
-import { readFrontmatter } from "../src/shared/frontmatter.ts";
-import { parseJson, record as jsonRecord, successful } from "../src/shared/json.ts";
-import { pathIsWithin, safeRelativePath, unsafeUnrecordedPath } from "../src/shared/paths.ts";
-import type { CommandResult } from "../src/shared/types.ts";
+import { readFrontmatter } from "../../shared/frontmatter.ts";
+import { parseJson, record as jsonRecord, successful } from "../../shared/json.ts";
+import { pathIsWithin, safeRelativePath, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import type { CommandResult } from "../../shared/types.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 export type ViewScreen = "list" | "reader";

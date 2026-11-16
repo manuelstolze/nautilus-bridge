@@ -21,7 +21,7 @@ import {
   type ViewerOptions,
   type ViewSource,
   type ViewState,
-} from "../scripts/view.ts";
+} from "../src/stations/viewer/view.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
 

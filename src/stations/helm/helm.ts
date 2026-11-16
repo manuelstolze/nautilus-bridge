@@ -1078,11 +1078,11 @@ export async function main(
       process.stderr.write(`view takes no arguments\n${helpText()}\n`);
       return 2;
     }
-    const { runViewer } = await import("../../../scripts/view.ts");
+    const { runViewer } = await import("../viewer/view.ts");
     return runViewer({ logbook: discoverModules(environment, homedir()).logbook, temporaryDirectory: tmpdir() });
   }
   if (command === "merge-request") {
-    const { runMergeRequest } = await import("../../../scripts/merge-request.ts");
+    const { runMergeRequest } = await import("../radio/merge-request.ts");
     return runMergeRequest(args, { runner, environment, homeDirectory: homedir() });
   }
   if (command !== "delegate") {
