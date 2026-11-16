@@ -230,7 +230,7 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
 
 The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, commit without merging, and follow the target repository's constitution. It sets the **Plan deviation** limits and when to stop and ask the change owner, and asks for a final report with a "Deviations from the plan" section. The agent never edits the change documents.
 
-For a recorded change, the prompt follows the target repository's commit rules when it has them. Otherwise it uses `<emoji> <type>(<change-id>): <subject>`, as the branch rule does. Every commit ends with one `Task: <task-id>` trailer for each task it touches. Code review fixes and plan deviations also name the task they address. For an unrecorded change, the prompt says to follow the target repository's commit rules.
+For a recorded change, the prompt follows the target repository's commit rules when it has them. Otherwise it uses `<emoji> <type>(<change-id>): <subject>`, as the branch rule does. Every commit names at least one task and ends with one `Task: <task-id>` trailer for each task it touches. A code review fix names the task whose code it fixes, and a plan deviation names the task it belongs to. For an unrecorded change, the prompt says to follow the target repository's commit rules.
 
 The end of the prompt depends on the implementation agent. The template keeps it in a `# Review: <agent>` section for each agent, and `delegate` fills in the section for the agent that gets the prompt. A resume uses the worktree's agent.
 
