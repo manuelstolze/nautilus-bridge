@@ -9,7 +9,7 @@ Create an ordered task list that covers the approved plan. Do not implement the 
 
 ## Choose the path
 
-1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `scripts/bridge.ts`.
+1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
 2. Take the unrecorded path when the owner asks for an unrecorded change, even when the Logbook is available.
 3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
 4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.

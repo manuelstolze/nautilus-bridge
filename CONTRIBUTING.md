@@ -82,7 +82,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout and stages; the `delegate`, `merge-request`, and `view` commands (repository path option, recording `remote` and `branch`, marking done; without a recorded branch, the Logbook's `logbook-status` skill as the prompt names it); unrecorded changes; approval mechanics; the checks around a Logbook write; what the delegation prompt contains; the Bridge's limitations and open points |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
 | [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the Charts lookup and handoff and the ticket question in `bridge-specify`, adding an entry in `bridge-charts`, and the owner-given repository path in `bridge-specify` and `bridge-delegate` |
-| [templates/delegate-prompt.md](./templates/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: plan deviation limits, the report, the code review, and the merge request step |
+| [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: plan deviation limits, the report, the code review, and the merge request step |
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr and the agent picker, for the change owner | Agent picker outcomes |
 | CONTRIBUTING.md | Conventions, for contributors | Branches, commits, checks, and this map |
 

@@ -68,7 +68,7 @@ Pi does not ask.
 The agent must be a kind that `herdr agent start --kind` supports; see `herdr agent start --help`. Then:
 
 1. Add `<key>:<command>` to `AGENTS` in `scripts/start-agent.sh`. The first entry is the Enter default.
-2. Add the same name and key to `AGENTS` in `scripts/bridge.ts`, in the same order.
+2. Add the same name and key to `AGENTS` in `src/stations/helm/helm.ts`, in the same order.
 3. Run `npm run check`. A test fails if the two lists differ.
 
 `--agent` and the picker prompt then offer the new agent.

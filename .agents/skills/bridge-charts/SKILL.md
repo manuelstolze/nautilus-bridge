@@ -9,7 +9,7 @@ Use this skill when the owner directly asks to add a Charts entry or `bridge-spe
 
 ## Find Charts
 
-1. Find Charts at `NAUTILUS_CHARTS`, else `$NAUTILUS_HOME/nautilus-charts`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `scripts/bridge.ts`, as `bridge-specify` does.
+1. Find Charts at `NAUTILUS_CHARTS`, else `$NAUTILUS_HOME/nautilus-charts`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`, as `bridge-specify` does.
 2. If Charts or its `charts` command is unavailable, explain this and stop without a change.
 3. Run its `charts` command through the npm script. Use `-s` and `--json` for results. If a `find` command fails, report the error and do not add an entry:
 

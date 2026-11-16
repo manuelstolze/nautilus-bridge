@@ -23,22 +23,53 @@ nautilus-bridge/
 │   ├── bridge-tasks/SKILL.md
 │   ├── bridge-delegate/SKILL.md
 │   ├── bridge-charts/SKILL.md
-│   └── engineering/           # grilling, domain modeling, and related skills
-├── docs/herdr-setup.md        # Herdr and agent picker setup
-├── templates/
-│   ├── delegate-prompt.md
-│   └── herdr-plus-worktree.toml  # example layout with the agent picker
+│   └── engineering/             # grilling, domain modeling, and related skills
+├── docs/herdr-setup.md          # Herdr and agent picker setup
+├── src/
+│   ├── shared/
+│   │   ├── frontmatter.ts
+│   │   ├── json.ts
+│   │   ├── modules.ts
+│   │   ├── paths.ts
+│   │   └── types.ts
+│   └── stations/
+│       ├── helm/
+│       │   ├── delegate-prompt.md
+│       │   └── helm.ts
+│       ├── radio/
+│       │   └── merge-request.ts
+│       └── viewer/
+│           └── view.ts
 ├── scripts/
-│   ├── bridge.ts              # delegate, view, and merge-request
-│   ├── merge-request.ts       # merge request refresh
-│   ├── view.ts                # change viewer
-│   └── start-agent.sh         # agent picker
+│   ├── bridge.ts                # command entry
+│   └── start-agent.sh           # agent picker
+├── templates/herdr-plus-worktree.toml
 ├── tests/
+│   ├── fixtures/pane-read-picker.txt
+│   ├── shared/import-rules.test.ts
+│   └── stations/
+│       ├── helm/
+│       │   ├── bridge.test.ts
+│       │   └── start-agent.test.ts
+│       ├── radio/merge-request.test.ts
+│       └── viewer/view.test.ts
 ├── GLOSSARY.md
 └── package.json
 ```
 
 The tooling follows the setup of the other modules: TypeScript, Node 26 or later, ES modules, `tsx`, `tsc --noEmit`, and `node:test`. See the [Toolchain section](overview.md#toolchain) for the shared versions. `npm run check` runs the type check and the tests.
+
+## Stations
+
+| Station | Code folder | Commands | Skills |
+| --- | --- | --- | --- |
+| Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` |
+| Helm | `src/stations/helm/` | `delegate` | `bridge-delegate` |
+| Watch | No code folder yet | Not built | None yet |
+| Radio | `src/stations/radio/` | `merge-request` | None |
+| Viewer | `src/stations/viewer/` | `view` | None |
+
+Code used by more than one station lives in `src/shared/`. A station can import shared code and Node modules, but it does not import another station. `scripts/bridge.ts` passes each command to its station. The watcher will go in the watch station when it is built.
 
 ## Other modules
 
@@ -195,7 +226,7 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
 
 ### Delegation prompt
 
-[`templates/delegate-prompt.md`](../templates/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. `delegate` fills in the worktree, branch, base, and the absolute paths of `spec.md`, `plan.md`, and `tasks.md`.
+[`src/stations/helm/delegate-prompt.md`](../src/stations/helm/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. `delegate` fills in the worktree, branch, base, and the absolute paths of `spec.md`, `plan.md`, and `tasks.md`.
 
 The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, commit without merging, and follow the target repository's constitution. It sets the **Plan deviation** limits and when to stop and ask the change owner, and asks for a final report with a "Deviations from the plan" section. The agent never edits the change documents.
 
