@@ -77,6 +77,7 @@ class FakeRunner implements Runner {
   foregroundProcessGroupMatchesShell = false;
   processInfoError = false;
   paneAgentChanges = new Map<string, string[]>();
+  onWorktreeCreate?: () => void;
   worktreeListError = false;
   paneListError = false;
   paneGetError = false;
@@ -258,6 +259,7 @@ class FakeRunner implements Runner {
     if (group === "worktree" && action === "create") {
       const paneId = "pane-new";
       this.openPane(paneId, "workspace-new");
+      this.onWorktreeCreate?.();
       return this.result(0, JSON.stringify({ result: {
         root_pane: { pane_id: paneId, workspace_id: "workspace-new" },
         worktree: { path: this.worktreePath },
@@ -453,15 +455,6 @@ function seedExisting(runner: FakeRunner, status: string): void {
     }];
     runner.setPaneStatus("pane-old", status);
   }
-}
-
-function afterNewWorktreeCreated(runner: FakeRunner, configure: () => void): void {
-  const originalRun = runner.run.bind(runner);
-  runner.run = (command, args) => {
-    const result = originalRun(command, args);
-    if (command === "herdr" && args[0] === "worktree" && args[1] === "create") configure();
-    return result;
-  };
 }
 
 test("discovers modules from NAUTILUS_HOME and accepts per-module overrides", async () => {
@@ -1152,7 +1145,7 @@ test("lists Pi by argv0 even when the shell and foreground process IDs match", a
     const runner = new FakeRunner(fixture);
     runner.foregroundProcessGroupMatchesShell = true;
     runner.foregroundProcesses = [{ argv0: "pi", name: "node" }];
-    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "pi"), { listed: true });
+    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "pi"), { inForeground: true });
   });
 });
 
@@ -1160,7 +1153,7 @@ test("lists Claude by argv0 and name", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
-    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "claude"), { listed: true });
+    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "claude"), { inForeground: true });
   });
 });
 
@@ -1168,7 +1161,7 @@ test("does not list a shell as the expected foreground agent", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.foregroundProcesses = [{ argv0: "/bin/zsh", name: "zsh" }];
-    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").listed, false);
+    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
   });
 });
 
@@ -1176,7 +1169,7 @@ test("does not list an agent when pane process-info fails", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.processInfoError = true;
-    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").listed, false);
+    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
   });
 });
 
@@ -1184,7 +1177,7 @@ test("does not list an agent when foreground_processes is missing", () => {
   const runner: Runner = {
     run: () => ({ code: 0, stdout: JSON.stringify({ result: { process_info: {} } }), stderr: "" }),
   };
-  assert.equal(checkForegroundAgent(runner, "pane-test", "pi").listed, false);
+  assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
 });
 
 const lineLimitRefusal = (code = "pane_send_failed", message = "input contains a 1101-byte line but the terminal is in canonical mode with a 1024-byte limit; wait for the shell prompt and retry") => ({
@@ -1261,7 +1254,7 @@ test("stops after a line-limit refusal when the pane becomes blocked", async () 
     const runner = new FakeRunner(fixture);
     runner.sendResults = [lineLimitRefusal()];
     const runtime = fakeRuntime();
-    afterNewWorktreeCreated(runner, () => runner.setPaneStatus("pane-new", "idle", "idle", "blocked"));
+    runner.onWorktreeCreate = () => runner.setPaneStatus("pane-new", "idle", "idle", "blocked");
     const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner, environment(fixture), runtime));
     assert.equal(result.ok, false);
     assert.match(result.message, /No prompt was sent/);
@@ -1276,10 +1269,10 @@ test("stops after a line-limit refusal when another agent takes the pane", async
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.sendResults = [lineLimitRefusal()];
-    afterNewWorktreeCreated(runner, () => {
+    runner.onWorktreeCreate = () => {
       runner.setPaneStatus("pane-new", "idle", "idle", "idle");
       runner.setPaneAgents("pane-new", "pi", "pi", "claude");
-    });
+    };
     const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /No prompt was sent/);
