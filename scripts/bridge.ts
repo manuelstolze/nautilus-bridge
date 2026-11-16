@@ -708,10 +708,10 @@ async function sendPrompt({
 
     const remaining = deadline - runtime.now();
     if (remaining > 0) await runtime.sleep(Math.min(POLL_INTERVAL_MS, remaining));
-    if (runtime.now() >= deadline) return timedOut();
 
     const current = getPaneStatus(runner, paneId);
     currentWorkspace = current.workspace ?? currentWorkspace;
+    foreground = checkForegroundAgent(runner, paneId, agent);
     if (runtime.now() >= deadline) return timedOut();
     if (current.status !== "idle" || current.agent !== agent) {
       const agentName = current.agent ?? "unknown";
@@ -723,9 +723,7 @@ async function sendPrompt({
         status: current.status,
       };
     }
-
-    foreground = checkForegroundAgent(runner, paneId, agent);
-    if (runtime.now() >= deadline) return timedOut();
+    if (!foreground.inForeground) return notInForeground(foreground.reason);
   }
 }
 
