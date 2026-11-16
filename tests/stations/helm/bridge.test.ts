@@ -802,7 +802,7 @@ test("resumes an idle worktree after --resume and sends one prompt", async () =>
     assert.equal(result.outcome, "resumed");
     assert.equal(result.agent_status, "working");
     assert.equal(runner.promptLines.length, 1);
-    assert.match(runner.promptLines[0], /^Continue `tasks\.md`, and check `git log` for the tasks already done\./);
+    assert.match(runner.promptLines[0], /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
     assert.match(runner.promptLines[0], /Continue the approved change/);
     assertWorktreePrompt(fixture, runner.promptLines[0]);
     assertPlanDeviationPrompt(runner.promptLines[0]);
@@ -1598,6 +1598,9 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
       }
       assert.match(prompt, /Read these change documents at their absolute paths/);
       assert.match(prompt, /Never edit change documents\./);
+      if (resume) {
+        assert.match(prompt, /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
+      }
       assert.ok(prompt.includes("Follow the target repository's commit rules."));
       assert.doesNotMatch(prompt, /<emoji> <type>\([^)]*change-id/);
       assert.doesNotMatch(prompt, /Task: <task-id>/);

@@ -28,7 +28,7 @@ At the end, report the changed files, the checks that passed, failed, or were sk
 
 # Resume prompt
 
-Continue `tasks.md`, and check `git log` for the tasks already done.
+Continue `tasks.md`, and check `git log` for the tasks already started. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on.
 Continue the approved change in the worktree at `{{worktree_path}}`.
 Use branch `{{branch}}` with base `{{base}}`.
 
