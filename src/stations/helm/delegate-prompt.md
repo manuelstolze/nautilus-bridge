@@ -72,13 +72,13 @@ Then include this warning:
 
 # Commits
 
-Follow the target repository's commit rules when it has them. Otherwise, use the header `<emoji> <type>({{change_id}}): <subject>`.
+For a recorded change, follow the target repository's commit rules when it has them. Otherwise, use the header `<emoji> <type>({{change_id}}): <subject>`.
 End every commit message with one `Task: <task-id>` trailer for each task the commit touches, for example `Task: T03`, including when the target repository has its own commit rules. A commit that touches several tasks has one trailer for each task.
 Every commit must name at least one task. A code review fix names the task whose code it fixes. A plan deviation names the task it belongs to.
 
 # Commits: unrecorded
 
-Follow the target repository's commit rules.
+For an unrecorded change, follow the target repository's commit rules.
 
 # Merge request
 
