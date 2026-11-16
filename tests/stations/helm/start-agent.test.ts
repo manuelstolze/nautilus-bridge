@@ -6,8 +6,8 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-const PICKER = fileURLToPath(new URL("../scripts/start-agent.sh", import.meta.url));
-const LAYOUT = fileURLToPath(new URL("../templates/herdr-plus-worktree.toml", import.meta.url));
+const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
+const LAYOUT = fileURLToPath(new URL("../../../templates/herdr-plus-worktree.toml", import.meta.url));
 const PROMPT ="Nautilus agent? [p] pi  [c] claude  (Enter = pi)";
 
 type PickerRun = { stdout: string; exited: boolean };

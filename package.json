@@ -8,7 +8,7 @@
   "scripts": {
     "bridge": "tsx scripts/bridge.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
     "check": "npm run typecheck && npm test"
   },
   "devDependencies": {

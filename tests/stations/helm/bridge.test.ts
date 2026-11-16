@@ -23,7 +23,7 @@ import {
   type Dependencies,
   type Runner,
   type Runtime,
-} from "../scripts/bridge.ts";
+} from "../../../scripts/bridge.ts";
 
 type Fixture = {
   root: string;
@@ -37,10 +37,10 @@ type Fixture = {
 type Environment = Record<string, string | undefined>;
 
 const RECORDED_NEXT_STEP = "After the merge, run `npm run bridge -- merge-request NBR-0006` to record the merge request and mark the change done.";
-const TEMPLATE = fileURLToPath(new URL("../src/stations/helm/delegate-prompt.md", import.meta.url));
-const BRIDGE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const PICKER = fileURLToPath(new URL("../scripts/start-agent.sh", import.meta.url));
-const PICKER_OUTPUT = readFileSync(new URL("./fixtures/pane-read-picker.txt", import.meta.url), "utf8");
+const TEMPLATE = fileURLToPath(new URL("../../../src/stations/helm/delegate-prompt.md", import.meta.url));
+const BRIDGE_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
+const PICKER_OUTPUT = readFileSync(new URL("../../fixtures/pane-read-picker.txt", import.meta.url), "utf8");
 const APPROVED: {
   path: string;
   id: string;
