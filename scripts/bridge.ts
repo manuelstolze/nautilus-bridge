@@ -2,25 +2,18 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { commitSpec, readFrontmatter } from "../src/shared/frontmatter.ts";
+import { parseJson, record, requireObject, successful } from "../src/shared/json.ts";
+import { discoverModules, moduleCommand } from "../src/shared/modules.ts";
+import { pathIsWithin, safeRelativePath, unsafeUnrecordedPath } from "../src/shared/paths.ts";
+import { CHANGE_ID, type CommandResult, type Environment, type JsonRecord, type Runner } from "../src/shared/types.ts";
 
-type Environment = Record<string, string | undefined>;
-export type CommandResult = { code: number; stdout: string; stderr: string };
-type RunOptions = { cwd?: string; timeoutMs?: number };
-export type Runner = {
-  run(command: string, args: string[], options?: RunOptions): CommandResult;
-};
-
-type ModuleLocation = { path: string; available: boolean; overridden: boolean };
-export type ModuleDiscovery = {
-  home: string;
-  logbook: ModuleLocation;
-  charts: ModuleLocation;
-  library: ModuleLocation;
-};
+export { CHANGE_ID, commitSpec, discoverModules, moduleCommand, parseJson, pathIsWithin, readFrontmatter, record, requireObject, safeRelativePath, successful, unsafeUnrecordedPath };
+export type { CommandResult, Environment, JsonRecord, ModuleDiscovery, Runner } from "../src/shared/types.ts";
 
 export type DelegateOptions = {
   changeId: string;
@@ -57,11 +50,8 @@ export type Dependencies = {
   temporaryDirectory?: string;
 };
 
-type JsonRecord = Record<string, unknown>;
-
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_TIMEOUT_MS = 120_000;
-export const CHANGE_ID = /^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$/;
 const POLL_INTERVAL_MS = 1_000;
 const HERDR_LINE_LIMIT_BYTES = 1_024;
 // Herdr Plus fills a new root pane within a second; wait longer before
@@ -124,36 +114,6 @@ const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
 };
-
-function expandPath(value: string, homeDirectory: string): string {
-  if (value === "~") return homeDirectory;
-  if (value.startsWith("~/")) return resolve(homeDirectory, value.slice(2));
-  return resolve(value);
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-export function discoverModules(
-  environment: Environment = process.env,
-  homeDirectory = homedir(),
-): ModuleDiscovery {
-  const homeValue = environment.NAUTILUS_HOME?.trim() || join(homeDirectory, "work", "nautilus");
-  const home = expandPath(homeValue, homeDirectory);
-  const locate = (name: "logbook" | "charts" | "library"): ModuleLocation => {
-    const override = environment[`NAUTILUS_${name.toUpperCase()}`]?.trim();
-    const path = override
-      ? expandPath(override, homeDirectory)
-      : resolve(home, `nautilus-${name}`);
-    return { path, available: isDirectory(path), overridden: Boolean(override) };
-  };
-  return { home, logbook: locate("logbook"), charts: locate("charts"), library: locate("library") };
-}
 
 function helpText(): string {
   return [
@@ -250,28 +210,6 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   };
 }
 
-export function record(value: unknown): JsonRecord | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as JsonRecord
-    : undefined;
-}
-
-export function parseJson(output: string, label: string): unknown {
-  try {
-    return JSON.parse(output) as unknown;
-  } catch {
-    throw new Error(`${label} returned invalid JSON`);
-  }
-}
-
-export function successful(result: CommandResult, label: string): string {
-  if (result.code !== 0) {
-    const detail = (result.stderr || result.stdout).trim();
-    throw new Error(detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`);
-  }
-  return result.stdout.trim();
-}
-
 const HERDR_LINE_LIMIT_MESSAGE = new RegExp(
   `^input contains a \\d+-byte line but the terminal is in canonical mode with a ${HERDR_LINE_LIMIT_BYTES}-byte limit; wait for the shell prompt and retry$`,
 );
@@ -286,26 +224,6 @@ export function isLineLimitRefusal(result: CommandResult): boolean {
   } catch {
     return false;
   }
-}
-
-export function moduleCommand(
-  runner: Runner,
-  modulePath: string,
-  script: string,
-  args: string[],
-): CommandResult {
-  return runner.run("npm", ["--prefix", modulePath, "run", "-s", script, "--", ...args]);
-}
-
-export function safeRelativePath(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || isAbsolute(value)) return false;
-  const parts = value.replaceAll("\\", "/").split("/");
-  return parts.every((part) => part !== ".." && part !== ".");
-}
-
-export function pathIsWithin(root: string, path: string): boolean {
-  const rel = relative(resolve(root), resolve(path));
-  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 function herdrResult(output: string, label: string): JsonRecord {
@@ -354,6 +272,14 @@ function worktreeList(runner: Runner, repositoryPath: string): JsonRecord[] {
   const result = herdrResult(output, "herdr worktree list");
   if (!Array.isArray(result.worktrees)) throw new Error("herdr worktree list returned no worktree list");
   return result.worktrees.map(record).filter((item): item is JsonRecord => Boolean(item));
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function realPath(path: string): string {
@@ -415,123 +341,6 @@ function findPane(
   } catch {
     return { status: "unknown", workspace: workspaceId, error: "could not read Herdr panes; refusing to choose a pane" };
   }
-}
-
-// Reads `key: value` lines between the first two `---` lines of a document.
-export function readFrontmatter(path: string): Record<string, string> | undefined {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return undefined;
-  }
-  const lines = text.split(/\r?\n/);
-  if (lines[0]?.trim() !== "---") return {};
-  const fields: Record<string, string> = {};
-  for (const line of lines.slice(1)) {
-    if (line.trim() === "---") return fields;
-    const match = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
-    if (match) fields[match[1]] = match[2].replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2");
-  }
-  return {};
-}
-
-// Sets `key: value` lines in the frontmatter of a document and keeps every
-// other line. A key that is not there yet is added at the end of the block.
-export function setFrontmatter(path: string, values: Record<string, string>): void {
-  const text = readFileSync(path, "utf8");
-  const newline = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.split(newline);
-  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
-  if (lines[0]?.trim() !== "---" || end < 0) throw new Error(`${path} has no frontmatter`);
-  const remaining = new Map(Object.entries(values));
-  for (let index = 1; index < end; index += 1) {
-    const key = /^([A-Za-z_][\w-]*):/.exec(lines[index])?.[1];
-    if (key !== undefined && remaining.has(key)) {
-      lines[index] = `${key}: ${remaining.get(key)}`;
-      remaining.delete(key);
-    }
-  }
-  lines.splice(end, 0, ...[...remaining].map(([key, value]) => `${key}: ${value}`));
-  writeFileSync(path, lines.join(newline));
-}
-
-// Runs `logbook check --json` and returns its errors, or a message when the
-// check could not run or gave no error list.
-function logbookErrors(runner: Runner, logbookPath: string): string[] | string {
-  const check = moduleCommand(runner, logbookPath, "logbook", ["check", "--json"]);
-  if (check.code === 0) return [];
-  try {
-    const errors = record(JSON.parse(check.stdout))?.errors;
-    if (Array.isArray(errors) && errors.length) return errors.map(String);
-  } catch {
-    // Report the raw output below.
-  }
-  return (check.stderr || check.stdout).trim() || `exit code ${check.code}`;
-}
-
-// Writes frontmatter values to a recorded change's spec.md and commits only
-// that file in changes/. Errors the Logbook already had do not count: only an
-// error the write adds, or a failing Git command, restores the file and is
-// returned.
-export function commitSpec(
-  runner: Runner,
-  logbookPath: string,
-  specPath: string,
-  values: Record<string, string>,
-  message: string,
-): string | undefined {
-  const changesRoot = join(logbookPath, "changes");
-  const file = relative(changesRoot, specPath);
-  const before = logbookErrors(runner, logbookPath);
-  if (typeof before === "string") return `Logbook check could not run: ${before}.`;
-  const original = readFileSync(specPath);
-  const restore = (reason: string): string => {
-    writeFileSync(specPath, original);
-    runner.run("git", ["-C", changesRoot, "reset", "-q", "--", file]);
-    return `${reason} spec.md was restored.`;
-  };
-  try {
-    setFrontmatter(specPath, values);
-  } catch (error) {
-    return restore(`Could not write spec.md: ${error instanceof Error ? error.message : String(error)}.`);
-  }
-  const after = logbookErrors(runner, logbookPath);
-  const added = typeof after === "string" ? [after] : after.filter((error) => !before.includes(error));
-  if (added.length) return restore(`Logbook check failed after writing spec.md: ${added.join("; ")}.`);
-  for (const args of [["add", "--", file], ["commit", "-q", "-m", message, "--", file]]) {
-    const result = runner.run("git", ["-C", changesRoot, ...args]);
-    if (result.code !== 0) {
-      return restore(`git ${args[0]} failed in ${changesRoot}: ${(result.stderr || result.stdout).trim()}.`);
-    }
-  }
-  return undefined;
-}
-
-// Another user can write to a shared /tmp, so every folder and document of an
-// unrecorded change must be the current user's own and must not be a link.
-export function unsafeUnrecordedPath(temporaryRoot: string, changePath: string): string | undefined {
-  const parts = relative(temporaryRoot, changePath).split(sep);
-  const paths = [temporaryRoot, ...parts.map((_, index) => join(temporaryRoot, ...parts.slice(0, index + 1)))];
-  paths.push(...["spec", "plan", "tasks"].map((name) => join(changePath, `${name}.md`)));
-  const user = process.getuid?.();
-  for (const path of paths) {
-    let info;
-    try {
-      info = lstatSync(path);
-    } catch {
-      continue;
-    }
-    if (info.isSymbolicLink()) return `${path} is a link`;
-    if (user !== undefined && info.uid !== user) return `${path} belongs to another user`;
-  }
-  return undefined;
-}
-
-export function requireObject(value: unknown, message: string): JsonRecord {
-  const result = record(value);
-  if (!result) throw new Error(message);
-  return result;
 }
 
 function renderPrompt(
