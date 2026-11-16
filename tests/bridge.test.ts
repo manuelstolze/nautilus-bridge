@@ -13,6 +13,7 @@ import {
   AGENTS,
   delegate,
   discoverModules,
+  checkForegroundAgent,
   HERDR_AGENT_NAME,
   isLineLimitRefusal,
   herdrAgentName,
@@ -1128,6 +1129,39 @@ test("starts the agent in a plain shell when the timeout is shorter than the gra
     const result = await delegate(options({ timeoutMs: 4_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.deepEqual(runner.startedKinds, ["pi"]);
+  });
+});
+
+test("lists Pi by argv0 even when the shell and foreground process IDs match", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.newPane = "shell";
+    runner.foregroundProcesses = [{ argv0: "pi", name: "node" }];
+    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "pi"), { listed: true });
+  });
+});
+
+test("lists Claude by argv0 and name", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
+    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "claude"), { listed: true });
+  });
+});
+
+test("does not list a shell as the expected foreground agent", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.foregroundProcesses = [{ argv0: "/bin/zsh", name: "zsh" }];
+    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").listed, false);
+  });
+});
+
+test("does not list an agent when pane process-info fails", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.processInfoError = true;
+    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").listed, false);
   });
 });
 

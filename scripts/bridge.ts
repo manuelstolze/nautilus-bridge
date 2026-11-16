@@ -662,6 +662,34 @@ function paneShowsPicker(runner: Runner, paneId: string): boolean {
   return lines.at(-1)?.includes(PICKER_MARKER) ?? false;
 }
 
+export function checkForegroundAgent(
+  runner: Runner,
+  paneId: string,
+  agent: AgentName,
+): { listed: boolean; reason?: string } {
+  const result = runner.run("herdr", ["pane", "process-info", "--pane", paneId]);
+  if (result.code !== 0) {
+    return { listed: false, reason: (result.stderr || result.stdout).trim() || "process-info failed" };
+  }
+  try {
+    const info = record(herdrResult(result.stdout, "herdr pane process-info").process_info);
+    if (!Array.isArray(info?.foreground_processes)) {
+      return { listed: false, reason: "Herdr returned no foreground_processes list" };
+    }
+    const listed = info.foreground_processes.some((entry) => {
+      const process = record(entry);
+      if (!process) return false;
+      const argv0 = typeof process.argv0 === "string" ? process.argv0.split(/[\\/]/).at(-1) : undefined;
+      return argv0 === agent || process.name === agent;
+    });
+    return listed
+      ? { listed: true }
+      : { listed: false, reason: `the expected agent '${agent}' is not listed in the pane's foreground processes` };
+  } catch {
+    return { listed: false, reason: "could not read Herdr pane process information" };
+  }
+}
+
 function shellInForeground(runner: Runner, paneId: string): boolean {
   const result = runner.run("herdr", ["pane", "process-info", "--pane", paneId]);
   if (result.code !== 0) return false;
