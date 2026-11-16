@@ -14,6 +14,7 @@ import {
   delegate,
   discoverModules,
   HERDR_AGENT_NAME,
+  isLineLimitRefusal,
   herdrAgentName,
   main,
   type CommandResult,
@@ -1128,6 +1129,28 @@ test("starts the agent in a plain shell when the timeout is shorter than the gra
     assert.equal(result.ok, true, result.message);
     assert.deepEqual(runner.startedKinds, ["pi"]);
   });
+});
+
+const lineLimitRefusal = (code = "pane_send_failed", message = "input contains a 1101-byte line but the terminal is in canonical mode with a 1024-byte limit; wait for the shell prompt and retry") => ({
+  code: 1,
+  stdout: "",
+  stderr: JSON.stringify({ error: { code, message }, id: "cli:request" }),
+});
+
+test("recognises Herdr's recorded line-limit refusal", () => {
+  assert.equal(isLineLimitRefusal(lineLimitRefusal()), true);
+});
+
+test("does not recognise pane_send_failed with another message", () => {
+  assert.equal(isLineLimitRefusal(lineLimitRefusal("pane_send_failed", "pane is not ready")), false);
+});
+
+test("does not recognise another Herdr error code", () => {
+  assert.equal(isLineLimitRefusal(lineLimitRefusal("pane_not_found")), false);
+});
+
+test("does not recognise unparsable Herdr error output", () => {
+  assert.equal(isLineLimitRefusal({ code: 1, stdout: "", stderr: "not JSON" }), false);
 });
 
 test("does not retry a failed prompt send", async () => {

@@ -271,6 +271,20 @@ export function successful(result: CommandResult, label: string): string {
   return result.stdout.trim();
 }
 
+const HERDR_LINE_LIMIT_MESSAGE = /^input contains a \d+-byte line but the terminal is in canonical mode with a 1024-byte limit; wait for the shell prompt and retry$/;
+
+export function isLineLimitRefusal(result: CommandResult): boolean {
+  if (result.code === 0) return false;
+  try {
+    const response = record(JSON.parse(result.stderr));
+    const error = record(response?.error);
+    return error?.code === "pane_send_failed" && typeof error.message === "string" &&
+      HERDR_LINE_LIMIT_MESSAGE.test(error.message);
+  } catch {
+    return false;
+  }
+}
+
 export function moduleCommand(
   runner: Runner,
   modulePath: string,
