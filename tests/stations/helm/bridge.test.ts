@@ -725,6 +725,22 @@ test("stops on a template without a Claude review section before any Herdr call"
   });
 });
 
+test("stops on a template without either commit section before any Herdr call", async () => {
+  for (const heading of ["# Commits\n", "# Commits: unrecorded\n"]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const templatePath = join(fixture.root, "broken-template.md");
+      const template = readFileSync(TEMPLATE, "utf8").replace(heading, "# Other\n");
+      await writeFile(templatePath, template);
+      const result = await delegate(options(), { ...dependencies(fixture, runner), templatePath });
+
+      assert.equal(result.ok, false);
+      assert.ok(result.message.includes(`prompt template is missing '${heading.trim()}'`), result.message);
+      assert.equal(runner.calls.filter((call) => call.command === "herdr").length, 0);
+    });
+  }
+});
+
 test("stops without sending to a working or blocked agent, even with --resume", async () => {
   await withFixture(async (fixture) => {
     for (const status of ["working", "blocked"]) {
@@ -1582,6 +1598,9 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
       }
       assert.match(prompt, /Read these change documents at their absolute paths/);
       assert.match(prompt, /Never edit change documents\./);
+      assert.ok(prompt.includes("Follow the target repository's commit rules."));
+      assert.doesNotMatch(prompt, /<emoji> <type>\([^)]*change-id/);
+      assert.doesNotMatch(prompt, /Task: <task-id>/);
       assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
       assert.doesNotMatch(prompt, /logbook-status/);
     });

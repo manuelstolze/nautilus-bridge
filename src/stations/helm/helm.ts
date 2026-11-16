@@ -311,6 +311,8 @@ function renderPrompt(
 }
 
 const REVIEW_HEADING = "# Review: ";
+const COMMITS_HEADING = "# Commits";
+const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
@@ -334,6 +336,15 @@ function reviewSection(template: string, agent: AgentName): string {
   const content = templateSection(template, `${REVIEW_HEADING}${agent}`);
   if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}${agent}'`);
   return content;
+}
+
+function commitSection(template: string, recorded: boolean): string {
+  const sections = [COMMITS_HEADING, UNRECORDED_COMMITS_HEADING].map((heading) => {
+    const content = templateSection(template, heading);
+    if (!content) throw new Error(`prompt template has no content for '${heading}'`);
+    return content;
+  });
+  return recorded ? sections[0] : sections[1];
 }
 
 // The merge request step depends on whether the target repository has an
@@ -776,10 +787,12 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       branch: options.branch,
       base: options.base,
       documents: options.unrecorded ? "change documents" : "Logbook documents",
+      change_id: options.unrecorded ? "" : options.changeId,
       finish: `. ${nextStep}`,
       done: `: "${nextStep}"`,
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
+    promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
     // Check every prompt before Herdr is asked about the worktree: the mode and
     // a resume's agent are only known after that.

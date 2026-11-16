@@ -16,7 +16,9 @@ Before running checks, install the worktree's dependencies as the target reposit
 instructions describe, for example `npm ci` or `mvn install`. If the instructions
 name no method, say so in your report.
 Run the checks named in the plan and tasks.
-Commit in small steps and follow the target repository's commit rules. Do not merge. Change files only inside this worktree.
+Commit in small steps.
+{{commits}}
+Do not merge. Change files only inside this worktree.
 If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
 You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
 
@@ -43,7 +45,9 @@ Before running checks, install the worktree's dependencies as the target reposit
 instructions describe, for example `npm ci` or `mvn install`. If the instructions
 name no method, say so in your report.
 Run the checks named in the plan and tasks.
-Commit in small steps and follow the target repository's commit rules. Do not merge. Change files only inside this worktree.
+Commit in small steps.
+{{commits}}
+Do not merge. Change files only inside this worktree.
 If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
 You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
 
@@ -65,6 +69,16 @@ In the report, add a "Code review" section with the findings and results for Cor
 Then include this warning:
 
 > ⚠️ **Code review is not automated yet.** Check the result against `{{spec_path}}`{{finish}}
+
+# Commits
+
+Follow the target repository's commit rules when it has them. Otherwise, use the header `<emoji> <type>({{change_id}}): <subject>`.
+End every commit message with one `Task: <task-id>` trailer for each task the commit touches, for example `Task: T03`, including when the target repository has its own commit rules. A commit that touches several tasks has one trailer for each task.
+Every commit must name at least one task. A code review fix names the task whose code it fixes. A plan deviation names the task it belongs to.
+
+# Commits: unrecorded
+
+Follow the target repository's commit rules.
 
 # Merge request
 
