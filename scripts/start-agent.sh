@@ -3,7 +3,7 @@
 # and replaces itself with it. See docs/herdr-setup.md.
 
 # One entry per agent as <key>:<command>. The first entry is the Enter
-# default. Keep in sync with AGENTS in scripts/bridge.ts.
+# default. Keep in sync with AGENTS in src/stations/helm/helm.ts.
 AGENTS="p:pi c:claude"
 
 prompt="Nautilus agent?"

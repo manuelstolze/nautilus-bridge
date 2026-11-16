@@ -9,21 +9,20 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { main } from "../../../scripts/bridge.ts";
 import {
   AGENTS,
-  delegate,
-  discoverModules,
   checkForegroundAgent,
+  delegate,
   HERDR_AGENT_NAME,
-  isLineLimitRefusal,
   herdrAgentName,
-  main,
-  type CommandResult,
+  isLineLimitRefusal,
   type DelegateOptions,
   type Dependencies,
-  type Runner,
   type Runtime,
-} from "../scripts/bridge.ts";
+} from "../../../src/stations/helm/helm.ts";
+import { discoverModules } from "../../../src/shared/modules.ts";
+import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 
 type Fixture = {
   root: string;
@@ -37,10 +36,10 @@ type Fixture = {
 type Environment = Record<string, string | undefined>;
 
 const RECORDED_NEXT_STEP = "After the merge, run `npm run bridge -- merge-request NBR-0006` to record the merge request and mark the change done.";
-const TEMPLATE = fileURLToPath(new URL("../templates/delegate-prompt.md", import.meta.url));
-const BRIDGE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const PICKER = fileURLToPath(new URL("../scripts/start-agent.sh", import.meta.url));
-const PICKER_OUTPUT = readFileSync(new URL("./fixtures/pane-read-picker.txt", import.meta.url), "utf8");
+const TEMPLATE = fileURLToPath(new URL("../../../src/stations/helm/delegate-prompt.md", import.meta.url));
+const BRIDGE_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
+const PICKER_OUTPUT = readFileSync(new URL("../../fixtures/pane-read-picker.txt", import.meta.url), "utf8");
 const APPROVED: {
   path: string;
   id: string;

@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+
+type SourceFile = { path: string; text: string };
+
+type Token = { kind: "word" | "string" | "template" | "punctuation"; value: string; start: number };
+
+function sourceTokens(text: string): Token[] {
+  const tokens: Token[] = [];
+  const canStartRegex = (): boolean => {
+    const previous = tokens.at(-1);
+    if (!previous) return true;
+    if (previous.kind === "punctuation") return ![")", "]", "}", "++", "--",
+    ].includes(previous.value);
+    return previous.kind === "word" && [
+      "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "yield", "await",
+    ].includes(previous.value);
+  };
+
+  for (let index = 0; index < text.length;) {
+    const character = text[index];
+    if (/\s/.test(character)) {
+      index += 1;
+      continue;
+    }
+    if (text.startsWith("//", index)) {
+      const end = text.indexOf("\n", index + 2);
+      index = end < 0 ? text.length : end + 1;
+      continue;
+    }
+    if (text.startsWith("/*", index)) {
+      const end = text.indexOf("*/", index + 2);
+      index = end < 0 ? text.length : end + 2;
+      continue;
+    }
+    if (character === "'" || character === '"' || character === "`") {
+      const quote = character;
+      const start = index++;
+      let value = "";
+      let interpolated = false;
+      while (index < text.length && text[index] !== quote) {
+        if (text[index] === "\\" && index + 1 < text.length) {
+          value += text[index + 1];
+          index += 2;
+        } else {
+          if (quote === "`" && text.startsWith("${", index)) interpolated = true;
+          value += text[index++];
+        }
+      }
+      if (index < text.length) index += 1;
+      tokens.push({ kind: quote === "`" && interpolated ? "template" : "string", value, start });
+      continue;
+    }
+    if (character === "/" && canStartRegex()) {
+      index += 1;
+      let inClass = false;
+      while (index < text.length && text[index] !== "\n") {
+        if (text[index] === "\\") index += 2;
+        else if (text[index] === "[") {
+          inClass = true;
+          index += 1;
+        } else if (text[index] === "]") {
+          inClass = false;
+          index += 1;
+        } else if (text[index] === "/" && !inClass) {
+          index += 1;
+          while (/[A-Za-z]/.test(text[index] ?? "")) index += 1;
+          break;
+        } else index += 1;
+      }
+      tokens.push({ kind: "punctuation", value: "<regex>", start: index });
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(character)) {
+      const start = index++;
+      while (/[A-Za-z0-9_$]/.test(text[index] ?? "")) index += 1;
+      tokens.push({ kind: "word", value: text.slice(start, index), start });
+      continue;
+    }
+    const punctuation = text.startsWith("=>", index) || text.startsWith("++", index) || text.startsWith("--", index)
+      ? text.slice(index, index + 2)
+      : character;
+    tokens.push({ kind: "punctuation", value: punctuation, start: index });
+    index += punctuation.length;
+  }
+  return tokens;
+}
+
+function importSpecifiers(text: string): string[] {
+  const tokens = sourceTokens(text);
+  const specifiers: string[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token.kind !== "word" || (token.value !== "import" && token.value !== "export")) continue;
+    if (tokens[index - 1]?.value === ".") continue;
+
+    let cursor = index + 1;
+    if (token.value === "import") {
+      if (tokens[cursor]?.value === ".") continue;
+      if (tokens[cursor]?.value === "(" && tokens[cursor + 1]?.kind === "string") {
+        specifiers.push(tokens[cursor + 1].value);
+        continue;
+      }
+      if (tokens[cursor]?.kind === "string") {
+        specifiers.push(tokens[cursor].value);
+        continue;
+      }
+    } else {
+      if (tokens[cursor]?.value === "type") cursor += 1;
+      if (tokens[cursor]?.value !== "{" && tokens[cursor]?.value !== "*") continue;
+    }
+
+    for (; cursor < tokens.length && tokens[cursor].value !== ";"; cursor += 1) {
+      if (tokens[cursor].kind === "word" && tokens[cursor].value === "from" && tokens[cursor + 1]?.kind === "string") {
+        specifiers.push(tokens[cursor + 1].value);
+        break;
+      }
+    }
+  }
+  return specifiers;
+}
+
+function importViolations(files: SourceFile[], sourceRoot: string): string[] {
+  const violations: string[] = [];
+  for (const file of files) {
+    const sourcePath = relative(sourceRoot, file.path).split(sep);
+    const sourceStation = sourcePath[0] === "stations" ? sourcePath[1] : undefined;
+    const isShared = sourcePath[0] === "shared";
+    if (!sourceStation && !isShared) continue;
+
+    for (const specifier of importSpecifiers(file.text)) {
+      if (sourceStation) {
+        if (specifier.startsWith("node:")) continue;
+        if (!specifier.startsWith(".")) {
+          violations.push(`${file.path} imports non-Node module ${specifier}`);
+          continue;
+        }
+        const target = relative(sourceRoot, resolve(dirname(file.path), specifier)).split(sep);
+        if (target[0] === "shared" || (target[0] === "stations" && target[1] === sourceStation)) continue;
+        if (target[0] === "stations") {
+          violations.push(`${file.path} imports station '${target[1]}' through ${specifier}`);
+        } else {
+          violations.push(`${file.path} imports code outside its station and shared folders through ${specifier}`);
+        }
+      } else if (specifier.startsWith(".")) {
+        const target = relative(sourceRoot, resolve(dirname(file.path), specifier)).split(sep);
+        if (target[0] === "stations") violations.push(`${file.path} imports station code through ${specifier}`);
+      }
+    }
+  }
+  return violations;
+}
+
+async function readTypeScriptFiles(folder: string): Promise<SourceFile[]> {
+  const files: SourceFile[] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) files.push(...await readTypeScriptFiles(path));
+    else if (entry.isFile() && path.endsWith(".ts")) files.push({ path, text: await readFile(path, "utf8") });
+  }
+  return files;
+}
+
+const repositoryRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const sourceRoot = join(repositoryRoot, "src");
+
+const fixtures = (files: Array<{ path: string; text: string }>): SourceFile[] =>
+  files.map((file) => ({ path: join(sourceRoot, file.path), text: file.text }));
+
+test("stations do not import another station", () => {
+  const violations = importViolations(fixtures([
+    { path: "stations/helm/helm.ts", text: 'import "../radio/merge-request.ts";' },
+  ]), sourceRoot);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0], /imports station 'radio'/);
+});
+
+test("shared code does not import a station", () => {
+  const violations = importViolations(fixtures([
+    { path: "shared/modules.ts", text: 'import "../stations/helm/helm.ts";' },
+  ]), sourceRoot);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0], /imports station code/);
+});
+
+test("a station can import shared code and Node modules", () => {
+  const violations = importViolations(fixtures([
+    {
+      path: "stations/helm/helm.ts",
+      text: 'import "../../shared/json.ts"; import "node:fs"; import("node:path");',
+    },
+  ]), sourceRoot);
+  assert.deepEqual(violations, []);
+});
+
+test("stations cannot import scripts or external packages", () => {
+  const violations = importViolations(fixtures([
+    {
+      path: "stations/helm/helm.ts",
+      text: 'import "../../../scripts/bridge.ts"; import("typescript");',
+    },
+  ]), sourceRoot);
+  assert.equal(violations.length, 2);
+  assert.match(violations[0], /outside its station and shared folders/);
+  assert.match(violations[1], /non-Node module typescript/);
+});
+
+test("source files follow the station import rules", async () => {
+  const files = await readTypeScriptFiles(sourceRoot);
+  assert.deepEqual(importViolations(files, sourceRoot), []);
+});

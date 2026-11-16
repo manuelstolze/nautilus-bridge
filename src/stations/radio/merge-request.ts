@@ -1,20 +1,9 @@
 import { join, relative, resolve } from "node:path";
-import {
-  CHANGE_ID,
-  commitSpec,
-  discoverModules,
-  moduleCommand,
-  parseJson,
-  pathIsWithin,
-  record,
-  requireObject,
-  safeRelativePath,
-  successful,
-  type Runner,
-} from "./bridge.ts";
-
-type Environment = Record<string, string | undefined>;
-type JsonRecord = Record<string, unknown>;
+import { commitSpec } from "../../shared/frontmatter.ts";
+import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
+import { discoverModules, moduleCommand } from "../../shared/modules.ts";
+import { pathIsWithin, safeRelativePath } from "../../shared/paths.ts";
+import { CHANGE_ID, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
 export type MergeRequestDependencies = { runner: Runner; environment: Environment; homeDirectory: string };
 type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
 type Found = { url: string; status: MergeRequestStatus; createdAt: number };

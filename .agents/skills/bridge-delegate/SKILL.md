@@ -9,7 +9,7 @@ Delegate the approved change to one implementation agent in a Herdr worktree. Th
 
 ## Choose the path
 
-1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `scripts/bridge.ts`.
+1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
 2. Take the unrecorded path when the owner asks for an unrecorded change, even when the Logbook is available.
 3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
 4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.
@@ -45,4 +45,4 @@ Delegate the approved change to one implementation agent in a Herdr worktree. Th
 3. The command checks approval, committed Logbook documents, repository path, and existing worktree state. With `--unrecorded`, it reads approval from the documents' frontmatter, does not check for uncommitted changes, and stops when the folder is gone, because unrecorded changes do not survive a restart. For a recorded change whose target repository has an `origin` remote, it records `remote` and `branch` in `spec.md` and commits that file in `changes/` before it creates a worktree. It stops and names both values when `spec.md` already records a different remote or branch; show them to the owner and ask how to continue. It stops rather than sending another prompt to an agent that is working or blocked, when the worktree runs a different agent than `--agent` names, or when the worktree's agent is unknown and `--agent` is not given. If it stops and names `docs/herdr-setup.md`, point the owner to that guide.
 4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/structure.md#prompt-sending). Do not retry the prompt yourself.
 
-The delegation prompt in [`templates/delegate-prompt.md`](../../../templates/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.
+The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.
