@@ -82,6 +82,14 @@ How a change will be made and checked, recorded as `plan.md`.
 The ordered tasks that implement a plan, each with an observable check, recorded as `tasks.md`.
 _Avoid_: Todo list, backlog
 
+**Task**:
+One step in a task list with one outcome and one observable check.
+_Avoid_: Step, todo, subtask
+
+**Task ID**:
+A task's number in its task list, for example `T03`. It is unique only within its change, so it stands alone only next to the change ID.
+_Avoid_: Task number
+
 **Approval**:
 The change owner's explicit confirmation of a document in the current session. Only the change owner approves; agents draft and edit, but never approve.
 
