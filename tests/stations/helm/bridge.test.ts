@@ -1607,19 +1607,30 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
   }
 });
 
-test("the recorded prompt names the Logbook documents and the merge-request command", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.origin = "https://github.com/example/demo.git";
-    runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
-    const result = await delegate(options(), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    const prompt = runner.promptLines[0];
-    assert.match(prompt, /Read these Logbook documents at their absolute paths/);
-    assert.match(prompt, /Never edit Logbook documents\./);
-    assert.ok(prompt.includes(`Check the result against \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md")}\`. ${RECORDED_NEXT_STEP}`));
-    assert.doesNotMatch(prompt, /logbook-status/);
-  });
+test("recorded delegation and resume prompts name the Logbook documents and commit rules", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      if (resume) seedExisting(runner, "idle");
+      const result = await delegate(options({ resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = runner.promptLines[0];
+      assert.match(prompt, /Read these Logbook documents at their absolute paths/);
+      assert.match(prompt, /Never edit Logbook documents\./);
+      assert.ok(prompt.includes(`Check the result against \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md")}\`. ${RECORDED_NEXT_STEP}`));
+      assert.ok(prompt.includes("`<emoji> <type>(NBR-0006): <subject>`"));
+      assert.ok(prompt.includes("one `Task: <task-id>` trailer for each task the commit touches"));
+      assert.ok(prompt.includes("for example `Task: T03`"));
+      assert.ok(prompt.includes("A commit that touches several tasks has one trailer for each task."));
+      assert.ok(prompt.includes("Every commit must name at least one task."));
+      assert.ok(prompt.includes("A code review fix names the task whose code it fixes."));
+      assert.ok(prompt.includes("A plan deviation names the task it belongs to."));
+      assert.doesNotMatch(prompt, /\\{\\{(?:change_id|commits)\\}\\}/);
+      assert.doesNotMatch(prompt, /logbook-status/);
+    });
+  }
 });
 
 test("accepts a quoted or commented approved status in an unrecorded document", async () => {
