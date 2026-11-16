@@ -38,7 +38,7 @@ nautilus-bridge/
 └── package.json
 ```
 
-The tooling follows the setup of the other modules: TypeScript, Node 20 or later, ES modules, `tsx`, `tsc --noEmit`, and `node:test`. `npm run check` runs the type check and the tests.
+The tooling follows the setup of the other modules: TypeScript, Node 26 or later, ES modules, `tsx`, `tsc --noEmit`, and `node:test`. See the [Toolchain section](overview.md#toolchain) for the shared versions. `npm run check` runs the type check and the tests.
 
 ## Other modules
 
