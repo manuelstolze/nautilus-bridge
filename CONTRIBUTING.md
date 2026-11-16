@@ -41,9 +41,9 @@ Use an emoji-prefixed conventional commit header:
 Examples:
 
 ```text
+📝 docs(NBR-0020): define task and task ID in the glossary
 ✨ feat(bridge): add delegate skill
 🐛 fix(bridge): check approved plan
-📝 docs(bridge): explain handoff
 ```
 
 Use this type and emoji mapping:
@@ -65,7 +65,7 @@ Use this type and emoji mapping:
 | 🔒️ | `security` | Security fixes |
 | 🚀 | `deploy` | Deployment-related changes |
 
-Include exactly one matching emoji and type. Use `bridge` as the scope, or a narrower one such as `skill` or `docs`. Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope. Keep body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why the change is needed in the body when the subject does not make it clear.
+Include exactly one matching emoji and type. Use the change ID as the scope for a commit made for a recorded change. Otherwise, use `bridge` or a narrower scope, such as `skill` or `docs`. A commit made without delegation needs no `Task:` trailer. See [docs/structure.md](docs/structure.md#delegation-prompt) for delegated commit rules. Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope. Keep body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why the change is needed in the body when the subject does not make it clear.
 
 ## Workflow
 
