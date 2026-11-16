@@ -16,6 +16,7 @@ import {
   HERDR_AGENT_NAME,
   herdrAgentName,
   main,
+  type CommandResult,
   type DelegateOptions,
   type Dependencies,
   type Runner,
@@ -69,6 +70,10 @@ class FakeRunner implements Runner {
   paneStatuses = new Map<string, string[]>();
   promptLines: string[] = [];
   sendError = false;
+  sendResults: CommandResult[] = [];
+  foregroundProcesses?: Array<{ argv0?: string; name?: string }>;
+  processInfoError = false;
+  paneAgentChanges = new Map<string, string[]>();
   worktreeListError = false;
   paneListError = false;
   paneGetError = false;
@@ -105,6 +110,10 @@ class FakeRunner implements Runner {
 
   setPaneStatus(paneId: string, ...statuses: string[]): void {
     this.paneStatuses.set(paneId, statuses.length ? statuses : ["idle"]);
+  }
+
+  setPaneAgents(paneId: string, ...agents: string[]): void {
+    this.paneAgentChanges.set(paneId, agents);
   }
 
   private openPane(paneId: string, workspaceId: string): void {
@@ -193,6 +202,11 @@ class FakeRunner implements Runner {
       const statuses = this.paneStatuses.get(paneId);
       if (!statuses?.length) return this.result(1, "pane not found");
       const status = statuses.length > 1 ? statuses.shift()! : statuses[0];
+      const agents = this.paneAgentChanges.get(paneId);
+      if (agents?.length) {
+        const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
+        if (pane) pane.agent = agents.length > 1 ? agents.shift()! : agents[0];
+      }
       const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
       const workspaceId = typeof pane?.workspace_id === "string" ? pane.workspace_id : "workspace-new";
       return this.result(0, JSON.stringify({
@@ -209,10 +223,18 @@ class FakeRunner implements Runner {
       return this.result(0, "");
     }
     if (group === "pane" && action === "process-info") {
+      if (this.processInfoError) return this.result(1, "", "process info failed");
+      const paneId = rest[rest.indexOf("--pane") + 1];
+      const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
+      const agent = typeof pane?.agent === "string" ? pane.agent : undefined;
+      const foregroundProcesses = this.foregroundProcesses ?? (agent === "pi"
+        ? [{ argv0: "pi", name: "node" }]
+        : agent === "claude" ? [{ argv0: "claude", name: "claude" }] : []);
       const shellPid = 100;
       return this.result(0, JSON.stringify({ result: { process_info: {
         shell_pid: shellPid,
         foreground_process_group_id: this.newPane === "shell" ? shellPid : 200,
+        foreground_processes: foregroundProcesses,
       } } }));
     }
     if (group === "agent" && action === "start") {
@@ -246,9 +268,13 @@ class FakeRunner implements Runner {
     }
     if (group === "pane" && action === "run") {
       this.promptLines.push(rest[1] ?? "");
+      const queuedResult = this.sendResults.shift();
+      if (queuedResult) {
+        if (queuedResult.code === 0) this.setPaneStatus(rest[0], "working");
+        return queuedResult;
+      }
       if (this.sendError) return this.result(1, "send failed");
-      const paneId = rest[0];
-      this.setPaneStatus(paneId, "working");
+      this.setPaneStatus(rest[0], "working");
       return this.result(0, "");
     }
     return this.result(2, `unexpected Herdr command: ${args.join(" ")}`);
