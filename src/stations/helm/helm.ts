@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -94,28 +93,12 @@ function isAgentName(value: string): value is AgentName {
   return (AGENT_NAMES as string[]).includes(value);
 }
 
-const systemRunner: Runner = {
-  run(command, args, options = {}) {
-    const result = spawnSync(command, args, {
-      cwd: options.cwd,
-      encoding: "utf8",
-      timeout: options.timeoutMs,
-      env: process.env,
-    });
-    return {
-      code: result.status ?? 1,
-      stdout: result.stdout ?? "",
-      stderr: result.error ? `${result.stderr ?? ""}${result.error.message}` : result.stderr ?? "",
-    };
-  },
-};
-
 const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
 };
 
-function helpText(): string {
+export function bridgeHelpText(): string {
   return [
     "Usage: bridge view",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
@@ -1063,33 +1046,11 @@ function printText(report: Report): void {
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
-export async function main(
-  argv = process.argv.slice(2),
-  runner: Runner = systemRunner,
-  environment: Environment = process.env,
+export async function runDelegateCommand(
+  args: string[],
+  runner: Runner,
+  environment: Environment,
 ): Promise<number> {
-  const [command, ...args] = argv;
-  if (command === "--help" || command === "-h" || command === "help") {
-    process.stdout.write(`${helpText()}\n`);
-    return 0;
-  }
-  if (command === "view") {
-    if (args.length > 0) {
-      process.stderr.write(`view takes no arguments\n${helpText()}\n`);
-      return 2;
-    }
-    const { runViewer } = await import("../viewer/view.ts");
-    return runViewer({ logbook: discoverModules(environment, homedir()).logbook, temporaryDirectory: tmpdir() });
-  }
-  if (command === "merge-request") {
-    const { runMergeRequest } = await import("../radio/merge-request.ts");
-    return runMergeRequest(args, { runner, environment, homeDirectory: homedir() });
-  }
-  if (command !== "delegate") {
-    process.stderr.write(`${helpText()}\n`);
-    return command ? 2 : 0;
-  }
-
   let options: DelegateOptions | "help";
   try {
     options = parseDelegateOptions(args);
@@ -1100,11 +1061,11 @@ export async function main(
       message: error instanceof Error ? error.message : String(error),
     };
     if (args.includes("--json")) process.stdout.write(`${JSON.stringify(report)}\n`);
-    else process.stderr.write(`${report.message}\n${helpText()}\n`);
+    else process.stderr.write(`${report.message}\n${bridgeHelpText()}\n`);
     return 2;
   }
   if (options === "help") {
-    process.stdout.write(`${helpText()}\n`);
+    process.stdout.write(`${bridgeHelpText()}\n`);
     return 0;
   }
 
