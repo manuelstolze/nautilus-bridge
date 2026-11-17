@@ -58,7 +58,7 @@ At the end, report the changed files, the checks that passed, failed, or were sk
 # Review: claude
 
 After the last task, review the whole branch, the changes from `{{base}}` to `HEAD`, before you report. If all tasks are committed and the code review has not run, run it now.
-Run `/code-review` at effort `high` on the branch for correctness. In parallel, start a separate sub-agent that checks the branch against `{{spec_path}}` and `{{plan_path}}` for missing or partial requirements, behavior that was not asked for, requirements that look implemented but wrong, and plan deviations you did not report.
+Run `/code-review` at effort `medium` on the branch for correctness. In parallel, start a separate sub-agent on the `sonnet` model that checks the branch against `{{spec_path}}` and `{{plan_path}}` for missing or partial requirements, behavior that was not asked for, requirements that look implemented but wrong, and plan deviations you did not report.
 If `/code-review` or sub-agents are not available, stop and ask the change owner.
 Fix a finding without asking when the fix stays within the plan deviation limits, run the checks again, and commit the fixes as their own commits. For every other finding, stop, list the open findings with a recommendation for each, and wait for the change owner's decision.
 
