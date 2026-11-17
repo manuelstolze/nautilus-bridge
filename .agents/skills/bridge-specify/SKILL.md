@@ -45,14 +45,28 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
    If the Logbook shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch.
 7. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
-8. If the Library is available at `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`, look up relevant knowledge. Read only sections needed:
+8. Look up related knowledge in the Library:
+   1. Find `nautilus-library` with `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Reach it only through `npm --prefix "$LIBRARY" run -s library -- …` and never read or write a shelf path.
+   2. Run `npm --prefix "$LIBRARY" run -s library -- shelves --json`. When `shelves` is empty, the Library has no shelves.
+   3. Search all shelves with a topic from the request. Add `--repo <repository-id>` or `--type <type>` where it narrows the search. Always give text, a filter, or both. Never run `find` without them, because that returns every entry:
 
-   ```sh
-   npm --prefix "$LIBRARY" run -s library -- find <topic> --json
-   npm --prefix "$LIBRARY" run -s library -- show <entry-id> --section <section-name> --json
-   ```
+      ```sh
+      npm --prefix "$LIBRARY" run -s library -- find <topic> --repo <repository-id> --json
+      ```
 
-   If Library is missing or the search has no useful entries, continue and state that once.
+   4. From the results, read only the sections you need, with `shelf` and `id` from the search result. Never read a whole entry unless the owner asks:
+
+      ```sh
+      npm --prefix "$LIBRARY" run -s library -- show <shelf>/<id> --section <section-name> --json
+      ```
+
+   5. Show the owner one info alert about the lookup:
+      - With matches: `> ℹ️ **Library lookup:** searched all shelves for <topic and filters>; <n> matches; read <shelf/id (section)>, …`
+      - Without matches: `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
+      - When the Library folder is missing or its commands fail: `> ℹ️ **Library not available.** Looked at <paths>; continuing without knowledge lookup.`
+      - When `shelves` is empty: `> ℹ️ **Library has no shelves.** Continuing without knowledge lookup.`
+
+   Without the Library or without shelves, skip both this lookup and "Offer knowledge to the Library" below, show the matching alert once, and continue specifying.
 
 ## Clarify the change
 
