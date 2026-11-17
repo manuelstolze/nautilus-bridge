@@ -81,7 +81,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
 | `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing entry, key, or local path. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner for the repository ID, local path, and key, and continues without registration. |
-| `nautilus-library` | The Bridge looks up related knowledge. | The Bridge skips the knowledge lookup and says so once. |
+| `nautilus-library` | The Bridge looks up related knowledge on all shelves and offers to draft knowledge found while specifying. | The Bridge skips the knowledge lookup and the offer, and says so once. |
 
 ### Calling them
 
@@ -128,12 +128,13 @@ The `bridge-specify` skill:
 
 1. Finds the target repository's ID, key, and local path in Charts, or asks the owner for them, and for a recorded change checks the key against the Logbook; [the skill](../.agents/skills/bridge-specify/SKILL.md) holds the conditions.
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
-3. Looks up related knowledge with `library find` and `library show --section`, when the Library is available.
+3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It shows the owner one info alert about what it searched and read, or that the Library or its shelves are missing.
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket.
 5. Gets the next change ID and its folder with `logbook --json next <key> --repo <repository-id> --slug <slug>`, creates the returned `changes/<repository-id>/<change-id>-<slug>/` from the Logbook templates, and drafts `spec.md` and `plan.md` together.
 6. Presents both and asks for approval. On approval, it sets both to `approved` with the current date, runs `logbook check`, and commits with the approval message.
+7. Only after approval, offers a short list of knowledge found while clarifying that is worth keeping beyond the change. The owner picks entries and confirms the shelf for each. It drafts each with `library add --shelf`, shows an info alert with the drafts, and never approves them; they wait in the Library's review queue. It skips the offer without the Library or without shelves.
 
-For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). In step 5, it skips `logbook next` and `logbook check` and writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the owner; it never overwrites them. On approval, it sets the frontmatter and does not commit.
+For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). In step 5, it skips `logbook next` and `logbook check` and writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the owner; it never overwrites them. On approval, it sets the frontmatter and does not commit. Step 7 then runs as for a recorded change.
 
 ## Tasks
 

@@ -45,14 +45,29 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
    If the Logbook shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch.
 7. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
-8. If the Library is available at `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`, look up relevant knowledge. Read only sections needed:
+8. Look up related knowledge in the Library:
+   1. Find `nautilus-library` with `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Reach it only through `npm --prefix "$LIBRARY" run -s library -- …` and never read or write a shelf path.
+   2. Run `npm --prefix "$LIBRARY" run -s library -- shelves --json`. A shelf is usable when its `status` is `ok`. When `shelves` is empty or no shelf is usable, the Library has no shelves.
 
-   ```sh
-   npm --prefix "$LIBRARY" run -s library -- find <topic> --json
-   npm --prefix "$LIBRARY" run -s library -- show <entry-id> --section <section-name> --json
-   ```
+      When the Library folder is missing, its commands fail, or it has no shelves, show the matching alert from sub-step 5, skip sub-steps 3 and 4 and "Offer knowledge to the Library" below, and continue specifying.
+   3. Search all shelves. `find` matches its text as one phrase against an entry's ID, title, and summary, and every filter must match too. So use short keywords, one per search, and run a separate search with `--repo <repository-id>` alone for entries about the target repository. Add `--type <type>` only to narrow a long result. Always give text, a filter, or both. Never run `find` without them, because that returns every entry:
 
-   If Library is missing or the search has no useful entries, continue and state that once.
+      ```sh
+      npm --prefix "$LIBRARY" run -s library -- find <keyword> --json
+      npm --prefix "$LIBRARY" run -s library -- find --repo <repository-id> --json
+      ```
+
+   4. From the results, read only the sections you need, with `shelf` and `id` from the search result. Never read a whole entry unless the owner asks. An entry with `status: draft` is not reviewed yet; when you rely on one, tell the owner it is a draft:
+
+      ```sh
+      npm --prefix "$LIBRARY" run -s library -- show <shelf>/<id> --section <section-name> --json
+      ```
+
+   5. Show the owner one info alert about the lookup:
+      - With matches: `> ℹ️ **Library lookup:** searched all shelves for <topic and filters>; <n> matches; read <shelf/id (section)>, …`
+      - Without matches: `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
+      - When the Library folder is missing or its commands fail: `> ℹ️ **Library not available.** Looked at <paths>; continuing without knowledge lookup.`
+      - When it has no shelves: `> ℹ️ **Library has no shelves.** Continuing without knowledge lookup.`
 
 ## Clarify the change
 
@@ -117,6 +132,28 @@ Only after the owner clearly approves both documents in this session:
    ```
 
 For an unrecorded change, do only step 1. Do not run `logbook check` and do not commit.
+
+## Offer knowledge to the Library
+
+Run this only after the owner has approved the specification and plan and you have recorded the approval: for a recorded change after the approval commit, for an unrecorded change after the frontmatter approval. Skip it when step 8 of "Find the repository" found no Library or no shelves.
+
+1. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and usable shelf from `npm --prefix "$LIBRARY" run -s library -- shelves --json`.
+2. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 8 first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
+3. Ask the owner which items to keep and to confirm the shelf for each. When the owner picks nothing, write nothing, show no alert, and stop here.
+4. Draft each picked item. Choose its type and sections yourself. Give it frontmatter with a one-line `summary`, and `repositories: <repository-id>` with the ID from step 1 to 5 of "Find the repository" when it is about the target repository. Pass the whole entry on stdin. Do not write a temporary file into the target repository:
+
+   ```sh
+   npm --prefix "$LIBRARY" run -s library -- add <type> <id> --shelf <shelf> --json <<'EOF'
+   <whole entry>
+   EOF
+   ```
+
+   When `library add` refuses the entry because a section is missing or unknown for its type, fix the sections as its error names them and run it once more. When it still exits non-zero, show its error to the owner, skip that item, and continue with the rest. When the error says the entry was written but not committed, tell the owner that the draft is on the shelf without a commit and leave the fix to them.
+5. Show the owner the drafts that succeeded, and no alert when none did:
+
+   `> ℹ️ **Drafted for the Library:** <shelf/id>, … — waiting in the Library's review queue.`
+
+Never approve an entry. Only the owner approves it, in the Library's review.
 
 ## Check the changes repository
 

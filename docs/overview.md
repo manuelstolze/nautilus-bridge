@@ -40,7 +40,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | --- | --- | --- | --- |
 | `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Version 1 on `main` |
 | `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals. | Version 1 on `main` |
-| `nautilus-library` | Library | **Knowledge catalog.** Short, approved entries: concepts, how-tos, spike results, reference facts, troubleshooting. | Version 1 on `main` |
+| `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Version 1 on `main` |
 | `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows recorded and unrecorded changes in a viewer. See [the Bridge structure](structure.md). | Version 1 on `main`, including the workflow and engineering skills |
 | `nautilus-sonar` | Sonar | **Research workspace.** Runs spikes and hands finished results to the Library. | README and CONTRIBUTING only, not committed |
 
@@ -159,7 +159,7 @@ flowchart TD
 
 The change is finished outside the Bridge. A Claude implementation agent reviews its own branch before it reports, and a Pi implementation agent warns that review is still manual; then the agent can push its branch and open a draft merge request. The change owner reviews and merges it on the host, then marks a recorded change `done`, usually with `bridge merge-request`; see [Merge request](structure.md#merge-request).
 
-Knowledge found along the way is written to the Library as drafts, and the owner approves it before the session ends.
+At the end of specifying, the Bridge offers to hand knowledge found along the way to the Library as drafts, which wait in the Library's review queue.
 
 ## Principles
 

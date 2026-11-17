@@ -127,7 +127,7 @@ The module that catalogs systems, repositories, externals, and their dependencie
 _Avoid_: Catalog (unqualified)
 
 **Library**:
-The module that holds short, approved knowledge entries.
+The module that holds short knowledge entries on shelves; the owner approves each before it counts as knowledge.
 _Avoid_: Knowledge base, wiki
 
 **System**:
