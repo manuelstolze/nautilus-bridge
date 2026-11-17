@@ -238,6 +238,7 @@ Not in the target:
 Follow-up changes:
 
 - A Logbook change that adds the prerequisite and queue fields to `spec.md`, with their checks.
+- A Bridge change in which `bridge delegate`, including `--resume`, stops before it creates or uses a worktree when a prerequisite is not `done`, is `abandoned`, or is not in the Logbook, with one reason for each. It reads prerequisites only through `logbook show --json` and treats a missing field as none. It has no override, skips unrecorded changes, and keeps the delegation prompt's own prerequisite check. It needs the Logbook change and ships with a minor amendment of rule II: "…and every prerequisite is done". The watcher reuses the same check.
 - A Bridge change that adds the watcher, including the automatic merge request refresh that `NBR-0013` leaves out.
 - A constitution change that relaxes rules II, IV, and V. It is a major version that the owner must approve, and it ships with the watcher. Rule IV was already amended for `NBR-0013`, because `bridge merge-request` sets `done`.
 

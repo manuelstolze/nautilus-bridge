@@ -13,7 +13,7 @@ The repository key followed by a number that the Logbook counts per repository, 
 _Avoid_: Change number, ticket number
 
 **Prerequisite**:
-A change that must be done and merged before another change may be delegated. It is recorded only on the change it blocks, and it may belong to another target repository.
+A recorded change that must be done before another recorded change may be delegated or resumed. It is recorded only on the change it blocks, and it may belong to another target repository. A prerequisite that is abandoned keeps blocking until the change owner removes it from the specification. Unrecorded changes neither have nor are prerequisites.
 _Avoid_: Dependency, blocker, linked change
 
 **Ticket**:
