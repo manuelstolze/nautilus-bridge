@@ -725,6 +725,22 @@ test("stops on a template without a Claude review section before any Herdr call"
   });
 });
 
+test("stops on a template without either commit section before any Herdr call", async () => {
+  for (const heading of ["# Commits\n", "# Commits: unrecorded\n"]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const templatePath = join(fixture.root, "broken-template.md");
+      const template = readFileSync(TEMPLATE, "utf8").replace(heading, "# Other\n");
+      await writeFile(templatePath, template);
+      const result = await delegate(options(), { ...dependencies(fixture, runner), templatePath });
+
+      assert.equal(result.ok, false);
+      assert.ok(result.message.includes(`prompt template is missing '${heading.trim()}'`), result.message);
+      assert.equal(runner.calls.filter((call) => call.command === "herdr").length, 0);
+    });
+  }
+});
+
 test("stops without sending to a working or blocked agent, even with --resume", async () => {
   await withFixture(async (fixture) => {
     for (const status of ["working", "blocked"]) {
@@ -786,7 +802,7 @@ test("resumes an idle worktree after --resume and sends one prompt", async () =>
     assert.equal(result.outcome, "resumed");
     assert.equal(result.agent_status, "working");
     assert.equal(runner.promptLines.length, 1);
-    assert.match(runner.promptLines[0], /^Continue `tasks\.md`, and check `git log` for the tasks already done\./);
+    assert.match(runner.promptLines[0], /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
     assert.match(runner.promptLines[0], /Continue the approved change/);
     assertWorktreePrompt(fixture, runner.promptLines[0]);
     assertPlanDeviationPrompt(runner.promptLines[0]);
@@ -1582,25 +1598,42 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
       }
       assert.match(prompt, /Read these change documents at their absolute paths/);
       assert.match(prompt, /Never edit change documents\./);
+      if (resume) {
+        assert.match(prompt, /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
+      }
+      assert.ok(prompt.includes("follow the target repository's commit rules."));
+      assert.doesNotMatch(prompt, /<emoji> <type>\([^)]*change-id/);
+      assert.doesNotMatch(prompt, /Task: <task-id>/);
       assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
       assert.doesNotMatch(prompt, /logbook-status/);
     });
   }
 });
 
-test("the recorded prompt names the Logbook documents and the merge-request command", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.origin = "https://github.com/example/demo.git";
-    runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
-    const result = await delegate(options(), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    const prompt = runner.promptLines[0];
-    assert.match(prompt, /Read these Logbook documents at their absolute paths/);
-    assert.match(prompt, /Never edit Logbook documents\./);
-    assert.ok(prompt.includes(`Check the result against \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md")}\`. ${RECORDED_NEXT_STEP}`));
-    assert.doesNotMatch(prompt, /logbook-status/);
-  });
+test("recorded delegation and resume prompts name the Logbook documents and commit rules", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      if (resume) seedExisting(runner, "idle");
+      const result = await delegate(options({ resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = runner.promptLines[0];
+      assert.match(prompt, /Read these Logbook documents at their absolute paths/);
+      assert.match(prompt, /Never edit Logbook documents\./);
+      assert.ok(prompt.includes(`Check the result against \`${resolve(fixture.logbook, "changes/demo/NBR-0006-sample/spec.md")}\`. ${RECORDED_NEXT_STEP}`));
+      assert.ok(prompt.includes("`<emoji> <type>(NBR-0006): <subject>`"));
+      assert.ok(prompt.includes("one `Task: <task-id>` trailer for each task the commit touches"));
+      assert.ok(prompt.includes("for example `Task: T03`"));
+      assert.ok(prompt.includes("A commit that touches several tasks has one trailer for each task."));
+      assert.ok(prompt.includes("Every commit must name at least one task."));
+      assert.ok(prompt.includes("A code review fix names the task whose code it fixes."));
+      assert.ok(prompt.includes("A plan deviation names the task it belongs to."));
+      assert.doesNotMatch(prompt, /\\{\\{(?:change_id|commits)\\}\\}/);
+      assert.doesNotMatch(prompt, /logbook-status/);
+    });
+  }
 });
 
 test("accepts a quoted or commented approved status in an unrecorded document", async () => {
