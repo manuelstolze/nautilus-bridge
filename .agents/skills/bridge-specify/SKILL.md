@@ -48,6 +48,8 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 8. Look up related knowledge in the Library:
    1. Find `nautilus-library` with `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Reach it only through `npm --prefix "$LIBRARY" run -s library -- …` and never read or write a shelf path.
    2. Run `npm --prefix "$LIBRARY" run -s library -- shelves --json`. When `shelves` is empty, the Library has no shelves.
+
+      When the Library folder is missing, its commands fail, or `shelves` is empty, show the matching alert from sub-step 5, skip sub-steps 3 and 4 and "Offer knowledge to the Library" below, and continue specifying.
    3. Search all shelves with a topic from the request. Add `--repo <repository-id>` or `--type <type>` where it narrows the search. Always give text, a filter, or both. Never run `find` without them, because that returns every entry:
 
       ```sh
@@ -65,8 +67,6 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
       - Without matches: `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
       - When the Library folder is missing or its commands fail: `> ℹ️ **Library not available.** Looked at <paths>; continuing without knowledge lookup.`
       - When `shelves` is empty: `> ℹ️ **Library has no shelves.** Continuing without knowledge lookup.`
-
-   Without the Library or without shelves, skip both this lookup and "Offer knowledge to the Library" below, show the matching alert once, and continue specifying.
 
 ## Clarify the change
 
@@ -136,13 +136,15 @@ For an unrecorded change, do only step 1. Do not run `logbook check` and do not 
 
 Run this only after the owner has approved the specification and plan and you have recorded the approval: for a recorded change after the approval commit, for an unrecorded change after the frontmatter approval. Skip it when step 8 of "Find the repository" found no Library or no shelves.
 
-1. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and shelf from `library shelves --json`.
-2. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second with `library find <topic> --json`, never without text or a filter.
+1. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and shelf from `npm --prefix "$LIBRARY" run -s library -- shelves --json`.
+2. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second with `npm --prefix "$LIBRARY" run -s library -- find <topic> --json`, never without text or a filter.
 3. Ask the owner which items to keep and to confirm the shelf for each. When the owner picks nothing, write nothing, show no alert, and stop here.
-4. Draft each picked item. Choose its type and sections yourself, and pass the whole entry on stdin:
+4. Draft each picked item. Choose its type and sections yourself, and pass the whole entry on stdin. Do not write a temporary file into the target repository:
 
    ```sh
-   npm --prefix "$LIBRARY" run -s library -- add <type> <id> --shelf <shelf> --json < entry.md
+   npm --prefix "$LIBRARY" run -s library -- add <type> <id> --shelf <shelf> --json <<'EOF'
+   <whole entry>
+   EOF
    ```
 
    When `library add` exits non-zero, show its error to the owner, skip that item, and continue with the rest.
