@@ -392,7 +392,7 @@ function assertPlanDeviationPrompt(prompt: string): void {
 
 function assertClaudeReviewPrompt(prompt: string): void {
   assert.match(prompt, /After the last task/);
-  assert.ok(prompt.includes("`/code-review` at effort `high`"));
+  assert.ok(prompt.includes("`/code-review` at effort `medium`"));
   assert.match(prompt, /sub-agent/);
   assert.match(prompt, /missing or partial requirements/);
   assert.match(prompt, /behavior that was not asked for/);
