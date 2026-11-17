@@ -132,6 +132,26 @@ Only after the owner clearly approves both documents in this session:
 
 For an unrecorded change, do only step 1. Do not run `logbook check` and do not commit.
 
+## Offer knowledge to the Library
+
+Run this only after the owner has approved the specification and plan and you have recorded the approval: for a recorded change after the approval commit, for an unrecorded change after the frontmatter approval. Skip it when step 8 of "Find the repository" found no Library or no shelves.
+
+1. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and shelf from `library shelves --json`.
+2. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second with `library find <topic> --json`, never without text or a filter.
+3. Ask the owner which items to keep and to confirm the shelf for each. When the owner picks nothing, write nothing, show no alert, and stop here.
+4. Draft each picked item. Choose its type and sections yourself, and pass the whole entry on stdin:
+
+   ```sh
+   npm --prefix "$LIBRARY" run -s library -- add <type> <id> --shelf <shelf> --json < entry.md
+   ```
+
+   When `library add` exits non-zero, show its error to the owner, skip that item, and continue with the rest.
+5. Show the owner the drafts that succeeded, and no alert when none did:
+
+   `> ℹ️ **Drafted for the Library:** <shelf/id>, … — waiting in the Library's review queue.`
+
+Never approve an entry. Only the owner approves it, in the Library's review.
+
 ## Check the changes repository
 
 The Logbook keeps change folders in `changes/`, a separate Git repository that the Logbook ignores. Run:
