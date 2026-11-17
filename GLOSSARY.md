@@ -33,8 +33,12 @@ A recorded change with an approved task list that the change owner has flagged f
 _Avoid_: Auto change, scheduled change
 
 **Watcher**:
-The part of the Bridge that delegates queued changes on its own once their prerequisites are done. It is the only watcher in Nautilus; record modules have none.
+The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
+
+**Claim**:
+The record that one machine has taken a change for delegation. A change has at most one claim, which counts only once every other machine can see it. Claims never expire; only the change owner releases one.
+_Avoid_: Lock, lease, reservation
 
 **Target repository**:
 The repository a change modifies, identified by its repository ID.
