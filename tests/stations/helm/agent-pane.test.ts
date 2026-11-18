@@ -165,6 +165,59 @@ test("stops when Herdr cannot open the existing worktree", async () => {
   });
 });
 
+// Herdr's answer to the next call of one command, rewritten by `edit`.
+function rewriteNext(herdr: InMemoryHerdr, action: string, edit: (result: Record<string, any>) => void): void {
+  let done = false;
+  herdr.run = (command, args) => {
+    const output = InMemoryHerdr.prototype.run.call(herdr, command, args);
+    if (done || args[1] !== action) return output;
+    done = true;
+    const parsed = JSON.parse(output.stdout);
+    edit(parsed.result);
+    return { ...output, stdout: JSON.stringify(parsed) };
+  };
+}
+
+test("prefers the created workspace's ID over the root pane's", async () => {
+  const world = setup();
+  rewriteNext(world.herdr, "create", (result) => { result.workspace = { id: "workspace-created" }; });
+  // Without a pane status, the workspace comes only from the create answer.
+  world.herdr.failures["pane get"] = { stderr: "pane get failed" };
+  assert.equal((await refused(world)).details.workspace, "workspace-created");
+});
+
+test("falls back to the root pane's workspace, then the earlier one, when an open names none", async () => {
+  for (const [rootWorkspace, expected] of [["workspace-root", "workspace-root"], [undefined, "workspace-old"]] as const) {
+    const world = setup({ id: "pane-open", workspaceId: "workspace-open" });
+    seedExisting(world.herdr, "missing");
+    rewriteNext(world.herdr, "open", (result) => {
+      delete result.workspace;
+      delete result.worktree;
+      result.root_pane.workspace_id = rootWorkspace;
+    });
+    world.herdr.failures["pane get"] = { stderr: "pane get failed" };
+    const failure = await refused(world, { resume: true });
+    assert.equal(failure.details.workspace, expected);
+    assert.equal(failure.details.worktree, WORKTREE);
+  }
+});
+
+test("stops when a created worktree has no path", async () => {
+  const world = setup();
+  rewriteNext(world.herdr, "create", (result) => { delete result.worktree; });
+  assert.deepEqual(await refused(world), {
+    ok: false, message: "Herdr created a worktree but returned no root pane or worktree path.", details: {},
+  });
+});
+
+test("finds a worktree's pane by the folder of its foreground program", async () => {
+  const world = setup();
+  seedExisting(world.herdr, "idle", { cwd: "/home/owner", foregroundCwd: WORKTREE });
+  const ready = await prepared(world, { resume: true });
+  assert.equal(ready.mode, "resumed");
+  assert.equal(calls(world.herdr, "worktree", "open"), 0);
+});
+
 // Resume rules, in the order they apply
 
 test("stops without sending to a working or blocked agent, even with --resume", async () => {
