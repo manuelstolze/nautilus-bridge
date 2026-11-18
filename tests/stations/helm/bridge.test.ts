@@ -2319,3 +2319,40 @@ test("starts an unrecorded change with a long ID under the cut, hashed name", as
     assert.equal(runner.promptLines.length, 1);
   });
 });
+
+test("the prompt tells the agent to adapt or wait only when the target repository has a constitution", async () => {
+  const instruction = "The target repository has a `CONSTITUTION.md`. Follow it. When the change conflicts with it, adapt the change within the plan deviation limits below and report the adaptation as a plan deviation. When the change cannot fit within those limits, stop and wait for the change owner: push nothing and open no merge request.";
+  for (const [where, resume] of [["checkout", false], ["base", false], ["none", false], ["checkout", true], ["none", true]] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      if (where === "checkout") await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
+      const run = runner.run.bind(runner);
+      runner.run = (command, args) => command === "git" && args[2] === "cat-file"
+        ? { code: where === "base" && args[4] === "main:CONSTITUTION.md" ? 0 : 128, stdout: "", stderr: "" }
+        : run(command, args);
+      if (resume) seedExisting(runner, "idle");
+      const result = await delegate(options({ resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = runner.promptLines[0];
+      assert.equal(prompt.includes(instruction), where !== "none", `${where} ${resume}`);
+      assert.doesNotMatch(prompt, /CONSTITUTION\.md`, follow it, and stop and ask/);
+      assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
+      assert.doesNotMatch(prompt, /# Constitution/);
+    });
+  }
+});
+
+test("stops on a template without a constitution section before any Herdr call", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const templatePath = join(fixture.root, "broken-template.md");
+    const template = readFileSync(TEMPLATE, "utf8").replace("# Constitution\n", "# Other\n");
+    assert.notEqual(template, readFileSync(TEMPLATE, "utf8"));
+    await writeFile(templatePath, template);
+    const result = await delegate(options(), { ...dependencies(fixture, runner), templatePath });
+    assert.equal(result.ok, false);
+    assert.ok(result.message.includes("prompt template is missing '# Constitution'"), result.message);
+    assert.equal(herdrCalls(runner, "worktree", "list"), 0);
+  });
+});

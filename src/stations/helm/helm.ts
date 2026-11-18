@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -316,6 +316,7 @@ const REVIEW_HEADING = "# Review: ";
 const COMMITS_HEADING = "# Commits";
 const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
+const CONSTITUTION_HEADING = "# Constitution";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
 
@@ -382,6 +383,20 @@ function mergeRequestSection(template: string, hasRemote: boolean): string {
     return content;
   });
   return hasRemote ? sections[0] : sections[1];
+}
+
+// The constitution instruction applies only when the target repository has a
+// CONSTITUTION.md, in its checkout or at the base. The section must exist
+// either way.
+function constitutionSection(template: string, hasConstitution: boolean): string {
+  const content = templateSection(template, CONSTITUTION_HEADING);
+  if (!content) throw new Error(`prompt template has no content for '${CONSTITUTION_HEADING}'`);
+  return hasConstitution ? content : "";
+}
+
+function hasConstitution(runner: Runner, repositoryPath: string, base: string): boolean {
+  if (existsSync(join(repositoryPath, "CONSTITUTION.md"))) return true;
+  return runner.run("git", ["-C", repositoryPath, "cat-file", "-e", `${base}:CONSTITUTION.md`]).code === 0;
 }
 
 // A section runs from its heading line to the next `# ` heading.
@@ -753,6 +768,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     };
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
+    promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, options.base));
     // Check every prompt before Herdr is asked about the worktree: the mode and
     // a resume's agent are only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
