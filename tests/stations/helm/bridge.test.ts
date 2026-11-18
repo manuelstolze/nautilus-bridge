@@ -100,7 +100,7 @@ class FakeRunner implements Runner {
   origin?: string;
   specBody = "# Specification: Sample change\n\nBody.\n";
   // What a new or reopened pane shows: an agent started by the layout, the
-  // agent picker, a plain shell prompt, or another program.
+  // harness picker, a plain shell prompt, or another program.
   newPane: "agent" | "picker" | "shell" | "busy" = "agent";
   layoutAgent = "pi";
   agentStartError = "";
@@ -1017,7 +1017,7 @@ test("names the worktree's agent when a resume stops", async () => {
   });
 });
 
-test("answers the agent picker in a reopened worktree", async () => {
+test("answers the harness picker in a reopened worktree", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "missing");
@@ -1121,7 +1121,7 @@ test("stops after the configured wait timeout and does not send a prompt", async
   });
 });
 
-test("answers the agent picker with the requested agent's key", async () => {
+test("answers the harness picker with the requested agent's key", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.newPane = "picker";
@@ -1205,7 +1205,7 @@ test("does not start an agent when another program holds the pane", async () => 
   });
 });
 
-test("ignores an answered agent picker left in the pane's scrollback", async () => {
+test("ignores an answered harness picker left in the pane's scrollback", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.newPane = "shell";

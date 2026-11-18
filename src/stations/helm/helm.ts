@@ -585,7 +585,7 @@ function blockedHint(status: AgentStatus): string {
     : "";
 }
 
-// Gets the requested agent going in a new pane: answers the agent picker, accepts
+// Gets the requested agent going in a new pane: answers the harness picker, accepts
 // an agent the layout started directly, or starts the agent in a plain shell.
 async function prepareAgent(
   runner: Runner,
@@ -604,14 +604,14 @@ async function prepareAgent(
       if (current.agent === agent) return current;
       return {
         ...current,
-        error: `The worktree started '${current.agent}' instead of '${agent}'. No prompt was sent. Install the agent picker: ${SETUP_GUIDE}`,
+        error: `The worktree started '${current.agent}' instead of '${agent}'. No prompt was sent. Install the harness picker: ${SETUP_GUIDE}`,
       };
     }
     if (paneShowsPicker(runner, paneId)) {
       const key = HARNESS_TYPES.find((candidate) => candidate.name === agent)!.key;
       const sent = runner.run("herdr", ["pane", "send-text", paneId, key]);
       if (sent.code !== 0) {
-        return { ...current, error: `Could not answer the agent picker: ${(sent.stderr || sent.stdout).trim()}` };
+        return { ...current, error: `Could not answer the harness picker: ${(sent.stderr || sent.stdout).trim()}` };
       }
       return { status: current.status, workspace: current.workspace };
     }
