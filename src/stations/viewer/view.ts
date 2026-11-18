@@ -1056,9 +1056,10 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
   return { noWatch, ...(interval === undefined ? {} : { interval }), ...(maxAgents === undefined ? {} : { maxAgents }) };
 }
 
-// The viewer needs the Logbook's data store to be set up. Other warnings and
+// The viewer needs at least one registered Logbook volume. Other warnings and
 // errors in the Logbook's content do not stop it. If check cannot run, refresh
-// shows the list errors.
+// shows the list errors. The warning text comes from `logbook check` and is
+// checked against its output (NBR-0036, T01).
 export async function startupProblem(
   location: ModuleLocation,
   logbook: Logbook,
@@ -1066,8 +1067,8 @@ export async function startupProblem(
   if (!location.available) return `The Logbook was not found at ${location.path}.`;
   const result = await logbook.check();
   if (!result.ok) return undefined;
-  const noChanges = result.value.warnings.some((warning) => warning.startsWith("changes/ not found"));
-  return noChanges ? "The Logbook has no changes folder." : undefined;
+  const noVolume = result.value.warnings.some((warning) => warning.startsWith("no volumes are registered"));
+  return noVolume ? "The Logbook has no volume. Create one with `logbook init <name>`." : undefined;
 }
 
 export async function runViewer(options: ViewerOptions): Promise<number> {

@@ -1734,9 +1734,9 @@ test("the log screen reads the new UTC day's file after midnight with --no-watch
 
 test("a failed startup check returns before the viewer starts its watcher", async () => {
   const logbookApi = createInMemoryLogbook({ checkResult: {
-    ok: false,
-    errors: ["changes/ not found; the Logbook has no changes."],
-    warnings: ["changes/ not found; the Logbook has no changes."],
+    ok: true,
+    errors: [],
+    warnings: ["no volumes are registered. Create one with: logbook init <name>"],
   } });
   let spawns = 0;
   const result = await runInTerminal({
@@ -1755,11 +1755,11 @@ test("a failed startup check returns before the viewer starts its watcher", asyn
   assert.equal(result.stdout, "");
 });
 
-test("without a Logbook data store the viewer exits with code 1 and draws no screen", async () => {
+test("without a Logbook volume the viewer exits with code 1, names logbook init, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook({ checkResult: {
-    ok: false,
-    errors: ["changes/ not found; the Logbook has no changes. Set it up with: git init changes"],
-    warnings: ["changes/ not found; the Logbook has no changes. Set it up with: git init changes"],
+    ok: true,
+    errors: [],
+    warnings: ["no volumes are registered. Create one with: logbook init <name>"],
   } });
   const result = await runInTerminal({
     logbook: { path: LOGBOOK, available: true, overridden: false },
@@ -1767,17 +1767,18 @@ test("without a Logbook data store the viewer exits with code 1 and draws no scr
     logbookApi,
   });
   assert.equal(result.code, 1);
-  assert.equal(result.stderr, "The Logbook has no changes folder.\n");
+  assert.equal(result.stderr, "The Logbook has no volume. Create one with `logbook init <name>`.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
   assert.deepEqual(logbookApi.calls.map(({ operation }) => operation), ["check"]);
 });
 
-test("the viewer starts when changes/ is not a Git repository, the Logbook has errors, or check cannot run", async () => {
+test("the viewer starts with an old changes/ folder, other warnings, Logbook errors, or when check cannot run", async () => {
   const location = { path: LOGBOOK, available: true, overridden: false };
   for (const checkResult of [
-    { ok: false, errors: ["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"], warnings: [] },
-    { ok: false, errors: ["invalid change folder name: changes/demo/x"], warnings: [] },
+    { ok: true, errors: [], warnings: ["changes/ still exists; move it using docs/migrating-to-volumes.md"] },
+    { ok: true, errors: [], warnings: ["volume 'work' is not a Git repository", "volume 'private' is not available"] },
+    { ok: false, errors: ["volume 'work': demo/x: invalid change folder name"], warnings: [] },
   ]) {
     assert.equal(await startupProblem(location, createInMemoryLogbook({ checkResult })), undefined);
   }
@@ -1786,16 +1787,12 @@ test("the viewer starts when changes/ is not a Git repository, the Logbook has e
   assert.equal(await startupProblem(location, unavailable), undefined);
 });
 
-test("a changes/ folder that is not a Git repository still shows its changes", async () => {
+test("a volume that is not a Git repository still shows its changes", async () => {
   const temporary = await temporaryFolder();
   try {
     const logbook = createInMemoryLogbook({
       changes: [listed("NBR-0001", "demo", "first")],
-      checkResult: {
-        ok: false,
-        errors: ["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"],
-        warnings: [],
-      },
+      checkResult: { ok: true, errors: [], warnings: ["volume 'work' is not a Git repository"] },
     });
     assert.equal(await startupProblem({ path: LOGBOOK, available: true, overridden: false }, logbook), undefined);
     const rows = await loadRows(viewSource(logbook, temporary), []);
