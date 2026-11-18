@@ -34,7 +34,7 @@ function ok<T>(result: LogbookResult<T>): T {
 test("the npm transport contract covers every operation and the prompt command", async () => {
   const results: CommandResult[] = [
     { code: 0, stdout: JSON.stringify(record), stderr: "" },
-    { code: 0, stdout: JSON.stringify([record]), stderr: "" },
+    { code: 0, stdout: JSON.stringify([record, { id: "NBR-0002" }]), stderr: "" },
     { code: 0, stdout: JSON.stringify({ ok: true, errors: [], warnings: ["sync warning"] }), stderr: "" },
     { code: 0, stdout: JSON.stringify({
       frontmatter: { status: "approved", approved: "2026-11-18" },
@@ -57,6 +57,7 @@ test("the npm transport contract covers every operation and the prompt command",
   assert.deepEqual(shown.prerequisites, [{ id: "NBR-0002", status: "done" }]);
 
   const listed = ok(await logbook.list());
+  assert.equal(listed.length, 1);
   assert.deepEqual(listed[0], {
     id: "NBR-0001",
     repository: "nautilus-bridge",
