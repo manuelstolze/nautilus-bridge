@@ -564,7 +564,7 @@ export type ViewerOptions = {
 // errors in the Logbook's content do not stop it. If check cannot run, refresh
 // shows the list errors.
 export async function startupProblem(
-  location: ViewerOptions["logbook"],
+  location: ModuleLocation,
   logbook: Logbook,
 ): Promise<string | undefined> {
   if (!location.available) return `The Logbook was not found at ${location.path}.`;
