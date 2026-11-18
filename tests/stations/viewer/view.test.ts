@@ -930,6 +930,19 @@ test("a repository heading names the volume when known, and search matches the v
   assert.deepEqual(visibleRows(state({ records, filter: "PRIVATE" })).map(({ id }) => id), ["NCH-0001"]);
 });
 
+test("changes of one repository in several volumes get one heading per volume", () => {
+  const records = [
+    { ...record({ id: "NBR-0001", repository: "orchid", slug: "first" }), volume: "work" },
+    { ...record({ id: "NBR-0002", repository: "orchid", slug: "second" }), volume: "private" },
+    { ...record({ id: "NBR-0003", repository: "orchid", slug: "third" }), volume: "work" },
+    record({ id: "NBR-0004", repository: "orchid", slug: "fourth" }),
+  ];
+  const lines = renderList(state({ records, width: 100 })).map(inside);
+  const headings = lines.filter((line) => line.startsWith("orchid"));
+  assert.deepEqual(headings, ["orchid", "orchid · private", "orchid · work"]);
+  assert.deepEqual(visibleRows(state({ records })).map(({ id }) => id), ["NBR-0004", "NBR-0002", "NBR-0001", "NBR-0003"]);
+});
+
 test("the open/all toggle hides and shows done and abandoned unrecorded rows", () => {
   const records = [
     unrecorded({ repository: "demo", slug: "open" }),

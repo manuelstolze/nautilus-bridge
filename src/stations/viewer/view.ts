@@ -117,6 +117,7 @@ export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filt
     .sort((left, right) =>
       Number(isUnrecorded(left)) - Number(isUnrecorded(right)) ||
       left.repository.localeCompare(right.repository) ||
+      (left.volume ?? "").localeCompare(right.volume ?? "") ||
       (isUnrecorded(left) ? left.slug.localeCompare(right.slug) : left.id.localeCompare(right.id)));
 }
 
