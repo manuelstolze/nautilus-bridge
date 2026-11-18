@@ -40,12 +40,12 @@ test("returns not listed when stderr names the requested repository", () => {
   }).answer, { listed: false });
 });
 
-test("throws when the unknown entry names another repository", () => {
+test("throws when the unknown entry names a repository with the requested ID as a prefix", () => {
   assert.throws(() => lookup({
     code: 2,
-    stdout: "unknown entry ID: another-repository",
+    stdout: "unknown entry ID: demo-other",
     stderr: "",
-  }), /charts show failed: unknown entry ID: another-repository/);
+  }), /charts show failed: unknown entry ID: demo-other/);
 });
 
 test("throws the existing Charts error for another command failure", () => {

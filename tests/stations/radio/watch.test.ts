@@ -1160,7 +1160,7 @@ test("an unlisted repository does not block a listed change in the same poll", a
 test("other Charts failures still stop delegation without a claim", async () => {
   const failures = [
     { stdout: "", stderr: "charts broke" },
-    { stdout: JSON.stringify({ error: "unknown entry ID: another-repository" }), stderr: "" },
+    { stdout: JSON.stringify({ error: "unknown entry ID: demo-other" }), stderr: "" },
   ];
   for (const failure of failures) {
     await withFixture([queued()], async (fixture) => {
