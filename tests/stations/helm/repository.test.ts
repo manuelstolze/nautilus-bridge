@@ -86,6 +86,21 @@ test("resolveBase reports a fetch failure with the repository, base, and Git err
   assert.deepEqual(runner.calls, [lsRemoteCall(), fetchCall()]);
 });
 
+test("resolveBase removes credentials from Git errors", () => {
+  const runner = new FakeRunner([{
+    code: 128,
+    stdout: "",
+    stderr: "fatal: Authentication failed for 'https://user:secret@example.test/demo.git'",
+  }]);
+
+  const result = resolveBase(runner, REPOSITORY, BASE, true);
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: `Could not fetch ${BASE} from origin in ${REPOSITORY}: fatal: Authentication failed for 'https://example.test/demo.git'. Nothing was delegated.`,
+  });
+});
+
 test("resolveBase reports a timeout from either Git call as a failure", () => {
   for (const results of [
     [{ code: 1, stdout: "", stderr: "spawnSync git ETIMEDOUT" }],

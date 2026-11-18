@@ -71,7 +71,9 @@ export type BaseResolution = { ok: true; ref: string } | { ok: false; error: str
 
 function gitError(result: ReturnType<Runner["run"]>): string {
   const output = result.stderr.trim() || result.stdout.trim();
-  return output || `Git exited with code ${result.code}`;
+  return output
+    ? output.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s'"]*@/gi, "$1")
+    : `Git exited with code ${result.code}`;
 }
 
 function baseFetchFailure(base: string, repositoryPath: string, result: ReturnType<Runner["run"]>): BaseResolution {
