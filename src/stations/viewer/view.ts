@@ -23,8 +23,12 @@ export type ChangeRow = {
   slug: string;
   ticket: string | null;
   statuses: Record<DocumentKind, string>;
-  // A recorded change's merge request status from `logbook list`.
+  // A recorded change's merge request status, merge request link, branch,
+  // and remote from `logbook list`. Unrecorded changes have none.
   mergeRequestStatus?: string | null;
+  mergeRequest?: string | null;
+  branch?: string | null;
+  remote?: string | null;
   blockedBy: BlockingPrerequisite[];
   source: RowSource;
 };
@@ -254,6 +258,34 @@ function isBlocked(record: ChangeRow): boolean {
     !["done", "abandoned"].includes(record.statuses.spec);
 }
 
+// The facts about one change, one per line, without the ones that are not
+// set. Every line wraps to the width.
+export function detailLines(record: ChangeRow | undefined, width: number): string[] {
+  if (!record) return ["No change selected"];
+  const facts: Array<[string, string | null | undefined]> = [
+    ["Change", record.id],
+    ["Slug", record.slug],
+    ["Repository", record.repository],
+    ["Ticket", record.ticket],
+    ["Spec", record.statuses.spec],
+    ["Plan", record.statuses.plan],
+    ["Tasks", record.statuses.tasks],
+  ];
+  if (!isUnrecorded(record)) {
+    facts.push(
+      ["MR status", record.mergeRequestStatus],
+      ["MR", record.mergeRequest],
+      ["Branch", record.branch],
+      ["Remote", record.remote],
+    );
+  }
+  const lines = facts
+    .filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== "")
+    .map(([label, value]) => `${label.padEnd(11)}${value}`);
+  if (isBlocked(record)) lines.push(...record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`));
+  return lines.flatMap((line) => wrapLine(line, width));
+}
+
 function statusesText(record: ChangeRow): string {
   return `spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
 }
@@ -427,6 +459,9 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
     ticket: item.ticket,
     statuses,
     mergeRequestStatus: item.mergeRequestStatus,
+    mergeRequest: item.mergeRequest,
+    branch: item.branch,
+    remote: item.remote,
     blockedBy: blockingPrerequisites(item.prerequisites),
     source: { type: "recorded" },
   };

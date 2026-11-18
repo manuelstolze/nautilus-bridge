@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   applyDocumentLoad,
+  detailLines,
   applyLoad,
   applyRefresh,
   handleKey,
@@ -399,9 +400,89 @@ test("the recorded loader reads changes through the in-memory Logbook", async ()
     ticket: null,
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
     mergeRequestStatus: null,
+    mergeRequest: null,
+    branch: null,
+    remote: null,
     blockedBy: [],
     source: { type: "recorded" },
   }]);
+});
+
+test("the recorded loader reads the remote, branch, and merge request link", async () => {
+  const delegated = {
+    ...listed("NBR-0002", "demo", "delegated"),
+    remote: "git@github.com:example/demo.git",
+    branch: "feat/NBR-0002-delegated",
+    mergeRequest: "https://github.com/example/demo/pull/7",
+    mergeRequestStatus: "open",
+  };
+  const [row, bare] = await loadRecorded(createInMemoryLogbook({ changes: [delegated, listed("NBR-0003", "demo", "bare")] }));
+  assert.equal(row.remote, "git@github.com:example/demo.git");
+  assert.equal(row.branch, "feat/NBR-0002-delegated");
+  assert.equal(row.mergeRequest, "https://github.com/example/demo/pull/7");
+  assert.equal(row.mergeRequestStatus, "open");
+  assert.equal(bare.remote, null);
+  assert.equal(bare.branch, null);
+  assert.equal(bare.mergeRequest, null);
+});
+
+test("the details list every set fact of a recorded change in order, with each blocker", () => {
+  const full: ChangeRow = {
+    ...record({
+      id: "NBR-0029",
+      repository: "nautilus-bridge",
+      slug: "viewer-panels",
+      ticket: "ABC-1",
+      plan: "draft",
+      tasks: "missing",
+      blockedBy: [{ id: "NLO-0011", reason: "approved" }, { id: "NBR-0099", reason: "not in the Logbook" }],
+    }),
+    mergeRequestStatus: "open",
+    mergeRequest: "https://github.com/example/demo/pull/7",
+    branch: "feat/NBR-0029-viewer-panels",
+    remote: "git@github.com:example/demo.git",
+  };
+  assert.deepEqual(detailLines(full, 80), [
+    "Change     NBR-0029",
+    "Slug       viewer-panels",
+    "Repository nautilus-bridge",
+    "Ticket     ABC-1",
+    "Spec       approved",
+    "Plan       draft",
+    "Tasks      missing",
+    "MR status  open",
+    "MR         https://github.com/example/demo/pull/7",
+    "Branch     feat/NBR-0029-viewer-panels",
+    "Remote     git@github.com:example/demo.git",
+    "Blocked by NLO-0011 (approved)",
+    "Blocked by NBR-0099 (not in the Logbook)",
+  ]);
+  const narrow = detailLines(full, 20);
+  assert.deepEqual(narrow.slice(-4), ["Blocked by NLO-0011 ", "(approved)", "Blocked by NBR-0099 ", "(not in the Logbook)"]);
+  for (const line of narrow) assert.ok(Array.from(line).length <= 20);
+});
+
+test("the details leave out facts that are not set and show no merge request for an unrecorded change", () => {
+  const some: ChangeRow = { ...record({ id: "NBR-0001", repository: "demo", slug: "first" }), branch: "feat/first", mergeRequestStatus: null };
+  assert.deepEqual(detailLines(some, 80), [
+    "Change     NBR-0001",
+    "Slug       first",
+    "Repository demo",
+    "Spec       approved",
+    "Plan       approved",
+    "Tasks      draft",
+    "Branch     feat/first",
+  ]);
+  const draft = { ...unrecorded({ repository: "demo", slug: "draft" }), branch: "ignored", remote: "ignored", mergeRequest: "ignored" };
+  assert.deepEqual(detailLines(draft, 80), [
+    "Change     demo/draft",
+    "Slug       draft",
+    "Repository demo",
+    "Spec       draft",
+    "Plan       missing",
+    "Tasks      missing",
+  ]);
+  assert.deepEqual(detailLines(undefined, 80), ["No change selected"]);
 });
 
 test("a recorded row shows its merge request status at 60 columns or more", async () => {
@@ -852,7 +933,7 @@ test("a changes/ folder that is not a Git repository still shows its changes", a
     });
     assert.equal(await startupProblem({ path: LOGBOOK, available: true, overridden: false }, logbook), undefined);
     const rows = await loadRows(viewSource(logbook, temporary), []);
-    const expected = { ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null };
+    const expected = { ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null, mergeRequest: null, branch: null, remote: null };
     assert.deepEqual(rows, { records: [expected], errors: [] });
   } finally {
     await rm(temporary, { recursive: true, force: true });
