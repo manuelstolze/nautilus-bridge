@@ -9,6 +9,7 @@ import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
 import { discoverModules, isDirectory, moduleCommand } from "../../shared/modules.ts";
 import { markDone, recordFields, showChange, showDocument } from "../../shared/logbook.ts";
+import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { CHANGE_ID, type CommandResult, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
 
@@ -37,6 +38,7 @@ type Report = {
   agent?: string;
   agent_status?: AgentStatus;
   warnings?: string[];
+  blocked_by?: BlockingPrerequisite[];
 };
 
 export type DelegateReport = Report;
@@ -707,6 +709,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       if (!document || document.status !== "approved") {
         return stop(`${name}.md must be approved before delegation.`, baseDetails);
       }
+    }
+    const blockedBy = blockingPrerequisites(change.prerequisites);
+    if (blockedBy.length > 0) {
+      return stop(blockedMessage(options.changeId, blockedBy), { ...baseDetails, blocked_by: blockedBy });
     }
     const specification = showDocument(runner, modules.logbook.path, options.changeId, "spec");
     if (!specification.ok) return stop(specification.error, baseDetails);
