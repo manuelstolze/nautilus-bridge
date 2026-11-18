@@ -29,12 +29,14 @@ export type ChangeSummary = {
   repository: string;
   slug: string;
   ticket: string | null;
+  remote: string | null;
+  branch: string | null;
   documents: Record<LogbookDocumentName, string | undefined>;
   mergeRequest: string | null;
   mergeRequestStatus: string | null;
   prerequisites: LogbookPrerequisite[];
 };
-export type Change = ChangeSummary & { remote: string | null; branch: string | null };
+export type Change = ChangeSummary;
 export type LogbookCheck = { ok?: boolean; errors: string[]; warnings: string[] };
 export type LogbookWriteResult = { id?: string };
 export type LogbookTransport = (path: string, args: string[]) => Promise<CommandResult>;
@@ -97,8 +99,9 @@ function parseSummary(value: unknown): ChangeSummary | undefined {
     repository: item.repository,
     slug: item.slug,
     ticket: stringValue(item.ticket),
-    documents: documentStatuses(item.documents),
-    mergeRequest: stringValue(item.merge_request),
+    remote: stringValue(item.remote),
+    branch: stringValue(item.branch),
+    documents: documentStatuses(item.documents),    mergeRequest: stringValue(item.merge_request),
     mergeRequestStatus: stringValue(item.merge_request_status),
     prerequisites: parsePrerequisites(item.prerequisites),
   };
@@ -112,7 +115,7 @@ function parseChange(value: unknown): Change {
   if (!record(item.documents)) throw new Error("Logbook show returned no documents");
   const summary = parseSummary(item);
   if (!summary) throw new Error("Logbook show returned an invalid record");
-  return { ...summary, remote: stringValue(item.remote), branch: stringValue(item.branch) };
+  return summary;
 }
 
 function parseCheck(value: unknown): LogbookCheck {

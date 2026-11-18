@@ -45,8 +45,8 @@ function copy<T>(value: T): T {
 }
 
 function summary(change: Change): ChangeSummary {
-  const { id, repository, slug, ticket, documents, mergeRequest, mergeRequestStatus, prerequisites } = change;
-  return copy({ id, repository, slug, ticket, documents, mergeRequest, mergeRequestStatus, prerequisites });
+  const { id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites } = change;
+  return copy({ id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites });
 }
 
 function buildDocument(change: Change, name: LogbookDocumentName): LogbookDocument | undefined {

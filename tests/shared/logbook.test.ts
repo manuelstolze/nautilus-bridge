@@ -62,13 +62,15 @@ test("the npm transport contract covers every operation and the prompt command",
     repository: "nautilus-bridge",
     slug: "sample",
     ticket: "NBR-42",
+    remote: record.remote,
+    branch: record.branch,
     documents: { spec: "approved", plan: "draft", tasks: "approved" },
     mergeRequest: "https://github.com/owner/repo/pull/1",
     mergeRequestStatus: "open",
     prerequisites: [{ id: "NBR-0002", status: "done" }],
   });
-  assert.equal("remote" in listed[0], false);
-  assert.equal("branch" in listed[0], false);
+  assert.equal(listed[0].remote, record.remote);
+  assert.equal(listed[0].branch, record.branch);
 
   assert.deepEqual(ok(await logbook.check()), {
     ok: true,

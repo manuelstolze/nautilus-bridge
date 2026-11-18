@@ -48,6 +48,8 @@ function scriptedLogbook() {
       repository: change.repository,
       slug: change.slug,
       ticket: change.ticket,
+      remote: change.remote,
+      branch: change.branch,
       merge_request: change.mergeRequest,
       merge_request_status: change.mergeRequestStatus,
       prerequisites: change.prerequisites,
