@@ -101,7 +101,10 @@ function change(overrides: Partial<Change> = {}): Change {
 }
 
 function gh(state: string, headRefOid = SHA): Record<string, unknown> {
-  return { url: URL_ONE, state, isDraft: false, createdAt: "2026-11-12T10:00:00Z", isCrossRepository: false, headRefOid };
+  return {
+    url: URL_ONE, state, isDraft: false, createdAt: "2026-11-12T10:00:00Z",
+    isCrossRepository: false, headRefOid, baseRefName: "main",
+  };
 }
 
 type Fixture = {
@@ -433,7 +436,7 @@ const URL_GITLAB = "https://gitlab.example/group/demo/-/merge_requests/3";
 function glab(state: string): Record<string, unknown> {
   return {
     web_url: URL_GITLAB, state, draft: false, created_at: "2026-11-12T10:00:00Z",
-    source_project_id: 1, target_project_id: 1, sha: SHA,
+    source_project_id: 1, target_project_id: 1, sha: SHA, target_branch: "main",
   };
 }
 
