@@ -33,6 +33,7 @@ function record(options: {
   spec?: string;
   plan?: string;
   tasks?: string;
+  blockedBy?: Array<{ id: string; reason: string }>;
 }): ChangeRow {
   return {
     id: options.id,
@@ -44,6 +45,7 @@ function record(options: {
       plan: options.plan ?? "approved",
       tasks: options.tasks ?? "draft",
     },
+    blockedBy: options.blockedBy ?? [],
     source: { type: "recorded" },
   };
 }
@@ -65,6 +67,7 @@ function unrecorded(options: {
       plan: options.plan ?? "missing",
       tasks: options.tasks ?? "missing",
     },
+    blockedBy: [],
     source: { type: "unrecorded", folder: `/tmp/nautilus-bridge/${options.repository}/${options.slug}` },
   };
 }
@@ -380,6 +383,7 @@ function listed(id: string, repository: string, slug: string, path = `changes/${
     slug,
     path,
     documents: { spec: document("spec", "approved"), plan: document("plan", "draft"), tasks: document("tasks", "missing") },
+    prerequisites: [],
   };
 }
 
@@ -407,6 +411,7 @@ test("the recorded loader reads the change list through the Logbook's npm script
     ticket: null,
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
     mergeRequestStatus: null,
+    blockedBy: [],
     source: { type: "recorded" },
   }]);
 });
@@ -429,6 +434,84 @@ test("a recorded row shows its merge request status at 60 columns or more", asyn
   const short = plain(renderList(state({ records, showAll: true, height: 12, width: 50 })).join("\n"));
   assert.match(short, /> NBR-0001 {2}spec=approved +\n/);
   assert.doesNotMatch(short, /mr=/);
+});
+
+test("blocked rows show the marker before mr only for open recorded changes at 60 columns", async () => {
+  const prerequisites = [{ id: "NLO-0011", status: "approved" }];
+  const blockedOpen = {
+    ...listed("NBR-0010", "demo", "blocked"),
+    prerequisites,
+    merge_request_status: "open",
+  };
+  const unblockedOpen = { ...listed("NBR-0011", "demo", "unblocked"), merge_request_status: "open" };
+  const blockedDone = {
+    ...listed("NBR-0012", "demo", "done"),
+    prerequisites,
+    merge_request_status: "merged",
+  };
+  blockedDone.documents.spec.status = "done";
+  const blockedAbandoned = {
+    ...listed("NBR-0013", "demo", "abandoned"),
+    prerequisites,
+    merge_request_status: "closed",
+  };
+  blockedAbandoned.documents.spec.status = "abandoned";
+  const records = [
+    ...await loadRecorded(LOGBOOK, fakeRunner({
+      stdout: JSON.stringify([blockedOpen, unblockedOpen, blockedDone, blockedAbandoned]),
+    }).run),
+    unrecorded({ repository: "demo", slug: "unrecorded" }),
+  ];
+  const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map((line) => plain(line).trimEnd());
+  const blockedRow = lines.findIndex((line) => line.includes("NBR-0010 blocked"));
+  const blockedMarker = lines.findIndex((line) => line.includes("spec=approved plan=draft tasks=missing  blocked"));
+  const blockedMergeRequest = lines.findIndex((line) => line.trim() === "mr=open");
+  assert.ok(blockedRow >= 0 && blockedMarker > blockedRow && blockedMergeRequest > blockedMarker, lines.join("\n"));
+  assert.ok(lines.includes("  spec=approved plan=draft tasks=missing  mr=open"), lines.join("\n"));
+  const unblockedRow = lines.findIndex((line) => line.includes("NBR-0011 unblocked"));
+  const doneRow = lines.findIndex((line) => line.includes("NBR-0012 done"));
+  const abandonedRow = lines.findIndex((line) => line.includes("NBR-0013 abandoned"));
+  const unrecordedRow = lines.findIndex((line) => line.includes("demo/unrecorded"));
+  assert.doesNotMatch(lines.slice(unblockedRow, doneRow).join("\n"), /\bblocked\b/);
+  assert.doesNotMatch(lines.slice(doneRow, abandonedRow).join("\n"), /\bblocked\b/);
+  assert.doesNotMatch(lines.slice(abandonedRow, unrecordedRow).join("\n"), /\bblocked\b/);
+  assert.doesNotMatch(lines.slice(unrecordedRow).join("\n"), /\bblocked\b/);
+
+  const short = plain(renderList(state({ records, showAll: true, height: 16, width: 50 })).join("\n"));
+  assert.doesNotMatch(short, /\bblocked\b|mr=/);
+});
+
+test("the reader shows blocking prerequisites and drops the line after refresh", async () => {
+  const prerequisites = [
+    { id: "NLO-0011", status: "approved" },
+    { id: "NCH-0009", status: "abandoned" },
+    { id: "NBR-0099", status: null },
+  ];
+  const [blocked] = await loadRecorded(LOGBOOK, fakeRunner({
+    stdout: JSON.stringify([{
+      ...listed("NBR-0023", "demo", "prerequisite-gate"),
+      prerequisites,
+    }]),
+  }).run);
+  const current = state({
+    screen: "reader",
+    records: [blocked],
+    selectedId: blocked.id,
+    documentText: "# Document",
+  });
+  const readerLines = plain(renderReader(current).join("\n")).split("\n");
+  const blockedHeader = readerLines.slice(1, 3).map((line) => line.trim()).join("");
+  assert.equal(blockedHeader, "Blocked by NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook)");
+
+  const [unblocked] = await loadRecorded(LOGBOOK, fakeRunner({
+    stdout: JSON.stringify([{
+      ...listed("NBR-0023", "demo", "prerequisite-gate"),
+      prerequisites: prerequisites.map(({ id }) => ({ id, status: "done" })),
+    }]),
+  }).run);
+  const refreshed = applyRefresh(current, [unblocked]);
+  assert.doesNotMatch(plain(renderReader(refreshed).join("\n")), /Blocked by/);
+  assert.doesNotMatch(plain(renderList(refreshed).join("\n")), /\bblocked\b/);
 });
 
 test("the recorded loader ignores deprecated paths and drops unexpected records", async () => {
@@ -537,6 +620,7 @@ test("the unrecorded loader lists each change folder with the status of its thre
       slug: "sample",
       ticket: null,
       statuses: { spec: "approved", plan: "invalid", tasks: "missing" },
+      blockedBy: [],
       source: { type: "unrecorded", folder },
     });
     assert.deepEqual(
