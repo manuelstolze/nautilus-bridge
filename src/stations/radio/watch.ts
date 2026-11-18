@@ -264,6 +264,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       if (lock.takenOver !== undefined) {
         log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
       }
+      for (const [tool, detail] of missing) {
+        const hosts = tool === "gh" ? "github.com" : "hosts other than github.com";
+        log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped until the watcher restarts.`);
+      }
     } catch (error) {
       stderr(`bridge watch: ${errorMessage(error)}\n`);
       return 1;

@@ -235,6 +235,34 @@ test("refuses to start when neither gh nor glab is available", async () => {
   });
 });
 
+test("starts with one tool missing and logs one warning after the started line", async () => {
+  const cases = [
+    { tool: "glab", detail: "spawnSync glab ENOENT", hosts: "hosts other than github.com" },
+    { tool: "gh", detail: "You are not logged into any GitHub hosts", hosts: "github.com" },
+  ];
+  for (const { tool, detail, hosts } of cases) {
+    await withFixture([], async (fixture) => {
+      fixture.runner.override = (command, args) => (command === tool && args[0] === "auth" ? failed(`${detail}\nmore`) : undefined);
+      const run = await watch(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      const warning = `watch warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped until the watcher restarts.`;
+      assert.match(run.lines[0], / watch started, /);
+      assert.equal(run.lines[1].split(" ").slice(1).join(" "), warning);
+      assert.equal(run.lines.filter((line) => line.includes(" warning: ")).length, 1);
+      assert.deepEqual(readFileSync(join(fixture.state, "watch.log"), "utf8").split("\n").filter(Boolean), run.lines);
+    });
+  }
+});
+
+test("with both tools available, no warning follows the started line", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], / watch started, /);
+    assert.match(run.lines[1], / watch stopped$/);
+  });
+});
+
 test("refuses to start without the Logbook", async () => {
   await withFixture([change()], async (fixture) => {
     await rm(fixture.logbookPath, { recursive: true });
