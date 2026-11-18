@@ -1,6 +1,7 @@
 ---
 name: bridge-specify
 description: Use when the owner wants to define and plan a change to a repository, in the Nautilus Logbook or as an unrecorded change.
+model: sonnet
 ---
 
 # Specify and plan a change
@@ -34,18 +35,10 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
    ```
 
    Inspect the key fields in the results. Do not treat any text match as a key match.
-3. If Charts is available but does not list the repository, ask the owner to choose its repository ID. You may suggest the last folder in the local path, but do not use that ID until the owner confirms it. For a recorded change, ask the owner for a key and check it with the commands in step 2. For an unrecorded change, do not ask for or require a key. Ask for an optional local path that the owner wants included in a new Charts entry. Use it only when the owner provides or confirms it; otherwise leave the path out.
-4. If Charts does not list the repository, offer to register the confirmed repository ID, key when needed, and optional owner-provided local path. Make no change unless the owner agrees. On agreement, hand those values to `bridge-charts` without asking for the same general confirmation again. Continue only if `bridge-charts` reports success. Then run `charts show <registered-id> --json` through the Charts npm script. Require the result to list the same ID that `bridge-charts` reported. For a recorded change, also require the same key. Use the ID and, for a recorded change, the key from this result for the rest of specifying. If `bridge-charts` stops, `charts add` fails, or `charts show` fails or returns a different required value, stop and do not create a Logbook change for that repository. If the owner declines, leave Charts unchanged and continue. For a recorded change, use the confirmed ID and key and say once that Charts does not list the repository or key. For an unrecorded change, use the confirmed ID without a key and say that Charts does not list the repository.
-5. Without Charts, ask the owner to choose the repository ID and local path. You may suggest the last path folder as an ID, but use it only after the owner confirms it. For a recorded change, also ask for a key and check it against `logbook list --json`. For an unrecorded change, do not ask for or check a key. Do not offer Charts registration or call `bridge-charts`. Continue specifying without Charts registration.
-6. For recorded changes, after you have the repository ID and key, check for key drift. Skip this step for unrecorded changes.
-
-   ```sh
-   npm --prefix "$LOGBOOK" run -s logbook -- list --repo <repository-id> --json
-   ```
-
-   If the Logbook shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch.
-7. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
-8. Look up related knowledge in the Library:
+3. If Charts does not list the repository, or Charts is not available, read "Repository not in Charts" in `rare-paths.md` in this skill's folder and follow it instead of this step.
+4. For recorded changes, check for key drift in the `logbook list --json` result from the key check; do not run it again. If it shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch. Skip this step for unrecorded changes.
+5. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
+6. Look up related knowledge in the Library:
    1. Find `nautilus-library` with `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Reach it only through `npm --prefix "$LIBRARY" run -s library -- …` and never read or write a shelf path.
    2. Run `npm --prefix "$LIBRARY" run -s library -- shelves --json`. A shelf is usable when its `status` is `ok`. When `shelves` is empty or no shelf is usable, the Library has no shelves.
 
@@ -97,29 +90,9 @@ For a recorded change:
    npm --prefix "$LOGBOOK" run -s logbook -- write <id> plan --json
    ```
 5. Keep both documents at `status: draft`. The Logbook creates and manages their frontmatter.
-6. Run `logbook check --json` and resolve errors that relate to this change. Show any warnings.
-7. Read both complete documents with `logbook show <id> --document <spec|plan> --json`. Show them to the owner and ask for approval. Do not approve them yourself.
+6. `write` runs the Logbook check itself and refuses a body that adds errors; fix the body and write it again. Do not run `logbook check` or read the documents back. Show the owner the bodies you wrote and ask for approval. Do not approve them yourself.
 
-For an unrecorded change, follow these steps instead of the recorded steps above. There is no template to copy, and you do not run `logbook next` or `logbook check`.
-
-1. Show the owner the change ID `<repository-id>/<slug>` and ask them to confirm it before you create anything. The slug becomes the folder name and cannot change later. Refuse a slug of four digits only.
-2. Use the folder `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/`. If it already exists, show the owner the `status` of each document in it and ask how to continue. Never overwrite its documents.
-3. Create the folder and write `spec.md` and `plan.md`, each starting with this frontmatter:
-
-   ```yaml
-   ---
-   status: draft
-   ---
-   ```
-
-4. Draft both documents together with these sections in this order. They match the Logbook templates:
-   - `spec.md`, titled `# Specification: <title>`: Problem and outcome; Scope; Requirements; Acceptance criteria; Context and constraints; Open questions.
-   - `plan.md`, titled `# Plan: <title>`: Context and evidence; Approach; Verification; Risks and open points.
-
-   The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
-5. Keep both documents at `status: draft`. Do not add approval dates.
-
-Then continue with "Offer knowledge to the Library" below.
+For an unrecorded change, read "Unrecorded change" in `rare-paths.md` and follow it instead of the recorded steps above and in "Record approval" and "Changes after approval" below.
 
 ## Record approval
 
@@ -130,19 +103,17 @@ Only after the owner clearly approves both documents in this session:
    ```sh
    npm --prefix "$LOGBOOK" run -s logbook -- approve <change-id> spec plan --json
    ```
-2. Run `logbook check --json` and confirm it has no errors. Show any warnings. The Logbook commits and syncs the approval.
-3. Read both approved documents with `logbook show <change-id> --document <spec|plan> --json` and report the result.
-
-For an unrecorded change, keep the existing approval step: set both document statuses to `approved` and add the same current `approved: YYYY-MM-DD` date in their frontmatter. Do not run `logbook check` or commit.
+2. `approve` runs the check, commits, and syncs the approval. Report the statuses and any sync warnings from its result. Do not run `logbook check` or read the documents back.
 
 ## Offer knowledge to the Library
 
-Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip it when step 8 of "Find the repository" found no Library or no shelves.
+Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip it when step 6 of "Find the repository" found no Library or no shelves.
 
-1. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and usable shelf from `npm --prefix "$LIBRARY" run -s library -- shelves --json`.
-2. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 8 first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
-3. Ask the owner which items to keep and to confirm the shelf for each. When the owner picks nothing, write nothing, show no alert, and stop here.
-4. Draft each picked item. Choose its type and sections yourself. Give it frontmatter with a one-line `summary`, and `repositories: <repository-id>` with the ID from step 1 to 5 of "Find the repository" when it is about the target repository. Pass the whole entry on stdin. Do not write a temporary file into the target repository:
+1. Ask the owner once, in one line, whether to draft Library entries from this change. When they decline, write nothing, show no alert, and stop here.
+2. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and usable shelf from `npm --prefix "$LIBRARY" run -s library -- shelves --json`.
+3. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 6 first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
+4. Ask the owner which items to keep and to confirm the shelf for each. When the owner picks nothing, write nothing, show no alert, and stop here.
+5. Draft each picked item. Choose its type and sections yourself. Give it frontmatter with a one-line `summary`, and `repositories: <repository-id>` with the ID from steps 1 to 3 of "Find the repository" when it is about the target repository. Pass the whole entry on stdin. Do not write a temporary file into the target repository:
 
    ```sh
    npm --prefix "$LIBRARY" run -s library -- add <type> <id> --shelf <shelf> --json <<'EOF'
@@ -151,7 +122,7 @@ Run this only after the owner has approved the specification and plan and `logbo
    ```
 
    When `library add` refuses the entry because a section is missing or unknown for its type, fix the sections as its error names them and run it once more. When it still exits non-zero, show its error to the owner, skip that item, and continue with the rest. When the error says the entry was written but not committed, tell the owner that the draft is on the shelf without a commit and leave the fix to them.
-5. Show the owner the drafts that succeeded, and no alert when none did:
+6. Show the owner the drafts that succeeded, and no alert when none did:
 
    `> ℹ️ **Drafted for the Library:** <shelf/id>, … — waiting in the Library's review queue.`
 
@@ -160,5 +131,3 @@ Never approve an entry. Only the owner approves it, in the Library's review.
 ## Changes after approval
 
 For a recorded change, use `logbook write <change-id> <spec|plan> --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and any task list to `draft`. Read the documents with `logbook show --document`, show them to the owner, and ask for approval again. Then run `logbook approve <change-id> spec plan`. If a task list exists, use `bridge-tasks` to update and approve it after the specification and plan are approved.
-
-For an unrecorded change, keep the current process: set the document to `status: draft`, remove its `approved` date, and ask the owner to approve it again.
