@@ -43,32 +43,39 @@ function change(overrides: Partial<Change> = {}): Change {
 }
 
 function gh(state: string): Record<string, unknown> {
-  return { url: URL_ONE, state, isDraft: false, createdAt: "2026-11-12T10:00:00Z", isCrossRepository: false, headRefOid: SHA };
+  return {
+    url: URL_ONE, state, isDraft: false, createdAt: "2026-11-12T10:00:00Z",
+    isCrossRepository: false, headRefOid: SHA, baseRefName: "main",
+  };
 }
 
 function glab(state: string): Record<string, unknown> {
   return {
     web_url: "https://gitlab.example/group/demo/-/merge_requests/3", state, draft: false,
-    created_at: "2026-11-12T10:00:00Z", source_project_id: 5, target_project_id: 5, sha: SHA,
+    created_at: "2026-11-12T10:00:00Z", source_project_id: 5, target_project_id: 5,
+    sha: SHA, target_branch: "develop",
   };
 }
 
-test("findMergeRequest returns the head SHA from gh only when asked", () => {
+test("findMergeRequest returns the head SHA and target branch from gh only when asked", () => {
   const runner = new FakeRunner(() => ok([gh("MERGED")]));
   const found = findMergeRequest(runner, GITHUB, "feat/x", { headSha: true });
   assert.equal(found?.headSha, SHA);
-  assert.match(runner.calls[0].args.at(-1)!, /,headRefOid$/);
+  assert.equal(found?.targetBranch, "main");
+  assert.equal(runner.calls[0].args.at(-1), "url,state,isDraft,createdAt,isCrossRepository,headRefOid,baseRefName");
 
   const plain = findMergeRequest(runner, GITHUB, "feat/x");
   assert.equal(plain?.headSha, undefined);
+  assert.equal(plain?.targetBranch, undefined);
   assert.equal(runner.calls[1].args.at(-1), "url,state,isDraft,createdAt,isCrossRepository");
 });
 
-test("findMergeRequest returns the head SHA from glab", () => {
+test("findMergeRequest returns the head SHA and target branch from glab", () => {
   const runner = new FakeRunner(() => ok([glab("merged")]));
   const found = findMergeRequest(runner, GITLAB, "feat/x", { headSha: true });
   assert.equal(found?.status, "merged");
   assert.equal(found?.headSha, SHA);
+  assert.equal(found?.targetBranch, "develop");
   assert.equal(runner.calls[0].command, "glab");
 });
 
@@ -77,6 +84,24 @@ test("findMergeRequest refuses a head without a SHA when one is asked for", () =
   const runner = new FakeRunner(() => ok([withoutSha]));
   assert.throws(() => findMergeRequest(runner, GITHUB, "feat/x", { headSha: true }),
     (error: unknown) => error instanceof RefreshError && error.kind === "host" && /without headRefOid/.test(error.message));
+});
+
+test("findMergeRequest rejects a missing or invalid target branch as data error", () => {
+  const cases = [
+    { remote: GITHUB, field: "baseRefName", item: gh("MERGED") },
+    { remote: GITLAB, field: "target_branch", item: glab("merged") },
+  ];
+  for (const { remote, field, item } of cases) {
+    for (const invalid of ["missing", "non-string"]) {
+      const candidate = { ...item };
+      if (invalid === "missing") delete candidate[field];
+      else candidate[field] = 42;
+      const runner = new FakeRunner(() => ok([candidate]));
+      assert.throws(() => findMergeRequest(runner, remote, "feat/x", { headSha: true }),
+        (error: unknown) => error instanceof RefreshError && error.kind === "data" && error.message.includes(`without ${field}`),
+        `${remote} ${field} ${invalid}`);
+    }
+  }
 });
 
 test("a failing host call is a host error", async () => {

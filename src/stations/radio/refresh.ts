@@ -3,10 +3,10 @@ import type { Change, Logbook } from "../../shared/logbook.ts";
 import type { JsonRecord, Runner } from "../../shared/types.ts";
 
 export type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
-export type FoundMergeRequest = { url: string; status: MergeRequestStatus; createdAt: number; headSha?: string };
+export type FoundMergeRequest = { url: string; status: MergeRequestStatus; createdAt: number; headSha?: string; targetBranch?: string };
 export type RefreshOutcome = "recorded" | "done" | "unchanged" | "none" | "skipped" | "error";
-// `host` and `logbook` are failures of a command; `data` is a problem with what
-// the Logbook records, such as a missing branch or a remote of unknown form.
+// `data` is unusable recorded input or target-branch data. Command failures
+// and other malformed host output are `host` or `logbook` errors.
 export type RefreshErrorKind = "host" | "logbook" | "data";
 
 export type RefreshResult = {
@@ -22,7 +22,7 @@ export type RefreshResult = {
 };
 
 // A host that does not answer must not block the refresh of other changes.
-const HOST_TIMEOUT_MS = 60_000;
+export const HOST_TIMEOUT_MS = 60_000;
 
 export class RefreshError extends Error {
   readonly kind: RefreshErrorKind;
@@ -65,6 +65,14 @@ function field<T>(item: JsonRecord, name: string, type: "string" | "boolean" | "
   return item[name] as T;
 }
 
+function targetBranchField(item: JsonRecord, name: string, label: string): string {
+  try {
+    return field<string>(item, name, "string", label);
+  } catch (error) {
+    throw new RefreshError("data", error instanceof Error ? error.message : String(error));
+  }
+}
+
 function createdAt(value: string, label: string): number {
   const time = Date.parse(value);
   if (Number.isNaN(time)) throw new Error(`${label} returned an invalid creation time: ${value}`);
@@ -103,9 +111,10 @@ function gitlabDraft(item: JsonRecord, label: string): boolean {
 
 // Lists the merge requests from a branch of the recorded repository itself,
 // not from a fork, and returns the newest one. With `headSha`, it also returns
-// the merge request's head commit: `headRefOid` from gh, `sha` from glab.
-// Throws a RefreshError: `data` for a remote of unknown form, `host` for a
-// failing or unreadable host call.
+// the merge request's head commit and target branch: `headRefOid` and
+// `baseRefName` from gh, `sha` and `target_branch` from glab.
+// Throws a RefreshError: `data` for an unknown remote or invalid target branch,
+// `host` for command failures and other malformed host output.
 export function findMergeRequest(
   runner: Runner,
   remote: string,
@@ -118,7 +127,7 @@ export function findMergeRequest(
   try {
     if (toolForHost(location.host) === "gh") {
       const label = "gh pr list";
-      const fields = `url,state,isDraft,createdAt,isCrossRepository${options.headSha ? ",headRefOid" : ""}`;
+      const fields = `url,state,isDraft,createdAt,isCrossRepository${options.headSha ? ",headRefOid,baseRefName" : ""}`;
       const output = successful(runner.run("gh", [
         "pr", "list", "--repo", `${location.host}/${location.path}`, "--head", branch,
         "--state", "all", "--json", fields,
@@ -128,7 +137,10 @@ export function findMergeRequest(
         url: field<string>(item, "url", "string", label),
         status: githubStatus(field(item, "state", "string", label), field(item, "isDraft", "boolean", label)),
         createdAt: createdAt(field(item, "createdAt", "string", label), label),
-        ...(options.headSha ? { headSha: field<string>(item, "headRefOid", "string", label) } : {}),
+        ...(options.headSha ? {
+          headSha: field<string>(item, "headRefOid", "string", label),
+          targetBranch: targetBranchField(item, "baseRefName", label),
+        } : {}),
       }));
     } else {
       const label = "glab mr list";
@@ -142,7 +154,10 @@ export function findMergeRequest(
         url: field<string>(item, "web_url", "string", label),
         status: gitlabStatus(field(item, "state", "string", label), gitlabDraft(item, label)),
         createdAt: createdAt(field(item, "created_at", "string", label), label),
-        ...(options.headSha ? { headSha: field<string>(item, "sha", "string", label) } : {}),
+        ...(options.headSha ? {
+          headSha: field<string>(item, "sha", "string", label),
+          targetBranch: targetBranchField(item, "target_branch", label),
+        } : {}),
       }));
     }
   } catch (error) {
