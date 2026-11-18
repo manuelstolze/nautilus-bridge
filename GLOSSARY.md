@@ -59,6 +59,10 @@ _Avoid_: Step, phase
 The separate Git worktree of the target repository that a delegation creates on the change's branch, where the implementation agent works.
 _Avoid_: Workspace, sandbox
 
+**Agent pane**:
+The Herdr pane in a delegation's worktree where the implementation agent runs.
+_Avoid_: Agent window, terminal, session
+
 **Main checkout**:
 The folder at the target repository's local path, from which delegations create worktrees.
 _Avoid_: Repository path, main repo
