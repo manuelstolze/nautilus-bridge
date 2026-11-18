@@ -741,6 +741,23 @@ test("a worktree without an open workspace is opened before it is removed", asyn
   });
 });
 
+test("with glab missing, a done GitLab change keeps its worktree, workspace, and branch, and has no line", async () => {
+  await withFixture([doneChange({ remote: GITLAB })], async (fixture) => {
+    local(fixture);
+    withoutTool(fixture, "glab");
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
+    // Only the start check asks Herdr for its workspaces.
+    assert.deepEqual(fixture.runner.commands("herdr", "workspace"), [["workspace", "list"]]);
+    assert.deepEqual(fixture.runner.commands("git"), []);
+    assert.deepEqual(fixture.runner.commands("glab").filter((args) => args[0] !== "auth"), []);
+    assert.ok(fixture.runner.worktrees.get(REPO)?.some((item) => item.path === WORKTREE));
+    assertKept(fixture);
+  });
+});
+
 test("only done changes with a merged merge request are cleaned up", async () => {
   await withFixture([doneChange({ mergeRequestStatus: null }), doneChange({ id: "NBR-0007", mergeRequestStatus: "closed" })], async (fixture) => {
     local(fixture);
