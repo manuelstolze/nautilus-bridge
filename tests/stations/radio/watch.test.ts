@@ -755,6 +755,18 @@ test("a repository Charts does not list leaves the cleanup of a listed one in th
   });
 });
 
+test("an unknown entry other than the change's repository still stops the watcher", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command) =>
+      (command === "npm" ? { code: 2, stdout: JSON.stringify({ error: "unknown entry ID: other" }), stderr: "" } : undefined);
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
+    assertKept(fixture);
+  });
+});
+
 test("a branch checked out in the source checkout is logged once and never removed", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);

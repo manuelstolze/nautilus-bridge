@@ -91,7 +91,7 @@ function chartsPath(context: CleanupContext, change: Change): string | typeof NO
   try {
     const result = runModuleCommand(context.runner, context.chartsPath, "charts", ["show", change.repository, "--json"]);
     // Charts answers an unlisted ID with `unknown entry ID: <id>` on stdout.
-    if (result.code !== 0 && `${result.stdout}\n${result.stderr}`.includes("unknown entry ID")) {
+    if (result.code !== 0 && `${result.stdout}\n${result.stderr}`.includes(`unknown entry ID: ${change.repository}`)) {
       context.cache.chartsPaths.set(change.repository, NOT_LISTED);
       return NOT_LISTED;
     }
@@ -182,12 +182,12 @@ function openWorkspace(context: CleanupContext, id: string, repository: string, 
 export function cleanUp(context: CleanupContext, change: Change): void {
   const { id, branch } = change;
   if (typeof branch !== "string") return;
-  const charted = chartsPath(context, change);
-  if (charted === NOT_LISTED) {
+  const chartsAnswer = chartsPath(context, change);
+  if (chartsAnswer === NOT_LISTED) {
     context.note(id, `skipped: Charts does not list ${change.repository}`);
     return;
   }
-  const repository = charted ?? herdrRepository(context, change, branch);
+  const repository = chartsAnswer ?? herdrRepository(context, change, branch);
   if (!repository) return;
   const worktree = worktrees(context, id, repository).find((item) => item.branch === branch);
   if (!worktree) return;
