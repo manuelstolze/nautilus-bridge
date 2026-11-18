@@ -1202,6 +1202,60 @@ test("a stale document load is dropped after the selected document changes", () 
   assert.strictEqual(stale, current);
 });
 
+test("in the split layout a read for an earlier selection is dropped and the current one is applied", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "demo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "demo", slug: "second" }),
+  ];
+  let current = state({ records, width: 120, height: 30, documentFor: null, documentText: null });
+  // The first selection's read starts, then j moves on and starts another.
+  const first = { id: 1, selectedId: "NBR-0001", documentKind: "spec" as const };
+  const moved = handleKey(current, "j");
+  assert.deepEqual(moved.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "spec" });
+  current = moved.state;
+  const second = { id: 2, selectedId: "NBR-0002", documentKind: "spec" as const };
+
+  const late = applyDocumentLoad(current, 2, first, { text: "first spec" });
+  assert.strictEqual(late, current);
+  // Even a read with the latest ID is dropped when its change is no longer selected.
+  assert.strictEqual(applyDocumentLoad(current, 1, first, { text: "first spec" }), current);
+
+  const applied = applyDocumentLoad(current, 2, second, { text: "second spec" });
+  assert.equal(applied.documentText, "second spec");
+  assert.equal(applied.documentFor, "NBR-0002");
+  assert.match(render(applied).map(plain).join("\n"), /second spec/);
+  assert.doesNotMatch(render(applied).map(plain).join("\n"), /first spec/);
+});
+
+test("a document read keeps the scroll for unchanged text and resets it for new text or another change", () => {
+  const records = [record({ id: "NBR-0001", repository: "demo", slug: "first" })];
+  const current = state({ records, width: 120, height: 30, documentText: "same", documentFor: "NBR-0001", scroll: 4 });
+  const request = { id: 3, selectedId: "NBR-0001", documentKind: "spec" as const };
+  assert.equal(applyDocumentLoad(current, 3, request, { text: "same" }).scroll, 4);
+  assert.equal(applyDocumentLoad(current, 3, request, { text: "changed" }).scroll, 0);
+  assert.equal(applyDocumentLoad({ ...current, documentFor: "NBR-0009" }, 3, request, { text: "same" }).scroll, 0);
+  // In the single layout's list no document is shown, so a read is dropped.
+  const list = { ...current, width: 80 };
+  assert.strictEqual(applyDocumentLoad(list, 3, request, { text: "changed" }), list);
+  const reader = { ...list, screen: "reader" as const };
+  assert.equal(applyDocumentLoad(reader, 3, request, { text: "changed", error: "boom" }).error, "boom");
+});
+
+test("a resize across 100 columns switches the layout and keeps the selection", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "demo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "demo", slug: "second" }),
+  ];
+  const narrow = state({ records, selectedId: "NBR-0002", width: 80, height: 24 });
+  const wide = { ...narrow, width: 120 };
+  assert.equal(handleKey(wide, "x").state.layout, "split");
+  assert.match(plain(render(wide)[0]), /╮╭─ \[spec\] plan tasks/);
+  assert.match(render(wide).map(plain).join("\n"), /│> NBR-0002/);
+  const back = { ...wide, width: 99 };
+  assert.match(plain(render(back)[0]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
+  assert.match(render(back).map(plain).join("\n"), /│> NBR-0002/);
+});
+
 test("without the Logbook the viewer exits with code 1, names the path, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook();
   const result = await runInTerminal({

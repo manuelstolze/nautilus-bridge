@@ -726,15 +726,26 @@ export function applyLoad(state: ViewState, loaded: LoadedRows): ViewState {
 
 export type DocumentLoad = { id: number; selectedId: string; documentKind: DocumentKind };
 
+// Applies a document read only while it is the latest one and the screen
+// still shows that change's document of that kind. Reads are not cancelled;
+// a result for an earlier selection is dropped. The scroll position stays
+// while the same change's text is unchanged.
 export function applyDocumentLoad(
   state: ViewState,
   currentLoadId: number,
   request: DocumentLoad,
   result: DocumentResult,
 ): ViewState {
-  if (request.id !== currentLoadId || state.screen !== "reader" ||
+  if (request.id !== currentLoadId || !showsDocument(state) ||
     state.selectedId !== request.selectedId || state.documentKind !== request.documentKind) return state;
-  return { ...state, documentText: result.text, error: result.error };
+  const unchanged = state.documentFor === request.selectedId && state.documentText === result.text;
+  return {
+    ...state,
+    documentText: result.text,
+    documentFor: request.selectedId,
+    error: result.error,
+    scroll: unchanged ? state.scroll : 0,
+  };
 }
 
 async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
@@ -852,7 +863,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     };
 
     const loadCurrentDocument = async () => {
-      if (viewState.screen !== "reader" || !viewState.selectedId) return;
+      if (!showsDocument(viewState) || !viewState.selectedId) return;
       const loadId = ++documentLoad;
       const selectedId = viewState.selectedId;
       const documentKind = viewState.documentKind;
@@ -869,19 +880,15 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         // while a load runs are kept.
         const loaded = await loadRows(source, viewState.records);
         viewState = applyLoad(viewState, loaded);
-        if (viewState.screen === "reader") {
-          const loadId = ++documentLoad;
-          const { selectedId, documentKind } = viewState;
+        // The refresh re-reads the document of the current selection.
+        if (showsDocument(viewState) && viewState.selectedId) {
+          const request = { id: ++documentLoad, selectedId: viewState.selectedId, documentKind: viewState.documentKind };
           const result = await readDocument(source, viewState);
-          if (
-            loadId === documentLoad &&
-            viewState.screen === "reader" &&
-            viewState.selectedId === selectedId &&
-            viewState.documentKind === documentKind
-          ) {
-            const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
-            viewState = { ...applyRefresh(viewState, viewState.records, result.text), error: errors.join("; ") || undefined };
-          }
+          const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
+          viewState = applyDocumentLoad(viewState, documentLoad, request, {
+            text: result.text,
+            error: errors.join("; ") || undefined,
+          });
         }
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
@@ -902,9 +909,17 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => finish(1, error));
     };
 
+    // The split layout shows the selected change's document, so it is read
+    // when the viewer starts or a resize reaches the split layout.
+    const syncDocument = () => {
+      if (!showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
+      void loadCurrentDocument().catch((error) => finish(1, error));
+    };
+
     const onResize = () => {
-      viewState = { ...viewState, width: output.columns || 80, height: output.rows || 24 };
+      viewState = withLayout({ ...viewState, width: output.columns || 80, height: output.rows || 24 });
       draw();
+      syncDocument();
     };
     const onSigterm = () => finish(143);
     const onUncaught = (error: unknown) => finish(1, error);
@@ -920,6 +935,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       process.once("unhandledRejection", onUncaught);
       output.write(`${ALT_SCREEN_ON}${CURSOR_HIDE}`);
       draw();
+      syncDocument();
       interval = setInterval(() => void refresh(), 2_000);
     } catch (error) {
       finish(1, error);
