@@ -56,8 +56,10 @@ class FakeRunner implements Runner {
       if (args[0] === "worktree" && args[1] === "remove") return ok(JSON.stringify({ result: { type: "worktree_removed" } }));
     }
     if (command === "npm" && args.includes("charts")) {
-      const chart = this.charts.get(args[args.indexOf("show") + 1]);
-      return chart ? ok(JSON.stringify(chart)) : failed("Repository not found");
+      const id = args[args.indexOf("show") + 1];
+      const chart = this.charts.get(id);
+      // The real `charts show` answers an unlisted ID on stdout with exit code 2.
+      return chart ? ok(JSON.stringify(chart)) : { code: 2, stdout: `${JSON.stringify({ error: `unknown entry ID: ${id}` }, null, 2)}\n`, stderr: "" };
     }
     if (command === "git") {
       const path = args[1];
