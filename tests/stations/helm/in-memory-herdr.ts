@@ -25,6 +25,8 @@ export type HerdrPane = {
   id: string;
   workspaceId: string;
   cwd: string;
+  // The foreground program's folder; the pane's own folder by default.
+  foregroundCwd?: string;
   content: PaneContent;
   // The agent Herdr names on the pane, and its session.
   agent?: string;
@@ -48,7 +50,7 @@ export type HerdrPane = {
 
 export type HerdrWorktree = { branch: string; path: string; workspaceId?: string };
 
-export type NewPane = Partial<Omit<HerdrPane, "workspaceId" | "cwd" | "sent" | "keys">> & {
+export type NewPane = Partial<Omit<HerdrPane, "workspaceId" | "sent" | "keys">> & {
   workspaceId?: string;
 };
 
@@ -100,10 +102,10 @@ export class InMemoryHerdr implements Runner {
       changes: [],
       screen: content === "picker" ? PICKER_OUTPUT : "",
       canonicalUntil: 0,
+      cwd: worktree.path,
       ...pane,
       content,
       workspaceId: worktree.workspaceId,
-      cwd: worktree.path,
       sent: [],
       keys: [],
     };
@@ -124,7 +126,9 @@ export class InMemoryHerdr implements Runner {
     const failure = this.failures[name];
     if (failure && failure.times !== 0) {
       if (failure.times !== undefined) failure.times -= 1;
-      if (name === "agent start") this.pane(rest[rest.indexOf("--pane") + 1])!.status = "blocked";
+      // Herdr refuses a start when the agent blocks during startup.
+      const pane = name === "agent start" ? this.pane(rest[rest.indexOf("--pane") + 1]) : undefined;
+      if (pane) pane.status = "blocked";
       return result(1, failure.stdout ?? "", failure.stderr ?? "");
     }
     switch (name) {
@@ -152,7 +156,7 @@ export class InMemoryHerdr implements Runner {
           pane_id: pane.id,
           workspace_id: pane.workspaceId,
           cwd: pane.cwd,
-          foreground_cwd: pane.cwd,
+          foreground_cwd: pane.foregroundCwd ?? pane.cwd,
           agent: pane.agent,
           agent_session: pane.agentSession,
         })) });
@@ -229,7 +233,7 @@ export class InMemoryHerdr implements Runner {
   private openRootPane(worktree: HerdrWorktree): HerdrPane {
     const { workspaceId, ...pane } = this.newPane;
     for (let index = this.panes.length - 1; index >= 0; index -= 1) {
-      if (this.panes[index].cwd === worktree.path) this.panes.splice(index, 1);
+      if (this.panes[index].workspaceId === worktree.workspaceId) this.panes.splice(index, 1);
     }
     worktree.workspaceId = workspaceId ?? `workspace-${this.nextId++}`;
     return this.addPane(worktree, { ...pane, changes: [...pane.changes ?? []], workspaceId: worktree.workspaceId });
