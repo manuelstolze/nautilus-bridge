@@ -87,6 +87,8 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 
 The Bridge reaches other modules only through their commands, with text in and out and no path into their stores ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). For recorded changes, the Bridge uses Logbook commands to create and write documents, record approvals and implementation fields, read document text, and mark changes done. It uses no Logbook store paths. The [skills](../.agents/skills/) describe the commands for each stage.
 
+`src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, radio, and viewer use typed change values through this interface. Its npm transport builds the command arguments. Tests use an in-memory version of the same interface.
+
 The Bridge adds Charts entries only through `bridge-charts` and `charts add`; [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
 ## Unrecorded changes
