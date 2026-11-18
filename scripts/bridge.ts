@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { discoverModules } from "../src/shared/modules.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
-import { HARNESS_TYPES, runDelegateCommand, type DelegateReport } from "../src/stations/helm/helm.ts";
+import { HARNESS_TYPES, runDelegateCommand, type AgentPane, type DelegateReport } from "../src/stations/helm/helm.ts";
 
 const systemRunner: Runner = {
   run(command, args, options = {}) {
@@ -75,6 +75,7 @@ export async function main(
   runner: Runner = systemRunner,
   environment: Environment = process.env,
   logbook?: Logbook,
+  agentPane?: AgentPane,
 ): Promise<number> {
   const [command, ...args] = argv;
   if (command === "--help" || command === "-h" || command === "help") {
@@ -113,7 +114,7 @@ export async function main(
     return command ? 2 : 0;
   }
 
-  const result = await runDelegateCommand(args, runner, environment, logbook);
+  const result = await runDelegateCommand(args, runner, environment, logbook, agentPane);
   if (result.kind === "help") {
     process.stdout.write(`${helpText()}\n`);
     return 0;
