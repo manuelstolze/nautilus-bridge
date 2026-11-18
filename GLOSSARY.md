@@ -12,6 +12,8 @@ _Avoid_: Work, ticket, feature
 The repository key followed by a number that the Logbook counts per repository, for example `NBR-0001`. It is unique across the Logbook and never taken from a ticket.
 _Avoid_: Change number, ticket number
 
+**Change viewer**: The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, and shows each change's specification, plan, and task list. _Avoid_: Logbook viewer, dashboard, TUI
+
 **Prerequisite**:
 A recorded change that must be done before another recorded change may be delegated or resumed. It is recorded only on the change it blocks, and it may belong to another target repository. A prerequisite that is abandoned keeps blocking until the change owner removes it from the specification. Unrecorded changes neither have nor are prerequisites.
 _Avoid_: Dependency, blocker, linked change
