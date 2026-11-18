@@ -83,6 +83,42 @@ export function fitText(text: string, width: number): string {
   return `${result}${styled ? RESET : ""}${" ".repeat(Math.max(0, safeWidth - used))}`;
 }
 
+// Slices a styled line by visible code-point columns. Styles that are active
+// at the left edge are reopened, and a styled result always ends with RESET.
+export function sliceColumns(text: string, start: number, width: number): string {
+  const from = Math.max(0, Math.floor(start));
+  const to = from + Math.max(0, Math.floor(width));
+  const styled = text.includes("\u001b[");
+  const activeStyles: string[] = [];
+  let result = "";
+  let column = 0;
+  let started = false;
+  let rest = text;
+
+  while (rest.length > 0) {
+    const style = STYLE.exec(rest);
+    if (style) {
+      const codes = style[0].slice(2, -1).split(";").map((code) => Number(code || 0));
+      if (codes.includes(0)) activeStyles.length = 0;
+      if (codes.some((code) => code !== 0)) activeStyles.push(style[0]);
+      if (started && column >= from && column < to) result += style[0];
+      rest = rest.slice(style[0].length);
+      continue;
+    }
+
+    const character = String.fromCodePoint(rest.codePointAt(0) ?? 0);
+    if (column >= from && column < to) {
+      if (!started) result += activeStyles.join("");
+      result += character;
+      started = true;
+    }
+    column += 1;
+    rest = rest.slice(character.length);
+  }
+
+  return `${result}${styled ? RESET : ""}`;
+}
+
 // Draws a panel as one string per row, each exactly the panel's width.
 export function drawPanel({ rect, title, lines, focused, color }: PanelOptions): string[] {
   const width = Math.max(0, rect.width);
