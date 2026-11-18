@@ -49,8 +49,11 @@ export type HostTool = "gh" | "glab";
 // host (ADR 0010), and undefined for a remote of unknown form.
 export function hostTool(remote: string): HostTool | undefined {
   const location = remoteLocation(remote);
-  if (!location) return undefined;
-  return location.host === "github.com" ? "gh" : "glab";
+  return location && toolForHost(location.host);
+}
+
+function toolForHost(host: string): HostTool {
+  return host === "github.com" ? "gh" : "glab";
 }
 
 function hostError(error: unknown): RefreshError {
@@ -110,11 +113,10 @@ export function findMergeRequest(
   options: { headSha?: boolean } = {},
 ): FoundMergeRequest | undefined {
   const location = remoteLocation(remote);
-  const tool = hostTool(remote);
-  if (!location || !tool) throw new RefreshError("data", `the recorded remote has an unknown form: ${remote}`);
+  if (!location) throw new RefreshError("data", `the recorded remote has an unknown form: ${remote}`);
   let found: FoundMergeRequest[];
   try {
-    if (tool === "gh") {
+    if (toolForHost(location.host) === "gh") {
       const label = "gh pr list";
       const fields = `url,state,isDraft,createdAt,isCrossRepository${options.headSha ? ",headRefOid" : ""}`;
       const output = successful(runner.run("gh", [
