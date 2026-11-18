@@ -1,0 +1,262 @@
+import { readFileSync } from "node:fs";
+import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+
+// A runner that answers the Herdr commands the helm uses from a model of
+// worktrees, workspaces, and panes, as Herdr would. Time comes from the test's
+// fake clock. Every other command is an error. Every call is recorded.
+
+// Herdr's limit on one line while the terminal is in canonical mode.
+const LINE_LIMIT_BYTES = 1_024;
+// Herdr's rule for agent names, from its invalid_agent_name error.
+const AGENT_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+const SHELL_PID = 100;
+const PROGRAM_PID = 200;
+// The harness picker's keys, as scripts/start-agent.sh offers them.
+const PICKER_KEYS: Record<string, string> = { p: "pi", c: "claude" };
+
+export const PICKER_OUTPUT = readFileSync(new URL("../../fixtures/pane-read-picker.txt", import.meta.url), "utf8");
+
+// What runs in a pane: an agent, the harness picker, a plain shell prompt, or
+// another program.
+export type PaneContent = "agent" | "picker" | "shell" | "busy";
+type ForegroundProcess = { argv0?: string; name?: string };
+
+export type HerdrPane = {
+  id: string;
+  workspaceId: string;
+  cwd: string;
+  content: PaneContent;
+  // The agent Herdr names on the pane, and its session.
+  agent?: string;
+  agentSession?: Record<string, unknown>;
+  // The agent_status that `pane get` reports.
+  status: string;
+  // Status and agent changes that take effect once the clock reaches `at`.
+  changes: Array<{ at: number; status?: string; agent?: string }>;
+  // What `pane read` shows.
+  screen: string;
+  // Overrides the processes derived from the agent.
+  foregroundProcesses?: ForegroundProcess[];
+  // An agent started with exec runs in the shell's process group.
+  foregroundIsShell?: boolean;
+  // The terminal keeps the line limit until the clock reaches this time.
+  canonicalUntil: number;
+  // Lines `pane run` accepted and keys `pane send-text` typed.
+  sent: string[];
+  keys: string[];
+};
+
+export type HerdrWorktree = { branch: string; path: string; workspaceId?: string };
+
+export type NewPane = Partial<Omit<HerdrPane, "workspaceId" | "cwd" | "sent" | "keys">> & {
+  workspaceId?: string;
+};
+
+export type HerdrCommand =
+  | "worktree list" | "worktree create" | "worktree open"
+  | "pane list" | "pane get" | "pane read" | "pane run" | "pane send-text" | "pane process-info"
+  | "agent start";
+
+// A refusal: Herdr's output, and how many calls it refuses (all by default).
+export type HerdrFailure = { stdout?: string; stderr?: string; times?: number };
+
+export function lineLimitRefusal(bytes: number): string {
+  return JSON.stringify({
+    error: {
+      code: "pane_send_failed",
+      message: `input contains a ${bytes}-byte line but the terminal is in canonical mode with a ${LINE_LIMIT_BYTES}-byte limit; wait for the shell prompt and retry`,
+    },
+    id: "cli:request",
+  });
+}
+
+export class InMemoryHerdr implements Runner {
+  readonly calls: Array<{ command: string; args: string[] }> = [];
+  readonly worktrees: HerdrWorktree[] = [];
+  readonly panes: HerdrPane[] = [];
+  readonly failures: Partial<Record<HerdrCommand, HerdrFailure>> = {};
+  // The root pane of the next created or opened worktree.
+  newPane: NewPane = { content: "agent", agent: "pi" };
+  private nextId = 1;
+
+  constructor(
+    private readonly now: () => number,
+    // Where `worktree create` puts a new worktree.
+    private readonly worktreePath: (branch: string) => string = (branch) => `/worktrees/${branch.replaceAll("/", "-")}`,
+  ) {}
+
+  addWorktree(branch: string, path: string, workspaceId?: string): HerdrWorktree {
+    const worktree = { branch, path, workspaceId };
+    this.worktrees.push(worktree);
+    return worktree;
+  }
+
+  addPane(worktree: HerdrWorktree, pane: NewPane = {}): HerdrPane {
+    worktree.workspaceId ??= pane.workspaceId ?? `workspace-${this.nextId++}`;
+    const content = pane.content ?? "agent";
+    const created: HerdrPane = {
+      id: `pane-${this.nextId++}`,
+      status: content === "agent" ? "idle" : "unknown",
+      changes: [],
+      screen: content === "picker" ? PICKER_OUTPUT : "",
+      canonicalUntil: 0,
+      ...pane,
+      content,
+      workspaceId: worktree.workspaceId,
+      cwd: worktree.path,
+      sent: [],
+      keys: [],
+    };
+    this.panes.push(created);
+    return created;
+  }
+
+  herdrCalls(): string[][] {
+    return this.calls.filter((call) => call.command === "herdr").map((call) => call.args);
+  }
+
+  run(command: string, args: string[]): CommandResult {
+    this.calls.push({ command, args });
+    if (command !== "herdr") return result(2, "", `unexpected command: ${command}`);
+    const [group, action, ...rest] = args;
+    const name = `${group} ${action}` as HerdrCommand;
+    this.applyChanges();
+    const failure = this.failures[name];
+    if (failure && failure.times !== 0) {
+      if (failure.times !== undefined) failure.times -= 1;
+      if (name === "agent start") this.pane(rest[rest.indexOf("--pane") + 1])!.status = "blocked";
+      return result(1, failure.stdout ?? "", failure.stderr ?? "");
+    }
+    switch (name) {
+      case "worktree list":
+        return json({ worktrees: this.worktrees.map(({ branch, path, workspaceId }) => ({ branch, path, open_workspace_id: workspaceId })) });
+      case "worktree create": {
+        const branch = rest[rest.indexOf("--branch") + 1];
+        const worktree = this.addWorktree(branch, this.worktreePath(branch));
+        const pane = this.openRootPane(worktree);
+        return json({ root_pane: { pane_id: pane.id, workspace_id: pane.workspaceId }, worktree: { path: worktree.path } });
+      }
+      case "worktree open": {
+        const path = rest[rest.indexOf("--path") + 1];
+        const worktree = this.worktrees.find((candidate) => candidate.path === path);
+        if (!worktree) return result(1, "", `no worktree at ${path}`);
+        const pane = this.openRootPane(worktree);
+        return json({
+          root_pane: { pane_id: pane.id, workspace_id: pane.workspaceId },
+          workspace: { id: pane.workspaceId },
+          worktree: { path: worktree.path },
+        });
+      }
+      case "pane list":
+        return json({ panes: this.panes.map((pane) => ({
+          pane_id: pane.id,
+          workspace_id: pane.workspaceId,
+          cwd: pane.cwd,
+          foreground_cwd: pane.cwd,
+          agent: pane.agent,
+          agent_session: pane.agentSession,
+        })) });
+      case "pane get": {
+        const pane = this.pane(rest[0]);
+        if (!pane) return result(1, "", "pane not found");
+        return json({ pane: {
+          pane_id: pane.id,
+          agent_status: pane.status,
+          workspace_id: pane.workspaceId,
+          agent: pane.agent,
+          agent_session: pane.agentSession,
+        } });
+      }
+      case "pane read": {
+        const pane = this.pane(rest[0]);
+        return pane ? result(0, pane.screen) : result(1, "", "pane not found");
+      }
+      case "pane send-text": {
+        const [paneId, key] = rest;
+        const pane = this.pane(paneId);
+        if (!pane) return result(1, "", "pane not found");
+        pane.keys.push(key);
+        const agent = PICKER_KEYS[key];
+        if (pane.content === "picker" && agent) {
+          pane.screen += `\nstarting ${agent}\n`;
+          this.startAgent(pane, agent);
+        }
+        return result(0, "");
+      }
+      case "pane process-info": {
+        const pane = this.pane(rest[rest.indexOf("--pane") + 1]);
+        if (!pane) return result(1, "", "pane not found");
+        const agent = pane.agent ?? (typeof pane.agentSession?.agent === "string" ? pane.agentSession.agent : undefined);
+        const derived = agent === "pi"
+          ? [{ argv0: "pi", name: "node" }]
+          : agent === "claude" ? [{ argv0: "claude", name: "claude" }] : [];
+        const shellGroup = pane.foregroundIsShell ?? pane.content === "shell";
+        return json({ process_info: {
+          shell_pid: SHELL_PID,
+          foreground_process_group_id: shellGroup ? SHELL_PID : PROGRAM_PID,
+          foreground_processes: pane.foregroundProcesses ?? derived,
+        } });
+      }
+      case "agent start": {
+        const agentName = rest[0];
+        const kind = rest[rest.indexOf("--kind") + 1];
+        const pane = this.pane(rest[rest.indexOf("--pane") + 1]);
+        if (!pane) return result(1, "", "pane not found");
+        if (!AGENT_NAME.test(agentName)) return result(1, "", JSON.stringify({ error: { code: "invalid_agent_name" } }));
+        this.startAgent(pane, kind);
+        return result(0, "{}");
+      }
+      case "pane run": {
+        const [paneId, line] = rest;
+        const pane = this.pane(paneId);
+        if (!pane) return result(1, "", "pane not found");
+        const bytes = Buffer.byteLength(line ?? "");
+        if (this.now() < pane.canonicalUntil && bytes > LINE_LIMIT_BYTES) return result(1, "", lineLimitRefusal(bytes));
+        pane.sent.push(line ?? "");
+        pane.status = "working";
+        return result(0, "");
+      }
+      default:
+        return result(2, "", `unexpected Herdr command: ${args.join(" ")}`);
+    }
+  }
+
+  pane(paneId: string): HerdrPane | undefined {
+    return this.panes.find((pane) => pane.id === paneId);
+  }
+
+  // Opening a worktree replaces its panes with one new root pane.
+  private openRootPane(worktree: HerdrWorktree): HerdrPane {
+    const { workspaceId, ...pane } = this.newPane;
+    for (let index = this.panes.length - 1; index >= 0; index -= 1) {
+      if (this.panes[index].cwd === worktree.path) this.panes.splice(index, 1);
+    }
+    worktree.workspaceId = workspaceId ?? `workspace-${this.nextId++}`;
+    return this.addPane(worktree, { ...pane, changes: [...pane.changes ?? []], workspaceId: worktree.workspaceId });
+  }
+
+  private startAgent(pane: HerdrPane, agent: string): void {
+    pane.content = "agent";
+    pane.agent = agent;
+    pane.status = "idle";
+  }
+
+  private applyChanges(): void {
+    const now = this.now();
+    for (const pane of this.panes) {
+      while (pane.changes.length > 0 && pane.changes[0].at <= now) {
+        const change = pane.changes.shift()!;
+        if (change.status !== undefined) pane.status = change.status;
+        if (change.agent !== undefined) pane.agent = change.agent;
+      }
+    }
+  }
+}
+
+function result(code: number, stdout: string, stderr = ""): CommandResult {
+  return { code, stdout, stderr };
+}
+
+function json(value: unknown): CommandResult {
+  return result(0, JSON.stringify({ result: value }));
+}
