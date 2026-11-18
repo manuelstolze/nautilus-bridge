@@ -722,13 +722,13 @@ test("without the Logbook the viewer exits with code 1, names the path, and draw
   assert.equal(calls.length, 0);
 });
 
-test("without changes/ the viewer exits with code 1, names the folder, and draws no screen", async () => {
+test("without a Logbook data store the viewer exits with code 1 and draws no screen", async () => {
   const { run, calls } = fakeRunner(checkOutput([
     "changes/ not found; the Logbook has no changes. Set it up with: git init changes",
   ]));
   const result = await runInTerminal({ logbook: { path: LOGBOOK, available: true }, temporaryDirectory: "/nowhere/tmp", run });
   assert.equal(result.code, 1);
-  assert.equal(result.stderr, `The Logbook has no changes folder: ${LOGBOOK}/changes.\n`);
+  assert.equal(result.stderr, "The Logbook has no changes folder.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
   assert.deepEqual(calls.map(({ args }) => args.slice(-2)), [["check", "--json"]]);

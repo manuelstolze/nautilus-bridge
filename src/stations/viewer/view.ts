@@ -534,9 +534,9 @@ export type ViewerOptions = {
   run?: AsyncRunner;
 };
 
-// The viewer needs the Logbook and its changes/ folder. Other warnings, such
-// as changes/ not being a Git repository, and errors in the Logbook's content
-// do not stop it. If check cannot run, the refresh shows the list errors.
+// The viewer needs the Logbook's data store to be set up. Other warnings and
+// errors in the Logbook's content do not stop it. If check cannot run, refresh
+// shows the list errors.
 export async function startupProblem(
   logbook: ViewerOptions["logbook"],
   run: AsyncRunner = commandRunner(),
@@ -551,7 +551,7 @@ export async function startupProblem(
   }
   const noChanges = Array.isArray(warnings) &&
     warnings.some((warning) => typeof warning === "string" && warning.startsWith("changes/ not found"));
-  return noChanges ? `The Logbook has no changes folder: ${join(logbook.path, "changes")}.` : undefined;
+  return noChanges ? "The Logbook has no changes folder." : undefined;
 }
 
 export async function runViewer(options: ViewerOptions): Promise<number> {
