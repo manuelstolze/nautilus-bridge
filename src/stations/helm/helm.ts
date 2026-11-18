@@ -293,7 +293,7 @@ function reportStatus(
 }
 
 export async function delegate(options: DelegateOptions, dependencies: Dependencies): Promise<Report> {
-  const { runner, environment, homeDirectory, templatePath, runtime } = dependencies;
+  const { runner, environment, homeDirectory, templatePath } = dependencies;
   // agent becomes the worktree's agent once a resume finds it.
   const baseDetails: Partial<Report> = {
     change: options.changeId,
