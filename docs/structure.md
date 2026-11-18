@@ -171,7 +171,9 @@ flowchart TD
     Approved -->|no| Stop
     Folder -->|missing or unsafe| Stop
     Folder -->|approved| Path[Resolve target repository<br/>Charts or --repo-path]
-    Approved -->|yes| Path
+    Approved -->|yes| Prerequisites{Every prerequisite<br/>done?}
+    Prerequisites -->|no| Stop
+    Prerequisites -->|yes| Path
     Path --> Origin{Recorded change<br/>with a recordable origin?}
     Origin -->|no| Worktree{Worktree for<br/>the branch?}
     Origin -->|yes| Recorded{remote and branch<br/>match?}
@@ -192,8 +194,8 @@ flowchart TD
 ```
 
 1. Checks that it runs inside Herdr (`HERDR_ENV=1`).
-2. For a recorded change, reads statuses with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. Without the Logbook, it stops and points to `--unrecorded`.
-3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
+2. For a recorded change, reads statuses and prerequisites with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. It then applies the shared prerequisite rule. If any prerequisite is not `done`, it stops before reading the specification, recording fields, rendering a prompt, or calling Herdr. The message names every blocking prerequisite and its reason in the recorded order. For example: `NBR-0023 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.` With `--json`, the report adds `blocked_by`, a list of IDs and reasons. A missing or empty prerequisite list does not block. Without the Logbook, it stops and points to `--unrecorded`.
+3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It does not check prerequisites. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. For a recorded change with a recordable `origin` remote, it records `remote` and `branch` with `logbook record` before any worktree exists. It removes credentials from the remote first. If the recorded values match, it writes nothing. If they differ, it stops and names both values. If `record` fails, it stops before any Herdr call and shows the Logbook error. If it reports a sync warning, it shows the warning and continues. An unrecorded change, a repository without `origin`, or an origin the Logbook cannot record makes no record; delegation continues with the merge-request warning when needed.
 6. Looks for an existing Herdr worktree for the branch:
@@ -204,7 +206,7 @@ flowchart TD
 
 To prepare the agent in a new pane, `delegate` polls the pane and answers what it shows, as [The agent picker](herdr-setup.md#the-agent-picker) in the Herdr setup lists.
 
-The started agent's name always meets Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters). A recorded change's agent is named after its change ID in lowercase. An unrecorded change's agent joins the repository ID and the slug with `_`, gets the prefix `u_` when that starts with a digit, and when it is longer than 32 characters keeps its first 25 characters followed by `_` and the first 6 hexadecimal characters of the SHA-256 hash of the change ID. In rare cases a cut name equals the name of another change; Herdr then refuses the second start, and `delegate` reports its error.
+The started agent's name always meets Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters). A recorded change's agent is named after its change ID in lowercase. An unrecorded change's agent joins the repository ID and the slug with `_`, gets the prefix `u_` when that starts with a digit, and when it is longer than 32 characters keeps its first 25 characters followed by `_` and the first 6 hexadecimal characters of the SHA-256 hash of the change ID. In rare cases a cut name equals the name of another change; Herdr then refuses the second start, and `delegate` reports its error. Here, `blocked` means that a prerequisite is not done. It is not the Herdr agent status `blocked`.
 
 ### Prompt sending
 
@@ -275,11 +277,11 @@ Other warnings and errors in the Logbook's content do not stop it. If `check` ca
 
 The list shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID, with the status of each document. Below them, a section `Unrecorded` lists the [unrecorded changes](#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. Each unrecorded row shows `<repository-id>/<slug>` and the status of `spec.md`, `plan.md`, and `tasks.md` from their frontmatter, or `missing` for an absent document. Like `delegate`, the viewer hides a whole unrecorded change when its folders or documents are unsafe: links, or entries of another user.
 
-The list shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. Use `↑`/`↓` or `k`/`j` to select a change, also across the `Unrecorded` section. Press `Enter` to open its reader. Press `q` to quit.
+The list shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. At 60 columns or more, a recorded open change with blocking prerequisites shows `blocked` before `mr=<status>`. Done and abandoned changes, unrecorded changes, and rows below 60 columns have no marker. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. Use `↑`/`↓` or `k`/`j` to select a change, also across the `Unrecorded` section. Press `Enter` to open its reader. Press `q` to quit.
 
 ### The reader
 
-The reader opens `spec.md` first. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`. A failed read appears as an error in the reader. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen.
+The reader opens `spec.md` first. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`. A failed read appears as an error in the reader. For a blocked recorded change, it adds one `Blocked by <id> (<reason>), …` line above the document with every blocker in order. The line wraps to the pane width and disappears after a refresh when no prerequisites block. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen.
 
 ### Refresh and layout
 
