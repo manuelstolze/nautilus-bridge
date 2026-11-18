@@ -1,0 +1,222 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseJson, record, successful } from "../../shared/json.ts";
+import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
+import { runModuleCommand } from "../../shared/modules.ts";
+import { blockingPrerequisites } from "../../shared/prerequisites.ts";
+import type { JsonRecord, Runner } from "../../shared/types.ts";
+import { WatchStop } from "./cleanup.ts";
+
+// What the watcher asks `delegate` to do for a claimed change. The Helm
+// station provides the function; scripts/bridge.ts passes it in, because a
+// station does not import another station.
+export type QueuedDelegation = {
+  changeId: string;
+  branch: string;
+  base: string;
+  harnessType: string;
+  repoPath: string;
+};
+export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<{ ok: boolean; message: string }>;
+
+export type DelegationContext = {
+  runner: Runner;
+  logbook: Logbook;
+  chartsPath?: string;
+  machine: string;
+  maxAgents: number;
+  delegate?: WatchDelegate;
+  log(subject: string, text: string): void;
+  // Logs a reason only when it differs from the last one under the same key.
+  note(subject: string, text: string, key?: string): void;
+  stopping(): boolean;
+};
+
+const CLOSED = new Set(["done", "abandoned"]);
+const FINISHED_MERGE_REQUEST = new Set(["merged", "closed"]);
+
+function open(change: ChangeSummary): boolean {
+  return !CLOSED.has(change.documents.spec ?? "");
+}
+
+// A change this machine holds: claimed by it, open, and with no merged or
+// closed merge request.
+export function heldChanges(changes: ChangeSummary[], machine: string): ChangeSummary[] {
+  return changes.filter((change) => change.claimedBy === machine && open(change) &&
+    !FINISHED_MERGE_REQUEST.has(change.mergeRequestStatus ?? ""));
+}
+
+// A change the watcher may claim: queued, approved, open, unclaimed, with a
+// branch and a harness type, and not blocked by its prerequisites.
+export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
+  return changes.filter((change) => change.queued && open(change) && change.claimedBy === null &&
+    (["spec", "plan", "tasks"] as const).every((name) => change.documents[name] === "approved") &&
+    change.branch !== null && change.harnessType !== null &&
+    blockingPrerequisites(change.prerequisites).length === 0);
+}
+
+type Repository = { path: string; base: string };
+
+function chartsEntry(context: DelegationContext, change: ChangeSummary): JsonRecord | undefined {
+  if (!context.chartsPath) return undefined;
+  const label = "charts show";
+  const result = runModuleCommand(context.runner, context.chartsPath, "charts", ["show", change.repository, "--json"]);
+  try {
+    const chart = record(parseJson(successful(result, label), label));
+    if (!chart) throw new Error(`${label} returned an invalid record`);
+    return chart;
+  } catch (error) {
+    throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
+  }
+}
+
+// The Charts local path with status ok, and the base: the Charts default
+// branch, else the repository's origin/HEAD, else main.
+function repository(context: DelegationContext, change: ChangeSummary): Repository | undefined {
+  const chart = chartsEntry(context, change);
+  if (!chart || chart.local_path_status !== "ok" || typeof chart.local_path !== "string") return undefined;
+  const path = chart.local_path;
+  const charted = chart.default_branch ?? chart["default-branch"];
+  if (typeof charted === "string" && charted.trim()) return { path, base: charted.trim() };
+  const head = context.runner.run("git", ["-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  const branch = head.code === 0 ? head.stdout.trim().replace(/^origin\//, "") : "";
+  return { path, base: branch || "main" };
+}
+
+// The `approved` date of the change's task list, or undefined without one.
+async function tasksApproved(context: DelegationContext, change: ChangeSummary): Promise<string | undefined> {
+  const tasks = await context.logbook.document(change.id, "tasks");
+  if (!tasks.ok) throw new WatchStop(change.id, tasks.error);
+  const approved = tasks.value.frontmatter.approved;
+  return typeof approved === "string" && approved.trim() ? approved.trim() : undefined;
+}
+
+// Oldest tasks approval first, then by change ID. A change without a date
+// goes last.
+async function inOrder(context: DelegationContext, ready: ChangeSummary[]): Promise<ChangeSummary[]> {
+  const dated = [];
+  for (const change of ready) dated.push({ change, approved: await tasksApproved(context, change) });
+  dated.sort((left, right) => {
+    if (left.approved !== right.approved) {
+      if (left.approved === undefined) return 1;
+      if (right.approved === undefined) return -1;
+      return left.approved < right.approved ? -1 : 1;
+    }
+    return left.change.id < right.change.id ? -1 : left.change.id > right.change.id ? 1 : 0;
+  });
+  return dated.map(({ change }) => change);
+}
+
+function yieldToEvents(): Promise<void> {
+  return new Promise((done) => setImmediate(done));
+}
+
+// Claims and delegates ready changes, oldest first, while this machine holds
+// fewer changes than its limit. A refused claim is logged and the next change
+// is tried (ADR 0009); a failed delegation after a claim stops the watcher and
+// keeps the claim.
+export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
+  let held = heldChanges(changes, context.machine).length;
+  if (held >= context.maxAgents) return;
+  const ready = readyChanges(changes);
+  if (ready.length === 0) return;
+  for (const change of await inOrder(context, ready)) {
+    if (held >= context.maxAgents) return;
+    await yieldToEvents();
+    if (context.stopping()) return;
+    const { id } = change;
+    const branch = change.branch!;
+    const harnessType = change.harnessType!;
+    const key = `${id} delegation`;
+    const target = repository(context, change);
+    if (!target) {
+      context.note(id, `skipped: the repository ${change.repository} has no local path on this machine`, key);
+      continue;
+    }
+    const claim = await context.logbook.claim(id, {
+      machine: context.machine,
+      ...(change.remote !== null ? { remote: change.remote } : {}),
+      branch,
+    });
+    if (!claim.ok) {
+      if (!claim.refused) throw new WatchStop(id, claim.error);
+      context.note(id, `not claimed: ${claim.error}`, key);
+      continue;
+    }
+    for (const warning of claim.warnings) context.log(id, `warning: ${warning}`);
+    if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
+    let result: { ok: boolean; message: string };
+    try {
+      result = await context.delegate({ changeId: id, branch, base: target.base, harnessType, repoPath: target.path }, context.logbook);
+    } catch (error) {
+      result = { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
+    if (!result.ok) {
+      throw new WatchStop(id, `delegation failed after the claim, which is kept: ${result.message} ` +
+        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`);
+    }
+    context.log(id, `delegated ${branch} with harness type ${harnessType}`);
+    held += 1;
+  }
+}
+
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+export const CLAIMS_SEEN = "claims-seen.json";
+
+export type StaleContext = {
+  machine: string;
+  stateDirectory: string;
+  now(): Date;
+  log(subject: string, text: string): void;
+  note(subject: string, text: string, key?: string): void;
+};
+
+function readSeen(context: StaleContext, path: string): Record<string, string> {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new WatchStop("watch", `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const seen = record((() => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return undefined;
+    }
+  })());
+  const entries = seen ? Object.entries(seen).filter((entry): entry is [string, string] =>
+    typeof entry[1] === "string" && !Number.isNaN(Date.parse(entry[1]))) : [];
+  if (!seen || entries.length !== Object.keys(seen).length) {
+    context.log("watch", `warning: ${path} holds invalid entries; their first-seen times start again`);
+  }
+  return Object.fromEntries(entries);
+}
+
+// Logs once when one of this machine's claims has no merge request link 24
+// hours after the watcher first saw it. The first-seen times are kept in the
+// state directory, so they survive a restart; entries of changes that are no
+// longer held without a link are dropped.
+export function checkStaleClaims(context: StaleContext, changes: ChangeSummary[]): void {
+  const path = join(context.stateDirectory, CLAIMS_SEEN);
+  const before = readSeen(context, path);
+  const now = context.now();
+  const after: Record<string, string> = {};
+  for (const change of heldChanges(changes, context.machine)) {
+    if (change.mergeRequest !== null) continue;
+    const firstSeen = before[change.id] ?? now.toISOString();
+    after[change.id] = firstSeen;
+    if (now.getTime() - Date.parse(firstSeen) >= STALE_AFTER_MS) {
+      context.note(change.id, "claimed for 24 h without a merge request", `${change.id} stale`);
+    }
+  }
+  if (JSON.stringify(after) === JSON.stringify(before)) return;
+  try {
+    const temporary = `${path}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(after, null, 2)}\n`);
+    renameSync(temporary, path);
+  } catch (error) {
+    throw new WatchStop("watch", `cannot write ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}

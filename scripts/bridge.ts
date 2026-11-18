@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { discoverModules } from "../src/shared/modules.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
-import { AGENTS, runDelegateCommand, type DelegateReport } from "../src/stations/helm/helm.ts";
+import { HARNESS_TYPES, runDelegateCommand, type DelegateReport } from "../src/stations/helm/helm.ts";
 
 const systemRunner: Runner = {
   run(command, args, options = {}) {
@@ -26,16 +26,20 @@ const systemRunner: Runner = {
 };
 
 function helpText(): string {
-  const agentNames = AGENTS.map((agent) => agent.name);
-  const defaultAgent = AGENTS[0].name;
+  const harnessTypes = HARNESS_TYPES.map((harness) => harness.name);
+  const defaultHarnessType = HARNESS_TYPES[0].name;
   return [
     "Usage: bridge view",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
-    "       bridge watch [--interval <seconds>]",
+    "       bridge queue <change-id> --branch <branch> --harness-type <type> [--repo-path <path>] [--json]",
+    "       bridge unqueue <change-id> [--json]",
+    "       bridge watch [--interval <seconds>] [--max-agents <n>]",
     "       bridge merge-request [<change-id>] [--json]",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "queue records a recorded change's branch and harness type and queues it for the watcher;",
+    "unqueue removes the queue flag. Run bridge queue --help for its options.",
     "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
     "cleans up their worktrees. Run bridge watch --help for its options.",
     "merge-request is the one-shot fallback for when no watcher runs: it records a recorded",
@@ -44,7 +48,8 @@ function helpText(): string {
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
-    `  --agent <${agentNames.join("|")}>    Implementation agent (default: ${defaultAgent}).`,
+    `  --harness-type <${harnessTypes.join("|")}>  Harness that runs the implementation agent (default: ${defaultHarnessType}).`,
+    "                         On --resume, leave it out unless the owner names one.",
     "  --resume               Resume an existing worktree after owner approval.",
     "  --unrecorded           Read an unrecorded change from the temporary folder, not the Logbook.",
     "  --timeout <seconds>   Wait limit for a new agent (default: 120).",
@@ -86,7 +91,18 @@ export async function main(
   }
   if (command === "watch") {
     const { runWatch } = await import("../src/stations/radio/watch.ts");
-    return runWatch(args, { runner, environment, homeDirectory: homedir() });
+    const { delegateQueued } = await import("../src/stations/helm/helm.ts");
+    return runWatch(args, {
+      runner,
+      environment,
+      homeDirectory: homedir(),
+      delegate: (request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory: homedir() }),
+    });
+  }
+  if (command === "queue" || command === "unqueue") {
+    const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
+    const dependencies = { runner, environment, homeDirectory: homedir(), logbook };
+    return command === "queue" ? runQueue(args, dependencies) : runUnqueue(args, dependencies);
   }
   if (command === "merge-request") {
     const { runMergeRequest } = await import("../src/stations/radio/merge-request.ts");

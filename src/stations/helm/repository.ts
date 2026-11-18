@@ -1,0 +1,68 @@
+import { resolve } from "node:path";
+import { parseJson, requireObject, successful } from "../../shared/json.ts";
+import { isDirectory, runModuleCommand } from "../../shared/modules.ts";
+import type { ModuleDiscovery, Runner } from "../../shared/types.ts";
+
+// The forms `logbook check` accepts for `remote`. Another form, such as a
+// local path or an ssh alias, cannot be recorded.
+export function recordableRemote(url: string): boolean {
+  return !/[?#\s]/.test(url) &&
+    (/^https:\/\/[^/@]+/.test(url) || /^ssh:\/\/(?:[^/@:]+@)?[^/@]+/.test(url) || /^[^/@:]+@[^/@:]+:/.test(url));
+}
+
+// Credentials in a remote must not reach the Logbook or the output: an
+// http(s):// URL loses its user information, and any other URL its password.
+export function withoutUserInfo(url: string): string {
+  return url
+    .replace(/^(https?:\/\/)[^/@]*@/i, "$1")
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, "$1@");
+}
+
+export type RepositoryLookup = { ok: true; path: string } | { ok: false; error: string };
+
+// Finds the target repository's Git root: the Charts local path when its
+// status is ok, else the owner-given repository path.
+export function findRepository(
+  runner: Runner,
+  modules: ModuleDiscovery,
+  repositoryId: string,
+  repoPath: string | undefined,
+): RepositoryLookup {
+  let repositoryPath: string | undefined;
+  let chartsProblem: string | undefined;
+  if (modules.charts.available) {
+    const chartResult = runModuleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
+    try {
+      const chart = requireObject(parseJson(successful(chartResult, "Charts show"), "Charts show"), "Charts show returned an invalid entry");
+      if (chart.local_path_status === "ok" && typeof chart.local_path === "string") {
+        repositoryPath = resolve(chart.local_path);
+      } else {
+        chartsProblem = `Charts has no usable local path (${String(chart.local_path_status ?? "unknown")}).`;
+      }
+    } catch (error) {
+      chartsProblem = error instanceof Error ? error.message : String(error);
+    }
+  } else {
+    chartsProblem = `Charts was not found at ${modules.charts.path}.`;
+  }
+
+  if (!repositoryPath && repoPath) repositoryPath = repoPath;
+  if (!repositoryPath) {
+    return { ok: false, error: `${chartsProblem ?? "Charts did not provide a local path."} Pass --repo-path <path> to set it.` };
+  }
+  if (!isDirectory(repositoryPath)) return { ok: false, error: `Repository path is not a folder: ${repositoryPath}.` };
+  const rootResult = runner.run("git", ["-C", repositoryPath, "rev-parse", "--show-toplevel"]);
+  if (rootResult.code !== 0 || !rootResult.stdout.trim()) {
+    return { ok: false, error: `Repository path is not a Git worktree: ${repositoryPath}.` };
+  }
+  return { ok: true, path: resolve(rootResult.stdout.trim()) };
+}
+
+// The repository's `origin` remote without credentials, or undefined when it
+// has none.
+export function originRemote(runner: Runner, repositoryPath: string): string | undefined {
+  const originResult = runner.run("git", ["-C", repositoryPath, "remote", "get-url", "origin"]);
+  return originResult.code === 0 && originResult.stdout.trim()
+    ? withoutUserInfo(originResult.stdout.trim())
+    : undefined;
+}

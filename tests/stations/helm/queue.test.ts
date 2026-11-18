@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { Change } from "../../../src/shared/logbook.ts";
+import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import { runQueue, runUnqueue } from "../../../src/stations/helm/queue.ts";
+import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
+
+const ORIGIN = "git@github.com:owner/demo.git";
+const BRANCH = "feat/NBR-0006-sample";
+
+class FakeRunner implements Runner {
+  readonly calls: Array<{ command: string; args: string[] }> = [];
+  origin?: string = ORIGIN;
+  constructor(private readonly repository: string) {}
+
+  run(command: string, args: string[]): CommandResult {
+    this.calls.push({ command, args });
+    if (command === "git" && args[0] === "check-ref-format") {
+      const name = args[1].replace(/^refs\/heads\//, "");
+      return /\.\.|\s|^\/|\/$|~|\^|:/.test(name)
+        ? { code: 128, stdout: "", stderr: `fatal: '${name}' is not a valid branch name` }
+        : { code: 0, stdout: `${name}\n`, stderr: "" };
+    }
+    if (command === "git" && args.includes("rev-parse")) return { code: 0, stdout: `${this.repository}\n`, stderr: "" };
+    if (command === "git" && args.includes("remote")) {
+      return this.origin === undefined
+        ? { code: 2, stdout: "", stderr: "error: No such remote 'origin'" }
+        : { code: 0, stdout: `${this.origin}\n`, stderr: "" };
+    }
+    if (command === "npm" && args.includes("charts")) {
+      return { code: 0, stdout: JSON.stringify({ local_path: this.repository, local_path_status: "ok" }), stderr: "" };
+    }
+    return { code: 2, stdout: "", stderr: `unexpected command: ${command} ${args.join(" ")}` };
+  }
+}
+
+function change(overrides: Partial<Change> = {}): Change {
+  return {
+    id: "NBR-0006",
+    repository: "demo",
+    slug: "sample",
+    ticket: null,
+    remote: null,
+    branch: null,
+    documents: { spec: "approved", plan: "approved", tasks: "approved" },
+    mergeRequest: null,
+    mergeRequestStatus: null,
+    prerequisites: [],
+    queued: false,
+    claimedBy: null,
+    harnessType: null,
+    ...overrides,
+  };
+}
+
+type Run = { code: number; stdout: string; stderr: string; logbook: InMemoryLogbook; runner: FakeRunner };
+
+async function run(
+  command: "queue" | "unqueue",
+  args: string[],
+  changes: Change[],
+  configure: (runner: FakeRunner) => void = () => {},
+): Promise<Run> {
+  const root = await mkdtemp(join(tmpdir(), "bridge-queue-"));
+  try {
+    const repository = join(root, "repository");
+    for (const path of [repository, join(root, "logbook"), join(root, "charts")]) await mkdir(path, { recursive: true });
+    const runner = new FakeRunner(repository);
+    configure(runner);
+    const logbook = createInMemoryLogbook({ changes });
+    let stdout = "";
+    let stderr = "";
+    const dependencies = {
+      runner,
+      environment: { NAUTILUS_HOME: root, NAUTILUS_LOGBOOK: join(root, "logbook"), NAUTILUS_CHARTS: join(root, "charts") },
+      homeDirectory: root,
+      logbook,
+      stdout: (text: string) => { stdout += text; },
+      stderr: (text: string) => { stderr += text; },
+    };
+    const code = command === "queue" ? await runQueue(args, dependencies) : await runUnqueue(args, dependencies);
+    return { code, stdout, stderr, logbook, runner };
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+const queueArgs = (overrides: string[] = []) => ["NBR-0006", "--branch", BRANCH, "--harness-type", "pi", ...overrides];
+const writes = (logbook: InMemoryLogbook) => logbook.calls.filter((call) => ["record", "queue", "unqueue", "claim", "done"].includes(call.operation));
+
+test("queue records the branch, harness type, and remote of an approved change, then queues it", async () => {
+  const result = await run("queue", queueArgs(), [change()]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    { operation: "record", changeId: "NBR-0006", fields: { branch: BRANCH, harnessType: "pi", remote: ORIGIN } },
+    { operation: "queue", changeId: "NBR-0006" },
+  ]);
+  assert.match(result.stdout, /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi\./);
+});
+
+test("queue without an origin remote records the branch and harness type only", async () => {
+  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.origin = undefined; });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook)[0], {
+    operation: "record", changeId: "NBR-0006", fields: { branch: BRANCH, harnessType: "pi" },
+  });
+});
+
+test("queue refuses with exit code 1 and writes nothing", async () => {
+  const cases: Array<{ name: string; changes: Change[]; args?: string[]; message: RegExp }> = [
+    { name: "unapproved tasks", changes: [change({ documents: { spec: "approved", plan: "approved", tasks: "draft" } })], message: /tasks\.md must be approved/ },
+    { name: "a done change", changes: [change({ documents: { spec: "done", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is done/ },
+    { name: "an abandoned change", changes: [change({ documents: { spec: "abandoned", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is abandoned/ },
+    { name: "a claimed change", changes: [change({ claimedBy: "laptop-2" })], message: /claimed by laptop-2/ },
+    { name: "an invalid branch", changes: [change()], args: ["NBR-0006", "--branch", "bad..name", "--harness-type", "pi"], message: /not a valid Git branch name/ },
+    { name: "a reflog form", changes: [change()], args: ["NBR-0006", "--branch", "@{-1}", "--harness-type", "pi"], message: /not a valid Git branch name/ },
+    { name: "a leading dash", changes: [change()], args: ["NBR-0006", "--branch", "-x", "--harness-type", "pi"], message: /not a valid Git branch name/ },
+    { name: "a different recorded branch", changes: [change({ branch: "feat/other" })], message: /already records branch feat\/other/ },
+    { name: "an unrecorded change", changes: [], message: /Change not found: NBR-0006/ },
+  ];
+  for (const item of cases) {
+    const result = await run("queue", item.args ?? queueArgs(), item.changes);
+    assert.equal(result.code, 1, item.name);
+    assert.match(result.stderr, item.message, item.name);
+    assert.match(result.stderr, /Nothing was queued\./, item.name);
+    assert.deepEqual(writes(result.logbook), [], item.name);
+  }
+});
+
+test("queue with an unknown harness type is a usage error", async () => {
+  const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--harness-type", "codex"], [change()]);
+  assert.equal(result.code, 2);
+  assert.match(result.stderr, /--harness-type must be one of: pi, claude/);
+  assert.deepEqual(result.logbook.calls, []);
+});
+
+test("queuing again with the same values writes nothing", async () => {
+  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN });
+  const result = await run("queue", queueArgs(), [queued]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), []);
+  assert.match(result.stdout, /already queued.*Nothing changed\./);
+});
+
+test("queuing a queued change with a new harness type records only the harness type", async () => {
+  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN });
+  const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--json"], [queued]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    { operation: "record", changeId: "NBR-0006", fields: { harnessType: "claude" } },
+  ]);
+  const report = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(report.ok, true);
+  assert.equal(report.harness_type, "claude");
+});
+
+test("unqueue removes the queue flag", async () => {
+  const result = await run("unqueue", ["NBR-0006"], [change({ queued: true })]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.logbook.changes[0].queued, false);
+});
+
+test("unqueue on a claimed change exits with code 1 and the Logbook's message", async () => {
+  const result = await run("unqueue", ["NBR-0006"], [change({ queued: true, claimedBy: "laptop-2" })]);
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, "cannot unqueue NBR-0006: it is claimed by laptop-2\n");
+  assert.equal(result.logbook.changes[0].queued, true);
+});

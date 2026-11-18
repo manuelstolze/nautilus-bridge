@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { main } from "../../../scripts/bridge.ts";
 import {
-  AGENTS,
+  HARNESS_TYPES,
   checkForegroundAgent,
   delegate,
   HERDR_AGENT_NAME,
@@ -57,6 +57,9 @@ const APPROVED: {
   merge_request?: string | null;
   merge_request_status?: string | null;
   prerequisites?: unknown;
+  queued?: boolean;
+  claimed_by?: string | null;
+  harness_type?: string | null;
   documents: Record<"spec" | "plan" | "tasks", { status: string }>;
 } = {
   path: "../deprecated-path-must-not-be-read",
@@ -97,7 +100,7 @@ class FakeRunner implements Runner {
   origin?: string;
   specBody = "# Specification: Sample change\n\nBody.\n";
   // What a new or reopened pane shows: an agent started by the layout, the
-  // agent picker, a plain shell prompt, or another program.
+  // harness picker, a plain shell prompt, or another program.
   newPane: "agent" | "picker" | "shell" | "busy" = "agent";
   layoutAgent = "pi";
   agentStartError = "";
@@ -298,6 +301,7 @@ function environment(fixture: Fixture): Environment {
     NAUTILUS_LOGBOOK: fixture.logbook,
     NAUTILUS_CHARTS: fixture.charts,
     NAUTILUS_LIBRARY: fixture.library,
+    NAUTILUS_MACHINE: "laptop-1",
   };
 }
 
@@ -306,8 +310,8 @@ function options(overrides: Partial<DelegateOptions> = {}): DelegateOptions {
     changeId: "NBR-0006",
     branch: "feat/NBR-0006-sample",
     base: "main",
-    agent: "pi",
-    agentGiven: false,
+    harnessType: "pi",
+    harnessTypeGiven: false,
     resume: false,
     timeoutMs: 1_000,
     json: false,
@@ -352,6 +356,9 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
     mergeRequest: source.merge_request ?? null,
     mergeRequestStatus: source.merge_request_status ?? null,
     prerequisites,
+    queued: source.queued === true,
+    claimedBy: source.claimed_by ?? null,
+    harnessType: source.harness_type ?? null,
   };
   const specStatus = status("spec") ?? "approved";
   const specDocument: LogbookDocument = {
@@ -368,11 +375,11 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
   return logbook;
 }
 
-function assertRecordBeforeHerdr(logbook: InMemoryLogbook, runner: FakeRunner): void {
-  const record = logbook.record.bind(logbook);
-  logbook.record = async (...args) => {
+function assertClaimBeforeHerdr(logbook: InMemoryLogbook, runner: FakeRunner): void {
+  const claim = logbook.claim.bind(logbook);
+  logbook.claim = async (...args) => {
     assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
-    return record(...args);
+    return claim(...args);
   };
 }
 
@@ -627,7 +634,7 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
     const result = await delegate(options({ timeoutMs: 120_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
 
-    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document"]);
+    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document", "claim"]);
     const chartsShow = runner.calls.find((call) => call.command === "npm" && call.args.includes("charts"));
     assert.deepEqual(chartsShow?.args, [
       "--prefix", fixture.charts, "run", "-s", "charts", "--", "show", "demo", "--json",
@@ -649,17 +656,18 @@ test("stops when the Logbook record has no repository", async () => {
   });
 });
 
-test("recorded delegation ignores Logbook paths and records before Herdr", async () => {
+test("recorded delegation ignores Logbook paths and claims before Herdr", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/demo.git";
+    const logbook = logbookFor(runner);
+    assertClaimBeforeHerdr(logbook, runner);
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    const logbook = logbookFor(runner);
-    const record = logbook.calls.find((call) => call.operation === "record");
-    assert.deepEqual(record?.fields, { remote: runner.origin, branch: "feat/NBR-0006-sample" });
+    const claim = logbook.calls.find((call) => call.operation === "claim");
+    assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: runner.origin, branch: "feat/NBR-0006-sample" });
+    assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
     assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
-    assert.ok(record, "Logbook record was made before Herdr calls");
   });
 });
 
@@ -900,11 +908,11 @@ test("reopens a worktree with no pane only when --resume is set", async () => {
   });
 });
 
-test("stops a resume when --agent names a different agent than the pane's", async () => {
+test("stops a resume when --harness-type names a different agent than the pane's", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "idle");
-    const result = await delegate(options({ resume: true, agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /The worktree's agent is 'pi'/);
     assert.equal(result.agent, "pi");
@@ -913,9 +921,9 @@ test("stops a resume when --agent names a different agent than the pane's", asyn
   });
 });
 
-test("resumes the pane's agent without --agent or with the same --agent", async () => {
+test("resumes the pane's agent without --harness-type or with the same --harness-type", async () => {
   await withFixture(async (fixture) => {
-    for (const overrides of [{}, { agent: "pi" as const, agentGiven: true }]) {
+    for (const overrides of [{}, { harnessType: "pi" as const, harnessTypeGiven: true }]) {
       const runner = new FakeRunner(fixture);
       seedExisting(runner, "idle");
       const result = await delegate(options({ resume: true, ...overrides }), dependencies(fixture, runner));
@@ -928,7 +936,7 @@ test("resumes the pane's agent without --agent or with the same --agent", async 
   });
 });
 
-test("reports the pane's agent when resuming without --agent", async () => {
+test("reports the pane's agent when resuming without --harness-type", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "idle");
@@ -967,7 +975,7 @@ test("resumes an agent that Herdr names only in its session", async () => {
   });
 });
 
-test("stops a resume when the worktree's agent is unknown and --agent is not given", async () => {
+test("stops a resume when the worktree's agent is unknown and --harness-type is not given", async () => {
   await withFixture(async (fixture) => {
     for (const seed of [
       (pane: Record<string, unknown>) => { delete pane.agent; pane.agent_session = {}; },
@@ -978,20 +986,20 @@ test("stops a resume when the worktree's agent is unknown and --agent is not giv
       seed(runner.panes[0]);
       const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
       assert.equal(result.ok, false);
-      assert.match(result.message, /The worktree's agent is unknown\. Resume it with --agent <pi\|claude>\. No prompt was sent\./);
+      assert.match(result.message, /The worktree's agent is unknown\. Resume it with --harness-type <pi\|claude>\. No prompt was sent\./);
       assert.equal(herdrCalls(runner, "pane", "run"), 0);
     }
   });
 });
 
-test("resumes a worktree with an unnamed agent as the --agent given", async () => {
+test("resumes a worktree with an unnamed agent as the --harness-type given", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "idle");
     delete runner.panes[0].agent;
     runner.panes[0].agent_session = {};
     runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
-    const result = await delegate(options({ resume: true, agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
     assertClaudeReviewPrompt(runner.promptLines[0]);
@@ -1009,12 +1017,12 @@ test("names the worktree's agent when a resume stops", async () => {
   });
 });
 
-test("answers the agent picker in a reopened worktree", async () => {
+test("answers the harness picker in a reopened worktree", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "missing");
     runner.newPane = "picker";
-    const result = await delegate(options({ resume: true, agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "resumed");
     assert.equal(result.agent, "claude");
@@ -1113,11 +1121,11 @@ test("stops after the configured wait timeout and does not send a prompt", async
   });
 });
 
-test("answers the agent picker with the requested agent's key", async () => {
+test("answers the harness picker with the requested agent's key", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.newPane = "picker";
-    const result = await delegate(options({ agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
     assert.deepEqual(runner.sentKeys, ["c"]);
@@ -1128,7 +1136,7 @@ test("answers the agent picker with the requested agent's key", async () => {
 
 test("accepts an agent the layout started when it is the requested agent", async () => {
   await withFixture(async (fixture) => {
-    for (const overrides of [{}, { agent: "pi" as const, agentGiven: true }]) {
+    for (const overrides of [{}, { harnessType: "pi" as const, harnessTypeGiven: true }]) {
       const runner = new FakeRunner(fixture);
       const result = await delegate(options(overrides), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
@@ -1142,7 +1150,7 @@ test("accepts an agent the layout started when it is the requested agent", async
 test("stops when the layout started a different agent", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    const result = await delegate(options({ agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /started 'pi' instead of 'claude'/);
     assert.match(result.message, /docs\/herdr-setup\.md/);
@@ -1155,7 +1163,7 @@ test("stops when the layout started a different agent", async () => {
 
 test("starts the requested agent in a plain shell after the grace period", async () => {
   await withFixture(async (fixture) => {
-    for (const [overrides, kind] of [[{}, "pi"], [{ agent: "claude" as const, agentGiven: true }, "claude"]] as const) {
+    for (const [overrides, kind] of [[{}, "pi"], [{ harnessType: "claude" as const, harnessTypeGiven: true }, "claude"]] as const) {
       const runner = new FakeRunner(fixture);
       runner.newPane = "shell";
       const runtime = fakeRuntime();
@@ -1176,7 +1184,7 @@ test("stops when the agent cannot be started, naming the setup guide when blocke
     const runner = new FakeRunner(fixture);
     runner.newPane = "shell";
     runner.agentStartError = "agent implementation is blocked during startup and is not ready for prompts";
-    const result = await delegate(options({ agent: "claude", agentGiven: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /Could not start 'claude'/);
     assert.match(result.message, /docs\/herdr-setup\.md/);
@@ -1197,7 +1205,7 @@ test("does not start an agent when another program holds the pane", async () => 
   });
 });
 
-test("ignores an answered agent picker left in the pane's scrollback", async () => {
+test("ignores an answered harness picker left in the pane's scrollback", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.newPane = "shell";
@@ -1473,27 +1481,52 @@ test("names the implementation agent in the text report", async () => {
   });
 });
 
-test("rejects an unknown --agent before any command runs", async () => {
+test("rejects an unknown --harness-type before any command runs", async () => {
   const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
   const { code, output } = await captureStdout(() => main([
-    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--agent", "codex", "--json",
+    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "codex", "--json",
   ], runner, { HERDR_ENV: "1" }));
   assert.equal(code, 2);
   const report = JSON.parse(output) as { ok: boolean; message: string };
   assert.equal(report.ok, false);
-  assert.equal(report.message, "--agent must be one of: pi, claude");
+  assert.equal(report.message, "--harness-type must be one of: pi, claude");
   assert.equal(runner.calls.length, 0);
+});
+
+test("refuses --agent as an unknown option", async () => {
+  const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
+  const { code, output } = await captureStdout(() => main([
+    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--agent", "claude", "--json",
+  ], runner, { HERDR_ENV: "1" }));
+  assert.equal(code, 2);
+  assert.equal((JSON.parse(output) as { message: string }).message, "unknown option: --agent");
+  assert.equal(runner.calls.length, 0);
+});
+
+test("--harness-type claude starts Claude through main, and Pi is the default", async () => {
+  for (const [args, kind] of [[["--harness-type", "claude"], "claude"], [[], "pi"]] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.newPane = "picker";
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json",
+      ], runner, environment(fixture), logbookFor(runner)));
+      assert.equal(code, 0, output);
+      assert.equal((JSON.parse(output) as { agent: string }).agent, kind);
+      assert.deepEqual(runner.sentKeys, [kind === "claude" ? "c" : "p"]);
+    });
+  }
 });
 
 test("the Bridge offers the same agents as the picker script", async () => {
   const script = await readFile(PICKER, "utf8");
-  const list = /^AGENTS="([^"]*)"$/m.exec(script)?.[1];
-  assert.ok(list, "start-agent.sh has no AGENTS line");
+  const list = /^HARNESS_TYPES="([^"]*)"$/m.exec(script)?.[1];
+  assert.ok(list, "start-agent.sh has no HARNESS_TYPES line");
   const picker = list.split(" ").map((entry) => {
     const [key, name] = entry.split(":");
     return { name, key };
   });
-  assert.deepEqual(picker, AGENTS.map(({ name, key }) => ({ name, key })));
+  assert.deepEqual(picker, HARNESS_TYPES.map(({ name, key }) => ({ name, key })));
   assert.equal(picker[0].name, "pi");
 });
 
@@ -1514,7 +1547,8 @@ test("usage output describes the delegate options", async () => {
   assert.match(output, /--base <ref>/);
   assert.match(output, /--resume/);
   assert.match(output, /--repo-path <path>/);
-  assert.match(output, /--agent <pi\|claude> +Implementation agent \(default: pi\)/);
+  assert.match(output, /--harness-type <pi\|claude> +Harness that runs the implementation agent \(default: pi\)/);
+  assert.doesNotMatch(output, /--agent/);
   assert.match(output, /--timeout <seconds>/);
   assert.match(output, /--json/);
 });
@@ -1749,7 +1783,7 @@ test("the Claude prompts review the branch for a new delegation and a resume", a
         seedExisting(runner, "idle");
         runner.panes[0].agent = "claude";
       }
-      const result = await delegate(options(resume ? { resume } : { agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+      const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
       assert.equal(result.agent, "claude");
@@ -1777,7 +1811,7 @@ test("the unrecorded Claude prompts review the branch and have nothing to mark d
         runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent: "claude" }];
         runner.setPaneStatus("pane-old", "idle");
       }
-      const result = await delegate(unrecordedOptions(resume ? { resume } : { agent: "claude", agentGiven: true }), deps);
+      const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), deps);
       assert.equal(result.ok, true, result.message);
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
       const prompt = runner.promptLines[0];
@@ -1826,7 +1860,7 @@ test("the recorded prompts push and open a draft merge request for both agents",
           seedExisting(runner, "idle");
           runner.panes[0].agent = agent;
         }
-        const result = await delegate(options(resume ? { resume } : { agent, agentGiven: true }), dependencies(fixture, runner));
+        const result = await delegate(options(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
         const prompt = runner.promptLines[0];
         assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`);
@@ -1852,7 +1886,7 @@ test("the merge request section names the label nautilus and how to create it fo
           seedExisting(runner, "idle");
           runner.panes[0].agent = "claude";
         }
-        const result = await delegate(options(resume ? { resume } : { agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+        const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
         const prompt = runner.promptLines[0];
         assert.ok(prompt.includes("open a draft merge request from `feat/NBR-0006-sample` into `main` with the label `nautilus`."));
@@ -1881,7 +1915,7 @@ test("the unrecorded prompts open a merge request titled with the specification 
           runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent }];
           runner.setPaneStatus("pane-old", "idle");
         }
-        const result = await delegate(unrecordedOptions(resume ? { resume } : { agent, agentGiven: true }), deps);
+        const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), deps);
         assert.equal(result.ok, true, result.message);
         const prompt = runner.promptLines[0];
         assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE);
@@ -1897,7 +1931,7 @@ test("without an origin remote, the prompt skips the push and the merge request"
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.layoutAgent = agent;
-      const result = await delegate(options({ agent, agentGiven: true }), dependencies(fixture, runner));
+      const result = await delegate(options({ harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = runner.promptLines[0];
       assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report."));
@@ -1926,16 +1960,17 @@ test("stops on a template without a merge request section before any Herdr call"
   }
 });
 
-test("delegate records sanitized remote and branch through logbook record", async () => {
+test("delegate claims with the sanitized remote and branch through logbook claim", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://user:token@github.com/example/x.git";
     const logbook = logbookFor(runner);
-    assertRecordBeforeHerdr(logbook, runner);
+    assertClaimBeforeHerdr(logbook, runner);
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    const record = logbook.calls.find((call) => call.operation === "record");
-    assert.deepEqual(record?.fields, {
+    const claim = logbook.calls.find((call) => call.operation === "claim");
+    assert.deepEqual(claim?.claim, {
+      machine: "laptop-1",
       remote: "https://github.com/example/x.git",
       branch: "feat/NBR-0006-sample",
     });
@@ -1949,7 +1984,7 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
   await withFixture(async (fixture) => {
     const textRunner = new FakeRunner(fixture);
     textRunner.origin = "https://github.com/example/demo.git";
-    logbookFor(textRunner).syncWarnings.record = ["remote unreachable; saved locally"];
+    logbookFor(textRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
     const text = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
     ], textRunner, environment(fixture), logbookFor(textRunner)));
@@ -1958,7 +1993,7 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
 
     const jsonRunner = new FakeRunner(fixture);
     jsonRunner.origin = "https://github.com/example/demo.git";
-    logbookFor(jsonRunner).syncWarnings.record = ["remote unreachable; saved locally"];
+    logbookFor(jsonRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
     const json = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
     ], jsonRunner, environment(fixture), logbookFor(jsonRunner)));
@@ -1967,16 +2002,16 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
   });
 });
 
-test("a failing logbook record stops before every Herdr call", async () => {
+test("a failing logbook claim stops before every Herdr call", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/demo.git";
     const logbook = logbookFor(runner);
-    logbook.failures.record = "Logbook record failed: write refused";
+    logbook.failures.claim = "Logbook claim failed: write refused";
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /write refused/);
-    assert.ok(logbook.calls.some((call) => call.operation === "record"));
+    assert.ok(logbook.calls.some((call) => call.operation === "claim"));
     assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
   });
 });
@@ -2084,17 +2119,80 @@ test("delegate records nothing for an unrecorded change", async () => {
   });
 });
 
-test("a resume records the remote and branch before it sends its prompt", async () => {
+test("a resume claims the change before it sends its prompt", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/x.git";
     seedExisting(runner, "idle");
     const logbook = logbookFor(runner);
-    assertRecordBeforeHerdr(logbook, runner);
+    assertClaimBeforeHerdr(logbook, runner);
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "resumed");
-    assert.ok(logbook.calls.some((call) => call.operation === "record"));
+    assert.ok(logbook.calls.some((call) => call.operation === "claim"));
+  });
+});
+
+test("a resume on the claiming machine claims again and changes nothing", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.change.remote = runner.origin;
+    runner.change.branch = "feat/NBR-0006-sample";
+    runner.change.claimed_by = "laptop-1";
+    seedExisting(runner, "idle");
+    const logbook = logbookFor(runner);
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, "resumed");
+    assert.deepEqual(logbook.changes[0].claimedBy, "laptop-1");
+    assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
+  });
+});
+
+test("a claim held by another machine stops with exit code 1 before any Herdr call", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.change.claimed_by = "laptop-2";
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
+    ], runner, environment(fixture), logbookFor(runner)));
+    assert.equal(code, 1);
+    assert.ok(output.startsWith("cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.\n"), output);
+    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(logbookFor(runner).changes[0].claimedBy, "laptop-2");
+  });
+});
+
+test("an invalid machine name stops with exit code 1 before any Logbook write", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
+    ], runner, { ...environment(fixture), NAUTILUS_MACHINE: "My_Box" }, logbookFor(runner)));
+    assert.equal(code, 1);
+    assert.match(output, /'My_Box'.*NAUTILUS_MACHINE/s);
+    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show"]);
+    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+  });
+});
+
+test("the watcher's claim without a remote keeps its fields and records the remote after it", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.change.branch = "feat/NBR-0006-sample";
+    runner.change.claimed_by = "laptop-1";
+    const logbook = logbookFor(runner);
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    const writes = logbook.calls.filter((call) => call.operation === "claim" || call.operation === "record");
+    assert.deepEqual(writes.map((call) => call.claim ?? call.fields), [
+      { machine: "laptop-1" },
+      { remote: "https://github.com/example/x.git" },
+    ]);
   });
 });
 
@@ -2219,5 +2317,42 @@ test("starts an unrecorded change with a long ID under the cut, hashed name", as
     assert.equal(name?.length, 32);
     assert.match(name ?? "", HERDR_AGENT_NAME);
     assert.equal(runner.promptLines.length, 1);
+  });
+});
+
+test("the prompt tells the agent to adapt or wait only when the target repository has a constitution", async () => {
+  const instruction = "The target repository has a `CONSTITUTION.md`. Follow it. When the change conflicts with it, adapt the change within the plan deviation limits below and report the adaptation as a plan deviation. When the change cannot fit within those limits, stop and wait for the change owner: push nothing and open no merge request.";
+  for (const [where, resume] of [["checkout", false], ["base", false], ["none", false], ["checkout", true], ["none", true]] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      if (where === "checkout") await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
+      const run = runner.run.bind(runner);
+      runner.run = (command, args) => command === "git" && args[2] === "cat-file"
+        ? { code: where === "base" && args[4] === "main:CONSTITUTION.md" ? 0 : 128, stdout: "", stderr: "" }
+        : run(command, args);
+      if (resume) seedExisting(runner, "idle");
+      const result = await delegate(options({ resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = runner.promptLines[0];
+      assert.equal(prompt.includes(instruction), where !== "none", `${where} ${resume}`);
+      assert.doesNotMatch(prompt, /CONSTITUTION\.md`, follow it, and stop and ask/);
+      assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
+      assert.doesNotMatch(prompt, /# Constitution/);
+    });
+  }
+});
+
+test("stops on a template without a constitution section before any Herdr call", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const templatePath = join(fixture.root, "broken-template.md");
+    const template = readFileSync(TEMPLATE, "utf8").replace("# Constitution\n", "# Other\n");
+    assert.notEqual(template, readFileSync(TEMPLATE, "utf8"));
+    await writeFile(templatePath, template);
+    const result = await delegate(options(), { ...dependencies(fixture, runner), templatePath });
+    assert.equal(result.ok, false);
+    assert.ok(result.message.includes("prompt template is missing '# Constitution'"), result.message);
+    assert.equal(herdrCalls(runner, "worktree", "list"), 0);
   });
 });

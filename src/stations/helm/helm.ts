@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
-import { discoverModules, isDirectory, runModuleCommand } from "../../shared/modules.ts";
+import { parseJson, record, successful } from "../../shared/json.ts";
+import { discoverModules, isDirectory } from "../../shared/modules.ts";
 import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
+import { machineName } from "../../shared/machine.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import { findRepository, originRemote, recordableRemote } from "./repository.ts";
+export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { CHANGE_ID, type CommandResult, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -18,8 +21,8 @@ export type DelegateOptions = {
   branch: string;
   base: string;
   repoPath?: string;
-  agent: AgentName;
-  agentGiven: boolean;
+  harnessType: HarnessType;
+  harnessTypeGiven: boolean;
   resume: boolean;
   timeoutMs: number;
   json: boolean;
@@ -54,6 +57,8 @@ export type Dependencies = {
   runtime: Runtime;
   logbook: Logbook;
   temporaryDirectory?: string;
+  // The host name for the machine name; the system's by default.
+  hostname?: () => string;
 };
 
 const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-prompt.md");
@@ -63,7 +68,7 @@ const HERDR_LINE_LIMIT_BYTES = 1_024;
 // Herdr Plus fills a new root pane within a second; wait longer before
 // treating the pane as a plain shell.
 const GRACE_PERIOD_MS = 10_000;
-const PICKER_MARKER = "Nautilus agent?";
+const PICKER_MARKER = "Nautilus harness type?";
 const SETUP_GUIDE = "docs/herdr-setup.md";
 // Herdr's rule for agent names, from its invalid_agent_name error.
 // herdrAgentName always builds a name that matches it.
@@ -86,18 +91,18 @@ export function herdrAgentName(changeId: string, unrecorded: boolean): string {
   return `${name.slice(0, HERDR_AGENT_NAME_MAX - HERDR_AGENT_NAME_HASH - 1)}_${hash}`;
 }
 
-// Agents offered by the picker, with its keys. The first entry is the default.
-// Keep in sync with AGENTS in scripts/start-agent.sh.
-export const AGENTS = [
+// Harness types offered by the harness picker, with its keys. The first entry
+// is the default. Keep in sync with HARNESS_TYPES in scripts/start-agent.sh.
+export const HARNESS_TYPES = [
   { name: "pi", key: "p" },
   { name: "claude", key: "c" },
 ] as const;
-export type AgentName = typeof AGENTS[number]["name"];
-const DEFAULT_AGENT: AgentName = AGENTS[0].name;
-const AGENT_NAMES = AGENTS.map((agent) => agent.name);
+export type HarnessType = typeof HARNESS_TYPES[number]["name"];
+const DEFAULT_HARNESS_TYPE: HarnessType = HARNESS_TYPES[0].name;
+const HARNESS_TYPE_NAMES = HARNESS_TYPES.map((agent) => agent.name);
 
-function isAgentName(value: string): value is AgentName {
-  return (AGENT_NAMES as string[]).includes(value);
+function isHarnessType(value: string): value is HarnessType {
+  return (HARNESS_TYPE_NAMES as string[]).includes(value);
 }
 
 const realRuntime: Runtime = {
@@ -112,7 +117,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   let resume = false;
   let json = false;
   let unrecorded = false;
-  const flags = new Set(["--branch", "--base", "--repo-path", "--agent", "--timeout"]);
+  const flags = new Set(["--branch", "--base", "--repo-path", "--harness-type", "--timeout"]);
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -155,8 +160,8 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   if (!branch) throw new Error("delegate requires --branch <branch>");
   if (!base) throw new Error("delegate requires --base <ref>");
   if (branch.startsWith("-") || base.startsWith("-")) throw new Error("branch and base must not start with '-'");
-  const agent = values["--agent"] ?? DEFAULT_AGENT;
-  if (!isAgentName(agent)) throw new Error(`--agent must be one of: ${AGENT_NAMES.join(", ")}`);
+  const harnessType = values["--harness-type"] ?? DEFAULT_HARNESS_TYPE;
+  if (!isHarnessType(harnessType)) throw new Error(`--harness-type must be one of: ${HARNESS_TYPE_NAMES.join(", ")}`);
 
   const timeoutSeconds = values["--timeout"] === undefined
     ? DEFAULT_TIMEOUT_MS / 1000
@@ -169,8 +174,8 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
     branch,
     base,
     repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
-    agent,
-    agentGiven: values["--agent"] !== undefined,
+    harnessType,
+    harnessTypeGiven: values["--harness-type"] !== undefined,
     resume,
     timeoutMs: timeoutSeconds * 1000,
     json,
@@ -298,7 +303,7 @@ function findPane(
 function renderPrompt(
   template: string,
   mode: "delegate" | "resume",
-  agent: AgentName,
+  agent: HarnessType,
   values: Record<string, string>,
 ): string {
   const content = templateSection(template, mode === "delegate" ? "# Delegation prompt" : "# Resume prompt");
@@ -311,6 +316,7 @@ const REVIEW_HEADING = "# Review: ";
 const COMMITS_HEADING = "# Commits";
 const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
+const CONSTITUTION_HEADING = "# Constitution";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
 
@@ -347,20 +353,13 @@ function reviewDocumentInstructions(
   ].join("\n");
 }
 
-// The forms `logbook check` accepts for `remote`. Another form, such as a
-// local path or an ssh alias, cannot be recorded.
-export function recordableRemote(url: string): boolean {
-  return !/[?#\s]/.test(url) &&
-    (/^https:\/\/[^/@]+/.test(url) || /^ssh:\/\/(?:[^/@:]+@)?[^/@]+/.test(url) || /^[^/@:]+@[^/@:]+:/.test(url));
-}
-
 function refreshStep(changeId: string): string {
   return `After the merge, run \`npm run bridge -- merge-request ${changeId}\` to record the merge request and mark the change done.`;
 }
 
 // The review step differs per agent. The review sections follow the prompts and
 // are never sent as prompts themselves.
-function reviewSection(template: string, agent: AgentName): string {
+function reviewSection(template: string, agent: HarnessType): string {
   const content = templateSection(template, `${REVIEW_HEADING}${agent}`);
   if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}${agent}'`);
   return content;
@@ -386,6 +385,20 @@ function mergeRequestSection(template: string, hasRemote: boolean): string {
   return hasRemote ? sections[0] : sections[1];
 }
 
+// The constitution instruction applies only when the target repository has a
+// CONSTITUTION.md, in its checkout or at the base. The section must exist
+// either way.
+function constitutionSection(template: string, hasConstitution: boolean): string {
+  const content = templateSection(template, CONSTITUTION_HEADING);
+  if (!content) throw new Error(`prompt template has no content for '${CONSTITUTION_HEADING}'`);
+  return hasConstitution ? content : "";
+}
+
+function hasConstitution(runner: Runner, repositoryPath: string, base: string): boolean {
+  if (existsSync(join(repositoryPath, "CONSTITUTION.md"))) return true;
+  return runner.run("git", ["-C", repositoryPath, "cat-file", "-e", `${base}:CONSTITUTION.md`]).code === 0;
+}
+
 // A section runs from its heading line to the next `# ` heading.
 function templateSection(template: string, heading: string): string {
   const lines = template.split(/\r?\n/);
@@ -409,14 +422,6 @@ function specificationTitle(text: string, fallback: string): string {
   }
   const title = headings.find((heading) => heading.startsWith("Specification:"))?.replace(/^Specification: */, "") ?? headings[0];
   return title?.trim() || fallback;
-}
-
-// Credentials in a remote must not reach the Logbook or the output: an
-// http(s):// URL loses its user information, and any other URL its password.
-export function withoutUserInfo(url: string): string {
-  return url
-    .replace(/^(https?:\/\/)[^/@]*@/i, "$1")
-    .replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, "$1@");
 }
 
 function fillTemplate(content: string, values: Record<string, string>): string {
@@ -461,7 +466,7 @@ type PromptSendResult =
 type PromptSendOptions = {
   runner: Runner;
   paneId: string;
-  agent: AgentName;
+  agent: HarnessType;
   prompt: string;
   deadline: number;
   workspace?: string;
@@ -551,7 +556,7 @@ function readPaneProcessInfo(
 export function checkForegroundAgent(
   runner: Runner,
   paneId: string,
-  agent: AgentName,
+  agent: HarnessType,
 ): { inForeground: boolean; reason?: string } {
   const { info, reason } = readPaneProcessInfo(runner, paneId);
   if (!info) return { inForeground: false, reason };
@@ -580,12 +585,12 @@ function blockedHint(status: AgentStatus): string {
     : "";
 }
 
-// Gets the requested agent going in a new pane: answers the agent picker, accepts
+// Gets the requested agent going in a new pane: answers the harness picker, accepts
 // an agent the layout started directly, or starts the agent in a plain shell.
 async function prepareAgent(
   runner: Runner,
   paneId: string,
-  agent: AgentName,
+  agent: HarnessType,
   herdrName: string,
   timeoutMs: number,
   runtime: Runtime,
@@ -599,14 +604,14 @@ async function prepareAgent(
       if (current.agent === agent) return current;
       return {
         ...current,
-        error: `The worktree started '${current.agent}' instead of '${agent}'. No prompt was sent. Install the agent picker: ${SETUP_GUIDE}`,
+        error: `The worktree started '${current.agent}' instead of '${agent}'. No prompt was sent. Install the harness picker: ${SETUP_GUIDE}`,
       };
     }
     if (paneShowsPicker(runner, paneId)) {
-      const key = AGENTS.find((candidate) => candidate.name === agent)!.key;
+      const key = HARNESS_TYPES.find((candidate) => candidate.name === agent)!.key;
       const sent = runner.run("herdr", ["pane", "send-text", paneId, key]);
       if (sent.code !== 0) {
-        return { ...current, error: `Could not answer the agent picker: ${(sent.stderr || sent.stdout).trim()}` };
+        return { ...current, error: `Could not answer the harness picker: ${(sent.stderr || sent.stdout).trim()}` };
       }
       return { status: current.status, workspace: current.workspace };
     }
@@ -648,7 +653,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     change: options.changeId,
     branch: options.branch,
     base: options.base,
-    agent: options.agent,
+    agent: options.harnessType,
   };
 
   if (environment.HERDR_ENV !== "1") {
@@ -658,6 +663,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const modules = discoverModules(environment, homeDirectory);
   let repositoryId: string;
   let recordedChange: Change | undefined;
+  let machine = "";
   let recordedSpecBody: string | undefined;
   let unrecordedPaths: { spec: string; plan: string; tasks: string } | undefined;
   if (options.unrecorded) {
@@ -702,6 +708,9 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (blockedBy.length > 0) {
       return stop(blockedMessage(options.changeId, blockedBy), { ...baseDetails, blocked_by: blockedBy });
     }
+    const name = machineName(environment, dependencies.hostname);
+    if (!name.ok) return stop(name.error, baseDetails);
+    machine = name.name;
     const specification = await dependencies.logbook.document(options.changeId, "spec");
     if (!specification.ok) return stop(specification.error, baseDetails);
     if (specification.value.status !== "approved") {
@@ -711,40 +720,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     recordedChange = change;
   }
 
-  let repositoryPath: string | undefined;
-  let chartsProblem: string | undefined;
-  if (modules.charts.available) {
-    const chartResult = runModuleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
-    try {
-      const chart = requireObject(parseJson(successful(chartResult, "Charts show"), "Charts show"), "Charts show returned an invalid entry");
-      if (chart.local_path_status === "ok" && typeof chart.local_path === "string") {
-        repositoryPath = resolve(chart.local_path);
-      } else {
-        chartsProblem = `Charts has no usable local path (${String(chart.local_path_status ?? "unknown")}).`;
-      }
-    } catch (error) {
-      chartsProblem = error instanceof Error ? error.message : String(error);
-    }
-  } else {
-    chartsProblem = `Charts was not found at ${modules.charts.path}.`;
-  }
-
-  if (!repositoryPath && options.repoPath) repositoryPath = options.repoPath;
-  if (!repositoryPath) {
-    return stop(`${chartsProblem ?? "Charts did not provide a local path."} Pass --repo-path <path> to set it.`, baseDetails);
-  }
-  if (!isDirectory(repositoryPath)) {
-    return stop(`Repository path is not a folder: ${repositoryPath}.`, baseDetails);
-  }
-  const rootResult = runner.run("git", ["-C", repositoryPath, "rev-parse", "--show-toplevel"]);
-  if (rootResult.code !== 0 || !rootResult.stdout.trim()) {
-    return stop(`Repository path is not a Git worktree: ${repositoryPath}.`, baseDetails);
-  }
-  repositoryPath = resolve(rootResult.stdout.trim());
-  const originResult = runner.run("git", ["-C", repositoryPath, "remote", "get-url", "origin"]);
-  const origin = originResult.code === 0 && originResult.stdout.trim()
-    ? withoutUserInfo(originResult.stdout.trim())
-    : undefined;
+  const repository = findRepository(runner, modules, repositoryId, options.repoPath);
+  if (!repository.ok) return stop(repository.error, baseDetails);
+  const repositoryPath = repository.path;
+  const origin = originRemote(runner, repositoryPath);
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
   const warning = !options.unrecorded && origin !== undefined && !trackable
     ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and bridge merge-request cannot find the merge request.`
@@ -789,10 +768,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     };
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
+    promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, options.base));
     // Check every prompt before Herdr is asked about the worktree: the mode and
     // a resume's agent are only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
-      for (const name of AGENT_NAMES) {
+      for (const name of HARNESS_TYPE_NAMES) {
         renderPrompt(template, promptMode, name, { ...promptValues, worktree_path: "<worktree>" });
       }
     }
@@ -800,26 +780,43 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop(error instanceof Error ? error.message : String(error), baseDetails);
   }
 
-  // Record where the merge request will come from before any Herdr call, so a
-  // mismatch or a failed check stops before a worktree exists. A later stop
-  // keeps the commit.
-  if (recordedChange && trackable) {
+  // Claim the change for this machine, with where the merge request will come
+  // from, before any Herdr call (ADR 0009). Another machine's claim, a
+  // mismatch, or a failed claim stops before a worktree exists. A later stop
+  // keeps the claim; a resume on this machine claims again, which changes
+  // nothing.
+  if (recordedChange) {
     const recordedRemote = recordedChange.remote ?? undefined;
     const recordedBranch = recordedChange.branch ?? undefined;
-    if (recordedRemote === undefined && recordedBranch === undefined) {
-      const recorded = await dependencies.logbook.record(options.changeId, {
-        remote: origin,
-        branch: options.branch,
-      });
-      if (!recorded.ok) return stop(recorded.error, baseDetails);
-      if (recorded.warnings.length) baseDetails.warnings = recorded.warnings;
-    } else if (recordedRemote !== origin || recordedBranch !== options.branch) {
+    if (trackable && (
+      (recordedRemote !== undefined && recordedRemote !== origin) ||
+      (recordedBranch !== undefined && recordedBranch !== options.branch)
+    )) {
       return stop(
         `the Logbook records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
           `but this delegation uses remote ${origin} and branch ${options.branch}. No prompt was sent.`,
         baseDetails,
       );
     }
+    // A claim by this machine without a remote, such as the watcher's for a
+    // change queued without one, keeps its fields; the remote is recorded
+    // after it.
+    const claimedHere = recordedChange.claimedBy === machine;
+    const addRemote = trackable && claimedHere && recordedRemote === undefined;
+    const claimed = await dependencies.logbook.claim(options.changeId, trackable && !addRemote
+      ? { machine, remote: origin, branch: options.branch }
+      : { machine });
+    if (!claimed.ok) return stop(`${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, baseDetails);
+    const warnings = [...claimed.warnings];
+    if (addRemote) {
+      const recorded = await dependencies.logbook.record(options.changeId, {
+        remote: origin,
+        ...(recordedBranch === undefined ? { branch: options.branch } : {}),
+      });
+      if (!recorded.ok) return stop(recorded.error, baseDetails);
+      warnings.push(...recorded.warnings);
+    }
+    if (warnings.length) baseDetails.warnings = warnings;
   }
 
   let worktrees: JsonRecord[];
@@ -840,7 +837,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let mode: "delegated" | "resumed" = "delegated";
   let needsReadyWait = false;
   let sendDeadline: number | undefined;
-  let agent: string = options.agent;
+  let agent: string = options.harnessType;
 
   if (existing.length === 1) {
     const item = existing[0];
@@ -854,8 +851,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     workspace = pane.workspace;
     status = pane.status;
     if (pane.agent) {
-      if (options.agentGiven && pane.agent !== options.agent) {
-        return stop(`The worktree's agent is '${pane.agent}'. Resume it without --agent or with --agent ${pane.agent}. No prompt was sent.`, {
+      if (options.harnessTypeGiven && pane.agent !== options.harnessType) {
+        return stop(`The worktree's agent is '${pane.agent}'. Resume it without --harness-type or with --harness-type ${pane.agent}. No prompt was sent.`, {
           ...baseDetails, agent: pane.agent, workspace, worktree: worktreePath, agent_status: status,
         });
       }
@@ -873,8 +870,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       });
     }
     // The prompt differs per agent, so do not guess an agent Herdr does not name.
-    if (pane.hasAgent && !(pane.agent && isAgentName(pane.agent)) && !options.agentGiven) {
-      return stop(`The worktree's agent is unknown. Resume it with --agent <${AGENT_NAMES.join("|")}>. No prompt was sent.`, {
+    if (pane.hasAgent && !(pane.agent && isHarnessType(pane.agent)) && !options.harnessTypeGiven) {
+      return stop(`The worktree's agent is unknown. Resume it with --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`, {
         ...baseDetails, workspace, worktree: worktreePath, agent_status: status,
       });
     }
@@ -944,7 +941,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   // The started agent and the prompt's review text must use the same agent.
-  const promptAgent: AgentName = isAgentName(agent) ? agent : options.agent;
+  const promptAgent: HarnessType = isHarnessType(agent) ? agent : options.harnessType;
 
   if (needsReadyWait) {
     sendDeadline = runtime.now() + options.timeoutMs;
@@ -1010,6 +1007,46 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     workspace,
     worktree: worktreePath,
     agent_status: status,
+  });
+}
+
+export type QueuedRequest = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string };
+export type QueuedContext = {
+  runner: Runner;
+  environment: Environment;
+  homeDirectory: string;
+  runtime?: Runtime;
+  templatePath?: string;
+  hostname?: () => string;
+};
+
+// Delegates a change the watcher has claimed, as `bridge delegate` would with
+// the recorded branch and harness type. It never resumes.
+export async function delegateQueued(request: QueuedRequest, logbook: Logbook, context: QueuedContext): Promise<Report> {
+  if (!isHarnessType(request.harnessType)) {
+    return stop(`the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
+      change: request.changeId,
+    });
+  }
+  return delegate({
+    changeId: request.changeId,
+    branch: request.branch,
+    base: request.base,
+    repoPath: request.repoPath,
+    harnessType: request.harnessType,
+    harnessTypeGiven: true,
+    resume: false,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+    json: false,
+  }, {
+    runner: context.runner,
+    environment: context.environment,
+    homeDirectory: context.homeDirectory,
+    templatePath: context.templatePath ?? TEMPLATE_PATH,
+    runtime: context.runtime ?? realRuntime,
+    temporaryDirectory: tmpdir(),
+    logbook,
+    hostname: context.hostname,
   });
 }
 

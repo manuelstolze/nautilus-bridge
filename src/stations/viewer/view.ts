@@ -35,6 +35,10 @@ export type ChangeRow = {
   branch?: string | null;
   remote?: string | null;
   blockedBy: BlockingPrerequisite[];
+  // A recorded change's queue flag, claim, and harness type.
+  queued?: boolean;
+  claimedBy?: string | null;
+  harnessType?: string | null;
   source: RowSource;
 };
 
@@ -297,6 +301,24 @@ function isBlocked(record: ChangeRow): boolean {
     !["done", "abandoned"].includes(record.statuses.spec);
 }
 
+// The queue and claim state of an open recorded change.
+function isOpenRecorded(record: ChangeRow): boolean {
+  return !isUnrecorded(record) && !["done", "abandoned"].includes(record.statuses.spec);
+}
+
+function workflowMarker(record: ChangeRow): string {
+  if (!isOpenRecorded(record)) return "";
+  if (record.claimedBy) return `  @${record.claimedBy}`;
+  return record.queued ? "  queued" : "";
+}
+
+function workflowLine(record: ChangeRow): string | undefined {
+  if (!isOpenRecorded(record)) return undefined;
+  if (record.claimedBy) return `Claimed by ${record.claimedBy}, branch ${record.branch ?? "(none)"}`;
+  if (record.queued) return `Queued: branch ${record.branch ?? "(none)"}, harness type ${record.harnessType ?? "(none)"}`;
+  return undefined;
+}
+
 // The facts about one change, one per line, without the ones that are not
 // set. Every line wraps to the width.
 export function detailLines(record: ChangeRow | undefined, width: number): string[] {
@@ -322,6 +344,8 @@ export function detailLines(record: ChangeRow | undefined, width: number): strin
     .filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== "")
     .map(([label, value]) => `${label.padEnd(11)}${value}`);
   if (isBlocked(record)) lines.push(...record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`));
+  const workflow = workflowLine(record);
+  if (workflow) lines.push(workflow);
   return lines.flatMap((line) => wrapLine(line, width));
 }
 
@@ -350,7 +374,7 @@ function statusText(record: ChangeRow, color: boolean): string {
   const markers = markersText(record, color);
   if (isUnrecorded(record)) return markers;
   const blocked = isBlocked(record) ? "  blocked" : "";
-  return `${markers}${blocked}  mr=${record.mergeRequestStatus ?? "-"}`;
+  return `${markers}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}`;
 }
 
 function fullRow(record: ChangeRow, color: boolean): string {
@@ -393,8 +417,8 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
         body.push({ text: compactRow, id: record.id });
       } else {
         body.push({ text: `${pointer}${rowName(record)}`, id: record.id });
-        if (isBlocked(record)) {
-          body.push({ text: `  ${markersText(record, state.color)}  blocked` });
+        if (isBlocked(record) || workflowMarker(record)) {
+          body.push({ text: `  ${markersText(record, state.color)}${isBlocked(record) ? "  blocked" : ""}${workflowMarker(record)}` });
           body.push({ text: `  mr=${record.mergeRequestStatus ?? "-"}` });
         } else {
           body.push({ text: `  ${statusText(record, state.color)}` });
@@ -640,6 +664,9 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
     branch: item.branch,
     remote: item.remote,
     blockedBy: blockingPrerequisites(item.prerequisites),
+    queued: item.queued,
+    claimedBy: item.claimedBy,
+    harnessType: item.harnessType,
     source: { type: "recorded" },
   };
 }

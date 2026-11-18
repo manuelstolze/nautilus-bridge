@@ -1,9 +1,11 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
+import { machineName } from "../../shared/machine.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
+import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { hostTool, refreshChange, type HostTool, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
@@ -21,22 +23,30 @@ export type WatchDependencies = {
   isAlive?: (processId: number) => boolean;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
+  // The host name for the machine name; the system's by default.
+  hostname?: () => string;
+  // Delegates a claimed change as `bridge delegate` would.
+  delegate?: WatchDelegate;
 };
 
 const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
+const DEFAULT_MAX_AGENTS = 3;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
 function usage(): string {
   return [
-    "Usage: bridge watch [--interval <seconds>]",
+    "Usage: bridge watch [--interval <seconds>] [--max-agents <n>]",
     "",
     "Runs in the foreground, in a Herdr pane, until it is interrupted. On every poll it",
     "refreshes the merge request of every approved change that records a branch, and marks",
     "a change done when its merge request is merged and its plan and task list are approved.",
     "On the machine that holds a done change's worktree, it removes the Herdr workspace, the",
     "worktree, and the local branch, unless they hold uncommitted or unpushed work.",
+    "Then it claims ready queued changes for this machine and delegates them, oldest task",
+    "list approval first, while the machine holds fewer changes than --max-agents.",
+    "The machine name is NAUTILUS_MACHINE, else the lowercased host name.",
     "It needs the Logbook, herdr, and at least one of gh and glab logged in; it skips changes",
     "on the host of a missing one. One watcher runs per machine.",
     "Each event is one line in the pane and in watch.log under",
@@ -44,24 +54,35 @@ function usage(): string {
     "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
+    `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
     "  -h, --help            Show this help.",
   ].join("\n");
 }
 
-function parseArguments(args: string[]): { interval: number } | { help: true } | { error: string } {
+type WatchArguments = { interval: number; maxAgents: number };
+
+function parseArguments(args: string[]): WatchArguments | { help: true } | { error: string } {
   let interval = DEFAULT_INTERVAL_SECONDS;
+  let maxAgents = DEFAULT_MAX_AGENTS;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
-    if (argument !== "--interval") return { error: `unknown option: ${argument}` };
+    if (argument !== "--interval" && argument !== "--max-agents") return { error: `unknown option: ${argument}` };
     const value = args[index + 1];
     index += 1;
+    if (argument === "--max-agents") {
+      if (value === undefined || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+        return { error: "--max-agents needs a whole number of at least 1" };
+      }
+      maxAgents = Number(value);
+      continue;
+    }
     if (value === undefined || !/^\d+$/.test(value) || Number(value) < MINIMUM_INTERVAL_SECONDS) {
       return { error: `--interval needs a whole number of seconds of at least ${MINIMUM_INTERVAL_SECONDS}` };
     }
     interval = Number(value);
   }
-  return { interval };
+  return { interval, maxAgents };
 }
 
 export function stateDirectory(environment: Environment, homeDirectory: string): string {
@@ -190,6 +211,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     return 1;
   };
 
+  const machine = machineName(environment, dependencies.hostname);
+  if (!machine.ok) return refuse(machine.error);
   const modules = discoverModules(environment, homeDirectory);
   if (!modules.logbook.available) return refuse(`Logbook is required but was not found at ${modules.logbook.path}.`);
   const missing = new Map<HostTool, string>();
@@ -239,11 +262,12 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   };
   // The last kept or skipped reason per change. A reason is logged again only
   // after it changes, or after a poll in which the change had none.
+  // The key keeps reasons of different steps for the same change apart.
   let notes = new Map<string, string>();
   let notedThisPoll = new Map<string, string>();
-  const note = (subject: string, text: string): void => {
-    if (notes.get(subject) !== text) log(subject, text);
-    notedThisPoll.set(subject, text);
+  const note = (subject: string, text: string, key = subject): void => {
+    if (notes.get(key) !== text) log(subject, text);
+    notedThisPoll.set(key, text);
   };
 
   const logbook = dependencies.logbook ?? createLogbook(
@@ -253,7 +277,20 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   let stopping = false;
   const chartsPath = modules.charts.available ? modules.charts.path : undefined;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
-  const context: PollContext = { runner, logbook, chartsPath, available, log, note, stopping: () => stopping };
+  const context: PollContext = {
+    runner,
+    logbook,
+    chartsPath,
+    available,
+    machine: machine.name,
+    maxAgents: parsed.maxAgents,
+    delegate: dependencies.delegate,
+    stateDirectory: directory,
+    now,
+    log,
+    note,
+    stopping: () => stopping,
+  };
   const sleeper = new AbortController();
   const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
     stopping = true;
@@ -262,7 +299,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const sleep = dependencies.sleep ?? defaultSleep;
   try {
     try {
-      log(WATCH, `started, interval ${parsed.interval} seconds, process ID ${lock.processId}`);
+      log(WATCH, `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
+        `max agents ${parsed.maxAgents}, process ID ${lock.processId}`);
       if (lock.takenOver !== undefined) {
         log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
       }
@@ -305,8 +343,13 @@ type PollContext = {
   chartsPath?: string;
   // The host tools that passed the start check.
   available: ReadonlySet<HostTool>;
+  machine: string;
+  maxAgents: number;
+  delegate?: WatchDelegate;
+  stateDirectory: string;
+  now(): Date;
   log(subject: string, text: string): void;
-  note(subject: string, text: string): void;
+  note(subject: string, text: string, key?: string): void;
   stopping(): boolean;
 };
 
@@ -344,13 +387,20 @@ async function poll(context: PollContext): Promise<void> {
   // Changes on the host of a missing tool are skipped without a line.
   const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
+  // The list as this poll leaves it, for the delegation step.
+  const current = new Map(listed.value.map((change) => [change.id, change]));
   for (const change of tracked.filter((item) => item.documents.spec === "approved")) {
     await yieldToEvents();
     if (context.stopping()) return;
     const result = await refreshChange(context.runner, context.logbook, change);
     logRefresh(context, result);
     // A change marked done in this poll is cleaned up in the same poll.
-    if (result.outcome === "done") merged.push({ ...change, mergeRequestStatus: "merged" });
+    if (result.outcome === "done") {
+      merged.push({ ...change, mergeRequestStatus: "merged" });
+      current.set(change.id, { ...change, mergeRequestStatus: "merged", documents: { ...change.documents, spec: "done" } });
+    } else if (result.outcome === "recorded" && result.status) {
+      current.set(change.id, { ...change, mergeRequest: result.url ?? change.mergeRequest, mergeRequestStatus: result.status });
+    }
   }
   const cache = newPollCache();
   for (const change of merged) {
@@ -358,4 +408,8 @@ async function poll(context: PollContext): Promise<void> {
     if (context.stopping()) return;
     cleanUp({ ...context, cache }, change);
   }
+  await yieldToEvents();
+  if (context.stopping()) return;
+  await delegateReady(context, [...current.values()]);
+  checkStaleClaims(context, [...current.values()]);
 }

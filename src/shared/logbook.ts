@@ -17,6 +17,7 @@ export type RecordedFields = {
   branch?: string;
   mergeRequest?: string;
   mergeRequestStatus?: string;
+  harnessType?: string;
 };
 
 export type LogbookDocumentName = "spec" | "plan" | "tasks";
@@ -32,10 +33,20 @@ export type ChangeSummary = {
   mergeRequest: string | null;
   mergeRequestStatus: string | null;
   prerequisites: LogbookPrerequisite[];
+  queued: boolean;
+  claimedBy: string | null;
+  harnessType: string | null;
 };
 export type Change = ChangeSummary;
 export type LogbookCheck = { ok?: boolean; errors: string[]; warnings: string[] };
 export type LogbookWriteResult = { id?: string };
+// A claim the Logbook refused: another machine holds the change, or no claim
+// was made because the push was rejected or the remote cannot be reached.
+// Any other failure is a hard error with refused false.
+export type ClaimResult =
+  | { ok: true; value: LogbookWriteResult; warnings: string[] }
+  | { ok: false; error: string; refused: boolean; warnings: [] };
+export type ClaimFields = { machine: string; remote?: string; branch?: string };
 export type LogbookTransport = (path: string, args: string[]) => Promise<CommandResult>;
 export type LogbookRunner = (command: string, args: string[]) => Promise<CommandResult>;
 export type Logbook = {
@@ -45,7 +56,24 @@ export type Logbook = {
   document(changeId: string, name: LogbookDocumentName): Promise<LogbookResult<LogbookDocument>>;
   record(changeId: string, fields: RecordedFields): Promise<LogbookResult<LogbookWriteResult>>;
   done(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
+  claim(changeId: string, fields: ClaimFields): Promise<ClaimResult>;
+  queue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
+  unqueue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
 };
+
+// The Logbook's messages for a claim that was not made. They come from
+// `logbook claim` and are checked against its output (NBR-0025, T01).
+const CLAIM_REFUSALS = [
+  /^cannot claim \S+: it is claimed by /,
+  /^cannot claim \S+: \S+ claimed it with /,
+  /^cannot claim \S+: the remote changed its claim/,
+  /^no claim was made: /,
+  /^cannot reach the remote of /,
+];
+
+export function isClaimRefusal(message: string): boolean {
+  return CLAIM_REFUSALS.some((pattern) => pattern.test(message));
+}
 
 export function npmTransport(run: LogbookRunner): LogbookTransport {
   return (path, args) => run("npm", ["--prefix", path, "run", "-s", "logbook", "--", ...args, "--json"]);
@@ -102,6 +130,9 @@ function parseSummary(value: unknown): ChangeSummary | undefined {
     mergeRequest: stringValue(item.merge_request),
     mergeRequestStatus: stringValue(item.merge_request_status),
     prerequisites: parsePrerequisites(item.prerequisites),
+    queued: item.queued === true,
+    claimedBy: stringValue(item.claimed_by),
+    harnessType: stringValue(item.harness_type),
   };
 }
 
@@ -136,6 +167,19 @@ function parseWrite(value: unknown, label: string): { value: LogbookWriteResult;
   };
 }
 
+// The message of a failed write: the `error` of the Logbook's JSON output when
+// there is one, so the caller can show the Logbook's own words.
+function writeError(result: CommandResult, label: string): string {
+  try {
+    const error = record(JSON.parse(result.stdout))?.error;
+    if (typeof error === "string" && error.trim()) return error.trim();
+  } catch {
+    // Not JSON; fall back to the command output.
+  }
+  const detail = (result.stderr || result.stdout).trim();
+  return detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
+}
+
 async function callLogbook<T>(
   transport: LogbookTransport,
   path: string,
@@ -158,6 +202,22 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       ? { ok: true, value: result.value.value, warnings: result.value.warnings }
       : result;
   };
+  // A write whose failure message is the Logbook's own message.
+  const plainWrite = async (args: string[], label: string): Promise<LogbookResult<LogbookWriteResult>> => {
+    let result: CommandResult;
+    try {
+      result = await transport(path, args);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+    }
+    if (result.code !== 0) return { ok: false, error: writeError(result, label), warnings: [] };
+    try {
+      const parsed = parseWrite(parseJson(result.stdout.trim(), label), label);
+      return { ok: true, value: parsed.value, warnings: parsed.warnings };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+    }
+  };
   return {
     show: (changeId) => callLogbook(transport, path, ["show", changeId], "Logbook show", parseChange),
     list: () => callLogbook(transport, path, ["list"], "Logbook list", (value) => {
@@ -177,9 +237,19 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       if (fields.branch !== undefined) args.push("--branch", fields.branch);
       if (fields.mergeRequest !== undefined) args.push("--merge-request", fields.mergeRequest);
       if (fields.mergeRequestStatus !== undefined) args.push("--merge-request-status", fields.mergeRequestStatus);
+      if (fields.harnessType !== undefined) args.push("--harness-type", fields.harnessType);
       return write(args, "Logbook record");
     },
     done: (changeId) => write(["done", changeId], "Logbook done"),
+    claim: async (changeId, fields) => {
+      const args = ["claim", changeId, "--machine", fields.machine];
+      if (fields.remote !== undefined) args.push("--remote", fields.remote);
+      if (fields.branch !== undefined) args.push("--branch", fields.branch);
+      const result = await plainWrite(args, "Logbook claim");
+      return result.ok ? result : { ...result, refused: isClaimRefusal(result.error) };
+    },
+    queue: (changeId) => plainWrite(["queue", changeId], "Logbook queue"),
+    unqueue: (changeId) => plainWrite(["unqueue", changeId], "Logbook unqueue"),
   };
 }
 

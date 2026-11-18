@@ -1,3 +1,8 @@
+import {
+  isClaimRefusal,
+  type ClaimFields,
+  type ClaimResult,
+} from "../../src/shared/logbook.ts";
 import type {
   Change,
   ChangeSummary,
@@ -10,18 +15,19 @@ import type {
   RecordedFields,
 } from "../../src/shared/logbook.ts";
 
-type Operation = "show" | "list" | "check" | "document" | "record" | "done";
+type Operation = "show" | "list" | "check" | "document" | "record" | "done" | "claim" | "queue" | "unqueue";
 type InMemoryCall = {
   operation: Operation;
   changeId?: string;
   document?: LogbookDocumentName;
   fields?: RecordedFields;
+  claim?: ClaimFields;
 };
 type Options = {
   changes?: Change[];
   documents?: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures?: Partial<Record<Operation, string>>;
-  syncWarnings?: Partial<Record<"record" | "done", string[]>>;
+  syncWarnings?: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult?: LogbookCheck;
 };
 
@@ -29,7 +35,7 @@ export type InMemoryLogbook = Logbook & {
   changes: Change[];
   documents: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures: Partial<Record<Operation, string>>;
-  syncWarnings: Partial<Record<"record" | "done", string[]>>;
+  syncWarnings: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult: LogbookCheck;
   calls: InMemoryCall[];
 };
@@ -47,8 +53,14 @@ function copy<T>(value: T): T {
 }
 
 function summary(change: Change): ChangeSummary {
-  const { id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites } = change;
-  return copy({ id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites });
+  const {
+    id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
+    queued, claimedBy, harnessType,
+  } = change;
+  return copy({
+    id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
+    queued, claimedBy, harnessType,
+  });
 }
 
 function buildDocument(change: Change, name: LogbookDocumentName): LogbookDocument | undefined {
@@ -108,6 +120,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       if (fields.branch !== undefined) change.branch = fields.branch;
       if (fields.mergeRequest !== undefined) change.mergeRequest = fields.mergeRequest;
       if (fields.mergeRequestStatus !== undefined) change.mergeRequestStatus = fields.mergeRequestStatus;
+      if (fields.harnessType !== undefined) change.harnessType = fields.harnessType;
       return result<LogbookWriteResult>({ id: changeId }, copy(state.syncWarnings.record ?? []));
     },
     async done(changeId) {
@@ -117,6 +130,45 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       if (!change) return failure(`Logbook done failed: Change not found: ${changeId}`);
       change.documents.spec = "done";
       return result<LogbookWriteResult>({ id: changeId }, copy(state.syncWarnings.done ?? []));
+    },
+    // Follows `logbook claim`: another machine's claim, or a claim by the same
+    // machine with another remote or branch, is refused.
+    async claim(changeId, fields): Promise<ClaimResult> {
+      state.calls.push({ operation: "claim", changeId, claim: copy(fields) });
+      const refuse = (error: string): ClaimResult => ({ ok: false, error, refused: isClaimRefusal(error), warnings: [] });
+      if (state.failures.claim) return refuse(state.failures.claim);
+      const change = state.changes.find((item) => item.id === changeId);
+      if (!change) return refuse(`Logbook claim failed: Change not found: ${changeId}`);
+      if (change.claimedBy !== null && change.claimedBy !== fields.machine) {
+        return refuse(`cannot claim ${changeId}: it is claimed by ${change.claimedBy}`);
+      }
+      if (change.claimedBy !== null && (
+        (fields.remote !== undefined && fields.remote !== change.remote) ||
+        (fields.branch !== undefined && fields.branch !== change.branch)
+      )) {
+        return refuse(`cannot claim ${changeId}: ${fields.machine} claimed it with remote ${change.remote ?? "(none)"} and branch ${change.branch ?? "(none)"}`);
+      }
+      change.claimedBy = fields.machine;
+      if (fields.remote !== undefined) change.remote = fields.remote;
+      if (fields.branch !== undefined) change.branch = fields.branch;
+      return { ok: true, value: { id: changeId }, warnings: copy(state.syncWarnings.claim ?? []) };
+    },
+    async queue(changeId) {
+      state.calls.push({ operation: "queue", changeId });
+      if (state.failures.queue) return failure(state.failures.queue);
+      const change = state.changes.find((item) => item.id === changeId);
+      if (!change) return failure(`Change not found: ${changeId}`);
+      change.queued = true;
+      return result<LogbookWriteResult>({ id: changeId });
+    },
+    async unqueue(changeId) {
+      state.calls.push({ operation: "unqueue", changeId });
+      if (state.failures.unqueue) return failure(state.failures.unqueue);
+      const change = state.changes.find((item) => item.id === changeId);
+      if (!change) return failure(`Change not found: ${changeId}`);
+      if (change.claimedBy !== null) return failure(`cannot unqueue ${changeId}: it is claimed by ${change.claimedBy}`);
+      change.queued = false;
+      return result<LogbookWriteResult>({ id: changeId });
     },
   };
   return state;

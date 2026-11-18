@@ -1,6 +1,19 @@
 <!--
 Sync Impact Report
 
+6.0.0 (2026-11-18)
+- Version: 5.0.0 → 6.0.0
+- Changed rules: II. The Bridge also delegates a change the change owner has queued;
+  queuing is the change owner's direct request. Before delegating or resuming, the
+  Bridge claims the change for its machine (ADR 0009). V. A conflict with the target
+  repository's constitution no longer stops the work: the implementation agent adapts
+  within the plan deviation limits, or else the work waits for the change owner
+  (NBR-0025).
+- Affected guidance: .agents/skills/bridge-tasks/SKILL.md,
+  .agents/skills/bridge-delegate/SKILL.md, src/stations/helm/delegate-prompt.md,
+  docs/structure.md, docs/overview.md, and README.md.
+- Open follow-up: none.
+
 5.0.0 (2026-11-18)
 - Version: 4.1.0 → 5.0.0
 - Changed rules: IV. The Bridge marks a recorded change done when its merge request is
@@ -104,7 +117,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 5.0.0
+Version 6.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -124,7 +137,7 @@ An unrecorded change is approved in its documents' frontmatter, without a commit
 
 ### II. Delegate only on direct request
 
-The Bridge delegates or resumes a change only when the change owner directly asks for it in the current session, and only when `spec.md`, `plan.md`, and `tasks.md` are approved and every prerequisite is done. It never infers the request from an earlier one.
+The Bridge delegates or resumes a change only when the change owner directly asks for it in the current session, or when the change owner has queued it. Queuing is the change owner's direct request. In both cases, `spec.md`, `plan.md`, and `tasks.md` must be approved, every prerequisite must be done, and the Bridge must have claimed the change for its machine first (ADR 0009). It never infers the request from an earlier one.
 
 ### III. Other modules stay optional
 
@@ -159,7 +172,7 @@ Work that belongs to another module goes to that module.
 
 ### V. The target repository's constitution comes first
 
-When the target repository has a `CONSTITUTION.md`, the Bridge checks the specification and plan against it, and the delegation tells the implementation agent to follow it. When a change conflicts with it, work stops until the change owner resolves the conflict. The Bridge never changes a target repository's constitution as a side effect of another change.
+When the target repository has a `CONSTITUTION.md`, the Bridge checks the specification and plan against it, and the delegation tells the implementation agent to follow it. A conflict with it does not stop the work: the implementation agent adapts the change within the plan deviation limits, or else the work waits for the change owner. The Bridge never changes a target repository's constitution as a side effect of another change.
 
 ## Governance
 
