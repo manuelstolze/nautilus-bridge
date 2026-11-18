@@ -5,16 +5,20 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   applyDocumentLoad,
+  detailLines,
   applyLoad,
   applyRefresh,
   handleKey,
   loadRecorded,
+  render,
   loadRows,
   loadUnrecorded,
   runViewer,
   startupProblem,
   renderList,
   renderReader,
+  statusMarker,
+  terminalKey,
   visibleRows,
   viewSource,
   type ChangeRow,
@@ -85,7 +89,9 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     selectedId: visibleRows({ records, showAll: false, filter: "" } as ViewState)[0]?.id ?? null,
     documentKind: "spec",
     documentText: "",
+    documentFor: null,
     scroll: 0,
+    layout: (overrides.width ?? 80) >= 100 ? "split" : "single",
     width: 80,
     height: 12,
     color: false,
@@ -95,6 +101,11 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
 
 function plain(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, "");
+}
+
+// A screen line without styles, its panel's side borders, and trailing spaces.
+function inside(line: string): string {
+  return plain(line).replace(/^│/, "").replace(/ *│$/, "").trimEnd();
 }
 
 test("an empty Logbook shows the empty list state", () => {
@@ -212,32 +223,335 @@ test("reader keys switch documents, scroll, and return to the same selection", (
   }
 });
 
+function splitRecords(): ChangeRow[] {
+  return [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+    unrecorded({ repository: "demo", slug: "draft" }),
+  ];
+}
+
+test("in the split layout moving the selection loads the new change's current document from the top", () => {
+  const current = state({
+    records: splitRecords(),
+    width: 120,
+    height: 30,
+    documentKind: "plan",
+    documentText: "old plan",
+    documentFor: "NBR-0001",
+    scroll: 3,
+  });
+  const moved = handleKey(current, "j");
+  assert.equal(moved.state.selectedId, "NBR-0002");
+  assert.equal(moved.state.screen, "list");
+  assert.equal(moved.state.documentKind, "plan");
+  assert.equal(moved.state.documentText, "");
+  assert.equal(moved.state.scroll, 0);
+  assert.deepEqual(moved.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "plan" });
+  assert.deepEqual(handleKey(moved.state, "down").effect, { type: "load-document", changeId: "demo/draft", documentKind: "plan" });
+  // At the top the selection does not move and nothing is loaded.
+  assert.equal(handleKey(current, "k").effect, undefined);
+
+  // A filter that changes the selection loads the new change's document too.
+  let filtered = handleKey(current, "/").state;
+  filtered = handleKey(filtered, "s").state;
+  const typed = handleKey(filtered, "e");
+  assert.equal(typed.state.filter, "se");
+  assert.equal(typed.state.selectedId, "NBR-0002");
+  assert.deepEqual(typed.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "plan" });
+});
+
+test("in the split layout focus moves between the changes and document panels", () => {
+  const current = state({ records: splitRecords(), width: 120, height: 30, documentFor: "NBR-0001", documentText: "spec" });
+  for (const key of ["tab", "l", "enter"]) {
+    const result = handleKey(current, key);
+    assert.equal(result.state.screen, "reader", key);
+    assert.equal(result.effect, undefined, `${key} keeps the loaded document`);
+    assert.equal(result.state.documentText, "spec");
+  }
+  const reader = { ...current, screen: "reader" as const };
+  for (const key of ["shift-tab", "h", "escape", "q"]) {
+    const result = handleKey(reader, key);
+    assert.equal(result.state.screen, "list", key);
+    assert.equal(result.effect, undefined, `${key} does not quit from the document panel`);
+    assert.equal(result.state.selectedId, "NBR-0001");
+  }
+  assert.deepEqual(handleKey(current, "q").effect, { type: "quit" });
+  assert.deepEqual(handleKey(reader, "ctrl-c").effect, { type: "quit" });
+  // The document panel keeps the scroll keys; j does not move the selection.
+  const long = { ...reader, documentText: Array.from({ length: 80 }, (_, index) => `Line ${index}`).join("\n") };
+  const scrolled = handleKey(long, "j").state;
+  assert.equal(scrolled.scroll, 1);
+  assert.equal(scrolled.selectedId, "NBR-0001");
+  assert.equal(handleKey(long, "G").state.scroll > 0, true);
+});
+
+test("in the split layout 1-3, [, and ] switch the document from both panels and wrap around", () => {
+  const records = splitRecords();
+  for (const screen of ["list", "reader"] as const) {
+    const current = state({ records, width: 120, height: 30, screen, documentText: "text", scroll: 2 });
+    for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"], ["]", "plan"], ["[", "tasks"]] as const) {
+      const result = handleKey(current, key);
+      assert.equal(result.state.documentKind, documentKind, `${screen} ${key}`);
+      assert.equal(result.state.screen, screen);
+      assert.equal(result.state.scroll, 0);
+      assert.deepEqual(result.effect, { type: "load-document", changeId: "NBR-0001", documentKind });
+    }
+    const last = state({ records, width: 120, screen, documentKind: "tasks" });
+    assert.equal(handleKey(last, "]").state.documentKind, "spec");
+  }
+});
+
+test("while the filter is edited in the split layout the keys type into the filter", () => {
+  let current = handleKey(state({ records: splitRecords(), width: 120, height: 30 }), "/").state;
+  for (const key of ["q", "l", "h", "1", "[", "a", "j"]) {
+    const result = handleKey(current, key);
+    assert.equal(result.state.screen, "list", key);
+    assert.notDeepEqual(result.effect, { type: "quit" });
+    current = result.state;
+  }
+  assert.equal(current.filter, "qlh1[aj");
+  assert.equal(current.documentKind, "spec");
+  assert.equal(handleKey(current, "enter").state.screen, "list");
+});
+
+test("in the single layout tab, l, h, and the document keys in the list do nothing", () => {
+  const current = state({ records: splitRecords(), width: 99 });
+  for (const key of ["tab", "shift-tab", "l", "h", "1", "[", "]"]) {
+    const result = handleKey(current, key);
+    assert.deepEqual(result.state, current, key);
+    assert.equal(result.effect, undefined);
+  }
+  assert.equal(handleKey(current, "j").effect, undefined, "the list does not load documents");
+  const reader = { ...current, screen: "reader" as const };
+  assert.equal(handleKey(reader, "h").state.screen, "reader");
+  assert.equal(handleKey(reader, "shift-tab").state.screen, "reader");
+  assert.deepEqual(handleKey(reader, "]").effect, { type: "load-document", changeId: "NBR-0001", documentKind: "plan" });
+  assert.deepEqual(handleKey(reader, "[").effect, { type: "load-document", changeId: "NBR-0001", documentKind: "tasks" });
+});
+
+test("the layout follows the width", () => {
+  assert.equal(handleKey(state({ width: 100, layout: "single" }), "x").state.layout, "split");
+  assert.equal(handleKey(state({ width: 99, layout: "split" }), "x").state.layout, "single");
+});
+
+test("terminal keys name Tab and Shift-Tab", () => {
+  assert.equal(terminalKey("\t", { name: "tab" }), "tab");
+  assert.equal(terminalKey(undefined, { name: "tab", shift: true }), "shift-tab");
+  assert.equal(terminalKey("\r", { name: "return" }), "enter");
+  assert.equal(terminalKey("\u0003", { name: "c", ctrl: true }), "ctrl-c");
+  assert.equal(terminalKey("]", { name: undefined }), "]");
+});
+
+function splitState(overrides: Partial<ViewState> = {}): ViewState {
+  const records: ChangeRow[] = [
+    {
+      ...record({
+        id: "NBR-0029",
+        repository: "nautilus-bridge",
+        slug: "viewer-panels",
+        plan: "draft",
+        tasks: "missing",
+        blockedBy: [{ id: "NLO-0011", reason: "approved" }],
+      }),
+      mergeRequestStatus: "open",
+      mergeRequest: "https://example.com/pr/7",
+      branch: "feat/NBR-0029-viewer-panels",
+      remote: "git@github.com:example/demo.git",
+    },
+    record({ id: "NBR-0030", repository: "nautilus-bridge", slug: "later" }),
+    unrecorded({ repository: "demo", slug: "draft" }),
+  ];
+  return state({
+    records,
+    selectedId: "NBR-0029",
+    documentText: "---\nstatus: approved\n---\n\n# Specification\n\nBody.",
+    documentFor: "NBR-0029",
+    width: 120,
+    height: 40,
+    ...overrides,
+  });
+}
+
+test("at 120 by 40 the split layout shows three titled panels in place and the help line last", () => {
+  const lines = render(splitState()).map(plain);
+  assert.equal(lines.length, 40);
+  for (const line of lines) assert.equal(Array.from(line).length, 120);
+  // The left column is 44 columns: the changes panel above the details panel.
+  assert.match(lines[0], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(lines[0].indexOf("╮"), 43);
+  assert.match(lines[2], /^│> NBR-0029 {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
+  // A row that fits keeps its name; one that does not drops it but keeps its badges.
+  assert.match(lines[3], /^│ {2}NBR-0030 later {2}● ● ○ {2}mr=- +││/);
+  assert.match(lines.join("\n"), /│ {2}demo\/draft {2}○ · · +││/);
+  const details = lines.findIndex((line) => line.startsWith("╭─ Details "));
+  assert.ok(details > 5, lines.join("\n"));
+  const detailRows = lines.slice(details + 1, 38).map((line) => line.slice(1, 43).trimEnd());
+  assert.deepEqual(detailRows, [
+    "Change     NBR-0029",
+    "Slug       viewer-panels",
+    "Repository nautilus-bridge",
+    "Spec       approved",
+    "Plan       draft",
+    "Tasks      missing",
+    "MR status  open",
+    "MR         https://example.com/pr/7",
+    "Branch     feat/NBR-0029-viewer-panels",
+    "Remote     git@github.com:example/demo.git",
+    "Blocked by NLO-0011 (approved)",
+  ]);
+  assert.match(lines[38], /^╰─+╯╰─+╯$/);
+  assert.match(lines[39], /^↑\/↓ or j\/k move · Tab\/Enter\/l document/);
+  assert.doesNotMatch(lines.slice(1, 8).join("\n"), /Blocked by/, "the document panel has no blocked line");
+  // An unrecorded change has no merge request, branch, or remote details.
+  const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain).join("\n");
+  assert.match(draft, /Change     demo\/draft/);
+  assert.doesNotMatch(draft, /MR status|MR {9}|Branch|Remote|Blocked by/);
+});
+
+test("focus moves the green border and changes the help line", () => {
+  const list = render(splitState({ color: true }));
+  const reader = render(splitState({ color: true, screen: "reader" }));
+  assert.ok(list[0].startsWith("\u001b[1;32m╭─ Changes"), list[0]);
+  assert.ok(!reader[0].startsWith("\u001b[1;32m"), reader[0]);
+  assert.match(reader[0], /\u001b\[1;32m╭─ \[spec\] plan tasks/);
+  assert.doesNotMatch(list[0], /\u001b\[1;32m╭─ \[spec\]/);
+  // Only the focused panel's border is green.
+  const greenRows = (lines: string[]) => lines.filter((line) => line.includes("\u001b[1;32m")).length;
+  const changesHeight = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
+  assert.equal(greenRows(list), changesHeight);
+  assert.equal(greenRows(reader), 39);
+  assert.ok(reader.slice(0, 39).every((line) => !line.startsWith("\u001b[1;32m")), "the left column is not green");
+  // The details panel is never focused.
+  const details = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
+  assert.doesNotMatch(list[details], /^\u001b\[1;32m/);
+  assert.doesNotMatch(reader[details], /^\u001b\[1;32m/);
+  assert.notEqual(plain(list.at(-1) ?? ""), plain(reader.at(-1) ?? ""));
+  assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q changes/);
+  // Without colour, the star marks the focused panel.
+  const plainReader = render(splitState({ screen: "reader" }));
+  assert.match(plainReader[0], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
+});
+
+test("the split document panel scrolls within its own height and waits for the selected change's document", () => {
+  const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
+  const reader = splitState({ screen: "reader", documentText, height: 20 });
+  const last = handleKey(reader, "G").state;
+  assert.equal(last.scroll, 100 - 17, "19 panel rows minus the border");
+  const lines = render(last).map(plain);
+  assert.match(lines[17], /│Line 99 +│$/);
+  // A document of another change is not shown under the new selection.
+  const stale = render(splitState({ selectedId: "NBR-0030", documentFor: "NBR-0029" })).map(plain).join("\n");
+  assert.doesNotMatch(stale, /Specification/);
+  const empty = render(splitState({ records: [], selectedId: null })).map(plain).join("\n");
+  assert.match(empty, /No changes match\./);
+  assert.match(empty, /No change selected/);
+});
+
+test("the changes title shows the open/all mode, the count, and the filter", () => {
+  const title = (current: ViewState) => plain(render(current)[0]);
+  assert.match(title(splitState()), /Changes \(open, 3\) ─/);
+  assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) ─/);
+  assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo ─/);
+  assert.match(title(splitState({ filter: "dem", filterEditing: true })), /Changes \(open, 1\) \/dem▌ ─/);
+  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[0]), /Changes \(open, 1\) \/later ─/);
+});
+
+test("repository headers are bold and dimmed and the selected row is in reverse video", () => {
+  const lines = render(splitState({ color: true }));
+  assert.ok(lines[1].includes("\u001b[1;2mnautilus-bridge\u001b[0m"), lines[1]);
+  assert.ok(lines.some((line) => line.includes("\u001b[1;2mUnrecorded\u001b[0m")));
+  assert.ok(lines[2].includes("\u001b[7m> NBR-0029"), lines[2]);
+});
+
+test("below 100 columns the list and reader are one bordered panel each", () => {
+  const current = splitState({ width: 99, height: 24 });
+  const list = render(current).map(plain);
+  assert.equal(list.length, 24);
+  assert.match(list[0], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(Array.from(list[0]).length, 99);
+  assert.match(list[22], /^╰─+╯$/);
+  assert.match(list[23], /Enter open/);
+  assert.match(list.join("\n"), /│> NBR-0029 viewer-panels {2}● ○ · {2}blocked {2}mr=open +│/);
+
+  const opened = handleKey(current, "enter");
+  assert.deepEqual(opened.effect, { type: "load-document", changeId: "NBR-0029", documentKind: "spec" });
+  const reader = render({ ...opened.state, documentText: "# Specification", documentFor: "NBR-0029" }).map(inside);
+  assert.match(reader[0], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
+  assert.equal(reader[1], "Change     NBR-0029");
+  const separator = reader.indexOf("─".repeat(97));
+  assert.ok(separator > reader.indexOf("Blocked by NLO-0011 (approved)"));
+  assert.equal(reader[separator + 1], "# Specification");
+
+  const short = render(splitState({ width: 50 })).map(inside);
+  assert.ok(short.includes("> NBR-0029  ● ○ ·"), short.join("\n"));
+  assert.match(render(splitState({ width: 30 })).map(plain).join("\n"), /Pane too narrow/);
+});
+
+test("with NO_COLOR no styles are written, and borders, markers, and the focus star stay", () => {
+  for (const current of [
+    splitState(),
+    splitState({ screen: "reader" }),
+    splitState({ width: 80 }),
+    splitState({ width: 80, screen: "reader" }),
+    splitState({ width: 50 }),
+  ]) {
+    const output = render(current).join("\n");
+    assert.doesNotMatch(output, /\u001b\[/);
+    assert.match(output, /╭─ \* /);
+    assert.match(output, /╰─+╯/);
+  }
+  assert.match(render(splitState()).join("\n"), /● ○ ·/);
+  assert.match(render(splitState({ width: 80 })).join("\n"), /○ · ·/);
+});
+
 test("list rows use full, short, and narrow layouts at 80, 50, and 30 columns", () => {
   const records = [record({ id: "NBR-0001", repository: "repo", slug: "sample-change", ticket: "ABC-12345" })];
   const full = plain(renderList(state({ records, height: 8, width: 80 })).join("\n"));
   assert.match(full, /NBR-0001/);
   assert.match(full, /sample-change/);
   assert.match(full, /ABC-12345/);
-  assert.match(full, /spec=approved/);
-  assert.match(full, /plan=approved/);
-  assert.match(full, /tasks=draft/);
+  assert.match(full, /● ● ○/);
 
   const medium = plain(renderList(state({ records, height: 8, width: 60 })).join("\n"));
   assert.match(medium, /NBR-0001/);
   assert.match(medium, /sample-change/);
   assert.match(medium, /ABC-12345/);
-  assert.match(medium, /spec=approved/);
-  assert.match(medium, /plan=approved/);
-  assert.match(medium, /tasks=draft/);
+  assert.match(medium, /● ● ○/);
 
   const short = plain(renderList(state({ records, height: 8, width: 50 })).join("\n"));
   assert.match(short, /NBR-0001/);
-  assert.match(short, /spec=approved/);
-  assert.doesNotMatch(short, /sample-change|ABC-12345|plan=|tasks=/);
+  assert.match(short, /> NBR-0001 {2}● ● ○/);
+  assert.doesNotMatch(short, /sample-change|ABC-12345|mr=/);
 
   const narrowLines = renderList(state({ records, height: 8, width: 30 })).map(plain);
   assert.match(narrowLines.join("\n"), /Pane too narrow/);
   assert.match(narrowLines.at(-1) ?? "", /q/);
+});
+
+test("status markers tell every status apart, with and without colour", () => {
+  assert.deepEqual(
+    ["draft", "approved", "done", "abandoned", "missing", "invalid", "toString"].map((status) => statusMarker(status, false)),
+    ["○", "●", "✓", "✗", "·", "?", "?"],
+  );
+  assert.equal(statusMarker("draft", true), "\u001b[33m○\u001b[0m");
+  assert.equal(statusMarker("approved", true), "\u001b[32m●\u001b[0m");
+  assert.equal(statusMarker("done", true), "\u001b[34m✓\u001b[0m");
+  assert.equal(statusMarker("abandoned", true), "\u001b[2m✗\u001b[0m");
+  assert.equal(statusMarker("missing", true), "\u001b[2m·\u001b[0m");
+  assert.equal(statusMarker("invalid", true), "?");
+
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first", spec: "approved", plan: "draft", tasks: "missing" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second", spec: "done", plan: "abandoned", tasks: "unknown" }),
+  ];
+  const rows = plain(renderList(state({ records, showAll: true, width: 80 })).join("\n"));
+  assert.match(rows, /NBR-0001 first {2}● ○ · {2}mr=-/);
+  assert.match(rows, /NBR-0002 second {2}✓ ✗ \? {2}mr=-/);
+  // The selected row stays in reverse video after each coloured marker.
+  const selected = renderList(state({ records, color: true, width: 80 })).find((line) => line.includes("NBR-0001")) ?? "";
+  assert.ok(selected.includes("\u001b[7m> NBR-0001"), selected);
+  assert.match(selected, /●\u001b\[0m\u001b\[7m /);
 });
 
 test("reader wraps long lines, styles frontmatter and headings, and shows missing text", () => {
@@ -249,10 +563,10 @@ test("reader wraps long lines, styles frontmatter and headings, and shows missin
     height: 14,
     color: true,
   })).join("\n");
-  const visible = plain(styled);
-  assert.match(visible, /A long line that/);
-  assert.match(visible, /must wrap at th/);
-  assert.match(visible, /e pane width\./);
+  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 15 })).map(inside);
+  const wrapAt = visible.indexOf("A long line th");
+  assert.deepEqual(visible.slice(wrapAt, wrapAt + 4), ["A long line th", "at must wrap a", "t the pane wid", "th."]);
+  for (const line of styled.split("\n")) assert.equal(Array.from(plain(line)).length, 16);
   assert.match(styled, /\u001b\[2m/);
   assert.match(styled, /\u001b\[1m/);
 
@@ -305,18 +619,18 @@ test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted 
     visibleRows(current).map(({ id }) => id),
     ["NCH-0001", "NBR-0001", "demo/first", "demo/second", "zeta/alpha"],
   );
-  const lines = renderList(current).map(plain).map((line) => line.trimEnd());
-  assert.match(lines[0], /Logbook · 5 changes/);
+  const lines = renderList(current).map(inside);
+  assert.match(lines[0], /^╭─ \* Changes \(open, 5\) ─+╮$/);
   const section = lines.indexOf("Unrecorded");
   assert.ok(section > lines.findIndex((line) => line.includes("NBR-0001")));
   assert.deepEqual(lines.slice(section, section + 4), [
     "Unrecorded",
-    "  demo/first  spec=approved plan=approved tasks=draft",
-    "  demo/second  spec=approved plan=draft tasks=missing",
-    "  zeta/alpha  spec=draft plan=missing tasks=missing",
+    "  demo/first  ● ● ○",
+    "  demo/second  ● ○ ·",
+    "  zeta/alpha  ○ · ·",
   ]);
   const short = plain(renderList({ ...current, width: 50 }).join("\n"));
-  assert.match(short, /demo\/first {2}spec=approved/);
+  assert.match(short, /demo\/first {2}● ● ○/);
 });
 
 test("without unrecorded rows the list has no Unrecorded section", () => {
@@ -370,7 +684,7 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "alpha/draft", documentKind: "spec" });
   const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[0]);
-  assert.match(header, /^alpha\/draft · spec\.md/);
+  assert.match(header, /^╭─ \* alpha\/draft · \[spec\] plan tasks ─+╮$/);
 });
 
 function listed(id: string, repository: string, slug: string): Change {
@@ -402,13 +716,92 @@ test("the recorded loader reads changes through the in-memory Logbook", async ()
     ticket: null,
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
     mergeRequestStatus: null,
+    mergeRequest: null,
+    branch: null,
+    remote: null,
     blockedBy: [],
     queued: false,
     claimedBy: null,
     harnessType: null,
-    branch: null,
     source: { type: "recorded" },
   }]);
+});
+
+test("the recorded loader reads the remote, branch, and merge request link", async () => {
+  const delegated = {
+    ...listed("NBR-0002", "demo", "delegated"),
+    remote: "git@github.com:example/demo.git",
+    branch: "feat/NBR-0002-delegated",
+    mergeRequest: "https://github.com/example/demo/pull/7",
+    mergeRequestStatus: "open",
+  };
+  const [row, bare] = await loadRecorded(createInMemoryLogbook({ changes: [delegated, listed("NBR-0003", "demo", "bare")] }));
+  assert.equal(row.remote, "git@github.com:example/demo.git");
+  assert.equal(row.branch, "feat/NBR-0002-delegated");
+  assert.equal(row.mergeRequest, "https://github.com/example/demo/pull/7");
+  assert.equal(row.mergeRequestStatus, "open");
+  assert.equal(bare.remote, null);
+  assert.equal(bare.branch, null);
+  assert.equal(bare.mergeRequest, null);
+});
+
+test("the details list every set fact of a recorded change in order, with each blocker", () => {
+  const full: ChangeRow = {
+    ...record({
+      id: "NBR-0029",
+      repository: "nautilus-bridge",
+      slug: "viewer-panels",
+      ticket: "ABC-1",
+      plan: "draft",
+      tasks: "missing",
+      blockedBy: [{ id: "NLO-0011", reason: "approved" }, { id: "NBR-0099", reason: "not in the Logbook" }],
+    }),
+    mergeRequestStatus: "open",
+    mergeRequest: "https://github.com/example/demo/pull/7",
+    branch: "feat/NBR-0029-viewer-panels",
+    remote: "git@github.com:example/demo.git",
+  };
+  assert.deepEqual(detailLines(full, 80), [
+    "Change     NBR-0029",
+    "Slug       viewer-panels",
+    "Repository nautilus-bridge",
+    "Ticket     ABC-1",
+    "Spec       approved",
+    "Plan       draft",
+    "Tasks      missing",
+    "MR status  open",
+    "MR         https://github.com/example/demo/pull/7",
+    "Branch     feat/NBR-0029-viewer-panels",
+    "Remote     git@github.com:example/demo.git",
+    "Blocked by NLO-0011 (approved)",
+    "Blocked by NBR-0099 (not in the Logbook)",
+  ]);
+  const narrow = detailLines(full, 20);
+  assert.deepEqual(narrow.slice(-4), ["Blocked by NLO-0011 ", "(approved)", "Blocked by NBR-0099 ", "(not in the Logbook)"]);
+  for (const line of narrow) assert.ok(Array.from(line).length <= 20);
+});
+
+test("the details leave out facts that are not set and show no merge request for an unrecorded change", () => {
+  const some: ChangeRow = { ...record({ id: "NBR-0001", repository: "demo", slug: "first" }), branch: "feat/first", mergeRequestStatus: null };
+  assert.deepEqual(detailLines(some, 80), [
+    "Change     NBR-0001",
+    "Slug       first",
+    "Repository demo",
+    "Spec       approved",
+    "Plan       approved",
+    "Tasks      draft",
+    "Branch     feat/first",
+  ]);
+  const draft = { ...unrecorded({ repository: "demo", slug: "draft" }), branch: "ignored", remote: "ignored", mergeRequest: "ignored" };
+  assert.deepEqual(detailLines(draft, 80), [
+    "Change     demo/draft",
+    "Slug       draft",
+    "Repository demo",
+    "Spec       draft",
+    "Plan       missing",
+    "Tasks      missing",
+  ]);
+  assert.deepEqual(detailLines(undefined, 80), ["No change selected"]);
 });
 
 test("a recorded row shows its merge request status at 60 columns or more", async () => {
@@ -419,16 +812,18 @@ test("a recorded row shows its merge request status at 60 columns or more", asyn
     ...await loadRecorded(logbook),
     unrecorded({ repository: "demo", slug: "third" }),
   ];
-  const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map((line) => plain(line).trimEnd());
-  assert.ok(lines.includes("> NBR-0001 first  spec=approved plan=draft tasks=missing  mr=open"), lines.join("\n"));
-  assert.ok(lines.includes("  NBR-0002 second  spec=approved plan=draft tasks=missing  mr=-"), lines.join("\n"));
-  assert.ok(lines.includes("  demo/third  spec=draft plan=missing tasks=missing"), lines.join("\n"));
-  // At 60 columns the row wraps, and the status line keeps the column.
-  const wrapped = renderList(state({ records, showAll: true, height: 12, width: 60 })).map((line) => plain(line).trimEnd());
-  assert.ok(wrapped.includes("  spec=approved plan=draft tasks=missing  mr=-"), wrapped.join("\n"));
-  assert.ok(wrapped.includes("  demo/third  spec=draft plan=missing tasks=missing"), wrapped.join("\n"));
+  const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map(inside);
+  assert.ok(lines.includes("> NBR-0001 first  ● ○ ·  mr=open"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0002 second  ● ○ ·  mr=-"), lines.join("\n"));
+  assert.ok(lines.includes("  demo/third  ○ · ·"), lines.join("\n"));
+  // A row that does not fit wraps, and the status line keeps the column.
+  const long = { ...records[1], slug: "a-slug-long-enough-to-wrap-the-row-at-sixty-cols" };
+  const wrapped = renderList(state({ records: [records[0], long, records[2]], showAll: true, height: 12, width: 60 }))
+    .map(inside);
+  assert.ok(wrapped.includes("  ● ○ ·  mr=-"), wrapped.join("\n"));
+  assert.ok(wrapped.includes("  demo/third  ○ · ·"), wrapped.join("\n"));
   const short = plain(renderList(state({ records, showAll: true, height: 12, width: 50 })).join("\n"));
-  assert.match(short, /> NBR-0001 {2}spec=approved +\n/);
+  assert.match(short, /> NBR-0001 {2}● ○ · +│\n/);
   assert.doesNotMatch(short, /mr=/);
 });
 
@@ -457,12 +852,17 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
     ...await loadRecorded(logbook),
     unrecorded({ repository: "demo", slug: "unrecorded" }),
   ];
-  const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map((line) => plain(line).trimEnd());
-  const blockedRow = lines.findIndex((line) => line.includes("NBR-0010 blocked"));
-  const blockedMarker = lines.findIndex((line) => line.includes("spec=approved plan=draft tasks=missing  blocked"));
-  const blockedMergeRequest = lines.findIndex((line) => line.trim() === "mr=open");
-  assert.ok(blockedRow >= 0 && blockedMarker > blockedRow && blockedMergeRequest > blockedMarker, lines.join("\n"));
-  assert.ok(lines.includes("  spec=approved plan=draft tasks=missing  mr=open"), lines.join("\n"));
+  const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map(inside);
+  assert.ok(lines.includes("> NBR-0010 blocked  ● ○ ·  blocked  mr=open"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0011 unblocked  ● ○ ·  mr=open"), lines.join("\n"));
+  // A row that does not fit puts blocked and mr on lines of their own.
+  const long = { ...records[0], slug: "blocked-with-a-slug-long-enough-to-wrap-it" };
+  const wrapped = renderList(state({ records: [long, ...records.slice(1)], showAll: true, height: 16, width: 60 }))
+    .map(inside);
+  const blockedRow = wrapped.findIndex((line) => line.includes("NBR-0010 blocked-with"));
+  const blockedMarker = wrapped.findIndex((line) => line === "  ● ○ ·  blocked");
+  const blockedMergeRequest = wrapped.findIndex((line) => line === "  mr=open");
+  assert.ok(blockedRow >= 0 && blockedMarker === blockedRow + 1 && blockedMergeRequest === blockedMarker + 1, wrapped.join("\n"));
   const unblockedRow = lines.findIndex((line) => line.includes("NBR-0011 unblocked"));
   const doneRow = lines.findIndex((line) => line.includes("NBR-0012 done"));
   const abandonedRow = lines.findIndex((line) => line.includes("NBR-0013 abandoned"));
@@ -476,7 +876,7 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
   assert.doesNotMatch(short, /\bblocked\b|mr=/);
 });
 
-test("queued and claimed rows show their marker after blocked and before mr at 60 columns", async () => {
+test("queued and claimed rows show their badge after blocked and before mr at 60 columns", async () => {
   const queuedOpen = { ...listed("NBR-0020", "demo", "queued"), queued: true, branch: "feat/q", harnessType: "pi" };
   const claimedOpen = {
     ...listed("NBR-0021", "demo", "claimed"),
@@ -503,38 +903,37 @@ test("queued and claimed rows show their marker after blocked and before mr at 6
   };
   const logbook = createInMemoryLogbook({ changes: [queuedOpen, claimedOpen, blockedQueued, claimedDone, queuedAbandoned] });
   const records = [...await loadRecorded(logbook), unrecorded({ repository: "demo", slug: "unrecorded" })];
-  const lines = renderList(state({ records, showAll: true, height: 20, width: 100 })).map((line) => plain(line).trimEnd());
-  assert.ok(lines.includes("> NBR-0020 queued  spec=approved plan=draft tasks=missing  queued  mr=-"), lines.join("\n"));
-  assert.ok(lines.includes("  NBR-0021 claimed  spec=approved plan=draft tasks=missing  @laptop-1  mr=open"), lines.join("\n"));
-  assert.ok(lines.includes("  NBR-0022 blocked-queued  spec=approved plan=draft tasks=missing  blocked  queued  mr=-"), lines.join("\n"));
-  assert.ok(lines.includes("  NBR-0023 done  spec=done plan=approved tasks=approved  mr=-"), lines.join("\n"));
-  assert.ok(lines.includes("  NBR-0024 abandoned  spec=abandoned plan=approved tasks=approved  mr=-"), lines.join("\n"));
-  assert.ok(lines.includes("  demo/unrecorded  spec=draft plan=missing tasks=missing"), lines.join("\n"));
-
-  const wrapped = renderList(state({ records, showAll: true, height: 30, width: 60 })).map((line) => plain(line).trimEnd());
-  assert.ok(wrapped.includes("  spec=approved plan=draft tasks=missing  @laptop-1"), wrapped.join("\n"));
-  assert.ok(wrapped.includes("  spec=approved plan=draft tasks=missing  blocked  queued"), wrapped.join("\n"));
+  const lines = renderList(state({ records, showAll: true, height: 20, width: 99 })).map(plain);
+  const row = (id: string) => lines.find((line) => line.includes(id)) ?? "";
+  assert.match(row("NBR-0020"), /NBR-0020 queued  ● ○ ·  queued  mr=-/);
+  assert.match(row("NBR-0021"), /NBR-0021 claimed  ● ○ ·  @laptop-1  mr=open/);
+  assert.match(row("NBR-0022"), /NBR-0022 blocked-queued  ● ○ ·  blocked  queued  mr=-/);
+  assert.doesNotMatch(row("NBR-0023"), /queued|@laptop-1/);
+  assert.doesNotMatch(row("NBR-0024"), /queued  |@/);
+  assert.doesNotMatch(row("demo/unrecorded"), /queued|@|mr=/);
 
   const short = plain(renderList(state({ records, showAll: true, height: 20, width: 50 })).join("\n"));
-  assert.doesNotMatch(short, /\bqueued\b +|@laptop-1|mr=/);
-  assert.match(short, /NBR-0020 {2}spec=approved +\n/);
+  assert.doesNotMatch(short, /  queued|@laptop-1|mr=/);
 });
 
-test("the reader shows a queued or claimed line below the Blocked by line", async () => {
+test("the details show a queued or claimed line below the Blocked by line", async () => {
   const logbook = createInMemoryLogbook({ changes: [
     { ...listed("NBR-0020", "demo", "queued"), queued: true, branch: "feat/q", harnessType: "claude", prerequisites: [{ id: "NLO-0011", status: "approved" }] },
     { ...listed("NBR-0021", "demo", "claimed"), queued: true, claimedBy: "laptop-1", branch: "feat/c", harnessType: "pi" },
     { ...listed("NBR-0022", "demo", "plain") },
+    { ...listed("NBR-0023", "demo", "done"), claimedBy: "laptop-1", documents: { spec: "done", plan: "approved", tasks: "approved" } },
   ] });
   const records = await loadRecorded(logbook);
-  const reader = (id: string) => plain(renderReader(state({
-    screen: "reader", records, selectedId: id, documentText: "# Document", width: 100,
-  })).join("\n")).split("\n").map((line) => line.trimEnd());
-  const queued = reader("NBR-0020");
-  assert.equal(queued[1], "Blocked by NLO-0011 (approved)");
-  assert.equal(queued[2], "Queued: branch feat/q, harness type claude");
-  assert.equal(reader("NBR-0021")[1], "Claimed by laptop-1, branch feat/c");
-  assert.doesNotMatch(reader("NBR-0022").join("\n"), /Queued:|Claimed by/);
+  const details = (id: string) => detailLines(records.find((record) => record.id === id), 100);
+  const queued = details("NBR-0020");
+  assert.deepEqual(queued.slice(-2), ["Blocked by NLO-0011 (approved)", "Queued: branch feat/q, harness type claude"]);
+  assert.equal(details("NBR-0021").at(-1), "Claimed by laptop-1, branch feat/c");
+  assert.doesNotMatch(details("NBR-0022").join("\n"), /Queued:|Claimed by/);
+  assert.doesNotMatch(details("NBR-0023").join("\n"), /Claimed by/);
+  const reader = plain(renderReader(state({
+    screen: "reader", records, selectedId: "NBR-0021", documentText: "# Document", width: 99,
+  })).join("\n"));
+  assert.match(reader, /Claimed by laptop-1, branch feat\/c/);
 });
 
 test("the reader shows blocking prerequisites and drops the line after refresh", async () => {
@@ -554,9 +953,17 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
     selectedId: blocked.id,
     documentText: "# Document",
   });
-  const readerLines = plain(renderReader(current).join("\n")).split("\n");
-  const blockedHeader = readerLines.slice(1, 3).map((line) => line.trim()).join("");
-  assert.equal(blockedHeader, "Blocked by NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook)");
+  const readerLines = renderReader({ ...current, height: 16 }).map(inside);
+  const firstBlocker = readerLines.indexOf("Blocked by NLO-0011 (approved)");
+  assert.ok(firstBlocker > 0, readerLines.join("\n"));
+  assert.deepEqual(readerLines.slice(firstBlocker, firstBlocker + 4), [
+    "Blocked by NLO-0011 (approved)",
+    "Blocked by NCH-0009 (abandoned)",
+    "Blocked by NBR-0099 (not in the Logbook)",
+    "─".repeat(78),
+  ]);
+  assert.equal(readerLines[firstBlocker + 4], "# Document", "the details block sits above the document");
+  assert.equal(readerLines.filter((line) => line.startsWith("Blocked by")).length, 3);
 
   const unblockedLogbook = createInMemoryLogbook({ changes: [{
     ...listed("NBR-0023", "demo", "prerequisite-gate"),
@@ -755,10 +1162,12 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     };
     const shown = () => plain(renderReader(current).join("\n"));
 
+    current = { ...current, height: 24 };
     await open("enter");
-    assert.match(shown(), /demo\/NBR-0001-first · spec\.md/);
+    assert.match(shown(), /demo\/NBR-0001-first · \[spec\] plan tasks/);
     assert.match(shown(), /# Recorded spec/);
     await open("2");
+    assert.match(shown(), /demo\/NBR-0001-first · spec \[plan\] tasks/);
     assert.match(shown(), /# Recorded plan/);
     logbook.failures.document = "Logbook show --document failed: tasks document is missing";
     await open("3");
@@ -768,7 +1177,7 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("q");
     await open("j");
     await open("enter");
-    assert.match(shown(), /demo\/draft · spec\.md/);
+    assert.match(shown(), /demo\/draft · \[spec\] plan tasks/);
     assert.match(shown(), /# Unrecorded spec/);
     await open("2");
     assert.match(shown(), /plan\.md does not exist yet/);
@@ -862,6 +1271,96 @@ test("a stale document load is dropped after the selected document changes", () 
   assert.strictEqual(stale, current);
 });
 
+test("in the split layout a read for an earlier selection is dropped and the current one is applied", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "demo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "demo", slug: "second" }),
+  ];
+  let current = state({ records, width: 120, height: 30, documentFor: null, documentText: null });
+  // The first selection's read starts, then j moves on and starts another.
+  const first = { id: 1, selectedId: "NBR-0001", documentKind: "spec" as const };
+  const moved = handleKey(current, "j");
+  assert.deepEqual(moved.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "spec" });
+  current = moved.state;
+  const second = { id: 2, selectedId: "NBR-0002", documentKind: "spec" as const };
+
+  const late = applyDocumentLoad(current, 2, first, { text: "first spec" });
+  assert.strictEqual(late, current);
+  // Even a read with the latest ID is dropped when its change is no longer selected.
+  assert.strictEqual(applyDocumentLoad(current, 1, first, { text: "first spec" }), current);
+
+  const applied = applyDocumentLoad(current, 2, second, { text: "second spec" });
+  assert.equal(applied.documentText, "second spec");
+  assert.equal(applied.documentFor, "NBR-0002");
+  assert.match(render(applied).map(plain).join("\n"), /second spec/);
+  assert.doesNotMatch(render(applied).map(plain).join("\n"), /first spec/);
+});
+
+test("a document read keeps the scroll for unchanged text and resets it for new text or another change", () => {
+  const records = [record({ id: "NBR-0001", repository: "demo", slug: "first" })];
+  const current = state({ records, width: 120, height: 30, documentText: "same", documentFor: "NBR-0001", scroll: 4 });
+  const request = { id: 3, selectedId: "NBR-0001", documentKind: "spec" as const };
+  assert.equal(applyDocumentLoad(current, 3, request, { text: "same" }).scroll, 4);
+  assert.equal(applyDocumentLoad(current, 3, request, { text: "changed" }).scroll, 0);
+  assert.equal(applyDocumentLoad({ ...current, documentFor: "NBR-0009" }, 3, request, { text: "same" }).scroll, 0);
+  // In the single layout's list no document is shown, so a read is dropped.
+  const list = { ...current, width: 80 };
+  assert.strictEqual(applyDocumentLoad(list, 3, request, { text: "changed" }), list);
+  const reader = { ...list, screen: "reader" as const };
+  assert.equal(applyDocumentLoad(reader, 3, request, { text: "changed", error: "boom" }).error, "boom");
+});
+
+test("a resize across 100 columns switches the layout and keeps the selection", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "demo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "demo", slug: "second" }),
+  ];
+  const narrow = state({ records, selectedId: "NBR-0002", width: 80, height: 24 });
+  const wide = { ...narrow, width: 120 };
+  assert.equal(handleKey(wide, "x").state.layout, "split");
+  assert.match(plain(render(wide)[0]), /╮╭─ \[spec\] plan tasks/);
+  assert.match(render(wide).map(plain).join("\n"), /│> NBR-0002/);
+  const back = { ...wide, width: 99 };
+  assert.match(plain(render(back)[0]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
+  assert.match(render(back).map(plain).join("\n"), /│> NBR-0002/);
+});
+
+test("PgDn and PgUp page by the rows the document panel shows", () => {
+  const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
+  // Single layout, 24 rows: 23 panel rows, 21 inside, and no details for an unknown change.
+  const single = state({ screen: "reader", selectedId: "none", documentText, width: 80, height: 24 });
+  assert.equal(handleKey(single, "pagedown").state.scroll, 21);
+  assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 9);
+  const split = state({
+    records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
+    screen: "reader", documentText, documentFor: "NBR-0001", width: 120, height: 24, error: "boom",
+  });
+  // 23 panel rows, minus the border and the error line.
+  assert.equal(handleKey(split, "pagedown").state.scroll, 20);
+});
+
+test("opening another document forgets which change the cleared text belonged to", () => {
+  const records = [record({ id: "NBR-0001", repository: "demo", slug: "first" })];
+  const opened = handleKey(state({ records, documentText: "spec", documentFor: "NBR-0001" }), "enter").state;
+  assert.equal(opened.documentFor, null);
+  const back = handleKey(opened, "escape").state;
+  assert.equal(back.documentFor, null, "a resize to the split layout then reads the document again");
+  assert.equal(handleKey({ ...back, width: 120, documentFor: "NBR-0001" }, "2").state.documentFor, null);
+});
+
+test("tabs and control characters in a document cannot move the panel borders", () => {
+  const documentText = "a\tb\u001b[2Jc\u0007d\u001b[31mred";
+  for (const current of [
+    state({ screen: "reader", documentText, width: 80 }),
+    state({ records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })], documentText, documentFor: "NBR-0001", width: 120, height: 20, color: true }),
+  ]) {
+    const lines = render(current);
+    for (const line of lines) assert.equal(Array.from(plain(line)).length, current.width);
+    assert.doesNotMatch(lines.join("\n"), /\u001b\[2J|\u001b\[31m|\u0007|\t/);
+    assert.match(lines.map(plain).join("\n"), /│a   bcdred +│/);
+  }
+});
+
 test("without the Logbook the viewer exits with code 1, names the path, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook();
   const result = await runInTerminal({
@@ -921,12 +1420,10 @@ test("a changes/ folder that is not a Git repository still shows its changes", a
     assert.equal(await startupProblem({ path: LOGBOOK, available: true, overridden: false }, logbook), undefined);
     const rows = await loadRows(viewSource(logbook, temporary), []);
     const expected = {
-      ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }),
-      mergeRequestStatus: null,
+      ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null, mergeRequest: null, branch: null, remote: null,
       queued: false,
       claimedBy: null,
       harnessType: null,
-      branch: null,
     };
     assert.deepEqual(rows, { records: [expected], errors: [] });
   } finally {

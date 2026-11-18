@@ -7,9 +7,14 @@ import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type Log
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
+import { compose, drawPanel, fitText, RESET, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
+// In the single layout the screen is the list or the reader. In the split
+// layout both are shown, and the screen names the focused panel: "list" the
+// changes panel and "reader" the document panel.
 export type ViewScreen = "list" | "reader";
+export type ViewLayout = "split" | "single";
 
 // A recorded change is read by its ID through the Logbook. An unrecorded
 // change is a folder in the temporary folder.
@@ -23,14 +28,17 @@ export type ChangeRow = {
   slug: string;
   ticket: string | null;
   statuses: Record<DocumentKind, string>;
-  // A recorded change's merge request status from `logbook list`.
+  // A recorded change's merge request status, merge request link, branch,
+  // and remote from `logbook list`. Unrecorded changes have none.
   mergeRequestStatus?: string | null;
+  mergeRequest?: string | null;
+  branch?: string | null;
+  remote?: string | null;
   blockedBy: BlockingPrerequisite[];
-  // A recorded change's queue flag, claim, harness type, and branch.
+  // A recorded change's queue flag, claim, and harness type.
   queued?: boolean;
   claimedBy?: string | null;
   harnessType?: string | null;
-  branch?: string | null;
   source: RowSource;
 };
 
@@ -44,6 +52,8 @@ export type ViewSource = {
 
 export type ViewState = {
   screen: ViewScreen;
+  // Derived from the width on every key, resize, and render.
+  layout: ViewLayout;
   records: ChangeRow[];
   showAll: boolean;
   filter: string;
@@ -51,6 +61,8 @@ export type ViewState = {
   selectedId: string | null;
   documentKind: DocumentKind;
   documentText: string | null;
+  // The change whose document is in documentText.
+  documentFor: string | null;
   scroll: number;
   width: number;
   height: number;
@@ -70,7 +82,9 @@ const ALT_SCREEN_ON = "\u001b[?1049h";
 const ALT_SCREEN_OFF = "\u001b[?1049l";
 const CURSOR_HIDE = "\u001b[?25l";
 const CURSOR_SHOW = "\u001b[?25h";
-const RESET = "\u001b[0m";
+const DIM = "\u001b[2m";
+const BOLD = "\u001b[1m";
+const SECTION_STYLE = "\u001b[1;2m";
 
 export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filter">): ChangeRow[] {
   const filter = state.filter.toLocaleLowerCase();
@@ -125,102 +139,139 @@ function wrapLine(line: string, width: number): string[] {
   return result;
 }
 
-function readerHeader(state: ViewState): string[] {
-  const record = state.records.find((item) => item.id === state.selectedId);
-  const name = record && (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`);
-  const title = name
-    ? `${name} · ${state.documentKind}.md`
-    : `${state.selectedId ?? "Logbook"} · ${state.documentKind}.md`;
-  const headers = [title];
-  if (record && isBlocked(record)) {
-    const blockedBy = `Blocked by ${record.blockedBy.map(({ id, reason }) => `${id} (${reason})`).join(", ")}`;
-    headers.push(...wrapLine(blockedBy, state.width));
-  }
-  const workflow = record && workflowLine(record);
-  if (workflow) headers.push(...wrapLine(workflow, state.width));
-  if (state.error) headers.push(`Error: ${state.error}`);
-  return headers;
+function maxReaderScroll(state: ViewState): number {
+  const area = documentArea(state);
+  return Math.max(0, area.prefix.length + styledDocumentLines(state, area.width).length - area.height);
 }
 
-function maxReaderScroll(state: ViewState): number {
-  const headerCount = readerHeader(state).length;
-  const contentHeight = Math.max(0, Math.max(1, state.height) - headerCount - 1);
-  return Math.max(0, styledDocumentLines(state).length - contentHeight);
+// A page is the number of document rows the panel shows.
+function pageSize(state: ViewState): number {
+  return Math.max(1, documentArea(state).height);
 }
 
 // Clears the previous document, so it never shows under the new title.
 function openDocument(state: ViewState, documentKind: DocumentKind): ViewState {
-  return { ...state, documentKind, documentText: "", error: undefined, scroll: 0 };
+  return { ...state, documentKind, documentText: "", documentFor: null, error: undefined, scroll: 0 };
 }
 
-export function handleKey(state: ViewState, key: string): KeyResult {
-  const lower = key.toLocaleLowerCase();
+export function layoutFor(width: number): ViewLayout {
+  return width >= SPLIT_MIN_WIDTH ? "split" : "single";
+}
+
+export function withLayout(state: ViewState): ViewState {
+  const layout = layoutFor(state.width);
+  return state.layout === layout ? state : { ...state, layout };
+}
+
+// Whether the screen shows a document: always in the split layout, and in
+// the reader of the single layout.
+export function showsDocument(state: ViewState): boolean {
+  return layoutFor(state.width) === "split" || state.screen === "reader";
+}
+
+// 1, 2, and 3 pick a document; [ and ] cycle through them.
+function documentForKey(state: ViewState, key: string): DocumentKind | undefined {
+  if (key === "1" || key === "2" || key === "3") return DOCUMENT_KINDS[Number(key) - 1];
+  const index = DOCUMENT_KINDS.indexOf(state.documentKind);
+  if (key === "[") return DOCUMENT_KINDS[(index + DOCUMENT_KINDS.length - 1) % DOCUMENT_KINDS.length];
+  if (key === "]") return DOCUMENT_KINDS[(index + 1) % DOCUMENT_KINDS.length];
+  return undefined;
+}
+
+function switchDocument(state: ViewState, documentKind: DocumentKind): KeyResult {
+  if (!state.selectedId) return { state: openDocument(state, documentKind) };
+  return {
+    state: openDocument(state, documentKind),
+    effect: { type: "load-document", changeId: state.selectedId, documentKind },
+  };
+}
+
+export function handleKey(input: ViewState, key: string): KeyResult {
+  const state = withLayout(input);
   if (key === "ctrl-c") return { state, effect: { type: "quit" } };
-
   if (state.screen === "list") {
-    if (state.filterEditing) {
-      if (lower === "enter" || lower === "return") return { state: { ...state, filterEditing: false } };
-      if (lower === "escape" || key === "\u001b") {
-        const next = { ...state, filter: "", filterEditing: false };
-        return { state: keepVisibleSelection(state, next) };
-      }
-      if (lower === "backspace" || key === "\u007f" || key === "\b") {
-        const next = { ...state, filter: Array.from(state.filter).slice(0, -1).join("") };
-        return { state: keepVisibleSelection(state, next) };
-      }
-      if (Array.from(key).length === 1 && key >= " ") {
-        const next = { ...state, filter: state.filter + key };
-        return { state: keepVisibleSelection(state, next) };
-      }
-      return { state };
-    }
+    const result = listKey(state, key);
+    return state.layout === "split" ? followSelection(state, result) : result;
+  }
+  return readerKey(state, key);
+}
 
+// In the split layout the document follows the selection: a new selection
+// loads its document of the same kind, scrolled to the top.
+function followSelection(before: ViewState, result: KeyResult): KeyResult {
+  const next = result.state;
+  if (result.effect || next.selectedId === before.selectedId) return result;
+  if (!next.selectedId) return { state: openDocument(next, next.documentKind) };
+  return switchDocument(next, next.documentKind);
+}
+
+function listKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (state.filterEditing) {
+    if (lower === "enter" || lower === "return") return { state: { ...state, filterEditing: false } };
     if (lower === "escape" || key === "\u001b") {
-      const next = { ...state, filter: "" };
-      return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
-    }
-    if (key === "/") return { state: { ...state, filterEditing: true } };
-    if (lower === "a") {
-      const next = { ...state, showAll: !state.showAll };
+      const next = { ...state, filter: "", filterEditing: false };
       return { state: keepVisibleSelection(state, next) };
     }
-    if (lower === "up" || lower === "k") return { state: moveSelection(state, -1) };
-    if (lower === "down" || lower === "j") return { state: moveSelection(state, 1) };
-    if (lower === "enter" || lower === "return") {
-      const record = visibleRows(state).find((item) => item.id === state.selectedId);
-      if (!record) return { state };
-      const next = { ...openDocument(state, "spec"), screen: "reader" as const };
-      return {
-        state: next,
-        effect: { type: "load-document", changeId: record.id, documentKind: "spec" },
-      };
+    if (lower === "backspace" || key === "\u007f" || key === "\b") {
+      const next = { ...state, filter: Array.from(state.filter).slice(0, -1).join("") };
+      return { state: keepVisibleSelection(state, next) };
     }
-    if (lower === "q") return { state, effect: { type: "quit" } };
+    if (Array.from(key).length === 1 && key >= " ") {
+      const next = { ...state, filter: state.filter + key };
+      return { state: keepVisibleSelection(state, next) };
+    }
     return { state };
   }
 
-  if (lower === "escape" || key === "\u001b" || lower === "q") {
-    return { state: { ...state, screen: "list" } };
+  if (lower === "escape" || key === "\u001b") {
+    const next = { ...state, filter: "" };
+    return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
   }
-  if (key === "1" || key === "2" || key === "3") {
-    const documentKind = DOCUMENT_KINDS[Number(key) - 1];
-    if (!state.selectedId) return { state: openDocument(state, documentKind) };
+  if (key === "/") return { state: { ...state, filterEditing: true } };
+  if (lower === "a") {
+    const next = { ...state, showAll: !state.showAll };
+    return { state: keepVisibleSelection(state, next) };
+  }
+  if (lower === "up" || lower === "k") return { state: moveSelection(state, -1) };
+  if (lower === "down" || lower === "j") return { state: moveSelection(state, 1) };
+  if (state.layout === "split") {
+    if (lower === "enter" || lower === "return" || lower === "tab" || lower === "l") {
+      return { state: { ...state, screen: "reader" } };
+    }
+    const documentKind = documentForKey(state, key);
+    if (documentKind) return switchDocument(state, documentKind);
+  } else if (lower === "enter" || lower === "return") {
+    const record = visibleRows(state).find((item) => item.id === state.selectedId);
+    if (!record) return { state };
+    const next = { ...openDocument(state, "spec"), screen: "reader" as const };
     return {
-      state: openDocument(state, documentKind),
-      effect: { type: "load-document", changeId: state.selectedId, documentKind },
+      state: next,
+      effect: { type: "load-document", changeId: record.id, documentKind: "spec" },
     };
   }
+  if (lower === "q") return { state, effect: { type: "quit" } };
+  return { state };
+}
+
+function readerKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  const back = lower === "escape" || key === "\u001b" || lower === "q" ||
+    (state.layout === "split" && (lower === "shift-tab" || lower === "h"));
+  if (back) return { state: { ...state, screen: "list" } };
+  const documentKind = documentForKey(state, key);
+  if (documentKind) return switchDocument(state, documentKind);
 
   if (lower === "up" || lower === "k") return { state: { ...state, scroll: Math.max(0, state.scroll - 1) } };
   if (lower === "down" || lower === "j") {
     return { state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + 1) } };
   }
   if (lower === "pageup" || lower === "pgup") {
-    return { state: { ...state, scroll: Math.max(0, state.scroll - Math.max(1, state.height - 2)) } };
+    return { state: { ...state, scroll: Math.max(0, state.scroll - pageSize(state)) } };
   }
   if (lower === "pagedown" || lower === "pgdn") {
     return {
-      state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + Math.max(1, state.height - 2)) },
+      state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + pageSize(state)) },
     };
   }
   if (key === "g") return { state: { ...state, scroll: 0 } };
@@ -236,17 +287,6 @@ export function applyRefresh(state: ViewState, records: ChangeRow[], documentTex
     documentText: documentText === undefined ? state.documentText : documentText,
     scroll: textChanged ? 0 : state.scroll,
   };
-}
-
-function fitLine(text: string, width: number): string {
-  const safeWidth = Math.max(0, width);
-  const characters = Array.from(text);
-  if (characters.length > safeWidth) {
-    if (safeWidth === 0) return "";
-    if (safeWidth === 1) return "…";
-    return `${characters.slice(0, safeWidth - 1).join("")}…`;
-  }
-  return text + " ".repeat(safeWidth - characters.length);
 }
 
 // The ID of an unrecorded change already holds its repository and slug.
@@ -279,34 +319,79 @@ function workflowLine(record: ChangeRow): string | undefined {
   return undefined;
 }
 
-function statusesText(record: ChangeRow): string {
-  return `spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
-}
-
-function statusText(record: ChangeRow): string {
-  const statuses = statusesText(record);
-  if (isUnrecorded(record)) return statuses;
-  const blocked = isBlocked(record) ? "  blocked" : "";
-  return `${statuses}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}`;
-}
-
-function fullRow(record: ChangeRow): string {
-  return `${rowName(record)}  ${statusText(record)}`;
-}
-
-function shortRow(record: ChangeRow): string {
-  return `${record.id}  spec=${record.statuses.spec}`;
-}
-
-function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; body: DisplayLine[] } {
-  const count = rows.length;
-  const headers = [
-    `Logbook · ${count} ${count === 1 ? "change" : "changes"} · ${state.showAll ? "All changes" : "Open changes only"}`,
+// The facts about one change, one per line, without the ones that are not
+// set. Every line wraps to the width.
+export function detailLines(record: ChangeRow | undefined, width: number): string[] {
+  if (!record) return ["No change selected"];
+  const facts: Array<[string, string | null | undefined]> = [
+    ["Change", record.id],
+    ["Slug", record.slug],
+    ["Repository", record.repository],
+    ["Ticket", record.ticket],
+    ["Spec", record.statuses.spec],
+    ["Plan", record.statuses.plan],
+    ["Tasks", record.statuses.tasks],
   ];
-  if (state.filter || state.filterEditing) headers.push(`Filter: ${state.filter}${state.filterEditing ? "▌" : ""}`);
-  if (state.error) headers.push(`Error: ${state.error}`);
-  if (state.width < 40) return { headers, body: [{ text: "Pane too narrow" }] };
+  if (!isUnrecorded(record)) {
+    facts.push(
+      ["MR status", record.mergeRequestStatus],
+      ["MR", record.mergeRequest],
+      ["Branch", record.branch],
+      ["Remote", record.remote],
+    );
+  }
+  const lines = facts
+    .filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== "")
+    .map(([label, value]) => `${label.padEnd(11)}${value}`);
+  if (isBlocked(record)) lines.push(...record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`));
+  const workflow = workflowLine(record);
+  if (workflow) lines.push(workflow);
+  return lines.flatMap((line) => wrapLine(line, width));
+}
 
+const MARKERS: Record<string, { symbol: string; style: string }> = {
+  draft: { symbol: "○", style: "\u001b[33m" },
+  approved: { symbol: "●", style: "\u001b[32m" },
+  done: { symbol: "✓", style: "\u001b[34m" },
+  abandoned: { symbol: "✗", style: "\u001b[2m" },
+  missing: { symbol: "·", style: "\u001b[2m" },
+};
+
+// One marker for a document status. The symbols tell the statuses apart
+// without colour; with colour, each is coloured by its status.
+export function statusMarker(status: string, color: boolean): string {
+  const marker = Object.hasOwn(MARKERS, status) ? MARKERS[status] : undefined;
+  if (!marker) return "?";
+  return color ? `${marker.style}${marker.symbol}${RESET}` : marker.symbol;
+}
+
+// The markers for spec, plan, and tasks, in that order.
+function markersText(record: ChangeRow, color: boolean): string {
+  return DOCUMENT_KINDS.map((kind) => statusMarker(record.statuses[kind], color)).join(" ");
+}
+
+function statusText(record: ChangeRow, color: boolean): string {
+  const markers = markersText(record, color);
+  if (isUnrecorded(record)) return markers;
+  const blocked = isBlocked(record) ? "  blocked" : "";
+  return `${markers}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}`;
+}
+
+function fullRow(record: ChangeRow, color: boolean): string {
+  return `${rowName(record)}  ${statusText(record, color)}`;
+}
+
+function shortRow(record: ChangeRow, color: boolean): string {
+  return `${record.id}  ${markersText(record, color)}`;
+}
+
+// The changes panel's rows. The row rules follow ruleWidth: below 40
+// columns no rows, from 40 to 59 the ID and markers, and from 60 all fields.
+// A row wider than fitWidth drops its name in the compact form of the split
+// layout, and otherwise puts its status on lines of its own.
+function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWidth: number, compact = false): DisplayLine[] {
+  if (ruleWidth < 40) return [{ text: "Pane too narrow" }];
+  const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
   const body: DisplayLine[] = [];
   let repository = "";
   let unrecorded = false;
@@ -314,78 +399,155 @@ function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; bo
     if (isUnrecorded(record)) {
       if (!unrecorded) {
         unrecorded = true;
-        body.push({ text: "Unrecorded" });
+        body.push({ text: section("Unrecorded") });
       }
     } else if (record.repository !== repository) {
       repository = record.repository;
-      body.push({ text: repository });
+      body.push({ text: section(repository) });
     }
-    if (state.width < 60) {
-      body.push({ text: `${record.id === state.selectedId ? "> " : "  "}${shortRow(record)}`, id: record.id });
+    const pointer = record.id === state.selectedId ? "> " : "  ";
+    if (ruleWidth < 60) {
+      body.push({ text: `${pointer}${shortRow(record, state.color)}`, id: record.id });
     } else {
-      const marker = record.id === state.selectedId ? "> " : "  ";
-      const row = `${marker}${fullRow(record)}`;
-      if (Array.from(row).length <= state.width) {
+      const row = `${pointer}${fullRow(record, state.color)}`;
+      const compactRow = `${pointer}${record.id}  ${statusText(record, state.color)}`;
+      if (visibleWidth(row) <= fitWidth) {
         body.push({ text: row, id: record.id });
+      } else if (compact && visibleWidth(compactRow) <= fitWidth) {
+        body.push({ text: compactRow, id: record.id });
       } else {
-        body.push({ text: `${marker}${rowName(record)}`, id: record.id });
+        body.push({ text: `${pointer}${rowName(record)}`, id: record.id });
         if (isBlocked(record) || workflowMarker(record)) {
-          body.push({ text: `  ${statusesText(record)}${isBlocked(record) ? "  blocked" : ""}${workflowMarker(record)}` });
+          body.push({ text: `  ${markersText(record, state.color)}${isBlocked(record) ? "  blocked" : ""}${workflowMarker(record)}` });
           body.push({ text: `  mr=${record.mergeRequestStatus ?? "-"}` });
         } else {
-          body.push({ text: `  ${statusText(record)}` });
+          body.push({ text: `  ${statusText(record, state.color)}` });
         }
       }
     }
   }
   if (body.length === 0) body.push({ text: "No changes match." });
-  return { headers, body };
+  return body;
 }
 
-function screenLines(headers: string[], body: DisplayLine[], help: string, state: ViewState): string[] {
-  const height = Math.max(1, state.height);
-  const bodyHeight = Math.max(0, height - headers.length - 1);
-  let selectedAt = body.findIndex((line) => line.id === state.selectedId);
+// The content of the changes panel: an optional error line, then the rows,
+// scrolled so the selected row stays in view and shown in reverse video.
+function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean, compact = false): string[] {
+  const headers = error && state.error ? [`Error: ${state.error}`] : [];
+  let body = listBody(state, visibleRows(state), ruleWidth, width, compact);
+  const bodyHeight = Math.max(0, height - headers.length);
+  const selectedAt = body.findIndex((line) => line.id === state.selectedId);
   if (bodyHeight > 0 && body.length > bodyHeight && selectedAt >= 0) {
     const start = Math.max(0, Math.min(selectedAt - Math.floor(bodyHeight / 2), body.length - bodyHeight));
     body = body.slice(start, start + bodyHeight);
   } else {
     body = body.slice(0, bodyHeight);
   }
-
-  const lines = [...headers.map((line) => fitLine(line, state.width)), ...body.map((line) => {
-    const fitted = fitLine(line.text, state.width);
-    return line.id === state.selectedId && state.color ? `\u001b[7m${fitted}${RESET}` : fitted;
+  return [...headers, ...body.map((line) => {
+    if (line.id !== state.selectedId || !state.color) return line.text;
+    return reverse(fitText(line.text, width));
   })];
-  while (lines.length < height - 1) lines.push(" ".repeat(Math.max(0, state.width)));
-  lines.push(fitLine(help, state.width));
-  return lines.slice(0, height - 1).concat(lines.at(-1) ?? fitLine(help, state.width));
+}
+
+function changesTitle(state: ViewState): string {
+  const filter = state.filter || state.filterEditing ? ` /${state.filter}${state.filterEditing ? "▌" : ""}` : "";
+  return `Changes (${state.showAll ? "all" : "open"}, ${visibleRows(state).length})${filter}`;
+}
+
+// Names the three documents and marks the current one: [spec] plan tasks.
+function documentTitle(documentKind: DocumentKind): string {
+  return DOCUMENT_KINDS.map((kind) => (kind === documentKind ? `[${kind}]` : kind)).join(" ");
+}
+
+function selectedRecord(state: ViewState): ChangeRow | undefined {
+  return state.records.find((item) => item.id === state.selectedId);
+}
+
+const REVERSE = "\u001b[7m";
+
+// Reverse video across a whole line, also after the resets of styled parts.
+function reverse(text: string): string {
+  return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
 const LIST_HELP = "↑/↓ or j/k move · Enter open · a all/open · / filter · q quit";
 const LIST_HELP_COMPACT = "j/k ↑↓ Enter / a q";
-const READER_HELP = "1/2/3 documents · ↑/↓ or j/k scroll · PgUp/PgDn · g/G · Esc or q list";
-const READER_HELP_COMPACT = "1-3 ↑↓ j/k PgUp/Dn g/G Esc q";
+const READER_HELP = "1/2/3 [ ] documents · ↑/↓ or j/k scroll · PgUp/PgDn · g/G · Esc or q list";
+const READER_HELP_COMPACT = "1-3 [ ] ↑↓ j/k PgUp/Dn g/G Esc q";
+const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · q quit";
+const SPLIT_READER_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · 1-3 [ ] documents · Shift-Tab/h/Esc/q changes";
 
-export function renderList(state: ViewState): string[] {
-  const rows = visibleRows(state);
-  const { headers, body } = listLines(state, rows);
-  const help = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
-  return screenLines(headers, body, help, state);
+function fullPanel(state: ViewState): Rect {
+  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - 1) };
 }
 
-function styledDocumentLines(state: ViewState): string[] {
-  const text = state.documentText ?? `${state.documentKind}.md does not exist yet`;
-  const source = text.split(/\r?\n/);
+// The split layout, with the details panel sized to the selected change.
+function splitGeometry(state: ViewState): { layout: SplitLayout; details: string[] } {
+  const left = splitLayout(state.width, state.height, 0).changes.width;
+  const details = detailLines(selectedRecord(state), left - 2);
+  return { layout: splitLayout(state.width, state.height, details.length), details };
+}
+
+// Where the document goes. headers stay in place; prefix scrolls with the
+// document, which gets width columns and height rows below the headers.
+type DocumentArea = { headers: string[]; prefix: string[]; width: number; height: number };
+
+function documentArea(state: ViewState, geometry?: { layout: SplitLayout }): DocumentArea {
+  const headers = state.error ? [`Error: ${state.error}`] : [];
+  if (layoutFor(state.width) === "split") {
+    const { document } = (geometry ?? splitGeometry(state)).layout;
+    return { headers, prefix: [], width: Math.max(0, document.width - 2), height: Math.max(0, document.height - 2 - headers.length) };
+  }
+  const panel = fullPanel(state);
+  const width = Math.max(0, panel.width - 2);
+  const separator = "─".repeat(width);
+  const prefix = [...detailLines(selectedRecord(state), width), state.color ? `${DIM}${separator}${RESET}` : separator];
+  return { headers, prefix, width, height: Math.max(0, panel.height - 2 - headers.length) };
+}
+
+function documentContent(state: ViewState, area: DocumentArea): string[] {
+  const lines = [...area.prefix, ...styledDocumentLines(state, area.width)];
+  const maxScroll = Math.max(0, lines.length - area.height);
+  const start = Math.min(Math.max(0, state.scroll), maxScroll);
+  return [...area.headers, ...lines.slice(start, start + area.height)];
+}
+
+export function renderList(state: ViewState): string[] {
+  const rect = fullPanel(state);
+  const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
+  const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
+  const help = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
+  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
+}
+
+// Expands tabs to stops of four columns and drops other control characters,
+// such as escape sequences, so a document cannot move the panel borders.
+function printable(line: string): string {
+  let result = "";
+  for (const character of line.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")) {
+    if (character === "\t") result += " ".repeat(4 - (Array.from(result).length % 4));
+    else if (!/[\u0000-\u001f\u007f-\u009f]/.test(character)) result += character;
+  }
+  return result;
+}
+
+// In the split layout the document panel shows only the selected change's
+// document; until it arrives the panel stays empty.
+function styledDocumentLines(state: ViewState, width: number): string[] {
+  const split = layoutFor(state.width) === "split";
+  if (split && !state.selectedId) return ["No change selected"];
+  const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
+  const text = documentText ?? `${state.documentKind}.md does not exist yet`;
+  const source = text.split(/\r?\n/).map(printable);
   let frontmatter = source[0] === "---";
   const result: string[] = [];
   for (let index = 0; index < source.length; index += 1) {
     const line = source[index];
     const inFrontmatter = frontmatter;
-    const wrapped = wrapLine(line, state.width);
+    const wrapped = wrapLine(line, width);
     if (!state.color) result.push(...wrapped);
-    else if (inFrontmatter) result.push(...wrapped.map((part) => `\u001b[2m${part}${RESET}`));
-    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => `\u001b[1m${part}${RESET}`));
+    else if (inFrontmatter) result.push(...wrapped.map((part) => `${DIM}${part}${RESET}`));
+    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => `${BOLD}${part}${RESET}`));
     else result.push(...wrapped);
     if (frontmatter && index > 0 && line === "---") frontmatter = false;
   }
@@ -393,21 +555,67 @@ function styledDocumentLines(state: ViewState): string[] {
 }
 
 export function renderReader(state: ViewState): string[] {
-  const headers = readerHeader(state).map((line) => fitLine(line, state.width));
-  const height = Math.max(1, state.height);
-  const contentHeight = Math.max(0, height - headers.length - 1);
-  const lines = styledDocumentLines(state);
-  const maxScroll = Math.max(0, lines.length - contentHeight);
-  const start = Math.min(Math.max(0, state.scroll), maxScroll);
-  const content = lines.slice(start, start + contentHeight);
-  while (content.length < contentHeight) content.push("");
+  const record = selectedRecord(state);
+  const name = record
+    ? (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`)
+    : state.selectedId ?? "Logbook";
+  const rect = fullPanel(state);
+  const lines = documentContent(state, documentArea(state));
+  const title = `${name} · ${documentTitle(state.documentKind)}`;
+  const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
   const help = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
-  const result = [...headers, ...content, fitLine(help, state.width)];
-  return result.slice(0, height - 1).concat(result.at(-1) ?? fitLine(READER_HELP, state.width));
+  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
 }
 
-function terminalKey(text: string, key: { name?: string; ctrl?: boolean }): string {
+// The split layout: the changes panel top left, the details panel bottom
+// left, the document panel on the right, and the help line last.
+export function renderSplit(state: ViewState): string[] {
+  const geometry = splitGeometry(state);
+  const { layout, details } = geometry;
+  const inner = layout.changes.width - 2;
+  const panels: PlacedPanel[] = [
+    {
+      rect: layout.changes,
+      rows: drawPanel({
+        rect: layout.changes,
+        title: changesTitle(state),
+        // The split layout is at least 100 columns wide, so its rows keep
+        // the blocked and mr= badges of today's wide rows.
+        lines: changesContent(state, state.width, inner, layout.changes.height - 2, false, true),
+        focused: state.screen === "list",
+        color: state.color,
+      }),
+    },
+    {
+      rect: layout.details,
+      rows: drawPanel({ rect: layout.details, title: "Details", lines: details, focused: false, color: state.color }),
+    },
+    {
+      rect: layout.document,
+      rows: drawPanel({
+        rect: layout.document,
+        title: documentTitle(state.documentKind),
+        lines: documentContent(state, documentArea(state, geometry)),
+        focused: state.screen === "reader",
+        color: state.color,
+      }),
+    },
+  ];
+  const help = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
+  return compose(state.width, Math.max(1, state.height), panels, help);
+}
+
+// Draws the screen for the layout that fits the width.
+export function render(state: ViewState): string[] {
+  if (layoutFor(state.width) === "split") return renderSplit(state);
+  return state.screen === "list" ? renderList(state) : renderReader(state);
+}
+
+export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
+
+export function terminalKey(text: string | undefined, key: TerminalKey): string {
   if (key.ctrl && key.name === "c") return "ctrl-c";
+  if (key.name === "tab") return key.shift ? "shift-tab" : "tab";
   switch (key.name) {
     case "up":
     case "down":
@@ -452,11 +660,13 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
     ticket: item.ticket,
     statuses,
     mergeRequestStatus: item.mergeRequestStatus,
+    mergeRequest: item.mergeRequest,
+    branch: item.branch,
+    remote: item.remote,
     blockedBy: blockingPrerequisites(item.prerequisites),
     queued: item.queued,
     claimedBy: item.claimedBy,
     harnessType: item.harnessType,
-    branch: item.branch,
     source: { type: "recorded" },
   };
 }
@@ -565,15 +775,26 @@ export function applyLoad(state: ViewState, loaded: LoadedRows): ViewState {
 
 export type DocumentLoad = { id: number; selectedId: string; documentKind: DocumentKind };
 
+// Applies a document read only while it is the latest one and the screen
+// still shows that change's document of that kind. Reads are not cancelled;
+// a result for an earlier selection is dropped. The scroll position stays
+// while the same change's text is unchanged.
 export function applyDocumentLoad(
   state: ViewState,
   currentLoadId: number,
   request: DocumentLoad,
   result: DocumentResult,
 ): ViewState {
-  if (request.id !== currentLoadId || state.screen !== "reader" ||
+  if (request.id !== currentLoadId || !showsDocument(state) ||
     state.selectedId !== request.selectedId || state.documentKind !== request.documentKind) return state;
-  return { ...state, documentText: result.text, error: result.error };
+  const unchanged = state.documentFor === request.selectedId && state.documentText === result.text;
+  return {
+    ...state,
+    documentText: result.text,
+    documentFor: request.selectedId,
+    error: result.error,
+    scroll: unchanged ? state.scroll : 0,
+  };
 }
 
 async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
@@ -631,7 +852,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     selectedId: null,
     documentKind: "spec",
     documentText: null,
+    documentFor: null,
     scroll: 0,
+    layout: layoutFor(output.columns || 80),
     width: output.columns || 80,
     height: output.rows || 24,
     color: !Object.hasOwn(process.env, "NO_COLOR"),
@@ -682,14 +905,14 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const draw = () => {
       // A load that ends after quitting must not draw on the restored terminal.
       if (finished) return;
-      const frame = (viewState.screen === "list" ? renderList(viewState) : renderReader(viewState)).join("\r\n");
+      const frame = render(viewState).join("\r\n");
       if (frame === lastFrame) return;
       lastFrame = frame;
       output.write(`\u001b[H\u001b[2J${frame}`);
     };
 
     const loadCurrentDocument = async () => {
-      if (viewState.screen !== "reader" || !viewState.selectedId) return;
+      if (!showsDocument(viewState) || !viewState.selectedId) return;
       const loadId = ++documentLoad;
       const selectedId = viewState.selectedId;
       const documentKind = viewState.documentKind;
@@ -706,19 +929,15 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         // while a load runs are kept.
         const loaded = await loadRows(source, viewState.records);
         viewState = applyLoad(viewState, loaded);
-        if (viewState.screen === "reader") {
-          const loadId = ++documentLoad;
-          const { selectedId, documentKind } = viewState;
+        // The refresh re-reads the document of the current selection.
+        if (showsDocument(viewState) && viewState.selectedId) {
+          const request = { id: ++documentLoad, selectedId: viewState.selectedId, documentKind: viewState.documentKind };
           const result = await readDocument(source, viewState);
-          if (
-            loadId === documentLoad &&
-            viewState.screen === "reader" &&
-            viewState.selectedId === selectedId &&
-            viewState.documentKind === documentKind
-          ) {
-            const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
-            viewState = { ...applyRefresh(viewState, viewState.records, result.text), error: errors.join("; ") || undefined };
-          }
+          const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
+          viewState = applyDocumentLoad(viewState, documentLoad, request, {
+            text: result.text,
+            error: errors.join("; ") || undefined,
+          });
         }
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
@@ -728,7 +947,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       }
     };
 
-    const onKeypress = (text: string, key: { name?: string; ctrl?: boolean }) => {
+    const onKeypress = (text: string | undefined, key: TerminalKey) => {
       const result = handleKey(viewState, terminalKey(text, key));
       viewState = result.state;
       if (result.effect?.type === "quit") {
@@ -739,9 +958,17 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => finish(1, error));
     };
 
+    // The split layout shows the selected change's document, so it is read
+    // when the viewer starts or a resize reaches the split layout.
+    const syncDocument = () => {
+      if (!showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
+      void loadCurrentDocument().catch((error) => finish(1, error));
+    };
+
     const onResize = () => {
-      viewState = { ...viewState, width: output.columns || 80, height: output.rows || 24 };
+      viewState = withLayout({ ...viewState, width: output.columns || 80, height: output.rows || 24 });
       draw();
+      syncDocument();
     };
     const onSigterm = () => finish(143);
     const onUncaught = (error: unknown) => finish(1, error);
@@ -757,6 +984,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       process.once("unhandledRejection", onUncaught);
       output.write(`${ALT_SCREEN_ON}${CURSOR_HIDE}`);
       draw();
+      syncDocument();
       interval = setInterval(() => void refresh(), 2_000);
     } catch (error) {
       finish(1, error);
