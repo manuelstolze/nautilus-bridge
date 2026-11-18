@@ -79,11 +79,15 @@ function processIsAlive(processId: number): boolean {
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
   return new Promise((done) => {
     if (signal.aborted) return done();
-    const timer = setTimeout(done, milliseconds);
-    signal.addEventListener("abort", () => {
+    const onAbort = (): void => {
       clearTimeout(timer);
       done();
-    }, { once: true });
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      done();
+    }, milliseconds);
+    signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -108,20 +112,28 @@ function errorMessage(error: unknown): string {
 
 type Lock = { path: string; processId: number; takenOver?: number };
 
+function readLock(path: string): string {
+  return readFileSync(path, "utf8").trim();
+}
+
 // Takes the lock with an exclusive create. A lock whose process is gone is
-// replaced; a lock of a live process refuses.
+// replaced; a lock of a live process refuses. When two watchers replace the
+// same stale lock at once, the one that finds the lock changed before it
+// removes it, or not its own after writing it, refuses.
 function takeLock(path: string, processId: number, isAlive: (processId: number) => boolean): Lock | string {
   let takenOver: number | undefined;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       writeFileSync(path, `${processId}\n`, { flag: "wx" });
+      if (readLock(path) !== String(processId)) return `another watcher took the lock ${path} at the same time`;
       return { path, processId, takenOver };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") return `cannot take the lock ${path}: ${errorMessage(error)}`;
     }
     let owner: number | undefined;
+    let text: string;
     try {
-      const text = readFileSync(path, "utf8").trim();
+      text = readLock(path);
       owner = /^\d+$/.test(text) ? Number(text) : undefined;
     } catch (error) {
       return `cannot read the lock ${path}: ${errorMessage(error)}`;
@@ -131,6 +143,7 @@ function takeLock(path: string, processId: number, isAlive: (processId: number) 
     }
     takenOver = owner ?? 0;
     try {
+      if (readLock(path) !== text) return `another watcher took the lock ${path} at the same time`;
       rmSync(path, { force: true });
     } catch (error) {
       return `cannot replace the lock ${path}: ${errorMessage(error)}`;
@@ -197,11 +210,24 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   if (typeof lock === "string") return refuse(lock);
 
   const now = dependencies.now ?? (() => new Date());
+  // A failed write to watch.log stops the watcher like a failing command.
   const log = (subject: string, text: string): void => {
     const time = now().toISOString().replace(/\.\d{3}Z$/, "Z");
     const line = `${time} ${subject} ${text.replace(/\s*\r?\n\s*/g, " ")}\n`;
     stdout(line);
-    appendFileSync(logPath, line);
+    try {
+      appendFileSync(logPath, line);
+    } catch (error) {
+      throw new WatchStop(WATCH, `cannot write the log ${logPath}: ${errorMessage(error)}`);
+    }
+  };
+  // On the way out, a log failure must not hide the exit code.
+  const finalLog = (subject: string, text: string): void => {
+    try {
+      log(subject, text);
+    } catch (error) {
+      stderr(`bridge watch: ${errorMessage(error)}\n`);
+    }
   };
   // The last kept or skipped reason per change. A reason is logged again only
   // after it changes, or after a poll in which the change had none.
@@ -226,9 +252,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   });
   const sleep = dependencies.sleep ?? defaultSleep;
   try {
-    log(WATCH, `started, interval ${parsed.interval} seconds, process ID ${lock.processId}`);
-    if (lock.takenOver !== undefined) {
-      log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
+    try {
+      log(WATCH, `started, interval ${parsed.interval} seconds, process ID ${lock.processId}`);
+      if (lock.takenOver !== undefined) {
+        log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
+      }
+    } catch (error) {
+      stderr(`bridge watch: ${errorMessage(error)}\n`);
+      return 1;
     }
     while (!stopping) {
       try {
@@ -238,8 +269,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         await yieldToEvents();
         if (stopping) break;
         const subject = error instanceof WatchStop ? error.subject : WATCH;
-        log(subject, `error: ${errorMessage(error)}`);
-        log(WATCH, "stopped on an error");
+        finalLog(subject, `error: ${errorMessage(error)}`);
+        finalLog(WATCH, "stopped on an error");
         return 1;
       }
       notes = notedThisPoll;
@@ -247,7 +278,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       if (stopping) break;
       await sleep(parsed.interval * 1000, sleeper.signal);
     }
-    log(WATCH, "stopped");
+    finalLog(WATCH, "stopped");
     return 0;
   } finally {
     stopListening();

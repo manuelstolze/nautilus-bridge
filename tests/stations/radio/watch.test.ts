@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -673,3 +673,67 @@ test("a failing removal, Charts call, or Git call stops the watcher", async () =
     });
   }
 });
+
+// Review fixes
+
+test("a lock that changes while it is replaced makes the watcher refuse", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    // Another watcher replaces the stale lock while this one probes it.
+    const run = await runWatchWith(fixture, {
+      isAlive: () => {
+        writeFileSync(lockPath(fixture), "5151\n");
+        return false;
+      },
+    });
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /another watcher took the lock/);
+    assert.equal(readFileSync(lockPath(fixture), "utf8"), "5151\n");
+  });
+});
+
+test("a failing write to watch.log stops the watcher with code 1 and removes the lock", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    let lines = 0;
+    const run = await runWatchWith(fixture, {
+      stdout: () => {
+        lines += 1;
+        // The start line was written; break the log before the next one.
+        if (lines === 1) rmSync(join(fixture.state, "watch.log"));
+        if (lines === 1) mkdirSync(join(fixture.state, "watch.log"));
+      },
+    });
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /cannot write the log/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+async function runWatchWith(
+  fixture: Fixture,
+  overrides: Partial<Parameters<typeof runWatch>[1]>,
+): Promise<{ code: number; stderr: string }> {
+  let stderr = "";
+  let handler: ((signal: string) => void) | undefined;
+  const code = await runWatch([], {
+    runner: fixture.runner,
+    environment: { NAUTILUS_LOGBOOK: fixture.logbookPath, NAUTILUS_HOME: fixture.root, XDG_STATE_HOME: join(fixture.root, "state") },
+    homeDirectory: fixture.root,
+    logbook: fixture.logbook,
+    sleep: async () => handler?.("SIGINT"),
+    onSignal: (listener) => {
+      handler = listener;
+      return () => undefined;
+    },
+    processId: 1000,
+    isAlive: () => false,
+    stdout: () => undefined,
+    stderr: (text) => {
+      stderr += text;
+    },
+    ...overrides,
+  });
+  return { code, stderr };
+}
