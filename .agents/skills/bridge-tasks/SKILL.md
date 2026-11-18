@@ -16,26 +16,28 @@ Create an ordered task list that covers the approved plan. Do not implement the 
 
 ## Check the change
 
-1. Read the change status through the Logbook command:
+For a recorded change:
+
+1. Read its status through the Logbook command:
 
    ```sh
    npm --prefix "$LOGBOOK" run -s logbook -- show <change-id> --json
    ```
 
 2. Stop unless `spec.md` and `plan.md` are both `approved`. Ask the owner if the change ID is unclear.
-3. Read the approved `spec.md` and `plan.md` from the Logbook change folder. Do not edit them.
+3. Read the approved specification and plan with `logbook show <change-id> --document spec --json` and `logbook show <change-id> --document plan --json`. Do not read their file paths.
 
 For an unrecorded change `<repository-id>/<slug>`, use the folder `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/` instead. Stop if it is missing; unrecorded changes do not survive a restart. Read `status` from the frontmatter of `spec.md` and `plan.md` there, and stop unless both are `approved`.
 
 ## Draft and review tasks
 
-1. Check the Logbook's `changes/` repository as described in "Check the changes repository" below.
-2. Copy `$LOGBOOK/templates/tasks.md` to the change folder.
-3. Write ordered tasks that together cover every acceptance criterion and follow the approved plan.
-4. Give each task a clear outcome and an observable check. Include important failure and boundary cases.
-5. Keep `tasks.md` at `status: draft`. Do not track implementation progress in it.
-6. Run `npm --prefix "$LOGBOOK" run -s logbook -- check`.
-7. Show the full task list to the owner and ask for approval. Do not approve it yourself.
+For a recorded change:
+
+1. Run `logbook check --json` through the Logbook npm script. Show its warnings. If a Logbook command fails, show its error and stop.
+2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task a clear outcome and an observable check. Include important failure and boundary cases.
+3. Write the task list with `logbook write <change-id> tasks --json`. Send the body on standard input, starting with `# Tasks: <title>` and using the `Task list` and `Verification` sections. Do not copy a template or add frontmatter; the Logbook creates and manages it.
+4. Run `logbook check --json`, resolve errors that relate to this change, and show any warnings.
+5. Read the full draft with `logbook show <change-id> --document tasks --json`. Show it to the owner and ask for approval. Do not approve it yourself.
 
 For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections Task list and Verification. They match the Logbook template.
 
@@ -43,38 +45,20 @@ For an unrecorded change, do not copy a template or run `logbook check`. Write `
 
 Only after the owner clearly approves `tasks.md` in this session:
 
-1. Set its status to `approved` and add the current `approved: YYYY-MM-DD` date.
-2. Run `npm --prefix "$LOGBOOK" run -s logbook -- check` and confirm it passes.
-3. Check the `changes/` repository as described in "Check the changes repository" below.
-4. Review the changes with `git -C "$LOGBOOK/changes" status` and `git -C "$LOGBOOK/changes" diff`. Stage only this change's `tasks.md`, with a path relative to `changes/`. `<folder>` is the change `path` from `logbook show` without its leading `changes/`:
+1. Record the approval through the Logbook command:
 
    ```sh
-   git -C "$LOGBOOK/changes" add <folder>/tasks.md
+   npm --prefix "$LOGBOOK" run -s logbook -- approve <change-id> tasks --json
    ```
-5. Commit in the `changes/` repository with this exact message:
+2. Run `logbook check --json`, confirm it has no errors, and show any warnings. The Logbook commits and syncs the approval.
+3. Read the approved task list with `logbook show <change-id> --document tasks --json` and report the result.
 
-   ```sh
-   git -C "$LOGBOOK/changes" commit -m "📝 docs(logbook): approve <change-id> tasks"
-   ```
-
-For an unrecorded change, do only step 1. Do not run `logbook check` and do not commit.
+For an unrecorded change, keep the existing step: set `tasks.md` to `status: approved` and add the current `approved: YYYY-MM-DD` date in its frontmatter. Do not run `logbook check` or commit.
 
 If the approved specification or plan does not support a required task, stop and ask the owner. Do not change approved documents as part of this stage.
 
+## Changes after approval
+
+For a recorded task list, use `logbook write <change-id> tasks --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and task list to `draft`. Read the documents with `logbook show --document` and show them to the owner. Return to `bridge-specify` to get approval for the specification and plan. Then show the task list and ask the owner to approve it. Only then run `logbook approve <change-id> tasks`.
+
 If an approved unrecorded `tasks.md` needs a change that changes its meaning, stop and ask the owner before editing it. Then set it back to `status: draft`, remove its `approved` date, and ask the owner to approve it again.
-
-## Check the changes repository
-
-The Logbook keeps change folders in `changes/`, a separate Git repository that the Logbook ignores. Run:
-
-```sh
-npm --prefix "$LOGBOOK" run -s logbook -- check --json
-```
-
-If a warning starts with `changes/ not found` or `changes/ is not a Git repository`, stop before creating or committing anything. Show the warning and tell the owner to set the repository up with the absolute path:
-
-```sh
-git init "$LOGBOOK/changes"
-```
-
-Show other warnings and continue.

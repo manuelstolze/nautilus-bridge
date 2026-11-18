@@ -4,16 +4,17 @@ import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseJson, record as jsonRecord, successful } from "../../shared/json.ts";
-import { pathIsWithin, safeRelativePath, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import { showDocumentAsync } from "../../shared/logbook.ts";
+import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { CommandResult } from "../../shared/types.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 export type ViewScreen = "list" | "reader";
 
-// A recorded change comes from `logbook list`, with document paths relative to
-// the Logbook. An unrecorded change is a folder in the temporary folder.
+// A recorded change is read by its ID through the Logbook. An unrecorded
+// change is a folder in the temporary folder.
 export type RowSource =
-  | { type: "recorded"; paths: Record<DocumentKind, string> }
+  | { type: "recorded" }
   | { type: "unrecorded"; folder: string };
 
 export type ChangeRow = {
@@ -395,29 +396,17 @@ function logbookArgs(logbook: string, args: string[]): string[] {
   return ["--prefix", logbook, "run", "-s", "logbook", "--", ...args];
 }
 
-// A recorded document is read only at a relative path inside the Logbook folder.
-function logbookDocument(logbook: string, path: unknown): string | undefined {
-  if (!safeRelativePath(path)) return undefined;
-  const absolute = resolve(logbook, path);
-  return pathIsWithin(logbook, absolute) ? absolute : undefined;
-}
-
-function recordedRow(logbook: string, value: unknown): ChangeRow | undefined {
+function recordedRow(value: unknown): ChangeRow | undefined {
   const item = jsonRecord(value);
   const documents = jsonRecord(item?.documents);
   if (!item || !documents) return undefined;
   const { id, repository, slug, ticket, merge_request_status: mergeRequestStatus } = item;
   if (typeof id !== "string" || typeof repository !== "string" || typeof slug !== "string") return undefined;
   const statuses = {} as Record<DocumentKind, string>;
-  const paths = {} as Record<DocumentKind, string>;
   for (const kind of DOCUMENT_KINDS) {
     const document = jsonRecord(documents[kind]);
-    const path = document?.path;
-    if (typeof document?.status !== "string" || typeof path !== "string" || !logbookDocument(logbook, path)) {
-      return undefined;
-    }
+    if (typeof document?.status !== "string") return undefined;
     statuses[kind] = document.status;
-    paths[kind] = path;
   }
   return {
     id,
@@ -426,17 +415,17 @@ function recordedRow(logbook: string, value: unknown): ChangeRow | undefined {
     ticket: typeof ticket === "string" ? ticket : null,
     statuses,
     mergeRequestStatus: typeof mergeRequestStatus === "string" ? mergeRequestStatus : null,
-    source: { type: "recorded", paths },
+    source: { type: "recorded" },
   };
 }
 
 // Reads the change list only through the Logbook's npm script. Records with
-// an unexpected shape or an unsafe document path are dropped.
+// an unexpected shape are dropped.
 export async function loadRecorded(logbook: string, run: AsyncRunner = commandRunner()): Promise<ChangeRow[]> {
   const result = await run("npm", logbookArgs(logbook, ["list", "--json"]));
   const list = parseJson(successful(result, "Logbook list"), "Logbook list");
   if (!Array.isArray(list)) throw new Error("Logbook list returned no change list");
-  return list.flatMap((item) => recordedRow(logbook, item) ?? []);
+  return list.flatMap((item) => recordedRow(item) ?? []);
 }
 
 // Lists the subfolders of a folder that is the user's own and not a link. A
@@ -480,28 +469,25 @@ export async function loadUnrecorded(temporaryDirectory: string): Promise<Change
   return rows;
 }
 
-// Builds the viewer's source. A document is read only inside the Logbook
-// folder or inside an unrecorded change folder that is still safe to read.
+// Builds the viewer's source. Recorded documents use the Logbook command.
+// Unrecorded documents are read only inside a folder that is still safe.
 export function viewSource(logbook: string, temporaryDirectory: string, run: AsyncRunner = commandRunner()): ViewSource {
   const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
   return {
     recorded: () => loadRecorded(logbook, run),
     unrecorded: () => loadUnrecorded(temporaryDirectory),
     async readDocument(row, documentKind) {
-      let path: string | undefined;
       if (row.source.type === "recorded") {
-        path = logbookDocument(logbook, row.source.paths[documentKind]);
-        if (!path) return { text: null, error: `${documentKind}.md path is outside the Logbook folder` };
-      } else {
-        const folder = row.source.folder;
-        const unsafe = pathIsWithin(temporaryRoot, folder)
-          ? unsafeUnrecordedPath(temporaryRoot, folder)
-          : `${folder} is outside the temporary folder`;
-        if (unsafe) return { text: null, error: `The unrecorded change is not safe to read: ${unsafe}` };
-        path = join(folder, `${documentKind}.md`);
+        const result = await showDocumentAsync(run, logbook, row.id, documentKind);
+        return result.ok ? { text: result.value.text } : { text: null, error: result.error };
       }
+      const folder = row.source.folder;
+      const unsafe = pathIsWithin(temporaryRoot, folder)
+        ? unsafeUnrecordedPath(temporaryRoot, folder)
+        : `${folder} is outside the temporary folder`;
+      if (unsafe) return { text: null, error: `The unrecorded change is not safe to read: ${unsafe}` };
       try {
-        return { text: await readFile(path, "utf8") };
+        return { text: await readFile(join(folder, `${documentKind}.md`), "utf8") };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return { text: null };
         return { text: null, error: errorMessage(error) };
@@ -548,9 +534,9 @@ export type ViewerOptions = {
   run?: AsyncRunner;
 };
 
-// The viewer needs the Logbook and its changes/ folder. Other warnings, such
-// as changes/ not being a Git repository, and errors in the Logbook's content
-// do not stop it. If check cannot run, the refresh shows the list errors.
+// The viewer needs the Logbook's data store to be set up. Other warnings and
+// errors in the Logbook's content do not stop it. If check cannot run, refresh
+// shows the list errors.
 export async function startupProblem(
   logbook: ViewerOptions["logbook"],
   run: AsyncRunner = commandRunner(),
@@ -565,7 +551,7 @@ export async function startupProblem(
   }
   const noChanges = Array.isArray(warnings) &&
     warnings.some((warning) => typeof warning === "string" && warning.startsWith("changes/ not found"));
-  return noChanges ? `The Logbook has no changes folder: ${join(logbook.path, "changes")}.` : undefined;
+  return noChanges ? "The Logbook has no changes folder." : undefined;
 }
 
 export async function runViewer(options: ViewerOptions): Promise<number> {

@@ -42,7 +42,12 @@ Delegate the approved change to one implementation agent in a Herdr worktree. Th
 
    A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`.
 
-3. The command checks approval, committed Logbook documents, repository path, and existing worktree state. With `--unrecorded`, it reads approval from the documents' frontmatter, does not check for uncommitted changes, and stops when the folder is gone, because unrecorded changes do not survive a restart. For a recorded change whose target repository has an `origin` remote, it records `remote` and `branch` in `spec.md` and commits that file in `changes/` before it creates a worktree. It stops and names both values when `spec.md` already records a different remote or branch; show them to the owner and ask how to continue. It stops rather than sending another prompt to an agent that is working or blocked, when the worktree runs a different agent than `--agent` names, or when the worktree's agent is unknown and `--agent` is not given. If it stops and names `docs/herdr-setup.md`, point the owner to that guide.
+3. The command checks the recorded document statuses with `logbook show --json`.
+
+   - With `--unrecorded`, it reads approval from document frontmatter, does not check for uncommitted edits, and stops if the folder is missing because unrecorded changes do not survive a restart.
+   - For a recorded change with an `origin` remote, it records `remote` and `branch` with `logbook record` before any Herdr call. It reports sync warnings and continues. If `record` fails, it stops and shows the Logbook error.
+   - If the saved `remote` or `branch` differs, it stops and names both values. Show them to the owner and ask how to continue.
+   - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--agent` names, or to an unknown agent when `--agent` is not given. If it names `docs/herdr-setup.md`, point the owner to that guide.
 4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/structure.md#prompt-sending). Do not retry the prompt yourself.
 
 The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.

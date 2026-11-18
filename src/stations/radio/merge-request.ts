@@ -1,8 +1,6 @@
-import { join, relative, resolve } from "node:path";
-import { commitSpec } from "../../shared/frontmatter.ts";
 import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
 import { discoverModules, moduleCommand } from "../../shared/modules.ts";
-import { pathIsWithin, safeRelativePath } from "../../shared/paths.ts";
+import { markDone, recordFields } from "../../shared/logbook.ts";
 import { CHANGE_ID, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
 export type MergeRequestDependencies = { runner: Runner; environment: Environment; homeDirectory: string };
 type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
@@ -138,16 +136,6 @@ function refreshChange(runner: Runner, logbookPath: string, change: JsonRecord):
   if (typeof branch !== "string" || typeof remote !== "string") {
     return result("skipped", "spec.md records no branch. Delegate the change again, or record remote and branch by hand.");
   }
-  const specPath = record(record(change.documents)?.spec)?.path;
-  const changesRoot = join(logbookPath, "changes");
-  if (!safeRelativePath(specPath) || !pathIsWithin(changesRoot, resolve(logbookPath, specPath))) {
-    return result("error", "Logbook returned an unsafe spec.md path.");
-  }
-  const absoluteSpec = resolve(logbookPath, specPath);
-  const status = runner.run("git", ["-C", changesRoot, "status", "--porcelain", "--", relative(changesRoot, absoluteSpec)]);
-  if (status.code !== 0) return result("skipped", `could not check spec.md: ${(status.stderr || status.stdout).trim()}`);
-  if (status.stdout.trim()) return result("skipped", "spec.md has uncommitted edits");
-
   let found: Found | undefined;
   try {
     found = findMergeRequest(runner, remote, branch);
@@ -156,23 +144,24 @@ function refreshChange(runner: Runner, logbookPath: string, change: JsonRecord):
   }
   if (!found) return result("none");
 
-  const done = found.status === "merged" &&
+  const shouldMarkDone = found.status === "merged" &&
     ["spec", "plan", "tasks"].every((name) => documentStatus(change, name) === "approved");
-  const values: Record<string, string> = {};
-  if (change.merge_request !== found.url) values["merge-request"] = found.url;
-  if (change.merge_request_status !== found.status) values["merge-request-status"] = found.status;
-  if (done) values.status = "done";
-  if (Object.keys(values).length === 0) return result("unchanged", undefined, found);
+  const fields: { mergeRequest?: string; mergeRequestStatus?: string } = {};
+  if (change.merge_request !== found.url) fields.mergeRequest = found.url;
+  if (change.merge_request_status !== found.status) fields.mergeRequestStatus = found.status;
 
-  const problem = commitSpec(
-    runner,
-    logbookPath,
-    absoluteSpec,
-    values,
-    done ? `✅ chore(logbook): mark ${id} done` : `🔗 chore(logbook): record ${id} merge request`,
-  );
-  if (problem) return result("error", problem, found);
-  return result(done ? "done" : "recorded", undefined, found);
+  let recorded = false;
+  if (Object.keys(fields).length) {
+    const write = recordFields(runner, logbookPath, id, fields);
+    if (!write.ok) return result("error", write.error, found);
+    recorded = true;
+  }
+  if (shouldMarkDone) {
+    const done = markDone(runner, logbookPath, id);
+    if (!done.ok) return result("error", done.error, found);
+    return result("done", undefined, found);
+  }
+  return result(recorded ? "recorded" : "unchanged", undefined, found);
 }
 
 function resultLine(item: ChangeResult): string {

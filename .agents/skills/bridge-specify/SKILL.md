@@ -79,20 +79,28 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
 ## Draft the documents
 
-1. Check the Logbook's `changes/` repository as described in "Check the changes repository" below.
-2. Get the next change ID and its folder for the confirmed key, repository ID, and slug. The command writes nothing and returns `key`, `next`, and `path`:
+For a recorded change:
+
+1. Run `logbook check --json` through the Logbook npm script and show its warnings. Let the owner handle any data-store setup. If a Logbook command fails, show its error and stop.
+2. Create the change with the confirmed key, repository ID, slug, and title. Add `--ticket <ID>` only when the owner named a ticket. Do not contact a ticket tracker:
 
    ```sh
-   npm --prefix "$LOGBOOK" run -s logbook -- --json next <key> --repo <repository-id> --slug <slug>
+   npm --prefix "$LOGBOOK" run -s logbook -- new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --json
    ```
-3. Create `$LOGBOOK/<path>`, with `path` from step 2. It is relative to the Logbook root and starts with `changes/`. Copy `spec.md` and `plan.md` from `$LOGBOOK/templates/`.
-4. Draft both documents together. Keep the template section names and order. The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
-5. Add `ticket: <ID>` to `spec.md` frontmatter only when the owner names a ticket. Do not contact a ticket tracker.
-6. Keep both documents at `status: draft`. Do not add approval dates.
-7. Run `npm --prefix "$LOGBOOK" run -s logbook -- check`. Resolve errors that relate to this change.
-8. Show the owner both complete documents and ask for approval. Do not approve them yourself.
 
-For an unrecorded change, follow these steps instead of steps 1 to 6 above. There is no template to copy, and you do not run `logbook next` or `logbook check`.
+   Read the new change ID from the command's `id` result. Do not use a path from its output.
+3. Read the new specification and plan with `logbook show <id> --document <spec|plan> --json`. Use the template sections and order that these documents contain.
+4. Draft both documents together. The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions. Write each document body through the matching `logbook write` command. Send the complete body, starting with its title heading, on standard input. Do not send frontmatter or edit a file:
+
+   ```sh
+   npm --prefix "$LOGBOOK" run -s logbook -- write <id> spec --json
+   npm --prefix "$LOGBOOK" run -s logbook -- write <id> plan --json
+   ```
+5. Keep both documents at `status: draft`. The Logbook creates and manages their frontmatter.
+6. Run `logbook check --json` and resolve errors that relate to this change. Show any warnings.
+7. Read both complete documents with `logbook show <id> --document <spec|plan> --json`. Show them to the owner and ask for approval. Do not approve them yourself.
+
+For an unrecorded change, follow these steps instead of the recorded steps above. There is no template to copy, and you do not run `logbook next` or `logbook check`.
 
 1. Show the owner the change ID `<repository-id>/<slug>` and ask them to confirm it before you create anything. The slug becomes the folder name and cannot change later. Refuse a slug of four digits only.
 2. Use the folder `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/`. If it already exists, show the owner the `status` of each document in it and ask how to continue. Never overwrite its documents.
@@ -111,31 +119,25 @@ For an unrecorded change, follow these steps instead of steps 1 to 6 above. Ther
    The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
 5. Keep both documents at `status: draft`. Do not add approval dates.
 
-Then continue with step 8.
+Then continue with "Offer knowledge to the Library" below.
 
 ## Record approval
 
 Only after the owner clearly approves both documents in this session:
 
-1. Set both statuses to `approved` and add the same current `approved: YYYY-MM-DD` date.
-2. Run `npm --prefix "$LOGBOOK" run -s logbook -- check` and confirm it passes.
-3. Check the `changes/` repository as described in "Check the changes repository" below.
-4. Review the changes with `git -C "$LOGBOOK/changes" status` and `git -C "$LOGBOOK/changes" diff`. New files show only in the status. Stage only `spec.md` and `plan.md` for this change, with paths relative to `changes/`. `<folder>` is the change `path` without its leading `changes/`:
+1. Record the approval through the Logbook command:
 
    ```sh
-   git -C "$LOGBOOK/changes" add <folder>/spec.md <folder>/plan.md
+   npm --prefix "$LOGBOOK" run -s logbook -- approve <change-id> spec plan --json
    ```
-5. Commit in the `changes/` repository with this exact message:
+2. Run `logbook check --json` and confirm it has no errors. Show any warnings. The Logbook commits and syncs the approval.
+3. Read both approved documents with `logbook show <change-id> --document <spec|plan> --json` and report the result.
 
-   ```sh
-   git -C "$LOGBOOK/changes" commit -m "📝 docs(logbook): approve <change-id> spec and plan"
-   ```
-
-For an unrecorded change, do only step 1. Do not run `logbook check` and do not commit.
+For an unrecorded change, keep the existing approval step: set both document statuses to `approved` and add the same current `approved: YYYY-MM-DD` date in their frontmatter. Do not run `logbook check` or commit.
 
 ## Offer knowledge to the Library
 
-Run this only after the owner has approved the specification and plan and you have recorded the approval: for a recorded change after the approval commit, for an unrecorded change after the frontmatter approval. Skip it when step 8 of "Find the repository" found no Library or no shelves.
+Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip it when step 8 of "Find the repository" found no Library or no shelves.
 
 1. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and usable shelf from `npm --prefix "$LIBRARY" run -s library -- shelves --json`.
 2. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 8 first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
@@ -155,20 +157,8 @@ Run this only after the owner has approved the specification and plan and you ha
 
 Never approve an entry. Only the owner approves it, in the Library's review.
 
-## Check the changes repository
+## Changes after approval
 
-The Logbook keeps change folders in `changes/`, a separate Git repository that the Logbook ignores. Run:
+For a recorded change, use `logbook write <change-id> <spec|plan> --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and any task list to `draft`. Read the documents with `logbook show --document`, show them to the owner, and ask for approval again. Then run `logbook approve <change-id> spec plan`. If a task list exists, use `bridge-tasks` to update and approve it after the specification and plan are approved.
 
-```sh
-npm --prefix "$LOGBOOK" run -s logbook -- check --json
-```
-
-If a warning starts with `changes/ not found` or `changes/ is not a Git repository`, stop before creating or committing anything. Show the warning and tell the owner to set the repository up with the absolute path:
-
-```sh
-git init "$LOGBOOK/changes"
-```
-
-Show other warnings and continue.
-
-If an approved document needs a change that changes its meaning, stop and ask the owner before editing it. Follow the Logbook's rules for renewed approval. For an unrecorded change, set the document back to `status: draft`, remove its `approved` date, and ask the owner to approve it again.
+For an unrecorded change, keep the current process: set the document to `status: draft`, remove its `approved` date, and ask the owner to approve it again.

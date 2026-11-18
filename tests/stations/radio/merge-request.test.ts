@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -37,13 +36,8 @@ function change(overrides: Partial<Change> = {}): Change {
   };
 }
 
-function folder(item: Change): string {
-  return `${item.repository}/${item.id}-${item.slug}`;
-}
-
-// What `logbook show` and `logbook list` return for a change.
+// Deprecated paths are present on purpose. The Bridge must ignore them.
 function logbookRecord(item: Change): Record<string, unknown> {
-  const path = `changes/${folder(item)}`;
   return {
     id: item.id,
     key: item.id.split("-")[0],
@@ -55,40 +49,24 @@ function logbookRecord(item: Change): Record<string, unknown> {
     repository: item.repository,
     number: item.id.split("-")[1],
     slug: item.slug,
-    path,
-    documents: Object.fromEntries((["spec", "plan", "tasks"] as const).map((kind) => [
-      kind, { status: item.statuses[kind], path: `${path}/${kind}.md` },
+    path: "../deprecated-path-must-not-be-read",
+    documents: Object.fromEntries(( ["spec", "plan", "tasks"] as const).map((kind) => [
+      kind, { status: item.statuses[kind], path: `../deprecated/${kind}.md` },
     ])),
   };
 }
 
-function specText(item: Change): string {
-  const lines = [`status: ${item.statuses.spec}`, "approved: 2026-11-12"];
-  if (item.remote) lines.push(`remote: ${item.remote}`);
-  if (item.branch) lines.push(`branch: ${item.branch}`);
-  if (item.merge_request) lines.push(`merge-request: ${item.merge_request}`);
-  if (item.merge_request_status) lines.push(`merge-request-status: ${item.merge_request_status}`);
-  return `---\n${lines.join("\n")}\n---\n\n# Specification: Sample\n\nBody.\n`;
-}
-
 class HostRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
-  // Host output per branch: a JSON list, or a failure.
   readonly host = new Map<string, unknown[] | { error: string }>();
-  // Errors `logbook check` reports before every write, and the errors a write
-  // adds after it.
-  existingErrors: string[] = [];
-  checkErrors: string[] = [];
-  private checks = 0;
+  readonly writes: string[][] = [];
+  recordError?: string;
+  doneError?: string;
 
   constructor(readonly logbook: string, readonly changes: Change[]) {}
 
   run(command: string, args: string[]): CommandResult {
     this.calls.push({ command, args });
-    if (command === "git") {
-      const git = spawnSync("git", args, { encoding: "utf8" });
-      return { code: git.status ?? 1, stdout: git.stdout, stderr: git.stderr };
-    }
     if (command === "npm") {
       const commandArgs = args.slice(args.indexOf("--") + 1);
       if (commandArgs[0] === "list") return ok(JSON.stringify(this.changes.map(logbookRecord)));
@@ -96,10 +74,26 @@ class HostRunner implements Runner {
         const item = this.changes.find((candidate) => candidate.id === commandArgs[1]);
         return item ? ok(JSON.stringify(logbookRecord(item))) : failed(`Change not found: ${commandArgs[1]}`);
       }
-      if (commandArgs[0] === "check") {
-        const errors = this.checks++ % 2 === 0 ? this.existingErrors : [...this.existingErrors, ...this.checkErrors];
-        const passed = errors.length === 0;
-        return { code: passed ? 0 : 1, stdout: JSON.stringify({ ok: passed, errors, warnings: [] }), stderr: "" };
+      if (commandArgs[0] === "record") {
+        this.writes.push(commandArgs);
+        if (this.recordError) return failed(this.recordError);
+        const item = this.changes.find((candidate) => candidate.id === commandArgs[1]);
+        if (!item) return failed(`Change not found: ${commandArgs[1]}`);
+        const value = (flag: string) => {
+          const index = commandArgs.indexOf(flag);
+          return index < 0 ? undefined : commandArgs[index + 1];
+        };
+        item.merge_request = value("--merge-request") ?? item.merge_request;
+        item.merge_request_status = value("--merge-request-status") ?? item.merge_request_status;
+        return ok(JSON.stringify({ id: item.id, sync: { warnings: [] } }));
+      }
+      if (commandArgs[0] === "done") {
+        this.writes.push(commandArgs);
+        if (this.doneError) return failed(this.doneError);
+        const item = this.changes.find((candidate) => candidate.id === commandArgs[1]);
+        if (!item) return failed(`Change not found: ${commandArgs[1]}`);
+        item.statuses.spec = "done";
+        return ok(JSON.stringify({ id: item.id, statuses: { spec: "done" } }));
       }
       return failed("unexpected npm call");
     }
@@ -115,6 +109,10 @@ class HostRunner implements Runner {
 
   hostCalls(): Array<{ command: string; args: string[] }> {
     return this.calls.filter((call) => call.command === "gh" || call.command === "glab");
+  }
+
+  writeKinds(): string[] {
+    return this.writes.map((args) => args[0]);
   }
 }
 
@@ -140,35 +138,21 @@ async function withLogbook(changes: Change[], run: (fixture: Fixture) => Promise
   const root = await mkdtemp(join(tmpdir(), "bridge-merge-request-"));
   const logbook = join(root, "logbook");
   const changesRoot = join(logbook, "changes");
+  await mkdir(logbook, { recursive: true });
   try {
-    for (const item of changes) {
-      const path = join(changesRoot, folder(item));
-      await mkdir(path, { recursive: true });
-      await writeFile(join(path, "spec.md"), specText(item));
-      for (const kind of ["plan", "tasks"] as const) {
-        await writeFile(join(path, `${kind}.md`), `---\nstatus: ${item.statuses[kind]}\n---\n`);
-      }
-    }
-    await mkdir(changesRoot, { recursive: true });
-    git(changesRoot, "init", "-q");
-    git(changesRoot, "config", "user.name", "Test");
-    git(changesRoot, "config", "user.email", "test@example.com");
-    git(changesRoot, "add", ".");
-    git(changesRoot, "commit", "-q", "--allow-empty", "-m", "seed");
     await run({ root, logbook, changesRoot, runner: new HostRunner(logbook, changes) });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
 
-function git(cwd: string, ...args: string[]): string {
-  const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim();
-}
-
-function spec(fixture: Fixture, item: Change): Promise<string> {
-  return readFile(join(fixture.changesRoot, folder(item), "spec.md"), "utf8");
+function spec(item: Change): string {
+  const lines = [`status: ${item.statuses.spec}`, "approved: 2026-11-12"];
+  if (item.remote) lines.push(`remote: ${item.remote}`);
+  if (item.branch) lines.push(`branch: ${item.branch}`);
+  if (item.merge_request) lines.push(`merge-request: ${item.merge_request}`);
+  if (item.merge_request_status) lines.push(`merge-request-status: ${item.merge_request_status}`);
+  return `---\n${lines.join("\n")}\n---\n\n# Specification: Sample\n\nBody.\n`;
 }
 
 async function refresh(fixture: Fixture, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -185,7 +169,7 @@ async function refresh(fixture: Fixture, args: string[]): Promise<{ code: number
     return true;
   }) as typeof process.stderr.write;
   try {
-    const code = await runMergeRequest(args, {
+    const code = runMergeRequest(args, {
       runner: fixture.runner,
       environment: { NAUTILUS_LOGBOOK: fixture.logbook, NAUTILUS_HOME: fixture.root },
       homeDirectory: fixture.root,
@@ -197,18 +181,18 @@ async function refresh(fixture: Fixture, args: string[]): Promise<{ code: number
   }
 }
 
-function commits(fixture: Fixture): number {
-  return Number(git(fixture.changesRoot, "rev-list", "--count", "HEAD"));
+function assertNoChangesGit(fixture: Fixture): void {
+  assert.equal(fixture.runner.calls.some((call) =>
+    call.command === "git" && call.args[0] === "-C" && call.args[1] === fixture.changesRoot,
+  ), false);
 }
 
-async function assertRecorded(fixture: Fixture, item: Change, status: string, url: string): Promise<void> {
-  const text = await spec(fixture, item);
-  assert.match(text, new RegExp(`^merge-request: ${url.replaceAll(/[./]/g, "\\$&")}$`, "m"));
-  assert.match(text, new RegExp(`^merge-request-status: ${status}$`, "m"));
-  assert.match(text, /^status: approved$/m);
-  assert.equal(commits(fixture), 2);
-  assert.equal(git(fixture.changesRoot, "log", "-1", "--format=%s"), `🔗 chore(logbook): record ${item.id} merge request`);
-  assert.equal(git(fixture.changesRoot, "show", "--name-only", "--format=", "HEAD"), `${folder(item)}/spec.md`);
+function assertRecorded(fixture: Fixture, item: Change, status: string, url: string): void {
+  assert.equal(item.merge_request, url);
+  assert.equal(item.merge_request_status, status);
+  assert.match(spec(item), /^status: approved$/m);
+  assert.deepEqual(fixture.runner.writeKinds(), ["record"]);
+  assertNoChangesGit(fixture);
 }
 
 test("records draft, open, and closed from gh", async () => {
@@ -219,7 +203,7 @@ test("records draft, open, and closed from gh", async () => {
       const result = await refresh(fixture, [item.id]);
       assert.equal(result.code, 0, result.stderr);
       assert.equal(result.stdout, `${item.id}: ${status} ${URL_ONE}\n`);
-      await assertRecorded(fixture, item, status, URL_ONE);
+      assertRecorded(fixture, item, status, URL_ONE);
     });
   }
 });
@@ -237,24 +221,26 @@ test("records draft, open, and closed from glab, with locked as closed", async (
       fixture.runner.host.set(item.branch!, [host]);
       const result = await refresh(fixture, [item.id]);
       assert.equal(result.code, 0, result.stderr);
-      await assertRecorded(fixture, item, status, url);
+      assertRecorded(fixture, item, status, url);
     });
   }
 });
 
-test("a merged merge request with approved plan and tasks marks the change done", async () => {
+test("a merged merge request records its fields and then marks the change done", async () => {
   const item = change();
   await withLogbook([item], async (fixture) => {
     fixture.runner.host.set(item.branch!, [gh("MERGED")]);
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.stdout, `${item.id}: merged ${URL_ONE}, marked done\n`);
-    const text = await spec(fixture, item);
-    assert.match(text, /^status: done$/m);
-    assert.match(text, /^approved: 2026-11-12$/m);
-    assert.match(text, /^merge-request-status: merged$/m);
-    assert.equal(git(fixture.changesRoot, "log", "-1", "--format=%s"), `✅ chore(logbook): mark ${item.id} done`);
-    assert.equal(git(fixture.changesRoot, "show", "--name-only", "--format=", "HEAD"), `${folder(item)}/spec.md`);
+    assert.deepEqual(fixture.runner.writeKinds(), ["record", "done"]);
+    assert.deepEqual(fixture.runner.writes[0], [
+      "record", item.id, "--merge-request", URL_ONE, "--merge-request-status", "merged", "--json",
+    ]);
+    assert.deepEqual(fixture.runner.writes[1], ["done", item.id, "--json"]);
+    assert.equal(item.statuses.spec, "done");
+    assert.match(spec(item), /^approved: 2026-11-12$/m);
+    assertNoChangesGit(fixture);
   });
 });
 
@@ -264,7 +250,39 @@ test("a merged merge request keeps the change approved when the task list is not
     fixture.runner.host.set(item.branch!, [gh("MERGED")]);
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 0, result.stderr);
-    await assertRecorded(fixture, item, "merged", URL_ONE);
+    assertRecorded(fixture, item, "merged", URL_ONE);
+  });
+});
+
+test("an unchanged merged merge request marks an approved change done only", async () => {
+  const item = change({ merge_request: URL_ONE, merge_request_status: "merged" });
+  await withLogbook([item], async (fixture) => {
+    fixture.runner.host.set(item.branch!, [gh("MERGED")]);
+    const result = await refresh(fixture, [item.id]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stdout, `${item.id}: merged ${URL_ONE}, marked done\n`);
+    assert.deepEqual(fixture.runner.writeKinds(), ["done"]);
+    assert.equal(item.statuses.spec, "done");
+    assertNoChangesGit(fixture);
+  });
+});
+
+test("a failing done call reports an error and can be retried without another record", async () => {
+  const item = change();
+  await withLogbook([item], async (fixture) => {
+    fixture.runner.host.set(item.branch!, [gh("MERGED")]);
+    fixture.runner.doneError = "cannot mark NBR-0006 done: task list is not approved";
+    const failedResult = await refresh(fixture, [item.id]);
+    assert.equal(failedResult.code, 1);
+    assert.match(failedResult.stdout, /^NBR-0006: error: Logbook done failed: cannot mark NBR-0006 done/);
+    assert.deepEqual(fixture.runner.writeKinds(), ["record", "done"]);
+
+    fixture.runner.doneError = undefined;
+    const retry = await refresh(fixture, [item.id]);
+    assert.equal(retry.code, 0);
+    assert.deepEqual(fixture.runner.writeKinds(), ["record", "done", "done"]);
+    assert.equal(item.statuses.spec, "done");
+    assertNoChangesGit(fixture);
   });
 });
 
@@ -279,7 +297,7 @@ test("takes the newest of several merge requests", async () => {
     ]);
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 0, result.stderr);
-    await assertRecorded(fixture, item, "open", newest);
+    assertRecorded(fixture, item, "open", newest);
   });
 });
 
@@ -293,10 +311,9 @@ test("ignores merge requests from a fork's branch of the same name", async () =>
         : [glab("opened"), { ...glab("merged", false, "2026-11-13T10:00:00Z", fork), source_project_id: 9 }]);
       const result = await refresh(fixture, [item.id]);
       assert.equal(result.code, 0, result.stderr);
-      const text = await spec(fixture, item);
-      assert.match(text, /^merge-request-status: open$/m);
-      assert.match(text, /^status: approved$/m);
-      assert.doesNotMatch(text, /fork/);
+      assert.equal(item.merge_request_status, "open");
+      assert.equal(item.statuses.spec, "approved");
+      assertNoChangesGit(fixture);
     });
   }
 });
@@ -308,20 +325,20 @@ test("reads a GitLab draft from work_in_progress when draft is missing", async (
     fixture.runner.host.set(item.branch!, [{ ...older, work_in_progress: true }]);
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 0, result.stderr);
-    assert.match(await spec(fixture, item), /^merge-request-status: draft$/m);
+    assert.equal(item.merge_request_status, "draft");
   });
 });
 
-test("makes no commit when the recorded values are unchanged", async () => {
+test("makes no write when the recorded values are unchanged", async () => {
   const item = change({ merge_request: URL_ONE, merge_request_status: "open" });
   await withLogbook([item], async (fixture) => {
     fixture.runner.host.set(item.branch!, [gh("OPEN")]);
-    const before = await spec(fixture, item);
+    const before = spec(item);
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.stdout, `${item.id}: open ${URL_ONE} (unchanged)\n`);
-    assert.equal(await spec(fixture, item), before);
-    assert.equal(commits(fixture), 1);
+    assert.equal(spec(item), before);
+    assert.deepEqual(fixture.runner.writes, []);
     assert.equal(fixture.runner.calls.some((call) => call.args.includes("check")), false);
   });
 });
@@ -329,12 +346,12 @@ test("makes no commit when the recorded values are unchanged", async () => {
 test("changes nothing without a merge request", async () => {
   const item = change();
   await withLogbook([item], async (fixture) => {
-    const before = await spec(fixture, item);
+    const before = spec(item);
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.stdout, `${item.id}: no merge request\n`);
-    assert.equal(await spec(fixture, item), before);
-    assert.equal(commits(fixture), 1);
+    assert.equal(spec(item), before);
+    assert.deepEqual(fixture.runner.writes, []);
   });
 });
 
@@ -374,17 +391,14 @@ test("without a change ID, refreshes only approved changes with a recorded branc
   });
 });
 
-test("skips a change with uncommitted edits in spec.md", async () => {
+test("refreshes a document even when its deprecated path is unsafe", async () => {
   const item = change();
   await withLogbook([item], async (fixture) => {
-    const path = join(fixture.changesRoot, folder(item), "spec.md");
-    await writeFile(path, `${await readFile(path, "utf8")}\nEdited.\n`);
     fixture.runner.host.set(item.branch!, [gh("OPEN")]);
     const result = await refresh(fixture, [item.id]);
-    assert.equal(result.code, 1);
-    assert.equal(result.stdout, `${item.id}: skipped: spec.md has uncommitted edits\n`);
-    assert.equal(fixture.runner.hostCalls().length, 0);
-    assert.equal(commits(fixture), 1);
+    assert.equal(result.code, 0, result.stderr);
+    assertRecorded(fixture, item, "open", URL_ONE);
+    assertNoChangesGit(fixture);
   });
 });
 
@@ -407,7 +421,7 @@ test("continues after a failing gh call and exits 1", async () => {
     const result = await refresh(fixture, []);
     assert.equal(result.code, 1);
     assert.equal(result.stdout, `${failing.id}: skipped: gh pr list failed: gh: not logged in\n${other.id}: open ${URL_ONE}\n`);
-    await assertRecorded(fixture, other, "open", URL_ONE);
+    assertRecorded(fixture, other, "open", URL_ONE);
   });
 });
 
@@ -418,33 +432,19 @@ test("reports an error for host output without a needed field", async () => {
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 1);
     assert.match(result.stdout, /^NBR-0006: skipped: gh pr list returned a merge request without isDraft/);
-    assert.equal(commits(fixture), 1);
+    assert.deepEqual(fixture.runner.writes, []);
   });
 });
 
-test("restores spec.md and reports an error when logbook check fails", async () => {
+test("a failing record reports its Logbook error and makes no Git call", async () => {
   const item = change();
   await withLogbook([item], async (fixture) => {
     fixture.runner.host.set(item.branch!, [gh("OPEN")]);
-    fixture.runner.checkErrors = ["spec.md: merge-request is not valid"];
-    const before = await readFile(join(fixture.changesRoot, folder(item), "spec.md"));
+    fixture.runner.recordError = "Logbook record refused the write";
     const result = await refresh(fixture, [item.id]);
     assert.equal(result.code, 1);
-    assert.match(result.stdout, /^NBR-0006: error: Logbook check failed after writing spec\.md: spec\.md: merge-request is not valid\. spec\.md was restored\.\n$/);
-    assert.deepEqual(await readFile(join(fixture.changesRoot, folder(item), "spec.md")), before);
-    assert.equal(commits(fixture), 1);
-    assert.equal(git(fixture.changesRoot, "status", "--porcelain"), "");
-  });
-});
-
-test("errors the Logbook already had do not stop the refresh", async () => {
-  const item = change();
-  await withLogbook([item], async (fixture) => {
-    fixture.runner.host.set(item.branch!, [gh("OPEN")]);
-    fixture.runner.existingErrors = ["changes/other/NBR-0011-x: task list requires an approved specification and plan"];
-    const result = await refresh(fixture, [item.id]);
-    assert.equal(result.code, 0, result.stderr);
-    await assertRecorded(fixture, item, "open", URL_ONE);
+    assert.match(result.stdout, /^NBR-0006: error: Logbook record failed: Logbook record refused the write/);
+    assertNoChangesGit(fixture);
   });
 });
 

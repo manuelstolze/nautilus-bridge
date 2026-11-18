@@ -56,6 +56,7 @@ function printText(report: DelegateReport): string {
   if (report.branch) lines.push(`branch: ${report.branch}${report.base ? ` (base ${report.base})` : ""}`);
   if (report.agent) lines.push(`agent: ${report.agent}`);
   if (report.agent_status) lines.push(`agent status: ${report.agent_status}`);
+  for (const warning of report.warnings ?? []) lines.push(`warning: ${warning}`);
   return `${lines.join("\n")}\n`;
 }
 

@@ -1,6 +1,18 @@
 <!--
 Sync Impact Report
 
+4.0.0 (2026-11-18)
+- Version: 3.1.0 → 4.0.0
+- Changed rules: III. Removed the temporary Logbook exceptions. The Bridge reaches
+  recorded changes only through Logbook commands. Unrecorded changes remain in the
+  temporary folder.
+- Affected guidance: .agents/skills/bridge-specify/SKILL.md,
+  .agents/skills/bridge-tasks/SKILL.md, .agents/skills/bridge-delegate/SKILL.md,
+  src/stations/helm/delegate-prompt.md, docs/overview.md, and docs/structure.md.
+- Open follow-up: NBR-0022 updates the skills, prompt, and documentation to use the
+  Logbook commands. A later Logbook change may report uncommitted edits through
+  `logbook show --json`.
+
 3.1.0 (2026-11-12)
 - Version: 3.0.0 → 3.1.0
 - Changed rules: III. The temporary Logbook exceptions now end when the Bridge change
@@ -72,7 +84,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 3.1.0
+Version 4.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -101,12 +113,6 @@ The Bridge works without the Logbook, Charts, and the Library. Without the Logbo
 It reaches another module only through that module's commands, with text in and out: arguments, standard input, and `--json`. No file path into another module's store crosses between them. Today the commands run as npm scripts with `-s`; the transport may change, the contract does not (ADR 0006). It reads and writes no other module's files and makes no commits in another module's repositories.
 
 This binds the workflow, not development. When another module is the target repository of a change, the Bridge agent reads its source like that of any target repository.
-
-These temporary exceptions remain until the Bridge change that switches to the Logbook's commands lands:
-
-- The skills copy the Logbook templates, write and approve change documents in the folder that `logbook next` returns, and commit them in `changes/`.
-- The viewer and `delegate` read change documents at the paths that `logbook list --json` or `logbook show --json` returns.
-- `delegate` and `merge-request` set the `remote`, `branch`, `merge-request`, `merge-request-status`, and `status` fields in a recorded change's `spec.md`, and commit only that file.
 
 As a workflow module, it resolves IDs through Charts when it writes them (ADR 0002).
 
