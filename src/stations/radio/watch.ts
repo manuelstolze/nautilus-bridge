@@ -4,7 +4,7 @@ import { createLogbook, npmTransport, type Logbook } from "../../shared/logbook.
 import { discoverModules } from "../../shared/modules.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
-import { refreshChange, type RefreshResult } from "./refresh.ts";
+import { refreshChange, type HostTool, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -26,6 +26,7 @@ export type WatchDependencies = {
 const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const WATCH = "watch";
+const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
 function usage(): string {
   return [
@@ -160,11 +161,12 @@ function releaseLock(lock: Lock): void {
   }
 }
 
-function hostCheck(runner: Runner, tool: "gh" | "glab"): string | undefined {
+// Returns undefined when the tool is logged in, and otherwise the first line
+// of its failure.
+function hostCheck(runner: Runner, tool: HostTool): string | undefined {
   const result = runner.run(tool, ["auth", "status"]);
   if (result.code === 0) return undefined;
-  const detail = (result.stderr || result.stdout).trim().split(/\r?\n/)[0];
-  return `${tool} is not installed or not logged in${detail ? `: ${detail}` : ""}. The watcher needs both gh and glab logged in.`;
+  return (result.stderr || result.stdout).trim().split(/\r?\n/)[0] || `exit code ${result.code}`;
 }
 
 // Runs `bridge watch` and returns its exit code: 0 after an interrupt, 1 when a
@@ -189,9 +191,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   const modules = discoverModules(environment, homeDirectory);
   if (!modules.logbook.available) return refuse(`Logbook is required but was not found at ${modules.logbook.path}.`);
-  for (const tool of ["gh", "glab"] as const) {
+  const missing = new Map<HostTool, string>();
+  for (const tool of HOST_TOOLS) {
     const problem = hostCheck(runner, tool);
-    if (problem) return refuse(problem);
+    if (problem !== undefined) missing.set(tool, problem);
+  }
+  if (missing.size === HOST_TOOLS.length) {
+    const details = HOST_TOOLS.map((tool) => `${tool}: ${missing.get(tool)}`).join("; ");
+    return refuse(`neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
   }
   const herdr = runner.run("herdr", ["workspace", "list"]);
   if (herdr.code !== 0) {

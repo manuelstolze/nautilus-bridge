@@ -224,17 +224,14 @@ async function assertRefused(fixture: Fixture, message: RegExp): Promise<void> {
   assert.deepEqual(fixture.runner.commands("herdr", "worktree", "remove"), []);
 }
 
-test("refuses to start when gh is missing", async () => {
+test("refuses to start when neither gh nor glab is available", async () => {
   await withFixture([change()], async (fixture) => {
-    fixture.runner.override = (command) => (command === "gh" ? failed("spawnSync gh ENOENT") : undefined);
-    await assertRefused(fixture, /gh is not installed or not logged in: spawnSync gh ENOENT/);
-  });
-});
-
-test("refuses to start when glab is not logged in", async () => {
-  await withFixture([change()], async (fixture) => {
-    fixture.runner.override = (command) => (command === "glab" ? failed("No token found for gitlab.com") : undefined);
-    await assertRefused(fixture, /glab is not installed or not logged in/);
+    fixture.runner.override = (command, args) => {
+      if (command === "gh") return failed("spawnSync gh ENOENT");
+      if (command === "glab" && args[0] === "auth") return failed("No token found for gitlab.com\nRun glab auth login");
+      return undefined;
+    };
+    await assertRefused(fixture, /neither gh nor glab is available \(gh: spawnSync gh ENOENT; glab: No token found for gitlab\.com\)\. The watcher needs at least one of them logged in\./);
   });
 });
 
