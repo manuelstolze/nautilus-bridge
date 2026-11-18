@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createLogbook, npmTransport, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
-import { WatchStop } from "./cleanup.ts";
+import { cleanUp, WatchStop } from "./cleanup.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
@@ -217,7 +217,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     npmTransport((command, commandArgs) => Promise.resolve(runner.run(command, commandArgs))),
   );
   let stopping = false;
-  const context: PollContext = { runner, logbook, log, note, stopping: () => stopping };
+  const chartsPath = modules.charts.available ? modules.charts.path : undefined;
+  const context: PollContext = { runner, logbook, chartsPath, log, note, stopping: () => stopping };
   const sleeper = new AbortController();
   const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
     stopping = true;
@@ -257,6 +258,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 type PollContext = {
   runner: Runner;
   logbook: Logbook;
+  chartsPath?: string;
   log(subject: string, text: string): void;
   note(subject: string, text: string): void;
   stopping(): boolean;
@@ -287,10 +289,18 @@ async function poll(context: PollContext): Promise<void> {
   const listed = await context.logbook.list();
   if (!listed.ok) throw new WatchStop(WATCH, listed.error);
   const tracked = listed.value.filter((change) => typeof change.branch === "string");
+  const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
   for (const change of tracked.filter((item) => item.documents.spec === "approved")) {
     await yieldToEvents();
     if (context.stopping()) return;
-    logRefresh(context, await refreshChange(context.runner, context.logbook, change));
+    const result = await refreshChange(context.runner, context.logbook, change);
+    logRefresh(context, result);
+    // A change marked done in this poll is cleaned up in the same poll.
+    if (result.outcome === "done") merged.push({ ...change, mergeRequestStatus: "merged" });
+  }
+  for (const change of merged) {
+    await yieldToEvents();
+    if (context.stopping()) return;
+    cleanUp(context, change);
   }
 }
-

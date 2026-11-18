@@ -457,3 +457,219 @@ test("a remote of unknown form is logged once over two polls and skipped", async
     assert.deepEqual(changeLines(run, "NBR-0007"), [`open ${URL_ONE}`]);
   });
 });
+
+// Cleanup
+
+const REPO = "/work/demo";
+const WORKTREE = "/home/owner/.herdr/worktrees/demo/feat-nbr-0006-sample";
+const BRANCH = "feat/NBR-0006-sample";
+
+function doneChange(overrides: Partial<Change> = {}): Change {
+  return change({
+    documents: { spec: "done", plan: "approved", tasks: "approved" },
+    mergeRequest: URL_ONE,
+    mergeRequestStatus: "merged",
+    ...overrides,
+  });
+}
+
+// A done change whose worktree is on this machine, found through Charts.
+function local(fixture: Fixture, worktree: Partial<Worktree> = {}): void {
+  mkdirSync(fixture.chartsPath, { recursive: true });
+  fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok" });
+  fixture.runner.worktrees.set(REPO, [
+    { branch: "main", path: REPO, linked: false, workspace: "w1" },
+    { branch: BRANCH, path: WORKTREE, linked: true, workspace: "wK", ...worktree },
+  ]);
+  fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+}
+
+function removals(fixture: Fixture): string[][] {
+  return fixture.runner.commands("herdr", "worktree", "remove");
+}
+
+function branchDeletions(fixture: Fixture): string[][] {
+  return fixture.runner.commands("git").filter((args) => args[2] === "branch");
+}
+
+function assertNoForce(fixture: Fixture): void {
+  assert.ok(fixture.runner.calls.every((call) => !call.args.includes("--force")));
+}
+
+function assertKept(fixture: Fixture): void {
+  assert.deepEqual(removals(fixture), []);
+  assert.deepEqual(branchDeletions(fixture), []);
+}
+
+test("a change done before the start with a clean, pushed worktree is cleaned up on the first poll", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    const remove = fixture.runner.calls.findIndex((call) => call.command === "herdr" && call.args[1] === "remove");
+    const deletion = fixture.runner.calls.findIndex((call) => call.command === "git" && call.args[2] === "branch");
+    assert.deepEqual(fixture.runner.calls[remove].args, ["worktree", "remove", "--workspace", "wK"]);
+    assert.deepEqual(fixture.runner.calls[deletion].args, ["-C", REPO, "branch", "-D", BRANCH]);
+    assert.ok(remove < deletion);
+    assert.deepEqual(fixture.runner.commands("git").map((args) => args[2]), ["status", "cat-file", "rev-list", "branch"]);
+    assert.deepEqual(fixture.runner.commands("git", "-C", WORKTREE, "rev-list"), [["-C", WORKTREE, "rev-list", "--count", `${SHA}..HEAD`]]);
+    assert.deepEqual(writes(fixture), []);
+    assertNoForce(fixture);
+  });
+});
+
+test("a change marked done in a poll is cleaned up in the same poll", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    const run = await watch(fixture);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
+    assert.equal(removals(fixture).length, 1);
+  });
+});
+
+test("uncommitted changes or an untracked file keep the worktree, logged once over two polls", async () => {
+  for (const status of [" M src/index.ts", "?? notes.txt"]) {
+    await withFixture([doneChange()], async (fixture) => {
+      local(fixture);
+      fixture.runner.status.set(WORKTREE, status);
+      const run = await watch(fixture, [], 2);
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(changeLines(run, "NBR-0006"), [`kept ${WORKTREE}: uncommitted changes`]);
+      assert.deepEqual(fixture.runner.commands("git", "-C", WORKTREE, "status"),
+        Array(2).fill(["-C", WORKTREE, "status", "--porcelain", "--untracked-files=all"]));
+      assertKept(fixture);
+    });
+  }
+});
+
+test("an unpushed commit keeps the worktree, logged once over two polls", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.unpushed.set(WORKTREE, 1);
+    const run = await watch(fixture, [], 2);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`kept ${WORKTREE}: 1 unpushed commit`]);
+    assertKept(fixture);
+  });
+});
+
+test("a changed reason is logged again", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    let counts = 0;
+    fixture.runner.override = (command, args) => {
+      if (command !== "git" || args[2] !== "rev-list") return undefined;
+      counts += 1;
+      return ok(`${counts}\n`);
+    };
+    const run = await watch(fixture, [], 2);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`kept ${WORKTREE}: 1 unpushed commit`, `kept ${WORKTREE}: 2 unpushed commits`]);
+  });
+});
+
+test("a missing head commit is fetched, and a failed fetch keeps the worktree", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.missingCommits.add(WORKTREE);
+    fixture.runner.fetchFails = true;
+    const run = await watch(fixture);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "fetch"), [["-C", REPO, "fetch", "origin", SHA]]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`kept ${WORKTREE}: cannot fetch the merge request head ${SHA}`]);
+    assertKept(fixture);
+  });
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.missingCommits.add(WORKTREE);
+    const run = await watch(fixture);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+  });
+});
+
+test("a change without a local worktree causes no removal and no line", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.worktrees.set(REPO, [{ branch: "main", path: REPO, linked: false, workspace: "w1" }]);
+    const run = await watch(fixture);
+    assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    assert.deepEqual(fixture.runner.commands("gh", "pr"), []);
+    assertKept(fixture);
+  });
+  await withFixture([doneChange()], async (fixture) => {
+    const run = await watch(fixture);
+    assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
+    assertKept(fixture);
+  });
+});
+
+test("the repository is found through Herdr when Charts has no ok path", async () => {
+  for (const charts of ["missing status", "no Charts"]) {
+    await withFixture([doneChange()], async (fixture) => {
+      if (charts === "missing status") {
+        mkdirSync(fixture.chartsPath);
+        fixture.runner.charts.set("demo", { id: "demo", local_path: "/elsewhere", local_path_status: "missing" });
+      }
+      fixture.runner.workspaces.push(
+        { workspace_id: "w1", worktree: { repo_root: "/work/other", is_linked_worktree: false } },
+        { workspace_id: "wJ", worktree: { repo_root: "/work/other", is_linked_worktree: true } },
+        { workspace_id: "wK", worktree: { repo_root: REPO, is_linked_worktree: true } },
+      );
+      fixture.runner.worktrees.set("/work/other", [{ branch: "feat/other", path: "/wt/other", linked: true, workspace: "wJ" }]);
+      fixture.runner.worktrees.set(REPO, [{ branch: BRANCH, path: WORKTREE, linked: true, workspace: "wK" }]);
+      fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+      const run = await watch(fixture);
+      assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`], charts);
+      assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
+    });
+  }
+});
+
+test("a branch checked out in the source checkout is logged once and never removed", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.worktrees.set(REPO, [{ branch: BRANCH, path: REPO, linked: false, workspace: "w1" }]);
+    const run = await watch(fixture, [], 2);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`kept ${REPO}: the branch is checked out in the source checkout`]);
+    assert.deepEqual(fixture.runner.commands("git"), []);
+    assertKept(fixture);
+  });
+});
+
+test("a worktree without an open workspace is opened before it is removed", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture, { workspace: undefined });
+    const run = await watch(fixture);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree", "open"),
+      [["worktree", "open", "--cwd", REPO, "--path", WORKTREE, "--no-focus"]]);
+    assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wOpened"]]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assertNoForce(fixture);
+  });
+});
+
+test("only done changes with a merged merge request are cleaned up", async () => {
+  await withFixture([doneChange({ mergeRequestStatus: null }), doneChange({ id: "NBR-0007", mergeRequestStatus: "closed" })], async (fixture) => {
+    local(fixture);
+    await watch(fixture);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
+  });
+});
+
+test("a failing removal, Charts call, or Git call stops the watcher", async () => {
+  const cases: Array<[string, (command: string, args: string[]) => CommandResult | undefined]> = [
+    ["herdr worktree remove", (command, args) => (command === "herdr" && args[1] === "remove" ? failed("dirty_worktree_requires_force") : undefined)],
+    ["charts show", (command) => (command === "npm" ? failed("charts broke") : undefined)],
+    ["git status", (command, args) => (command === "git" && args[2] === "status" ? failed("not a git repository") : undefined)],
+  ];
+  for (const [label, override] of cases) {
+    await withFixture([doneChange()], async (fixture) => {
+      local(fixture);
+      fixture.runner.override = override;
+      const run = await watch(fixture);
+      assert.equal(run.code, 1, label);
+      assert.match(changeLines(run, "NBR-0006").join("\n"), new RegExp(`^error: ${label} failed`), label);
+      assert.deepEqual(branchDeletions(fixture), [], label);
+      assert.equal(existsSync(lockPath(fixture)), false, label);
+    });
+  }
+});
