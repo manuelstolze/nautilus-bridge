@@ -17,6 +17,7 @@ import {
   renderList,
   renderReader,
   statusMarker,
+  terminalKey,
   visibleRows,
   viewSource,
   type ChangeRow,
@@ -87,7 +88,9 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     selectedId: visibleRows({ records, showAll: false, filter: "" } as ViewState)[0]?.id ?? null,
     documentKind: "spec",
     documentText: "",
+    documentFor: null,
     scroll: 0,
+    layout: (overrides.width ?? 80) >= 100 ? "split" : "single",
     width: 80,
     height: 12,
     color: false,
@@ -212,6 +215,126 @@ test("reader keys switch documents, scroll, and return to the same selection", (
     assert.equal(result.state.screen, "list");
     assert.equal(result.state.selectedId, "NBR-0001");
   }
+});
+
+function splitRecords(): ChangeRow[] {
+  return [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+    unrecorded({ repository: "demo", slug: "draft" }),
+  ];
+}
+
+test("in the split layout moving the selection loads the new change's current document from the top", () => {
+  const current = state({
+    records: splitRecords(),
+    width: 120,
+    height: 30,
+    documentKind: "plan",
+    documentText: "old plan",
+    documentFor: "NBR-0001",
+    scroll: 3,
+  });
+  const moved = handleKey(current, "j");
+  assert.equal(moved.state.selectedId, "NBR-0002");
+  assert.equal(moved.state.screen, "list");
+  assert.equal(moved.state.documentKind, "plan");
+  assert.equal(moved.state.documentText, "");
+  assert.equal(moved.state.scroll, 0);
+  assert.deepEqual(moved.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "plan" });
+  assert.deepEqual(handleKey(moved.state, "down").effect, { type: "load-document", changeId: "demo/draft", documentKind: "plan" });
+  // At the top the selection does not move and nothing is loaded.
+  assert.equal(handleKey(current, "k").effect, undefined);
+
+  // A filter that changes the selection loads the new change's document too.
+  let filtered = handleKey(current, "/").state;
+  filtered = handleKey(filtered, "s").state;
+  const typed = handleKey(filtered, "e");
+  assert.equal(typed.state.filter, "se");
+  assert.equal(typed.state.selectedId, "NBR-0002");
+  assert.deepEqual(typed.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "plan" });
+});
+
+test("in the split layout focus moves between the changes and document panels", () => {
+  const current = state({ records: splitRecords(), width: 120, height: 30, documentFor: "NBR-0001", documentText: "spec" });
+  for (const key of ["tab", "l", "enter"]) {
+    const result = handleKey(current, key);
+    assert.equal(result.state.screen, "reader", key);
+    assert.equal(result.effect, undefined, `${key} keeps the loaded document`);
+    assert.equal(result.state.documentText, "spec");
+  }
+  const reader = { ...current, screen: "reader" as const };
+  for (const key of ["shift-tab", "h", "escape", "q"]) {
+    const result = handleKey(reader, key);
+    assert.equal(result.state.screen, "list", key);
+    assert.equal(result.effect, undefined, `${key} does not quit from the document panel`);
+    assert.equal(result.state.selectedId, "NBR-0001");
+  }
+  assert.deepEqual(handleKey(current, "q").effect, { type: "quit" });
+  assert.deepEqual(handleKey(reader, "ctrl-c").effect, { type: "quit" });
+  // The document panel keeps the scroll keys; j does not move the selection.
+  const long = { ...reader, documentText: Array.from({ length: 80 }, (_, index) => `Line ${index}`).join("\n") };
+  const scrolled = handleKey(long, "j").state;
+  assert.equal(scrolled.scroll, 1);
+  assert.equal(scrolled.selectedId, "NBR-0001");
+  assert.equal(handleKey(long, "G").state.scroll > 0, true);
+});
+
+test("in the split layout 1-3, [, and ] switch the document from both panels and wrap around", () => {
+  const records = splitRecords();
+  for (const screen of ["list", "reader"] as const) {
+    const current = state({ records, width: 120, height: 30, screen, documentText: "text", scroll: 2 });
+    for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"], ["]", "plan"], ["[", "tasks"]] as const) {
+      const result = handleKey(current, key);
+      assert.equal(result.state.documentKind, documentKind, `${screen} ${key}`);
+      assert.equal(result.state.screen, screen);
+      assert.equal(result.state.scroll, 0);
+      assert.deepEqual(result.effect, { type: "load-document", changeId: "NBR-0001", documentKind });
+    }
+    const last = state({ records, width: 120, screen, documentKind: "tasks" });
+    assert.equal(handleKey(last, "]").state.documentKind, "spec");
+  }
+});
+
+test("while the filter is edited in the split layout the keys type into the filter", () => {
+  let current = handleKey(state({ records: splitRecords(), width: 120, height: 30 }), "/").state;
+  for (const key of ["q", "l", "h", "1", "[", "a", "j"]) {
+    const result = handleKey(current, key);
+    assert.equal(result.state.screen, "list", key);
+    assert.notDeepEqual(result.effect, { type: "quit" });
+    current = result.state;
+  }
+  assert.equal(current.filter, "qlh1[aj");
+  assert.equal(current.documentKind, "spec");
+  assert.equal(handleKey(current, "enter").state.screen, "list");
+});
+
+test("in the single layout tab, l, h, and the document keys in the list do nothing", () => {
+  const current = state({ records: splitRecords(), width: 99 });
+  for (const key of ["tab", "shift-tab", "l", "h", "1", "[", "]"]) {
+    const result = handleKey(current, key);
+    assert.deepEqual(result.state, current, key);
+    assert.equal(result.effect, undefined);
+  }
+  assert.equal(handleKey(current, "j").effect, undefined, "the list does not load documents");
+  const reader = { ...current, screen: "reader" as const };
+  assert.equal(handleKey(reader, "h").state.screen, "reader");
+  assert.equal(handleKey(reader, "shift-tab").state.screen, "reader");
+  assert.deepEqual(handleKey(reader, "]").effect, { type: "load-document", changeId: "NBR-0001", documentKind: "plan" });
+  assert.deepEqual(handleKey(reader, "[").effect, { type: "load-document", changeId: "NBR-0001", documentKind: "tasks" });
+});
+
+test("the layout follows the width", () => {
+  assert.equal(handleKey(state({ width: 100, layout: "single" }), "x").state.layout, "split");
+  assert.equal(handleKey(state({ width: 99, layout: "split" }), "x").state.layout, "single");
+});
+
+test("terminal keys name Tab and Shift-Tab", () => {
+  assert.equal(terminalKey("\t", { name: "tab" }), "tab");
+  assert.equal(terminalKey(undefined, { name: "tab", shift: true }), "shift-tab");
+  assert.equal(terminalKey("\r", { name: "return" }), "enter");
+  assert.equal(terminalKey("\u0003", { name: "c", ctrl: true }), "ctrl-c");
+  assert.equal(terminalKey("]", { name: undefined }), "]");
 });
 
 test("list rows use full, short, and narrow layouts at 80, 50, and 30 columns", () => {

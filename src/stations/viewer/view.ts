@@ -7,10 +7,14 @@ import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type Log
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { fitText, visibleWidth } from "./panels.ts";
+import { fitText, SPLIT_MIN_WIDTH, visibleWidth } from "./panels.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
+// In the single layout the screen is the list or the reader. In the split
+// layout both are shown, and the screen names the focused panel: "list" the
+// changes panel and "reader" the document panel.
 export type ViewScreen = "list" | "reader";
+export type ViewLayout = "split" | "single";
 
 // A recorded change is read by its ID through the Logbook. An unrecorded
 // change is a folder in the temporary folder.
@@ -44,6 +48,8 @@ export type ViewSource = {
 
 export type ViewState = {
   screen: ViewScreen;
+  // Derived from the width on every key, resize, and render.
+  layout: ViewLayout;
   records: ChangeRow[];
   showAll: boolean;
   filter: string;
@@ -51,6 +57,8 @@ export type ViewState = {
   selectedId: string | null;
   documentKind: DocumentKind;
   documentText: string | null;
+  // The change whose document is in documentText.
+  documentFor: string | null;
   scroll: number;
   width: number;
   height: number;
@@ -151,63 +159,113 @@ function openDocument(state: ViewState, documentKind: DocumentKind): ViewState {
   return { ...state, documentKind, documentText: "", error: undefined, scroll: 0 };
 }
 
-export function handleKey(state: ViewState, key: string): KeyResult {
-  const lower = key.toLocaleLowerCase();
+export function layoutFor(width: number): ViewLayout {
+  return width >= SPLIT_MIN_WIDTH ? "split" : "single";
+}
+
+export function withLayout(state: ViewState): ViewState {
+  const layout = layoutFor(state.width);
+  return state.layout === layout ? state : { ...state, layout };
+}
+
+// Whether the screen shows a document: always in the split layout, and in
+// the reader of the single layout.
+export function showsDocument(state: ViewState): boolean {
+  return layoutFor(state.width) === "split" || state.screen === "reader";
+}
+
+// 1, 2, and 3 pick a document; [ and ] cycle through them.
+function documentForKey(state: ViewState, key: string): DocumentKind | undefined {
+  if (key === "1" || key === "2" || key === "3") return DOCUMENT_KINDS[Number(key) - 1];
+  const index = DOCUMENT_KINDS.indexOf(state.documentKind);
+  if (key === "[") return DOCUMENT_KINDS[(index + DOCUMENT_KINDS.length - 1) % DOCUMENT_KINDS.length];
+  if (key === "]") return DOCUMENT_KINDS[(index + 1) % DOCUMENT_KINDS.length];
+  return undefined;
+}
+
+function switchDocument(state: ViewState, documentKind: DocumentKind): KeyResult {
+  if (!state.selectedId) return { state: openDocument(state, documentKind) };
+  return {
+    state: openDocument(state, documentKind),
+    effect: { type: "load-document", changeId: state.selectedId, documentKind },
+  };
+}
+
+export function handleKey(input: ViewState, key: string): KeyResult {
+  const state = withLayout(input);
   if (key === "ctrl-c") return { state, effect: { type: "quit" } };
-
   if (state.screen === "list") {
-    if (state.filterEditing) {
-      if (lower === "enter" || lower === "return") return { state: { ...state, filterEditing: false } };
-      if (lower === "escape" || key === "\u001b") {
-        const next = { ...state, filter: "", filterEditing: false };
-        return { state: keepVisibleSelection(state, next) };
-      }
-      if (lower === "backspace" || key === "\u007f" || key === "\b") {
-        const next = { ...state, filter: Array.from(state.filter).slice(0, -1).join("") };
-        return { state: keepVisibleSelection(state, next) };
-      }
-      if (Array.from(key).length === 1 && key >= " ") {
-        const next = { ...state, filter: state.filter + key };
-        return { state: keepVisibleSelection(state, next) };
-      }
-      return { state };
-    }
+    const result = listKey(state, key);
+    return state.layout === "split" ? followSelection(state, result) : result;
+  }
+  return readerKey(state, key);
+}
 
+// In the split layout the document follows the selection: a new selection
+// loads its document of the same kind, scrolled to the top.
+function followSelection(before: ViewState, result: KeyResult): KeyResult {
+  const next = result.state;
+  if (result.effect || next.selectedId === before.selectedId) return result;
+  if (!next.selectedId) return { state: openDocument(next, next.documentKind) };
+  return switchDocument(next, next.documentKind);
+}
+
+function listKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (state.filterEditing) {
+    if (lower === "enter" || lower === "return") return { state: { ...state, filterEditing: false } };
     if (lower === "escape" || key === "\u001b") {
-      const next = { ...state, filter: "" };
-      return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
-    }
-    if (key === "/") return { state: { ...state, filterEditing: true } };
-    if (lower === "a") {
-      const next = { ...state, showAll: !state.showAll };
+      const next = { ...state, filter: "", filterEditing: false };
       return { state: keepVisibleSelection(state, next) };
     }
-    if (lower === "up" || lower === "k") return { state: moveSelection(state, -1) };
-    if (lower === "down" || lower === "j") return { state: moveSelection(state, 1) };
-    if (lower === "enter" || lower === "return") {
-      const record = visibleRows(state).find((item) => item.id === state.selectedId);
-      if (!record) return { state };
-      const next = { ...openDocument(state, "spec"), screen: "reader" as const };
-      return {
-        state: next,
-        effect: { type: "load-document", changeId: record.id, documentKind: "spec" },
-      };
+    if (lower === "backspace" || key === "\u007f" || key === "\b") {
+      const next = { ...state, filter: Array.from(state.filter).slice(0, -1).join("") };
+      return { state: keepVisibleSelection(state, next) };
     }
-    if (lower === "q") return { state, effect: { type: "quit" } };
+    if (Array.from(key).length === 1 && key >= " ") {
+      const next = { ...state, filter: state.filter + key };
+      return { state: keepVisibleSelection(state, next) };
+    }
     return { state };
   }
 
-  if (lower === "escape" || key === "\u001b" || lower === "q") {
-    return { state: { ...state, screen: "list" } };
+  if (lower === "escape" || key === "\u001b") {
+    const next = { ...state, filter: "" };
+    return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
   }
-  if (key === "1" || key === "2" || key === "3") {
-    const documentKind = DOCUMENT_KINDS[Number(key) - 1];
-    if (!state.selectedId) return { state: openDocument(state, documentKind) };
+  if (key === "/") return { state: { ...state, filterEditing: true } };
+  if (lower === "a") {
+    const next = { ...state, showAll: !state.showAll };
+    return { state: keepVisibleSelection(state, next) };
+  }
+  if (lower === "up" || lower === "k") return { state: moveSelection(state, -1) };
+  if (lower === "down" || lower === "j") return { state: moveSelection(state, 1) };
+  if (state.layout === "split") {
+    if (lower === "enter" || lower === "return" || lower === "tab" || lower === "l") {
+      return { state: { ...state, screen: "reader" } };
+    }
+    const documentKind = documentForKey(state, key);
+    if (documentKind) return switchDocument(state, documentKind);
+  } else if (lower === "enter" || lower === "return") {
+    const record = visibleRows(state).find((item) => item.id === state.selectedId);
+    if (!record) return { state };
+    const next = { ...openDocument(state, "spec"), screen: "reader" as const };
     return {
-      state: openDocument(state, documentKind),
-      effect: { type: "load-document", changeId: state.selectedId, documentKind },
+      state: next,
+      effect: { type: "load-document", changeId: record.id, documentKind: "spec" },
     };
   }
+  if (lower === "q") return { state, effect: { type: "quit" } };
+  return { state };
+}
+
+function readerKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  const back = lower === "escape" || key === "\u001b" || lower === "q" ||
+    (state.layout === "split" && (lower === "shift-tab" || lower === "h"));
+  if (back) return { state: { ...state, screen: "list" } };
+  const documentKind = documentForKey(state, key);
+  if (documentKind) return switchDocument(state, documentKind);
 
   if (lower === "up" || lower === "k") return { state: { ...state, scroll: Math.max(0, state.scroll - 1) } };
   if (lower === "down" || lower === "j") {
@@ -432,8 +490,11 @@ export function renderReader(state: ViewState): string[] {
   return result.slice(0, height - 1).concat(result.at(-1) ?? fitLine(READER_HELP, state.width));
 }
 
-function terminalKey(text: string, key: { name?: string; ctrl?: boolean }): string {
+export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
+
+export function terminalKey(text: string | undefined, key: TerminalKey): string {
   if (key.ctrl && key.name === "c") return "ctrl-c";
+  if (key.name === "tab") return key.shift ? "shift-tab" : "tab";
   switch (key.name) {
     case "up":
     case "down":
@@ -656,7 +717,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     selectedId: null,
     documentKind: "spec",
     documentText: null,
+    documentFor: null,
     scroll: 0,
+    layout: layoutFor(output.columns || 80),
     width: output.columns || 80,
     height: output.rows || 24,
     color: !Object.hasOwn(process.env, "NO_COLOR"),
@@ -753,7 +816,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       }
     };
 
-    const onKeypress = (text: string, key: { name?: string; ctrl?: boolean }) => {
+    const onKeypress = (text: string | undefined, key: TerminalKey) => {
       const result = handleKey(viewState, terminalKey(text, key));
       viewState = result.state;
       if (result.effect?.type === "quit") {
