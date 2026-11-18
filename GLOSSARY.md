@@ -12,7 +12,9 @@ _Avoid_: Work, ticket, feature
 The repository key followed by a number that the Logbook counts per repository, for example `NBR-0001`. It is unique across the Logbook and never taken from a ticket.
 _Avoid_: Change number, ticket number
 
-**Change viewer**: The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, and shows each change's specification, plan, and task list. _Avoid_: Logbook viewer, dashboard, TUI
+**Change viewer**:
+The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, and shows each change's specification, plan, and task list. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, and shows the watcher log.
+_Avoid_: Logbook viewer, dashboard, TUI
 
 **Prerequisite**:
 A recorded change that must be done before another recorded change may be delegated or resumed. It is recorded only on the change it blocks, and it may belong to another target repository. A prerequisite that is abandoned keeps blocking until the change owner removes it from the specification. Unrecorded changes neither have nor are prerequisites.
@@ -37,6 +39,10 @@ _Avoid_: Auto change, scheduled change
 **Watcher**:
 The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
+
+**Watcher log**:
+The record of one machine's watcher events, one line per event, each about the watcher itself or about one change. It covers one day per part and keeps only the recent days.
+_Avoid_: Watch log, radio log
 
 **Claim**:
 The record that one machine has taken a change for delegation. A change has at most one claim, which counts only once every other machine can see it. Claims never expire; only the change owner releases one.
