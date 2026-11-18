@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
+import { showChart } from "../../shared/charts.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { Change } from "../../shared/logbook.ts";
-import { runModuleCommand } from "../../shared/modules.ts";
 import type { JsonRecord, Runner } from "../../shared/types.ts";
 import { findMergeRequest, RefreshError } from "./refresh.ts";
 
@@ -86,21 +86,17 @@ function worktrees(context: CleanupContext, subject: string, repository: string)
 function chartsPath(context: CleanupContext, change: Change): string | typeof NOT_LISTED | undefined {
   if (!context.chartsPath) return undefined;
   if (context.cache.chartsPaths.has(change.repository)) return context.cache.chartsPaths.get(change.repository);
-  const label = "charts show";
-  let chart: JsonRecord | undefined;
+  let chart: JsonRecord;
   try {
-    const result = runModuleCommand(context.runner, context.chartsPath, "charts", ["show", change.repository, "--json"]);
-    // Charts answers an unlisted ID with `unknown entry ID: <id>` on stdout.
-    if (result.code !== 0 && `${result.stdout}\n${result.stderr}`.includes(`unknown entry ID: ${change.repository}`)) {
+    const answer = showChart(context.runner, context.chartsPath, change.repository);
+    if (!answer.listed) {
       context.cache.chartsPaths.set(change.repository, NOT_LISTED);
       return NOT_LISTED;
     }
-    const output = successful(result, label);
-    chart = record(parseJson(output, label));
+    chart = answer.entry;
   } catch (error) {
     throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
   }
-  if (!chart) throw new WatchStop(change.id, `${label} returned an invalid record`);
   const path = chart.local_path_status === "ok" && typeof chart.local_path === "string" ? chart.local_path : undefined;
   context.cache.chartsPaths.set(change.repository, path);
   return path;

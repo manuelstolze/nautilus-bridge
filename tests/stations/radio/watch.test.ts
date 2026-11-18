@@ -1125,6 +1125,59 @@ test("a repository without an ok local path is not claimed and is logged once", 
   });
 });
 
+test("an unlisted repository is skipped once over two polls without a claim", async () => {
+  await withFixture([queued({ repository: "unlisted" })], async (fixture) => {
+    mkdirSync(fixture.chartsPath, { recursive: true });
+    fixture.runner.override = (command, args) => command === "npm" && args.includes("charts")
+      ? { code: 2, stdout: JSON.stringify({ error: "unknown entry ID: unlisted" }), stderr: "" }
+      : undefined;
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated));
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Charts does not list unlisted"]);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+  });
+});
+
+test("an unlisted repository does not block a listed change in the same poll", async () => {
+  const unlisted = queued({ repository: "unlisted" });
+  const listed = queued({ id: "NBR-0007", branch: "feat/NBR-0007" });
+  await withFixture([unlisted, listed], async (fixture) => {
+    const path = charted(fixture);
+    fixture.runner.override = (command, args) => command === "npm" && args.includes("charts") && args.includes("unlisted")
+      ? { code: 2, stdout: JSON.stringify({ error: "unknown entry ID: unlisted" }), stderr: "" }
+      : undefined;
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated));
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Charts does not list unlisted"]);
+    assert.deepEqual(claims(fixture), ["NBR-0007"]);
+    assert.deepEqual(delegated.map(({ changeId, repoPath }) => ({ changeId, repoPath })), [{ changeId: "NBR-0007", repoPath: path }]);
+  });
+});
+
+test("other Charts failures still stop delegation without a claim", async () => {
+  const failures = [
+    { stdout: "", stderr: "charts broke" },
+    { stdout: JSON.stringify({ error: "unknown entry ID: demo-other" }), stderr: "" },
+  ];
+  for (const failure of failures) {
+    await withFixture([queued()], async (fixture) => {
+      mkdirSync(fixture.chartsPath, { recursive: true });
+      fixture.runner.override = (command, args) => command === "npm" && args.includes("charts")
+        ? { code: 2, ...failure }
+        : undefined;
+      const delegated: Delegated[] = [];
+      const run = await watch(fixture, [], 1, fakeDelegate(delegated));
+      assert.equal(run.code, 1);
+      assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
+      assert.deepEqual(claims(fixture), []);
+      assert.deepEqual(delegated, []);
+    });
+  }
+});
+
 test("the claim comes before Herdr, and a Herdr failure after it stops the watcher and keeps the claim", async () => {
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   await withFixture([queued()], async (fixture) => {
