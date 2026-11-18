@@ -42,6 +42,7 @@ nautilus-bridge/
 │       │   ├── refresh.ts
 │       │   └── watch.ts
 │       └── viewer/
+│           ├── panels.ts
 │           └── view.ts
 ├── scripts/
 │   ├── bridge.ts                # command entry
@@ -59,7 +60,9 @@ nautilus-bridge/
 │       │   ├── merge-request.test.ts
 │       │   ├── refresh.test.ts
 │       │   └── watch.test.ts
-│       └── viewer/view.test.ts
+│       └── viewer/
+│           ├── panels.test.ts
+│           └── view.test.ts
 ├── GLOSSARY.md
 └── package.json
 ```
@@ -319,21 +322,70 @@ The viewer needs the Logbook and its change data. Before it draws the screen:
 
 Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. The checks run only at startup.
 
-### The list
+### Panels and layouts
 
-The list shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID, with the status of each document. Below them, a section `Unrecorded` lists the [unrecorded changes](#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. Each unrecorded row shows `<repository-id>/<slug>` and the status of `spec.md`, `plan.md`, and `tasks.md` from their frontmatter, or `missing` for an absent document. Like `delegate`, the viewer hides a whole unrecorded change when its folders or documents are unsafe: links, or entries of another user.
+The viewer draws its screen in bordered panels. A panel has a rounded border, a title in its top border, content clipped to its inside, and a focused state. The panel layer in `src/stations/viewer/panels.ts` knows nothing about changes, so later changes can add panels and bind actions to them. The viewer stays read-only.
 
-The list shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. At 60 columns or more, a recorded open change with blocking prerequisites shows `blocked` before `mr=<status>`. Done and abandoned changes, unrecorded changes, and rows below 60 columns have no marker. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. Use `↑`/`↓` or `k`/`j` to select a change, also across the `Unrecorded` section. Press `Enter` to open its reader. Press `q` to quit.
+- **Split layout**, at 100 columns or more, laid out like lazygit:
+  - the **changes panel**, top left;
+  - the **details panel**, bottom left, which shows the selected change;
+  - the **document panel**, on the right, which shows the selected change's document.
 
-### The reader
+  The left column is a third of the width, rounded down, and at least 44 columns. The details panel fits its content. When the terminal is too short, the details panel shrinks first, and the changes panel keeps at least three rows. The last screen line is the help line.
+- **Single layout**, below 100 columns: the list and the reader are two screens, each one full-width panel. `Enter` opens the reader and `Esc` or `q` returns to the list. From 40 to 59 columns, a list row shows only the change ID and its markers. Below 40 columns, the list shows `Pane too narrow` until the terminal is resized.
 
-The reader opens `spec.md` first. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`. A failed read appears as an error in the reader. For a blocked recorded change, it adds one `Blocked by <id> (<reason>), …` line above the document with every blocker in order. The line wraps to the pane width and disappears after a refresh when no prerequisites block. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen.
+The layout follows the width on every resize and keeps the selection.
 
-### Refresh and layout
+### The changes panel
 
-The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID and keeps the reader scroll position when the document text does not change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
+The changes panel shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID. Below them, a section `Unrecorded` lists the [unrecorded changes](#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. An unrecorded row shows `<repository-id>/<slug>`, and its statuses come from the frontmatter of `spec.md`, `plan.md`, and `tasks.md`, or `missing` for an absent document. Like `delegate`, the viewer hides a whole unrecorded change when its folders or documents are unsafe: links, or entries of another user. Repository and `Unrecorded` headers are bold and dimmed, and the selected row is in reverse video.
 
-At 60 columns or more, list rows show all fields. A recorded row ends with `mr=<status>`, the merge request status from `logbook list --json`, or `mr=-` without one; unrecorded rows have no such column. From 40 to 59 columns, rows show only the change ID and specification status. Below 40 columns, the viewer shows `Pane too narrow` until the terminal is resized. `NO_COLOR` disables colors and text styles. The viewer never writes files. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
+A row shows one marker each for `spec`, `plan`, and `tasks`, in that order: `○` draft, `●` approved, `✓` done, `✗` abandoned, `·` missing, and `?` for any other status. With colour, draft is yellow, approved green, done blue, and abandoned and missing are dimmed.
+
+The row rules follow the width the rows get: the panel's inside width in the split layout, the screen width in the single layout. From 60 columns, a row shows the change ID, slug, ticket, and markers. A recorded row ends with `mr=<status>`, the merge request status from `logbook list --json`, or `mr=-` without one; unrecorded rows have no such badge. A recorded open change with blocking prerequisites shows `blocked` before `mr=<status>`. Done and abandoned changes and unrecorded changes have no `blocked` badge. A row that does not fit puts its markers and badges on lines of their own. From 40 to 59 columns, a row shows only the change ID and its markers.
+
+The panel shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. While the filter is edited, keys type into it. The title shows the mode and the number of visible changes, for example `Changes (open, 12)`, followed by ` /<filter>` while a filter is set.
+
+### The details panel
+
+The details panel shows the selected change, one fact per line, and leaves out facts that are not set:
+
+- the change ID, or `<repository-id>/<slug>` for an unrecorded change, and the slug;
+- the repository and ticket;
+- the status of `spec`, `plan`, and `tasks` in words;
+- for a recorded change, the merge request status, the merge request link, the branch, and the remote, from `merge_request_status`, `merge_request`, `branch`, and `remote` in `logbook list --json`;
+- one `Blocked by <id> (<reason>)` line for each blocking prerequisite of an open recorded change, in order. The lines disappear after a refresh when no prerequisites block.
+
+Lines wrap to the panel width. With no selected change, the panel shows `No change selected`. In the single layout, the reader shows these lines above the document, inside its panel.
+
+### The document panel
+
+The document panel shows `spec.md`, `plan.md`, or `tasks.md` of the selected change, with dimmed frontmatter and bold headings. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`; a failed read appears as an error in the panel. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. The title names the three documents and marks the current one, for example `[spec] plan tasks`. In the single layout, the reader's title starts with the change, for example `demo/NBR-0001-first · [spec] plan tasks`.
+
+In the split layout, the document follows the selection: moving the selection reads the newly selected change's document of the same kind, scrolled to the top. Reads are not cancelled, but only the latest selection's document is shown; a read that finishes after the selection has moved on is dropped. In the single layout, `Enter` opens `spec.md` first.
+
+### Focus and keys
+
+In the split layout, the changes panel has focus when the viewer starts. The focused panel's border is green and bold, and the help line shows the keys for the focused panel.
+
+| Keys | Where | Action |
+| --- | --- | --- |
+| `↑`/`↓`, `k`/`j` | Changes panel, list | Move the selection, also across the `Unrecorded` section |
+| `a`, `/` | Changes panel, list | Toggle open and all changes; edit the filter |
+| `Tab`, `l`, `Enter` | Split layout, changes panel | Focus the document panel |
+| `Enter` | Single layout, list | Open the reader |
+| `Shift-Tab`, `h`, `Esc`, `q` | Split layout, document panel | Focus the changes panel |
+| `Esc`, `q` | Single layout, reader | Return to the list |
+| `q` | Changes panel, list | Quit |
+| `1`, `2`, `3` | Both panels in the split layout; the reader | Show `spec.md`, `plan.md`, or `tasks.md` |
+| `[`, `]` | Both panels in the split layout; the reader | Cycle through spec, plan, and tasks |
+| `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Document panel, reader | Scroll |
+
+### Refresh and colour
+
+The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID, re-reads the shown document, and keeps the document's scroll position when its text does not change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
+
+`NO_COLOR` disables colours and text styles. Borders and markers stay, and the focused panel shows `*` before its title. The viewer never writes files. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
 
 The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
