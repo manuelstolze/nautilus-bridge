@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import { harnessInstalled } from "../../../src/stations/radio/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/radio/watch.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
@@ -31,6 +32,7 @@ class FakeRunner implements Runner {
   readonly status = new Map<string, string>();
   readonly unpushed = new Map<string, number>();
   readonly missingCommits = new Set<string>();
+  readonly missingHarnesses = new Set<string>();
   fetchFails = false;
   refreshFetchFails = false;
   lsRemoteCode = 0;
@@ -43,6 +45,10 @@ class FakeRunner implements Runner {
     if (overridden) return overridden;
     const joined = args.join(" ");
     if ((command === "gh" || command === "glab") && joined === "auth status") return ok();
+    if (command === "sh" && args[1] === 'command -v "$1"') {
+      const harness = args[3];
+      return this.missingHarnesses.has(harness) ? { code: 1, stdout: "", stderr: "" } : ok(`/usr/local/bin/${harness}\n`);
+    }
     if (command === "gh" && args[0] === "pr") {
       const output = this.host.get(args[args.indexOf("--head") + 1]) ?? [];
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
@@ -1067,6 +1073,25 @@ function claims(fixture: Fixture): string[] {
   return fixture.logbook.calls.filter(({ operation }) => operation === "claim").map(({ changeId }) => changeId!);
 }
 
+test("a harness is installed only when command -v exits 0 with a path", () => {
+  const cases: Array<[CommandResult, boolean]> = [
+    [ok("/usr/local/bin/claude\n"), true],
+    [{ code: 1, stdout: "", stderr: "" }, false],
+    [ok(""), false],
+  ];
+  for (const [result, installed] of cases) {
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const runner: Runner = {
+      run(command, args) {
+        calls.push({ command, args });
+        return result;
+      },
+    };
+    assert.equal(harnessInstalled(runner, "claude"), installed);
+    assert.deepEqual(calls, [{ command: "sh", args: ["-c", 'command -v "$1"', "sh", "claude"] }]);
+  }
+});
+
 test("only queued, approved, unclaimed, unblocked changes with a branch and a harness type are delegated", async () => {
   const changes = [
     queued({ id: "NBR-0006" }),
@@ -1266,6 +1291,57 @@ test("an unlisted repository does not block a listed change in the same poll", a
     assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Charts does not list unlisted"]);
     assert.deepEqual(claims(fixture), ["NBR-0007"]);
     assert.deepEqual(delegated.map(({ changeId, repoPath }) => ({ changeId, repoPath })), [{ changeId: "NBR-0007", repoPath: path }]);
+  });
+});
+
+test("a change whose harness is not installed is skipped once over two polls without a claim", async () => {
+  await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
+    charted(fixture);
+    fixture.runner.missingHarnesses.add("claude");
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated));
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: claude is not installed on this machine"]);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.equal(fixture.runner.commands("sh", "-c", 'command -v "$1"', "sh", "claude").length, 2);
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+  });
+});
+
+test("a missing harness does not block a later change, or count toward --max-agents", async () => {
+  for (const args of [[], ["--max-agents", "1"]]) {
+    const missing = queued({ harnessType: "claude" });
+    const installed = queued({ id: "NBR-0007", branch: "feat/NBR-0007" });
+    await withFixture([missing, installed], async (fixture) => {
+      charted(fixture);
+      approvedTasks(fixture, "NBR-0006", "2026-11-10");
+      approvedTasks(fixture, "NBR-0007", "2026-11-12");
+      fixture.runner.missingHarnesses.add("claude");
+      const delegated: Delegated[] = [];
+      const run = await watch(fixture, args, 1, fakeDelegate(delegated));
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: claude is not installed on this machine"]);
+      assert.deepEqual(claims(fixture), ["NBR-0007"]);
+      assert.deepEqual(delegated.map(({ changeId, harnessType }) => ({ changeId, harnessType })), [{ changeId: "NBR-0007", harnessType: "pi" }]);
+    });
+  }
+});
+
+test("a harness installed while the watcher runs is used from the next poll", async () => {
+  await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
+    charted(fixture);
+    let checks = 0;
+    fixture.runner.override = (command) => command === "sh" && ++checks === 1 ? failed("") : undefined;
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated));
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      "skipped: claude is not installed on this machine",
+      "delegated feat/NBR-0006-sample with harness type claude",
+    ]);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0006"]);
   });
 });
 
