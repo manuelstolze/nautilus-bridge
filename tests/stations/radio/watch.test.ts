@@ -1222,6 +1222,42 @@ test("the claim comes before Herdr, and a Herdr failure after it stops the watch
   });
 });
 
+test("a failed base fetch after the watcher's claim stops delegation and keeps the claim", async () => {
+  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  await withFixture([queued()], async (fixture) => {
+    const path = charted(fixture);
+    fixture.runner.fetchFails = true;
+    fixture.runner.override = (command, args) => {
+      if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
+      if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
+      return undefined;
+    };
+    const environment = {
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      NAUTILUS_MACHINE: "laptop-1",
+    };
+    const run = await watch(fixture, [], 1, {
+      environment,
+      delegate: (request, logbook) => delegateQueued(request, logbook, {
+        runner: fixture.runner, environment, homeDirectory: fixture.root, runtime: { now: () => 0, sleep: async () => {} },
+      }),
+    });
+
+    assert.equal(run.code, 1);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0].startsWith(`error: delegation failed after the claim, which is kept: Could not fetch main from origin in ${path}: fatal: couldn't find remote ref. Nothing was delegated.`), lines[0]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
+    assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "claim").length, 1);
+    assert.equal(fixture.logbook.calls.some(({ operation }) => (operation as string) === "release"), false);
+    assert.equal(fixture.runner.calls.some(({ command, args }) => command === "herdr" && args[0] === "worktree"), false);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
 // Stale claims
 
 function at(hours: number): () => Date {
