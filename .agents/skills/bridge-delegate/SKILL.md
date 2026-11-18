@@ -22,9 +22,9 @@ Delegate the approved change to one implementation agent in a Herdr worktree. Th
    npm --prefix "$LOGBOOK" run -s logbook -- show <change-id> --json
    ```
 
-   Stop unless `spec.md`, `plan.md`, and `tasks.md` are all approved.
+   Stop unless `spec.md`, `plan.md`, and `tasks.md` are all approved. Before asking for a branch, base, or agent, check `prerequisites` from this result. A missing or empty list does not block. Any prerequisite status other than `done` blocks; show its ID and status as the reason, except `null`, which has the reason `not in the Logbook`. Keep the recorded order. If any prerequisite blocks, show all blockers and stop without asking for a branch, base, or agent. The `delegate` command checks again before it records or creates anything.
 
-   For an unrecorded change `<repository-id>/<slug>`, skip `logbook show`. The command reads `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/` and checks approval itself.
+   For an unrecorded change `<repository-id>/<slug>`, skip `logbook show`. The command reads `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/` and checks approval itself. Unrecorded changes have no prerequisites.
 2. Find the target repository path through Charts when available. Run `charts show <repository-id> --json` through its npm script and use `local_path` only when `local_path_status` is `ok`. If Charts is missing or has no usable local path, ask the owner for the path and pass it with `--repo-path`.
 3. Read the target repository's branch rules. Propose a branch that follows those rules. If there are no rules, use `<type>/<change-id>-<slug>` for a recorded change, such as `feat/NBR-0012-commit-symbolic-links`. For an unrecorded change, use `<type>/<slug>`. Ask the owner to confirm the type.
 4. With Charts, use its `default-branch`; use `main` when that field is absent. Without Charts, use the repository's `origin/HEAD`, then `main` if it is not set.
@@ -48,6 +48,7 @@ Delegate the approved change to one implementation agent in a Herdr worktree. Th
    - For a recorded change with an `origin` remote, it records `remote` and `branch` with `logbook record` before any Herdr call. It reports sync warnings and continues. If `record` fails, it stops and shows the Logbook error.
    - If the saved `remote` or `branch` differs, it stops and names both values. Show them to the owner and ask how to continue.
    - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--agent` names, or to an unknown agent when `--agent` is not given. If it names `docs/herdr-setup.md`, point the owner to that guide.
+   - If the command reports `blocked_by`, show every prerequisite ID and reason from its output, in order. Stop and ask nothing else for that change. Do not ask for a branch, base, or agent.
 4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/structure.md#prompt-sending). Do not retry the prompt yourself.
 
 The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.
