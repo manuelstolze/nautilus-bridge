@@ -806,7 +806,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const claimed = await dependencies.logbook.claim(options.changeId, trackable && !addRemote
       ? { machine, remote: origin, branch: options.branch }
       : { machine });
-    if (!claimed.ok) return stop(`${claimed.error}. Nothing was delegated.`, baseDetails);
+    if (!claimed.ok) return stop(`${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, baseDetails);
     const warnings = [...claimed.warnings];
     if (addRemote) {
       const recorded = await dependencies.logbook.record(options.changeId, {
