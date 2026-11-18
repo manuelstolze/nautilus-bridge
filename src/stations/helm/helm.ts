@@ -10,7 +10,7 @@ import { createLogbook, logbookShellCommand, npmTransport, type Change, type Log
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { machineName } from "../../shared/machine.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
-import { findRepository, originRemote, recordableRemote } from "./repository.ts";
+import { findRepository, originRemote, recordableRemote, resolveBase } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
@@ -370,6 +370,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   if (!repository.ok) return stop(repository.error, baseDetails);
   const repositoryPath = repository.path;
   const origin = originRemote(runner, repositoryPath);
+  const resolvedBase = resolveBase(runner, repositoryPath, options.base, origin !== undefined);
+  if (!resolvedBase.ok) return stop(resolvedBase.error, baseDetails);
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
   const warning = !options.unrecorded && origin !== undefined && !trackable
     ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and bridge merge-request cannot find the merge request.`
@@ -414,7 +416,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     };
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
-    promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, options.base));
+    promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, resolvedBase.ref));
     // Check every prompt before Herdr is asked about the worktree: the mode and
     // a resume's agent are only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
@@ -468,7 +470,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const prepared = await dependencies.agentPane.prepare({
     repositoryPath,
     branch: options.branch,
-    base: options.base,
+    base: resolvedBase.ref,
     harnessType: options.harnessType,
     harnessTypeGiven: options.harnessTypeGiven,
     resume: options.resume,

@@ -80,6 +80,9 @@ class FakeRunner implements Runner {
   gitRootError = false;
   // The target repository's `origin` remote, or undefined when it has none.
   origin?: string;
+  remoteBranchCode = 2;
+  remoteBranchError = "";
+  fetchResult?: CommandResult;
   specBody = "# Specification: Sample change\n\nBody.\n";
 
   constructor(fixture: Fixture) {
@@ -102,6 +105,11 @@ class FakeRunner implements Runner {
     }
 
     if (command === "git") {
+      if (args[2] === "ls-remote") {
+        return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? "abc123\trefs/heads/main\n" : "", this.remoteBranchError);
+      }
+      if (args[2] === "fetch") return this.fetchResult ?? this.result(0, "");
+      if (args[2] === "cat-file") return this.result(1, "", "missing");
       if (args.includes("remote")) {
         return this.origin === undefined
           ? this.result(2, "", "error: No such remote 'origin'")
@@ -547,6 +555,112 @@ test("recorded delegation ignores Logbook paths and claims before Herdr", async 
     assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: runner.origin, branch: "feat/NBR-0006-sample" });
     assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
     assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
+  });
+});
+
+test("fetches the remote base before the claim and uses it only for the worktree and constitution check", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 0;
+    const logbook = logbookFor(runner);
+    const claim = logbook.claim.bind(logbook);
+    let callsAtClaim = -1;
+    logbook.claim = async (...args) => {
+      callsAtClaim = runner.calls.length;
+      return claim(...args);
+    };
+
+    const result = await delegate(options(), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.base, "main");
+    const lsRemoteIndex = runner.calls.findIndex(({ command, args }) => command === "git" && args[2] === "ls-remote");
+    const fetchIndex = runner.calls.findIndex(({ command, args }) => command === "git" && args[2] === "fetch");
+    const constitution = runner.calls.find(({ command, args }) => command === "git" && args[2] === "cat-file");
+    assert.ok(lsRemoteIndex >= 0 && lsRemoteIndex < fetchIndex);
+    assert.ok(fetchIndex < callsAtClaim, "fetch must finish before the Logbook claim");
+    assert.deepEqual(constitution?.args, ["-C", fixture.repository, "cat-file", "-e", "origin/main:CONSTITUTION.md"]);
+    assert.equal(paneFor(runner).prepared[0].base, "origin/main");
+    assert.ok(sentPrompts(runner)[0].includes("`gh pr create --draft --base main --head feat/NBR-0006-sample --label nautilus`"));
+  });
+});
+
+test("does not fetch without origin and uses the given base", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const result = await delegate(options(), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["ls-remote", "fetch"].includes(args[2])), false);
+    const constitution = runner.calls.find(({ command, args }) => command === "git" && args[2] === "cat-file");
+    assert.deepEqual(constitution?.args, ["-C", fixture.repository, "cat-file", "-e", "main:CONSTITUTION.md"]);
+    assert.equal(paneFor(runner).prepared[0].base, "main");
+  });
+});
+
+test("keeps the given base when origin has no matching branch", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 2;
+    const result = await delegate(options(), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(runner.calls.some(({ command, args }) => command === "git" && args[2] === "fetch"), false);
+    assert.equal(paneFor(runner).prepared[0].base, "main");
+    assert.doesNotMatch(result.message, /Could not fetch/);
+  });
+});
+
+test("stops a failed base lookup before claiming or preparing the agent", async () => {
+  const failures = [
+    { lookup: "ls-remote", code: 128, stderr: "fatal: remote unavailable" },
+    { lookup: "fetch", code: 128, stderr: "fatal: fetch refused" },
+  ] as const;
+  for (const failure of failures) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      runner.remoteBranchCode = 0;
+      if (failure.lookup === "ls-remote") {
+        runner.remoteBranchCode = failure.code;
+        runner.remoteBranchError = failure.stderr;
+      } else {
+        runner.fetchResult = { code: failure.code, stdout: "", stderr: failure.stderr };
+      }
+      const logbook = logbookFor(runner);
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
+      ], runner, environment(fixture), logbook, paneFor(runner)));
+
+      assert.equal(code, 1);
+      assert.ok(output.includes(`Could not fetch main from origin in ${fixture.repository}: ${failure.stderr}`), output);
+      assert.equal(logbook.calls.some(({ operation }) => operation === "claim"), false);
+      assert.equal(preparedPane(runner), false);
+    });
+  }
+});
+
+test("a resume fetches the base before its claim", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 0;
+    resumeExisting(runner);
+    const logbook = logbookFor(runner);
+    const claim = logbook.claim.bind(logbook);
+    let callsAtClaim = -1;
+    logbook.claim = async (...args) => {
+      callsAtClaim = runner.calls.length;
+      return claim(...args);
+    };
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    const fetchIndex = runner.calls.findIndex(({ command, args }) => command === "git" && args[2] === "fetch");
+    assert.ok(fetchIndex >= 0 && fetchIndex < callsAtClaim);
   });
 });
 

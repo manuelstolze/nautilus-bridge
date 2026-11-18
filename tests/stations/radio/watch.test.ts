@@ -65,6 +65,7 @@ class FakeRunner implements Runner {
       const path = args[1];
       const verb = args[2];
       if (verb === "status") return ok(this.status.get(path) ?? "");
+      if (verb === "ls-remote") return ok(`${SHA}\trefs/heads/main\n`);
       if (verb === "cat-file") return this.missingCommits.has(path) ? failed("missing") : ok();
       if (verb === "fetch") return this.fetchFails ? failed("fatal: couldn't find remote ref") : ok();
       if (verb === "rev-list") return ok(`${this.unpushed.get(path) ?? 0}\n`);
