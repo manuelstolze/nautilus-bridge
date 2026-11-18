@@ -380,7 +380,10 @@ test("at 120 by 40 the split layout shows three titled panels in place and the h
   // The left column is 44 columns: the changes panel above the details panel.
   assert.match(lines[0], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
   assert.equal(lines[0].indexOf("╮"), 43);
-  assert.match(lines[2], /^│> NBR-0029 {2}● ○ · +││status: approved +│$/);
+  assert.match(lines[2], /^│> NBR-0029 {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
+  // A row that fits keeps its name; one that does not drops it but keeps its badges.
+  assert.match(lines[3], /^│ {2}NBR-0030 later {2}● ● ○ {2}mr=- +││/);
+  assert.match(lines.join("\n"), /│ {2}demo\/draft {2}○ · · +││/);
   const details = lines.findIndex((line) => line.startsWith("╭─ Details "));
   assert.ok(details > 5, lines.join("\n"));
   const detailRows = lines.slice(details + 1, 38).map((line) => line.slice(1, 43).trimEnd());

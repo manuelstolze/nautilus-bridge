@@ -363,8 +363,9 @@ function shortRow(record: ChangeRow, color: boolean): string {
 
 // The changes panel's rows. The row rules follow ruleWidth: below 40
 // columns no rows, from 40 to 59 the ID and markers, and from 60 all fields.
-// A row wider than fitWidth puts its status on lines of its own.
-function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWidth: number): DisplayLine[] {
+// A row wider than fitWidth drops its name in the compact form of the split
+// layout, and otherwise puts its status on lines of its own.
+function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWidth: number, compact = false): DisplayLine[] {
   if (ruleWidth < 40) return [{ text: "Pane too narrow" }];
   const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
   const body: DisplayLine[] = [];
@@ -385,8 +386,11 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
       body.push({ text: `${pointer}${shortRow(record, state.color)}`, id: record.id });
     } else {
       const row = `${pointer}${fullRow(record, state.color)}`;
+      const compactRow = `${pointer}${record.id}  ${statusText(record, state.color)}`;
       if (visibleWidth(row) <= fitWidth) {
         body.push({ text: row, id: record.id });
+      } else if (compact && visibleWidth(compactRow) <= fitWidth) {
+        body.push({ text: compactRow, id: record.id });
       } else {
         body.push({ text: `${pointer}${rowName(record)}`, id: record.id });
         if (isBlocked(record)) {
@@ -404,9 +408,9 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
 
 // The content of the changes panel: an optional error line, then the rows,
 // scrolled so the selected row stays in view and shown in reverse video.
-function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean): string[] {
+function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean, compact = false): string[] {
   const headers = error && state.error ? [`Error: ${state.error}`] : [];
-  let body = listBody(state, visibleRows(state), ruleWidth, width);
+  let body = listBody(state, visibleRows(state), ruleWidth, width, compact);
   const bodyHeight = Math.max(0, height - headers.length);
   const selectedAt = body.findIndex((line) => line.id === state.selectedId);
   if (bodyHeight > 0 && body.length > bodyHeight && selectedAt >= 0) {
@@ -551,7 +555,9 @@ export function renderSplit(state: ViewState): string[] {
       rows: drawPanel({
         rect: layout.changes,
         title: changesTitle(state),
-        lines: changesContent(state, inner, inner, layout.changes.height - 2, false),
+        // The split layout is at least 100 columns wide, so its rows keep
+        // the blocked and mr= badges of today's wide rows.
+        lines: changesContent(state, state.width, inner, layout.changes.height - 2, false, true),
         focused: state.screen === "list",
         color: state.color,
       }),
