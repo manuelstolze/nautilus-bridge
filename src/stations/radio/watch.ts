@@ -1,10 +1,10 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createLogbook, npmTransport, type Logbook } from "../../shared/logbook.ts";
+import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
-import { refreshChange, type RefreshResult } from "./refresh.ts";
+import { hostTool, refreshChange, type HostTool, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -26,6 +26,7 @@ export type WatchDependencies = {
 const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const WATCH = "watch";
+const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
 function usage(): string {
   return [
@@ -36,7 +37,8 @@ function usage(): string {
     "a change done when its merge request is merged and its plan and task list are approved.",
     "On the machine that holds a done change's worktree, it removes the Herdr workspace, the",
     "worktree, and the local branch, unless they hold uncommitted or unpushed work.",
-    "It needs the Logbook, herdr, and both gh and glab logged in. One watcher runs per machine.",
+    "It needs the Logbook, herdr, and at least one of gh and glab logged in; it skips changes",
+    "on the host of a missing one. One watcher runs per machine.",
     "Each event is one line in the pane and in watch.log under",
     "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/.",
     "",
@@ -160,11 +162,12 @@ function releaseLock(lock: Lock): void {
   }
 }
 
-function hostCheck(runner: Runner, tool: "gh" | "glab"): string | undefined {
+// Returns undefined when the tool is logged in, and otherwise the first line
+// of its failure.
+function hostCheck(runner: Runner, tool: HostTool): string | undefined {
   const result = runner.run(tool, ["auth", "status"]);
   if (result.code === 0) return undefined;
-  const detail = (result.stderr || result.stdout).trim().split(/\r?\n/)[0];
-  return `${tool} is not installed or not logged in${detail ? `: ${detail}` : ""}. The watcher needs both gh and glab logged in.`;
+  return (result.stderr || result.stdout).trim().split(/\r?\n/)[0] || `exit code ${result.code}`;
 }
 
 // Runs `bridge watch` and returns its exit code: 0 after an interrupt, 1 when a
@@ -189,9 +192,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   const modules = discoverModules(environment, homeDirectory);
   if (!modules.logbook.available) return refuse(`Logbook is required but was not found at ${modules.logbook.path}.`);
-  for (const tool of ["gh", "glab"] as const) {
+  const missing = new Map<HostTool, string>();
+  for (const tool of HOST_TOOLS) {
     const problem = hostCheck(runner, tool);
-    if (problem) return refuse(problem);
+    if (problem !== undefined) missing.set(tool, problem);
+  }
+  if (missing.size === HOST_TOOLS.length) {
+    const details = HOST_TOOLS.map((tool) => `${tool}: ${missing.get(tool)}`).join("; ");
+    return refuse(`neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
   }
   const herdr = runner.run("herdr", ["workspace", "list"]);
   if (herdr.code !== 0) {
@@ -244,7 +252,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   );
   let stopping = false;
   const chartsPath = modules.charts.available ? modules.charts.path : undefined;
-  const context: PollContext = { runner, logbook, chartsPath, log, note, stopping: () => stopping };
+  const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
+  const context: PollContext = { runner, logbook, chartsPath, available, log, note, stopping: () => stopping };
   const sleeper = new AbortController();
   const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
     stopping = true;
@@ -256,6 +265,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       log(WATCH, `started, interval ${parsed.interval} seconds, process ID ${lock.processId}`);
       if (lock.takenOver !== undefined) {
         log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
+      }
+      for (const [tool, detail] of missing) {
+        const hosts = tool === "gh" ? "github.com" : "hosts other than github.com";
+        log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped until the watcher restarts.`);
       }
     } catch (error) {
       stderr(`bridge watch: ${errorMessage(error)}\n`);
@@ -290,6 +303,8 @@ type PollContext = {
   runner: Runner;
   logbook: Logbook;
   chartsPath?: string;
+  // The host tools that passed the start check.
+  available: ReadonlySet<HostTool>;
   log(subject: string, text: string): void;
   note(subject: string, text: string): void;
   stopping(): boolean;
@@ -316,10 +331,18 @@ function logRefresh(context: PollContext, result: RefreshResult): void {
   }
 }
 
+// A change is unreachable when its host needs a tool that failed the start
+// check. A remote of unknown form stays reachable, so its refresh notes it.
+function reachable(context: PollContext, change: Change): boolean {
+  const tool = hostTool(change.remote ?? "");
+  return tool === undefined || context.available.has(tool);
+}
+
 async function poll(context: PollContext): Promise<void> {
   const listed = await context.logbook.list();
   if (!listed.ok) throw new WatchStop(WATCH, listed.error);
-  const tracked = listed.value.filter((change) => typeof change.branch === "string");
+  // Changes on the host of a missing tool are skipped without a line.
+  const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
   for (const change of tracked.filter((item) => item.documents.spec === "approved")) {
     await yieldToEvents();

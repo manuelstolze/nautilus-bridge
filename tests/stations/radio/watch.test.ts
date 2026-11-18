@@ -209,6 +209,7 @@ test("--help prints the usage with the interval", async () => {
     const run = await watch(fixture, ["--help"]);
     assert.equal(run.code, 0);
     assert.match(run.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
+    assert.match(run.stdout, /at least one of gh and glab logged in; it skips changes\non the host of a missing one\./);
     assert.equal(fixture.runner.calls.length, 0);
   });
 });
@@ -224,17 +225,42 @@ async function assertRefused(fixture: Fixture, message: RegExp): Promise<void> {
   assert.deepEqual(fixture.runner.commands("herdr", "worktree", "remove"), []);
 }
 
-test("refuses to start when gh is missing", async () => {
+test("refuses to start when neither gh nor glab is available", async () => {
   await withFixture([change()], async (fixture) => {
-    fixture.runner.override = (command) => (command === "gh" ? failed("spawnSync gh ENOENT") : undefined);
-    await assertRefused(fixture, /gh is not installed or not logged in: spawnSync gh ENOENT/);
+    fixture.runner.override = (command, args) => {
+      if (command === "gh") return failed("spawnSync gh ENOENT");
+      if (command === "glab" && args[0] === "auth") return failed("No token found for gitlab.com\nRun glab auth login");
+      return undefined;
+    };
+    await assertRefused(fixture, /neither gh nor glab is available \(gh: spawnSync gh ENOENT; glab: No token found for gitlab\.com\)\. The watcher needs at least one of them logged in\./);
   });
 });
 
-test("refuses to start when glab is not logged in", async () => {
-  await withFixture([change()], async (fixture) => {
-    fixture.runner.override = (command) => (command === "glab" ? failed("No token found for gitlab.com") : undefined);
-    await assertRefused(fixture, /glab is not installed or not logged in/);
+test("starts with one tool missing and logs one warning after the started line", async () => {
+  const cases = [
+    { tool: "glab", detail: "spawnSync glab ENOENT", hosts: "hosts other than github.com" },
+    { tool: "gh", detail: "You are not logged into any GitHub hosts", hosts: "github.com" },
+  ];
+  for (const { tool, detail, hosts } of cases) {
+    await withFixture([], async (fixture) => {
+      fixture.runner.override = (command, args) => (command === tool && args[0] === "auth" ? failed(`${detail}\nmore`) : undefined);
+      const run = await watch(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      const warning = `watch warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped until the watcher restarts.`;
+      assert.match(run.lines[0], / watch started, /);
+      assert.equal(run.lines[1].split(" ").slice(1).join(" "), warning);
+      assert.equal(run.lines.filter((line) => line.includes(" warning: ")).length, 1);
+      assert.deepEqual(readFileSync(join(fixture.state, "watch.log"), "utf8").split("\n").filter(Boolean), run.lines);
+    });
+  }
+});
+
+test("with both tools available, no warning follows the started line", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], / watch started, /);
+    assert.match(run.lines[1], / watch stopped$/);
   });
 });
 
@@ -387,6 +413,75 @@ test("refreshes only approved changes with a branch", async () => {
   await withFixture([change(), noBranch, draft], async (fixture) => {
     await watch(fixture);
     assert.deepEqual(fixture.runner.commands("gh", "pr").map((args) => args[args.indexOf("--head") + 1]), ["feat/NBR-0006-sample"]);
+  });
+});
+
+// One missing host tool
+
+const GITLAB = "git@gitlab.example:group/demo.git";
+const URL_GITLAB = "https://gitlab.example/group/demo/-/merge_requests/3";
+
+function glab(state: string): Record<string, unknown> {
+  return {
+    web_url: URL_GITLAB, state, draft: false, created_at: "2026-11-12T10:00:00Z",
+    source_project_id: 1, target_project_id: 1, sha: SHA,
+  };
+}
+
+// Fails the start check of `tool` and answers glab mr list with a merged
+// merge request.
+function withoutTool(fixture: Fixture, tool: "gh" | "glab"): void {
+  fixture.runner.override = (command, args) => {
+    if (command === tool && args[0] === "auth") return failed(`spawnSync ${tool} ENOENT`);
+    if (command === "glab" && args[0] === "mr") return ok(JSON.stringify([glab("merged")]));
+    return undefined;
+  };
+}
+
+function logbookCallsFor(fixture: Fixture, id: string): string[] {
+  return fixture.logbook.calls.filter((call) => JSON.stringify(call).includes(id)).map(({ operation }) => operation);
+}
+
+test("with glab missing, a github.com change is served and a GitLab change is left untouched", async () => {
+  const github = change();
+  const gitlab = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", remote: GITLAB });
+  await withFixture([github, gitlab], async (fixture) => {
+    withoutTool(fixture, "glab");
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[1], / watch warning: glab is not available: spawnSync glab ENOENT\. /);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0006")?.documents.spec, "done");
+    assert.deepEqual(changeLines(run, "NBR-0007"), []);
+    assert.deepEqual(logbookCallsFor(fixture, "NBR-0007"), []);
+    assert.deepEqual(fixture.runner.commands("glab").filter((args) => args[0] !== "auth"), []);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0007")?.documents.spec, "approved");
+  });
+});
+
+test("with gh missing, a GitLab change is served and a github.com change is left untouched", async () => {
+  const github = change();
+  const gitlab = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", remote: GITLAB });
+  await withFixture([github, gitlab], async (fixture) => {
+    withoutTool(fixture, "gh");
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[1], / watch warning: gh is not available: spawnSync gh ENOENT\. Changes on github\.com are skipped /);
+    assert.deepEqual(changeLines(run, "NBR-0007"), [`merged ${URL_GITLAB}, marked done`]);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0007")?.documents.spec, "done");
+    assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    assert.deepEqual(logbookCallsFor(fixture, "NBR-0006"), []);
+    assert.deepEqual(fixture.runner.commands("gh").filter((args) => args[0] !== "auth"), []);
+  });
+});
+
+test("a remote of unknown form is still noted when a tool is missing", async () => {
+  await withFixture([change({ remote: "not a remote" })], async (fixture) => {
+    withoutTool(fixture, "glab");
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: the recorded remote has an unknown form: not a remote"]);
   });
 });
 
@@ -644,6 +739,23 @@ test("a worktree without an open workspace is opened before it is removed", asyn
     assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wOpened"]]);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
     assertNoForce(fixture);
+  });
+});
+
+test("with glab missing, a done GitLab change keeps its worktree, workspace, and branch, and has no line", async () => {
+  await withFixture([doneChange({ remote: GITLAB })], async (fixture) => {
+    local(fixture);
+    withoutTool(fixture, "glab");
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
+    // Only the start check asks Herdr for its workspaces.
+    assert.deepEqual(fixture.runner.commands("herdr", "workspace"), [["workspace", "list"]]);
+    assert.deepEqual(fixture.runner.commands("git"), []);
+    assert.deepEqual(fixture.runner.commands("glab").filter((args) => args[0] !== "auth"), []);
+    assert.ok(fixture.runner.worktrees.get(REPO)?.some((item) => item.path === WORKTREE));
+    assertKept(fixture);
   });
 });
 
