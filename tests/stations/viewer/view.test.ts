@@ -651,7 +651,7 @@ test("the reader uses show for recorded documents and reports a command error", 
       args: ["--prefix", logbook, "run", "-s", "logbook", "--", "show", "NBR-0002", "--document", "spec", "--json"],
     });
     const reader = state({ records: [row], screen: "reader", selectedId: row.id, error: result.error });
-    assert.match(plain(renderReader(reader).join("\\n")), /Error: Logbook show --document failed: document read failed/);
+    assert.match(plain(renderReader(reader).join("\n")), /Error: Logbook show --document failed: document read failed/);
 
     const folder = await seedUnrecorded(temporary, "demo/linked", {});
     await mkdir(join(temporary, "x"), { recursive: true });
