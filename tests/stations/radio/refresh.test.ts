@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { findMergeRequest, refreshChange, RefreshError } from "../../../src/stations/radio/refresh.ts";
+import { findMergeRequest, hostTool, refreshChange, RefreshError } from "../../../src/stations/radio/refresh.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 const GITHUB = "git@github.com:example/demo.git";
@@ -141,4 +141,26 @@ test("the result names the previous and new link and status, and the sync warnin
   assert.equal(result.previousUrl, URL_ONE);
   assert.equal(result.status, "merged");
   assert.deepEqual(result.warnings, ["push failed", "push failed again"]);
+});
+
+test("hostTool names gh for github.com, glab for any other host, and nothing for an unknown form", () => {
+  for (const remote of [
+    "https://github.com/example/demo.git",
+    "ssh://git@github.com/example/demo.git",
+    "ssh://git@GitHub.com:22/example/demo",
+    "git@github.com:example/demo.git",
+  ]) {
+    assert.equal(hostTool(remote), "gh", remote);
+  }
+  for (const remote of [
+    "https://gitlab.example/group/demo.git",
+    "ssh://git@gitlab.example:2222/group/sub/demo.git",
+    "git@gitlab.example:group/demo.git",
+    "git@gitlab.com:group/demo.git",
+  ]) {
+    assert.equal(hostTool(remote), "glab", remote);
+  }
+  for (const remote of ["not a remote", "", "/srv/git/demo.git", "file:///srv/git/demo.git"]) {
+    assert.equal(hostTool(remote), undefined, remote);
+  }
 });

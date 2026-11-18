@@ -304,7 +304,7 @@ npm run -s bridge -- watch [--interval <seconds>] [--max-agents <n>]
 
 ### Start checks
 
-Before the first poll, it checks, in this order: the machine name is valid, as [What `delegate` does](#what-delegate-does) describes; the Logbook is available; `gh auth status` and `glab auth status` succeed, and the message names the tool that fails; `herdr workspace list` answers; the state directory `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/` can be created and `watch.log` opened for appending; and the lock can be taken. On the first failure, it prints the reason, writes nothing to the Logbook, removes nothing, and exits with code 1.
+Before the first poll, it checks, in this order: the machine name is valid, as [What `delegate` does](#what-delegate-does) describes; the Logbook is available; `gh auth status` or `glab auth status` succeeds; `herdr workspace list` answers; the state directory `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/` can be created and `watch.log` opened for appending; and the lock can be taken. On the first failure, it prints the reason, writes nothing to the Logbook, removes nothing, and exits with code 1. When `gh` and `glab` both fail, the message names both tools and the first line of each failure. When only one fails, the watcher starts and logs one warning, right after the start line and any lock takeover line, that names the missing tool, the first line of its failure, and the hosts whose changes it skips until it restarts: `github.com` for `gh`, and every other host for `glab`.
 
 ### Lock
 
@@ -340,7 +340,7 @@ A delegation waits for its agent, up to 120 seconds, so a poll that delegates se
 
 ### Errors
 
-The watcher stops on any failure of `gh`, `glab`, a Logbook command, Charts, `herdr`, or `git` while it runs, including a timeout, a lost login, and a failed write to `watch.log`: it logs the error, removes its lock, and exits with code 1. It logs a Logbook sync warning and goes on. A refused claim is logged, not an error; a failed delegation after a claim stops the watcher and keeps the claim. It logs a change whose recorded remote has an unknown form once, and skips that change until its remote changes. SIGINT or SIGTERM ends the current step or abandons the rest of the poll, logs `stopped`, removes the lock, and exits with code 0.
+The watcher stops on any failure of `gh`, `glab`, a Logbook command, Charts, `herdr`, or `git` while it runs, including a timeout, a lost login, and a failed write to `watch.log`: it logs the error, removes its lock, and exits with code 1. It logs a Logbook sync warning and goes on. A refused claim is logged, not an error; a failed delegation after a claim stops the watcher and keeps the claim. It skips, without a line, every change whose host needs a tool that failed the start check: it neither refreshes nor cleans up that change and keeps its worktree, workspace, and branch. Logging in to that tool takes effect after a restart. It logs a change whose recorded remote has an unknown form once, and skips that change until its remote changes. SIGINT or SIGTERM ends the current step or abandons the rest of the poll, logs `stopped`, removes the lock, and exits with code 0.
 
 ### Log
 
