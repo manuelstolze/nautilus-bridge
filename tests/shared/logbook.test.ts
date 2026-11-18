@@ -122,6 +122,7 @@ test("Logbook operations keep command and parse errors", async () => {
     { code: 1, stdout: "", stderr: "Change not found: NBR-0001" },
     { code: 0, stdout: "not json", stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: "NBR-0001", repository: "nautilus-bridge", slug: "sample" }), stderr: "" },
+    { code: 0, stdout: "{}", stderr: "" },
   ];
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
 
@@ -138,6 +139,11 @@ test("Logbook operations keep command and parse errors", async () => {
   assert.deepEqual(await logbook.show("NBR-0001"), {
     ok: false,
     error: "Logbook show returned no documents",
+    warnings: [],
+  });
+  assert.deepEqual(await logbook.list(), {
+    ok: false,
+    error: "Logbook list returned no change list",
     warnings: [],
   });
 });

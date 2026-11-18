@@ -22,6 +22,7 @@ type Options = {
   documents?: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures?: Partial<Record<Operation, string>>;
   syncWarnings?: Partial<Record<"record" | "done", string[]>>;
+  checkResult?: LogbookCheck;
 };
 
 export type InMemoryLogbook = Logbook & {
@@ -29,6 +30,7 @@ export type InMemoryLogbook = Logbook & {
   documents: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures: Partial<Record<Operation, string>>;
   syncWarnings: Partial<Record<"record" | "done", string[]>>;
+  checkResult: LogbookCheck;
   calls: InMemoryCall[];
 };
 
@@ -68,6 +70,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     documents: copy(options.documents ?? {}),
     failures: { ...options.failures },
     syncWarnings: copy(options.syncWarnings ?? {}),
+    checkResult: copy(options.checkResult ?? { ok: true, errors: [], warnings: [] }),
     calls: [],
     async show(changeId) {
       state.calls.push({ operation: "show", changeId });
@@ -85,8 +88,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     async check() {
       state.calls.push({ operation: "check" });
       if (state.failures.check) return failure(state.failures.check);
-      const value: LogbookCheck = { ok: true, errors: [], warnings: [] };
-      return result(value);
+      return result(copy(state.checkResult));
     },
     async document(changeId, name) {
       state.calls.push({ operation: "document", changeId, document: name });

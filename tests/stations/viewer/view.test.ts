@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  applyDocumentLoad,
   applyLoad,
   applyRefresh,
   handleKey,
@@ -16,12 +17,13 @@ import {
   renderReader,
   visibleRows,
   viewSource,
-  type AsyncRunner,
   type ChangeRow,
   type ViewerOptions,
   type ViewSource,
   type ViewState,
 } from "../../../src/stations/viewer/view.ts";
+import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
+import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
 
@@ -371,39 +373,25 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
   assert.match(header, /^alpha\/draft · spec\.md/);
 });
 
-// The shape `logbook list --json` returns for one change.
-function listed(id: string, repository: string, slug: string, path = `changes/${repository}/${id}-${slug}`) {
-  const document = (name: string, status: string) => ({ status, path: `${path}/${name}.md` });
+function listed(id: string, repository: string, slug: string): Change {
   return {
     id,
-    key: id.split("-")[0],
-    ticket: null,
     repository,
-    number: id.split("-")[1],
     slug,
-    path,
-    documents: { spec: document("spec", "approved"), plan: document("plan", "draft"), tasks: document("tasks", "missing") },
+    ticket: null,
+    remote: null,
+    branch: null,
+    documents: { spec: "approved", plan: "draft", tasks: "missing" },
+    mergeRequest: null,
+    mergeRequestStatus: null,
     prerequisites: [],
   };
 }
 
-function fakeRunner(...outputs: Array<{ code?: number; stdout?: string; stderr?: string }>) {
-  const calls: Array<{ command: string; args: string[] }> = [];
-  const run: AsyncRunner = async (command, args) => {
-    calls.push({ command, args });
-    const output = outputs[Math.min(calls.length, outputs.length) - 1];
-    return { code: output.code ?? 0, stdout: output.stdout ?? "", stderr: output.stderr ?? "" };
-  };
-  return { run, calls };
-}
-
-test("the recorded loader reads the change list through the Logbook's npm script", async () => {
-  const { run, calls } = fakeRunner({ stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) });
-  const rows = await loadRecorded(LOGBOOK, run);
-  assert.deepEqual(calls, [{
-    command: "npm",
-    args: ["--prefix", LOGBOOK, "run", "-s", "logbook", "--", "list", "--json"],
-  }]);
+test("the recorded loader reads changes through the in-memory Logbook", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  const rows = await loadRecorded(logbook);
+  assert.deepEqual(logbook.calls, [{ operation: "list" }]);
   assert.deepEqual(rows, [{
     id: "NBR-0001",
     repository: "demo",
@@ -417,10 +405,11 @@ test("the recorded loader reads the change list through the Logbook's npm script
 });
 
 test("a recorded row shows its merge request status at 60 columns or more", async () => {
-  const open = { ...listed("NBR-0001", "demo", "first"), merge_request_status: "open" };
-  const none = { ...listed("NBR-0002", "demo", "second"), merge_request_status: null };
+  const open = { ...listed("NBR-0001", "demo", "first"), mergeRequestStatus: "open" };
+  const none = listed("NBR-0002", "demo", "second");
+  const logbook = createInMemoryLogbook({ changes: [open, none] });
   const records = [
-    ...await loadRecorded(LOGBOOK, fakeRunner({ stdout: JSON.stringify([open, none]) }).run),
+    ...await loadRecorded(logbook),
     unrecorded({ repository: "demo", slug: "third" }),
   ];
   const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map((line) => plain(line).trimEnd());
@@ -441,25 +430,24 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
   const blockedOpen = {
     ...listed("NBR-0010", "demo", "blocked"),
     prerequisites,
-    merge_request_status: "open",
+    mergeRequestStatus: "open",
   };
-  const unblockedOpen = { ...listed("NBR-0011", "demo", "unblocked"), merge_request_status: "open" };
+  const unblockedOpen = { ...listed("NBR-0011", "demo", "unblocked"), mergeRequestStatus: "open" };
   const blockedDone = {
     ...listed("NBR-0012", "demo", "done"),
     prerequisites,
-    merge_request_status: "merged",
+    mergeRequestStatus: "merged",
+    documents: { spec: "done", plan: "draft", tasks: "missing" },
   };
-  blockedDone.documents.spec.status = "done";
   const blockedAbandoned = {
     ...listed("NBR-0013", "demo", "abandoned"),
     prerequisites,
-    merge_request_status: "closed",
+    mergeRequestStatus: "closed",
+    documents: { spec: "abandoned", plan: "draft", tasks: "missing" },
   };
-  blockedAbandoned.documents.spec.status = "abandoned";
+  const logbook = createInMemoryLogbook({ changes: [blockedOpen, unblockedOpen, blockedDone, blockedAbandoned] });
   const records = [
-    ...await loadRecorded(LOGBOOK, fakeRunner({
-      stdout: JSON.stringify([blockedOpen, unblockedOpen, blockedDone, blockedAbandoned]),
-    }).run),
+    ...await loadRecorded(logbook),
     unrecorded({ repository: "demo", slug: "unrecorded" }),
   ];
   const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map((line) => plain(line).trimEnd());
@@ -487,12 +475,11 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
     { id: "NCH-0009", status: "abandoned" },
     { id: "NBR-0099", status: null },
   ];
-  const [blocked] = await loadRecorded(LOGBOOK, fakeRunner({
-    stdout: JSON.stringify([{
-      ...listed("NBR-0023", "demo", "prerequisite-gate"),
-      prerequisites,
-    }]),
-  }).run);
+  const blockedLogbook = createInMemoryLogbook({ changes: [{
+    ...listed("NBR-0023", "demo", "prerequisite-gate"),
+    prerequisites,
+  }] });
+  const [blocked] = await loadRecorded(blockedLogbook);
   const current = state({
     screen: "reader",
     records: [blocked],
@@ -503,43 +490,39 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
   const blockedHeader = readerLines.slice(1, 3).map((line) => line.trim()).join("");
   assert.equal(blockedHeader, "Blocked by NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook)");
 
-  const [unblocked] = await loadRecorded(LOGBOOK, fakeRunner({
-    stdout: JSON.stringify([{
-      ...listed("NBR-0023", "demo", "prerequisite-gate"),
-      prerequisites: prerequisites.map(({ id }) => ({ id, status: "done" })),
-    }]),
-  }).run);
+  const unblockedLogbook = createInMemoryLogbook({ changes: [{
+    ...listed("NBR-0023", "demo", "prerequisite-gate"),
+    prerequisites: prerequisites.map(({ id }) => ({ id, status: "done" })),
+  }] });
+  const [unblocked] = await loadRecorded(unblockedLogbook);
   const refreshed = applyRefresh(current, [unblocked]);
   assert.doesNotMatch(plain(renderReader(refreshed).join("\n")), /Blocked by/);
   assert.doesNotMatch(plain(renderList(refreshed).join("\n")), /\bblocked\b/);
 });
 
-test("the recorded loader ignores deprecated paths and drops unexpected records", async () => {
-  const outside = listed("NBR-0002", "demo", "outside", "../x");
-  const absolute = listed("NBR-0003", "demo", "absolute", "/etc");
-  const { run } = fakeRunner({
-    stdout: JSON.stringify([listed("NBR-0001", "demo", "first"), outside, absolute, { id: "NBR-0004" }, null]),
-  });
-  assert.equal(outside.documents.spec.path, "../x/spec.md");
-  assert.deepEqual((await loadRecorded(LOGBOOK, run)).map(({ id }) => id), ["NBR-0001", "NBR-0002", "NBR-0003"]);
+test("the recorded loader ignores deprecated paths and drops entries without statuses", async () => {
+  const outside = Object.assign(listed("NBR-0002", "demo", "outside"), { path: "../x" });
+  const absolute = Object.assign(listed("NBR-0003", "demo", "absolute"), { path: "/etc" });
+  const incomplete = {
+    ...listed("NBR-0004", "demo", "incomplete"),
+    documents: { spec: "approved", plan: "draft", tasks: undefined },
+  };
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first"), outside, absolute, incomplete] });
+  assert.equal(outside.path, "../x");
+  assert.deepEqual((await loadRecorded(logbook)).map(({ id }) => id), ["NBR-0001", "NBR-0002", "NBR-0003"]);
 });
 
-test("the recorded loader raises an error for a failing command, invalid JSON, or no list", async () => {
-  await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ code: 1, stderr: "boom" }).run), /Logbook list failed: boom/);
-  await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ stdout: "not json" }).run), /Logbook list returned invalid JSON/);
-  await assert.rejects(loadRecorded(LOGBOOK, fakeRunner({ stdout: "{}" }).run), /Logbook list returned no change list/);
+test("the recorded loader reports Logbook list failures", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  logbook.failures.list = "Logbook list failed: boom";
+  await assert.rejects(loadRecorded(logbook), /Logbook list failed: boom/);
 });
 
-test("a failing or invalid logbook list keeps the last rows, shows the error, and recovers", async () => {
-  const { run } = fakeRunner(
-    { stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) },
-    { code: 1, stderr: "list exploded" },
-    { stdout: "{not json" },
-    { stdout: JSON.stringify([listed("NBR-0001", "demo", "first"), listed("NBR-0002", "demo", "second")]) },
-  );
+test("a failing or invalid Logbook list keeps the last rows, shows the error, and recovers", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
   let unrecordedRows = [unrecorded({ repository: "demo", slug: "draft" })];
   const source: ViewSource = {
-    recorded: () => loadRecorded(LOGBOOK, run),
+    recorded: () => loadRecorded(logbook),
     unrecorded: async () => unrecordedRows,
     readDocument: async () => ({ text: null }),
   };
@@ -551,15 +534,19 @@ test("a failing or invalid logbook list keeps the last rows, shows the error, an
   assert.equal(current.error, undefined);
 
   unrecordedRows = [...unrecordedRows, unrecorded({ repository: "demo", slug: "later" })];
+  logbook.failures.list = "Logbook list failed: list exploded";
   current = await refresh(current);
   assert.deepEqual(ids(current), ["NBR-0001", "demo/draft", "demo/later"]);
   assert.match(current.error ?? "", /Logbook list failed: list exploded/);
   assert.match(plain(renderList(current).join("\n")), /Error: Logbook list failed: list exploded/);
 
+  logbook.failures.list = "Logbook list returned invalid JSON";
   current = await refresh(current);
   assert.deepEqual(ids(current), ["NBR-0001", "demo/draft", "demo/later"]);
   assert.match(current.error ?? "", /Logbook list returned invalid JSON/);
 
+  logbook.failures.list = undefined;
+  logbook.changes.push(listed("NBR-0002", "demo", "second"));
   current = await refresh(current);
   assert.deepEqual(ids(current), ["NBR-0001", "NBR-0002", "demo/draft", "demo/later"]);
   assert.equal(current.error, undefined);
@@ -676,15 +663,19 @@ test("the unrecorded loader skips folders and documents of another user", async 
 test("the reader opens recorded and unrecorded documents with the same keys", async () => {
   const temporary = await temporaryFolder();
   try {
-    const logbook = join(temporary, "nautilus-logbook");
+    const id = "NBR-0001";
     await seedUnrecorded(temporary, "demo/draft", { spec: "# Unrecorded spec\n" });
-    const { run } = fakeRunner(
-      { stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) },
-      { stdout: JSON.stringify({ id: "NBR-0001", document: "spec", frontmatter: { status: "approved" }, body: "# Recorded spec\n" }) },
-      { stdout: JSON.stringify({ id: "NBR-0001", document: "plan", frontmatter: { status: "approved" }, body: "# Recorded plan\n" }) },
-      { code: 1, stderr: "tasks document is missing" },
-    );
-    const source = viewSource(logbook, temporary, run);
+    const document = (body: string): LogbookDocument => ({
+      text: `---\nstatus: approved\n---\n\n${body}`,
+      body,
+      status: "approved",
+      frontmatter: { status: "approved" },
+    });
+    const logbook = createInMemoryLogbook({
+      changes: [listed(id, "demo", "first")],
+      documents: { [id]: { spec: document("# Recorded spec\n"), plan: document("# Recorded plan\n") } },
+    });
+    const source = viewSource(logbook, temporary);
     let current = applyLoad(state(), await loadRows(source, []));
     const open = async (key: string) => {
       const { state: next, effect } = handleKey(current, key);
@@ -701,6 +692,7 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     assert.match(shown(), /# Recorded spec/);
     await open("2");
     assert.match(shown(), /# Recorded plan/);
+    logbook.failures.document = "Logbook show --document failed: tasks document is missing";
     await open("3");
     assert.match(shown(), /Error: Logbook show --document failed: tasks document is missing/);
     assert.match(current.error ?? "", /tasks document is missing/);
@@ -718,22 +710,19 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
   }
 });
 
-test("the reader uses show for recorded documents and reports a command error", async () => {
+test("the reader uses the Logbook document operation and reports its error", async () => {
   const temporary = await temporaryFolder();
   try {
-    const logbook = join(temporary, "nautilus-logbook");
-    const { run, calls } = fakeRunner(
-      { stdout: JSON.stringify([listed("NBR-0002", "demo", "outside", "../x")]) },
-      { code: 1, stderr: "document read failed" },
-    );
-    const source = viewSource(logbook, temporary, run);
+    const logbook = createInMemoryLogbook({ changes: [listed("NBR-0002", "demo", "outside")] });
+    logbook.failures.document = "Logbook show --document failed: document read failed";
+    const source = viewSource(logbook, temporary);
     const [row] = await source.recorded();
     const result = await source.readDocument(row, "spec");
     assert.deepEqual(result, { text: null, error: "Logbook show --document failed: document read failed" });
-    assert.deepEqual(calls[1], {
-      command: "npm",
-      args: ["--prefix", logbook, "run", "-s", "logbook", "--", "show", "NBR-0002", "--document", "spec", "--json"],
-    });
+    assert.deepEqual(logbook.calls, [
+      { operation: "list" },
+      { operation: "document", changeId: "NBR-0002", document: "spec" },
+    ]);
     const reader = state({ records: [row], screen: "reader", selectedId: row.id, error: result.error });
     assert.match(plain(renderReader(reader).join("\n")), /Error: Logbook show --document failed: document read failed/);
 
@@ -789,58 +778,80 @@ async function runInTerminal(options: ViewerOptions): Promise<{ code: number; st
   }
 }
 
-const checkOutput = (warnings: string[], errors: string[] = []) =>
-  ({ code: errors.length ? 1 : 0, stdout: JSON.stringify({ ok: errors.length === 0, errors, warnings }) });
+test("a stale document load is dropped after the selected document changes", () => {
+  const current = state({
+    screen: "reader",
+    records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
+    selectedId: "NBR-0001",
+    documentKind: "plan",
+    documentText: "current document",
+  });
+  const stale = applyDocumentLoad(current, 2, {
+    id: 1,
+    selectedId: "NBR-0001",
+    documentKind: "spec",
+  }, { text: "late document" });
+  assert.strictEqual(stale, current);
+});
 
 test("without the Logbook the viewer exits with code 1, names the path, and draws no screen", async () => {
-  const { run, calls } = fakeRunner(checkOutput([]));
+  const logbookApi = createInMemoryLogbook();
   const result = await runInTerminal({
-    logbook: { path: "/nowhere/nautilus-logbook", available: false },
+    logbook: { path: "/nowhere/nautilus-logbook", available: false, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
-    run,
+    logbookApi,
   });
   assert.equal(result.code, 1);
   assert.equal(result.stderr, "The Logbook was not found at /nowhere/nautilus-logbook.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
-  assert.equal(calls.length, 0);
+  assert.deepEqual(logbookApi.calls, []);
 });
 
 test("without a Logbook data store the viewer exits with code 1 and draws no screen", async () => {
-  const { run, calls } = fakeRunner(checkOutput([
-    "changes/ not found; the Logbook has no changes. Set it up with: git init changes",
-  ]));
-  const result = await runInTerminal({ logbook: { path: LOGBOOK, available: true }, temporaryDirectory: "/nowhere/tmp", run });
+  const logbookApi = createInMemoryLogbook({ checkResult: {
+    ok: false,
+    errors: ["changes/ not found; the Logbook has no changes. Set it up with: git init changes"],
+    warnings: ["changes/ not found; the Logbook has no changes. Set it up with: git init changes"],
+  } });
+  const result = await runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi,
+  });
   assert.equal(result.code, 1);
   assert.equal(result.stderr, "The Logbook has no changes folder.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
-  assert.deepEqual(calls.map(({ args }) => args.slice(-2)), [["check", "--json"]]);
+  assert.deepEqual(logbookApi.calls.map(({ operation }) => operation), ["check"]);
 });
 
 test("the viewer starts when changes/ is not a Git repository, the Logbook has errors, or check cannot run", async () => {
-  const logbook = { path: LOGBOOK, available: true };
-  for (const output of [
-    checkOutput(["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"]),
-    checkOutput([], ["invalid change folder name: changes/demo/x"]),
-    { code: 127, stderr: "npm: command not found" },
-    { stdout: "not json" },
+  const location = { path: LOGBOOK, available: true, overridden: false };
+  for (const checkResult of [
+    { ok: false, errors: ["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"], warnings: [] },
+    { ok: false, errors: ["invalid change folder name: changes/demo/x"], warnings: [] },
   ]) {
-    assert.equal(await startupProblem(logbook, fakeRunner(output).run), undefined);
+    assert.equal(await startupProblem(location, createInMemoryLogbook({ checkResult })), undefined);
   }
+  const unavailable = createInMemoryLogbook();
+  unavailable.failures.check = "Logbook check failed";
+  assert.equal(await startupProblem(location, unavailable), undefined);
 });
 
 test("a changes/ folder that is not a Git repository still shows its changes", async () => {
   const temporary = await temporaryFolder();
   try {
-    const logbook = join(temporary, "nautilus-logbook");
-    await mkdir(join(logbook, "changes", "demo", "NBR-0001-first"), { recursive: true });
-    const { run } = fakeRunner(
-      checkOutput(["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"]),
-      { stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) },
-    );
-    assert.equal(await startupProblem({ path: logbook, available: true }, run), undefined);
-    const rows = await loadRows(viewSource(logbook, temporary, run), []);
+    const logbook = createInMemoryLogbook({
+      changes: [listed("NBR-0001", "demo", "first")],
+      checkResult: {
+        ok: false,
+        errors: ["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"],
+        warnings: [],
+      },
+    });
+    assert.equal(await startupProblem({ path: LOGBOOK, available: true, overridden: false }, logbook), undefined);
+    const rows = await loadRows(viewSource(logbook, temporary), []);
     const expected = { ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null };
     assert.deepEqual(rows, { records: [expected], errors: [] });
   } finally {
