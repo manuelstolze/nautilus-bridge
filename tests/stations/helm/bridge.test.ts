@@ -57,6 +57,9 @@ const APPROVED: {
   merge_request?: string | null;
   merge_request_status?: string | null;
   prerequisites?: unknown;
+  queued?: boolean;
+  claimed_by?: string | null;
+  harness_type?: string | null;
   documents: Record<"spec" | "plan" | "tasks", { status: string }>;
 } = {
   path: "../deprecated-path-must-not-be-read",
@@ -352,6 +355,9 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
     mergeRequest: source.merge_request ?? null,
     mergeRequestStatus: source.merge_request_status ?? null,
     prerequisites,
+    queued: source.queued === true,
+    claimedBy: source.claimed_by ?? null,
+    harnessType: source.harness_type ?? null,
   };
   const specStatus = status("spec") ?? "approved";
   const specDocument: LogbookDocument = {

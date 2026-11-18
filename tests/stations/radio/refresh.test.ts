@@ -35,6 +35,9 @@ function change(overrides: Partial<Change> = {}): Change {
     mergeRequest: null,
     mergeRequestStatus: null,
     prerequisites: [],
+    queued: false,
+    claimedBy: null,
+    harnessType: null,
     ...overrides,
   };
 }

@@ -15,6 +15,9 @@ const change: Change = {
   prerequisites: [{ id: "NBR-0002", status: "done" }],
   remote: "git@github.com:owner/repo.git",
   branch: "feat/sample",
+  queued: false,
+  claimedBy: null,
+  harnessType: null,
 };
 const document = {
   text: "---\nstatus: approved\napproved: 2026-11-18\n---\n\n# Specification\n",

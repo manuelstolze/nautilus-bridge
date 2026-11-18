@@ -385,6 +385,9 @@ function listed(id: string, repository: string, slug: string): Change {
     mergeRequest: null,
     mergeRequestStatus: null,
     prerequisites: [],
+    queued: false,
+    claimedBy: null,
+    harnessType: null,
   };
 }
 

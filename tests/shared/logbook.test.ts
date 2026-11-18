@@ -19,6 +19,9 @@ const record = {
   merge_request: "https://github.com/owner/repo/pull/1",
   merge_request_status: "open",
   prerequisites: [{ id: "NBR-0002", status: "done" }],
+  queued: true,
+  claimed_by: "laptop-1",
+  harness_type: "claude",
   documents: {
     spec: { status: "approved" },
     plan: { status: "draft" },
@@ -69,6 +72,9 @@ test("the npm transport contract covers every operation and the prompt command",
     mergeRequest: "https://github.com/owner/repo/pull/1",
     mergeRequestStatus: "open",
     prerequisites: [{ id: "NBR-0002", status: "done" }],
+    queued: true,
+    claimedBy: "laptop-1",
+    harnessType: "claude",
   });
   assert.equal(listed[0].remote, record.remote);
   assert.equal(listed[0].branch, record.branch);
@@ -146,5 +152,75 @@ test("Logbook operations keep command and parse errors", async () => {
     ok: false,
     error: "Logbook list returned no change list",
     warnings: [],
+  });
+});
+
+test("the npm transport contract covers claim, queue, unqueue, and the harness type", async () => {
+  const written = (id: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ id, sync: { warnings: [] } }), stderr: "" });
+  const results: CommandResult[] = [
+    written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"),
+  ];
+  const calls: string[][] = [];
+  const logbook = createLogbook(logbookPath, npmTransport(async (_command, args) => {
+    calls.push(args.slice(args.indexOf("--") + 1));
+    return results.shift()!;
+  }));
+
+  assert.deepEqual(await logbook.record("NBR-0001", { branch: "feat/x", harnessType: "claude" }), {
+    ok: true, value: { id: "NBR-0001" }, warnings: [],
+  });
+  assert.equal((await logbook.claim("NBR-0001", { machine: "laptop-1", remote: record.remote, branch: "feat/x" })).ok, true);
+  assert.equal((await logbook.claim("NBR-0001", { machine: "laptop-1" })).ok, true);
+  assert.equal((await logbook.queue("NBR-0001")).ok, true);
+  assert.equal((await logbook.unqueue("NBR-0001")).ok, true);
+  assert.deepEqual(calls, [
+    ["record", "NBR-0001", "--branch", "feat/x", "--harness-type", "claude", "--json"],
+    ["claim", "NBR-0001", "--machine", "laptop-1", "--remote", record.remote, "--branch", "feat/x", "--json"],
+    ["claim", "NBR-0001", "--machine", "laptop-1", "--json"],
+    ["queue", "NBR-0001", "--json"],
+    ["unqueue", "NBR-0001", "--json"],
+  ]);
+});
+
+test("a claim tells a refusal apart from a hard error, with the Logbook's message", async () => {
+  const refusal = (error: string): CommandResult => ({ code: 1, stdout: JSON.stringify({ error }), stderr: "" });
+  const results: CommandResult[] = [
+    refusal("cannot claim NBR-0001: it is claimed by laptop-2"),
+    refusal("no claim was made: the remote of changes/ rejected the push again; run logbook sync"),
+    refusal("cannot reach the remote of changes/ (and the repository exists.)"),
+    refusal("cannot claim NBR-0001: spec.md is not approved"),
+    { code: 1, stdout: "", stderr: "npm ERR! missing script: logbook" },
+    { code: 0, stdout: JSON.stringify({ id: "NBR-0001", sync: { warnings: ["remote slow"] } }), stderr: "" },
+  ];
+  const logbook = createLogbook(logbookPath, async () => results.shift()!);
+  const claim = () => logbook.claim("NBR-0001", { machine: "laptop-1" });
+
+  assert.deepEqual(await claim(), {
+    ok: false, error: "cannot claim NBR-0001: it is claimed by laptop-2", refused: true, warnings: [],
+  });
+  assert.deepEqual(await claim(), {
+    ok: false,
+    error: "no claim was made: the remote of changes/ rejected the push again; run logbook sync",
+    refused: true,
+    warnings: [],
+  });
+  assert.deepEqual(await claim(), {
+    ok: false, error: "cannot reach the remote of changes/ (and the repository exists.)", refused: true, warnings: [],
+  });
+  assert.deepEqual(await claim(), {
+    ok: false, error: "cannot claim NBR-0001: spec.md is not approved", refused: false, warnings: [],
+  });
+  assert.deepEqual(await claim(), {
+    ok: false, error: "Logbook claim failed: npm ERR! missing script: logbook", refused: false, warnings: [],
+  });
+  assert.deepEqual(await claim(), { ok: true, value: { id: "NBR-0001" }, warnings: ["remote slow"] });
+});
+
+test("unqueue passes the Logbook's refusal through", async () => {
+  const logbook = createLogbook(logbookPath, async () => ({
+    code: 1, stdout: JSON.stringify({ error: "cannot unqueue NBR-0001: it is claimed by laptop-2" }), stderr: "",
+  }));
+  assert.deepEqual(await logbook.unqueue("NBR-0001"), {
+    ok: false, error: "cannot unqueue NBR-0001: it is claimed by laptop-2", warnings: [],
   });
 });

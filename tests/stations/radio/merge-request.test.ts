@@ -87,6 +87,9 @@ function logbookChange(item: Change): LogbookChange {
     mergeRequest: item.merge_request,
     mergeRequestStatus: item.merge_request_status,
     prerequisites: [],
+    queued: false,
+    claimedBy: null,
+    harnessType: null,
   };
 }
 
