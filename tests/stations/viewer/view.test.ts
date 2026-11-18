@@ -950,6 +950,7 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
 function listed(id: string, repository: string, slug: string): Change {
   return {
     id,
+    volume: null,
     repository,
     slug,
     ticket: null,
