@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
-import { discoverModules, isDirectory, moduleCommand } from "../../shared/modules.ts";
+import { discoverModules, isDirectory, runModuleCommand } from "../../shared/modules.ts";
 import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
@@ -714,7 +714,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let repositoryPath: string | undefined;
   let chartsProblem: string | undefined;
   if (modules.charts.available) {
-    const chartResult = moduleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
+    const chartResult = runModuleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
     try {
       const chart = requireObject(parseJson(successful(chartResult, "Charts show"), "Charts show"), "Charts show returned an invalid entry");
       if (chart.local_path_status === "ok" && typeof chart.local_path === "string") {
