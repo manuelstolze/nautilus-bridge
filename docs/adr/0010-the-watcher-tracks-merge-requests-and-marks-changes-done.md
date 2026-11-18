@@ -2,6 +2,8 @@
 status: accepted
 ---
 
+Partly superseded by ADR 0012: the viewer now starts and stops the watcher.
+
 # The watcher tracks merge requests and marks changes done
 
 Replaces ADR 0005 once the first watcher change lands with the amendment of constitution rule IV.
