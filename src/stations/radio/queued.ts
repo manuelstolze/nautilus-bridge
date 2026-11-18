@@ -126,8 +126,9 @@ function yieldToEvents(): Promise<void> {
 }
 
 // Claims and delegates ready changes, oldest first, while this machine holds
-// fewer changes than its limit. A refused claim is logged and the next change
-// is tried (ADR 0009); a failed delegation after a claim stops the watcher and
+// fewer changes than its limit. A change whose harness is not installed is
+// skipped before the claim. A refused claim is logged and the next change is
+// tried (ADR 0009); a failed delegation after a claim stops the watcher and
 // keeps the claim.
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   let held = heldChanges(changes, context.machine).length;
@@ -149,6 +150,10 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     if (target.kind === "no-path") {
       context.note(id, `skipped: the repository ${change.repository} has no local path on this machine`, key);
+      continue;
+    }
+    if (!harnessInstalled(context.runner, harnessType)) {
+      context.note(id, `skipped: ${harnessType} is not installed on this machine`, key);
       continue;
     }
     const claim = await context.logbook.claim(id, {
