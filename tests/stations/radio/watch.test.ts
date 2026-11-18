@@ -632,6 +632,7 @@ test("a change marked done in a poll is cleaned up in the same poll", async () =
     const run = await watch(fixture);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
     assert.equal(removals(fixture).length, 1);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 2);
   });
 });
 

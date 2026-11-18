@@ -17,6 +17,7 @@ export class WatchStop extends Error {
 }
 
 type Worktree = { path: string; branch: string; linked: boolean; workspace?: string };
+type CleanupDecision = { keep: string } | { base: string };
 
 // Charts does not list the repository. Unlike a listed repository without a
 // usable path, cleanup does not look for it through Herdr.
@@ -127,35 +128,38 @@ function herdrRepository(context: CleanupContext, change: Change, branch: string
   return undefined;
 }
 
-// The reason to keep the worktree, or undefined when it is clean and every
-// local commit is in the merge request's head commit on the host.
-function keepReason(context: CleanupContext, change: Change, repository: string, worktree: Worktree): string | undefined {
+// Returns a reason to keep the worktree, or the target branch when the worktree
+// is clean and every local commit is in the merge request's head commit.
+function keepReason(context: CleanupContext, change: Change, repository: string, worktree: Worktree): CleanupDecision {
   const { id } = change;
   const status = run(context, id, "git status", "git", ["-C", worktree.path, "status", "--porcelain", "--untracked-files=all"]);
-  if (status) return "uncommitted changes";
+  if (status) return { keep: "uncommitted changes" };
 
   let found;
   try {
     found = findMergeRequest(context.runner, change.remote ?? "", worktree.branch, { headSha: true });
   } catch (error) {
-    if (error instanceof RefreshError && error.kind === "data") return `skipped: ${error.message}`;
+    if (error instanceof RefreshError && error.kind === "data") return { keep: `skipped: ${error.message}` };
     throw new WatchStop(id, error instanceof Error ? error.message : String(error));
   }
-  if (!found?.headSha) return "the host shows no merge request for the branch";
-  if (found.status !== "merged") return `the newest merge request is ${found.status}`;
+  if (!found?.headSha) return { keep: "the host shows no merge request for the branch" };
+  if (found.status !== "merged") return { keep: `the newest merge request is ${found.status}` };
   const sha = found.headSha;
 
   const present = context.runner.run("git", ["-C", worktree.path, "cat-file", "-e", `${sha}^{commit}`]);
   if (present.code !== 0) {
     const fetched = context.runner.run("git", ["-C", repository, "fetch", "origin", sha]);
-    if (fetched.code !== 0) return `cannot fetch the merge request head ${sha}`;
+    if (fetched.code !== 0) return { keep: `cannot fetch the merge request head ${sha}` };
   }
   // Without a count, the worktree might hold work, so stop instead of removing it.
   const output = run(context, id, "git rev-list", "git", ["-C", worktree.path, "rev-list", "--count", `${sha}..HEAD`]);
   if (!/^\d+$/.test(output)) throw new WatchStop(id, `git rev-list returned no count: ${output || "empty output"}`);
   const count = Number(output);
-  if (count > 0) return `${count} unpushed commit${count === 1 ? "" : "s"}`;
-  return undefined;
+  if (count > 0) return { keep: `${count} unpushed commit${count === 1 ? "" : "s"}` };
+  if (typeof found.targetBranch !== "string") {
+    throw new WatchStop(id, "the host returned a merge request without a target branch");
+  }
+  return { base: found.targetBranch };
 }
 
 function openWorkspace(context: CleanupContext, id: string, repository: string, worktree: Worktree): string {
@@ -191,9 +195,9 @@ export function cleanUp(context: CleanupContext, change: Change): void {
     context.note(id, `kept ${worktree.path}: the branch is checked out in the source checkout`);
     return;
   }
-  const reason = keepReason(context, change, repository, worktree);
-  if (reason) {
-    context.note(id, reason.startsWith("skipped: ") ? reason : `kept ${worktree.path}: ${reason}`);
+  const decision = keepReason(context, change, repository, worktree);
+  if ("keep" in decision) {
+    context.note(id, decision.keep.startsWith("skipped: ") ? decision.keep : `kept ${worktree.path}: ${decision.keep}`);
     return;
   }
   const workspace = openWorkspace(context, id, repository, worktree);
