@@ -43,6 +43,16 @@ export function remoteLocation(remote: string): { host: string; path: string } |
   return { host: match[1].replace(/:\d+$/, "").toLowerCase(), path: match[2].replace(/^\/+/, "").replace(/\.git$/, "") };
 }
 
+export type HostTool = "gh" | "glab";
+
+// The tool that reaches a remote's host: gh for github.com, glab for any other
+// host (ADR 0010), and undefined for a remote of unknown form.
+export function hostTool(remote: string): HostTool | undefined {
+  const location = remoteLocation(remote);
+  if (!location) return undefined;
+  return location.host === "github.com" ? "gh" : "glab";
+}
+
 function hostError(error: unknown): RefreshError {
   return error instanceof RefreshError ? error : new RefreshError("host", error instanceof Error ? error.message : String(error));
 }
@@ -100,10 +110,11 @@ export function findMergeRequest(
   options: { headSha?: boolean } = {},
 ): FoundMergeRequest | undefined {
   const location = remoteLocation(remote);
-  if (!location) throw new RefreshError("data", `the recorded remote has an unknown form: ${remote}`);
+  const tool = hostTool(remote);
+  if (!location || !tool) throw new RefreshError("data", `the recorded remote has an unknown form: ${remote}`);
   let found: FoundMergeRequest[];
   try {
-    if (location.host === "github.com") {
+    if (tool === "gh") {
       const label = "gh pr list";
       const fields = `url,state,isDraft,createdAt,isCrossRepository${options.headSha ? ",headRefOid" : ""}`;
       const output = successful(runner.run("gh", [
