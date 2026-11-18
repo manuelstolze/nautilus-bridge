@@ -10,6 +10,7 @@ import { parseJson, record, successful } from "../../shared/json.ts";
 import { discoverModules, isDirectory } from "../../shared/modules.ts";
 import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
+import { machineName } from "../../shared/machine.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { findRepository, originRemote, recordableRemote } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
@@ -56,6 +57,8 @@ export type Dependencies = {
   runtime: Runtime;
   logbook: Logbook;
   temporaryDirectory?: string;
+  // The host name for the machine name; the system's by default.
+  hostname?: () => string;
 };
 
 const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-prompt.md");
@@ -645,6 +648,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const modules = discoverModules(environment, homeDirectory);
   let repositoryId: string;
   let recordedChange: Change | undefined;
+  let machine = "";
   let recordedSpecBody: string | undefined;
   let unrecordedPaths: { spec: string; plan: string; tasks: string } | undefined;
   if (options.unrecorded) {
@@ -689,6 +693,9 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (blockedBy.length > 0) {
       return stop(blockedMessage(options.changeId, blockedBy), { ...baseDetails, blocked_by: blockedBy });
     }
+    const name = machineName(environment, dependencies.hostname);
+    if (!name.ok) return stop(name.error, baseDetails);
+    machine = name.name;
     const specification = await dependencies.logbook.document(options.changeId, "spec");
     if (!specification.ok) return stop(specification.error, baseDetails);
     if (specification.value.status !== "approved") {
@@ -757,26 +764,43 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop(error instanceof Error ? error.message : String(error), baseDetails);
   }
 
-  // Record where the merge request will come from before any Herdr call, so a
-  // mismatch or a failed check stops before a worktree exists. A later stop
-  // keeps the commit.
-  if (recordedChange && trackable) {
+  // Claim the change for this machine, with where the merge request will come
+  // from, before any Herdr call (ADR 0009). Another machine's claim, a
+  // mismatch, or a failed claim stops before a worktree exists. A later stop
+  // keeps the claim; a resume on this machine claims again, which changes
+  // nothing.
+  if (recordedChange) {
     const recordedRemote = recordedChange.remote ?? undefined;
     const recordedBranch = recordedChange.branch ?? undefined;
-    if (recordedRemote === undefined && recordedBranch === undefined) {
-      const recorded = await dependencies.logbook.record(options.changeId, {
-        remote: origin,
-        branch: options.branch,
-      });
-      if (!recorded.ok) return stop(recorded.error, baseDetails);
-      if (recorded.warnings.length) baseDetails.warnings = recorded.warnings;
-    } else if (recordedRemote !== origin || recordedBranch !== options.branch) {
+    if (trackable && (
+      (recordedRemote !== undefined && recordedRemote !== origin) ||
+      (recordedBranch !== undefined && recordedBranch !== options.branch)
+    )) {
       return stop(
         `the Logbook records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
           `but this delegation uses remote ${origin} and branch ${options.branch}. No prompt was sent.`,
         baseDetails,
       );
     }
+    // A claim by this machine without a remote, such as the watcher's for a
+    // change queued without one, keeps its fields; the remote is recorded
+    // after it.
+    const claimedHere = recordedChange.claimedBy === machine;
+    const addRemote = trackable && claimedHere && recordedRemote === undefined;
+    const claimed = await dependencies.logbook.claim(options.changeId, trackable && !addRemote
+      ? { machine, remote: origin, branch: options.branch }
+      : { machine });
+    if (!claimed.ok) return stop(`${claimed.error}. Nothing was delegated.`, baseDetails);
+    const warnings = [...claimed.warnings];
+    if (addRemote) {
+      const recorded = await dependencies.logbook.record(options.changeId, {
+        remote: origin,
+        ...(recordedBranch === undefined ? { branch: options.branch } : {}),
+      });
+      if (!recorded.ok) return stop(recorded.error, baseDetails);
+      warnings.push(...recorded.warnings);
+    }
+    if (warnings.length) baseDetails.warnings = warnings;
   }
 
   let worktrees: JsonRecord[];

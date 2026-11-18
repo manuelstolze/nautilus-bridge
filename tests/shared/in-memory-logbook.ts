@@ -27,7 +27,7 @@ type Options = {
   changes?: Change[];
   documents?: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures?: Partial<Record<Operation, string>>;
-  syncWarnings?: Partial<Record<"record" | "done", string[]>>;
+  syncWarnings?: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult?: LogbookCheck;
 };
 
@@ -35,7 +35,7 @@ export type InMemoryLogbook = Logbook & {
   changes: Change[];
   documents: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures: Partial<Record<Operation, string>>;
-  syncWarnings: Partial<Record<"record" | "done", string[]>>;
+  syncWarnings: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult: LogbookCheck;
   calls: InMemoryCall[];
 };
@@ -151,7 +151,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       change.claimedBy = fields.machine;
       if (fields.remote !== undefined) change.remote = fields.remote;
       if (fields.branch !== undefined) change.branch = fields.branch;
-      return { ok: true, value: { id: changeId }, warnings: [] };
+      return { ok: true, value: { id: changeId }, warnings: copy(state.syncWarnings.claim ?? []) };
     },
     async queue(changeId) {
       state.calls.push({ operation: "queue", changeId });

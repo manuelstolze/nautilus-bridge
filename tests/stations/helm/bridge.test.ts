@@ -301,6 +301,7 @@ function environment(fixture: Fixture): Environment {
     NAUTILUS_LOGBOOK: fixture.logbook,
     NAUTILUS_CHARTS: fixture.charts,
     NAUTILUS_LIBRARY: fixture.library,
+    NAUTILUS_MACHINE: "laptop-1",
   };
 }
 
@@ -374,11 +375,11 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
   return logbook;
 }
 
-function assertRecordBeforeHerdr(logbook: InMemoryLogbook, runner: FakeRunner): void {
-  const record = logbook.record.bind(logbook);
-  logbook.record = async (...args) => {
+function assertClaimBeforeHerdr(logbook: InMemoryLogbook, runner: FakeRunner): void {
+  const claim = logbook.claim.bind(logbook);
+  logbook.claim = async (...args) => {
     assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
-    return record(...args);
+    return claim(...args);
   };
 }
 
@@ -633,7 +634,7 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
     const result = await delegate(options({ timeoutMs: 120_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
 
-    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document"]);
+    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document", "claim"]);
     const chartsShow = runner.calls.find((call) => call.command === "npm" && call.args.includes("charts"));
     assert.deepEqual(chartsShow?.args, [
       "--prefix", fixture.charts, "run", "-s", "charts", "--", "show", "demo", "--json",
@@ -655,17 +656,18 @@ test("stops when the Logbook record has no repository", async () => {
   });
 });
 
-test("recorded delegation ignores Logbook paths and records before Herdr", async () => {
+test("recorded delegation ignores Logbook paths and claims before Herdr", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/demo.git";
+    const logbook = logbookFor(runner);
+    assertClaimBeforeHerdr(logbook, runner);
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    const logbook = logbookFor(runner);
-    const record = logbook.calls.find((call) => call.operation === "record");
-    assert.deepEqual(record?.fields, { remote: runner.origin, branch: "feat/NBR-0006-sample" });
+    const claim = logbook.calls.find((call) => call.operation === "claim");
+    assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: runner.origin, branch: "feat/NBR-0006-sample" });
+    assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
     assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
-    assert.ok(record, "Logbook record was made before Herdr calls");
   });
 });
 
@@ -1932,16 +1934,17 @@ test("stops on a template without a merge request section before any Herdr call"
   }
 });
 
-test("delegate records sanitized remote and branch through logbook record", async () => {
+test("delegate claims with the sanitized remote and branch through logbook claim", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://user:token@github.com/example/x.git";
     const logbook = logbookFor(runner);
-    assertRecordBeforeHerdr(logbook, runner);
+    assertClaimBeforeHerdr(logbook, runner);
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    const record = logbook.calls.find((call) => call.operation === "record");
-    assert.deepEqual(record?.fields, {
+    const claim = logbook.calls.find((call) => call.operation === "claim");
+    assert.deepEqual(claim?.claim, {
+      machine: "laptop-1",
       remote: "https://github.com/example/x.git",
       branch: "feat/NBR-0006-sample",
     });
@@ -1955,7 +1958,7 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
   await withFixture(async (fixture) => {
     const textRunner = new FakeRunner(fixture);
     textRunner.origin = "https://github.com/example/demo.git";
-    logbookFor(textRunner).syncWarnings.record = ["remote unreachable; saved locally"];
+    logbookFor(textRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
     const text = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
     ], textRunner, environment(fixture), logbookFor(textRunner)));
@@ -1964,7 +1967,7 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
 
     const jsonRunner = new FakeRunner(fixture);
     jsonRunner.origin = "https://github.com/example/demo.git";
-    logbookFor(jsonRunner).syncWarnings.record = ["remote unreachable; saved locally"];
+    logbookFor(jsonRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
     const json = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
     ], jsonRunner, environment(fixture), logbookFor(jsonRunner)));
@@ -1973,16 +1976,16 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
   });
 });
 
-test("a failing logbook record stops before every Herdr call", async () => {
+test("a failing logbook claim stops before every Herdr call", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/demo.git";
     const logbook = logbookFor(runner);
-    logbook.failures.record = "Logbook record failed: write refused";
+    logbook.failures.claim = "Logbook claim failed: write refused";
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /write refused/);
-    assert.ok(logbook.calls.some((call) => call.operation === "record"));
+    assert.ok(logbook.calls.some((call) => call.operation === "claim"));
     assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
   });
 });
@@ -2090,17 +2093,80 @@ test("delegate records nothing for an unrecorded change", async () => {
   });
 });
 
-test("a resume records the remote and branch before it sends its prompt", async () => {
+test("a resume claims the change before it sends its prompt", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/x.git";
     seedExisting(runner, "idle");
     const logbook = logbookFor(runner);
-    assertRecordBeforeHerdr(logbook, runner);
+    assertClaimBeforeHerdr(logbook, runner);
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "resumed");
-    assert.ok(logbook.calls.some((call) => call.operation === "record"));
+    assert.ok(logbook.calls.some((call) => call.operation === "claim"));
+  });
+});
+
+test("a resume on the claiming machine claims again and changes nothing", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.change.remote = runner.origin;
+    runner.change.branch = "feat/NBR-0006-sample";
+    runner.change.claimed_by = "laptop-1";
+    seedExisting(runner, "idle");
+    const logbook = logbookFor(runner);
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, "resumed");
+    assert.deepEqual(logbook.changes[0].claimedBy, "laptop-1");
+    assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
+  });
+});
+
+test("a claim held by another machine stops with exit code 1 before any Herdr call", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.change.claimed_by = "laptop-2";
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
+    ], runner, environment(fixture), logbookFor(runner)));
+    assert.equal(code, 1);
+    assert.ok(output.startsWith("cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.\n"), output);
+    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(logbookFor(runner).changes[0].claimedBy, "laptop-2");
+  });
+});
+
+test("an invalid machine name stops with exit code 1 before any Logbook write", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
+    ], runner, { ...environment(fixture), NAUTILUS_MACHINE: "My_Box" }, logbookFor(runner)));
+    assert.equal(code, 1);
+    assert.match(output, /'My_Box'.*NAUTILUS_MACHINE/s);
+    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show"]);
+    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+  });
+});
+
+test("the watcher's claim without a remote keeps its fields and records the remote after it", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/x.git";
+    runner.change.branch = "feat/NBR-0006-sample";
+    runner.change.claimed_by = "laptop-1";
+    const logbook = logbookFor(runner);
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    const writes = logbook.calls.filter((call) => call.operation === "claim" || call.operation === "record");
+    assert.deepEqual(writes.map((call) => call.claim ?? call.fields), [
+      { machine: "laptop-1" },
+      { remote: "https://github.com/example/x.git" },
+    ]);
   });
 });
 
