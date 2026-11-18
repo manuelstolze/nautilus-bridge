@@ -37,7 +37,9 @@ nautilus-bridge/
 │   │   └── types.ts
 │   └── stations/
 │       ├── helm/
+│       │   ├── agent-pane.ts    # the Herdr side of a delegation
 │       │   ├── delegate-prompt.md
+│       │   ├── harness-types.ts # harness types and Herdr agent names
 │       │   ├── helm.ts
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   └── repository.ts    # target repository lookup
@@ -59,7 +61,10 @@ nautilus-bridge/
 │   ├── shared/import-rules.test.ts
 │   └── stations/
 │       ├── helm/
+│       │   ├── agent-pane.test.ts
 │       │   ├── bridge.test.ts
+│       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
+│       │   ├── in-memory-herdr.test.ts
 │       │   └── start-agent.test.ts
 │       ├── radio/
 │       │   ├── cli.test.ts
@@ -232,13 +237,16 @@ flowchart TD
 3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It does not check prerequisites. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. For a recorded change, it claims the change for this machine with `logbook claim <change-id> --machine <name>` before any Herdr call ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). With a recordable `origin` remote, the claim also records `--remote` and `--branch`; it removes credentials from the remote first. If a recorded remote or branch differs, it stops before the claim and names both values. When this machine already holds the claim without a remote, for example from the watcher for a change queued without one, it claims again without new fields and records the remote after it. A resume on the claiming machine claims again, which changes nothing. When another machine holds the claim, it stops with exit code 1 and the Logbook's message, which names that machine, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` Nothing is created. Any other claim failure also stops before Herdr and shows the Logbook error. A sync warning is shown, and delegation continues. A later stop keeps the claim. A repository without `origin`, or an origin the Logbook cannot record, claims with the machine name only; delegation continues with the merge-request warning when needed. An unrecorded change runs no claim.
-6. Looks for an existing Herdr worktree for the branch:
+6. Prepares the agent pane, which looks for an existing Herdr worktree for the branch:
    - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
    - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
    - **Exists, agent idle, done, or missing**: stops unless `--resume` is given. The skill asks the owner before adding it. With `--resume`, it keeps the agent already in the worktree and sends the resume prompt. It stops if `--harness-type` names a different agent, or if Herdr does not name the worktree's agent as one it knows and `--harness-type` is not given. A worktree without an agent is reopened and prepared like a new one.
-7. Prints the workspace, worktree, branch, agent, and agent status.
+7. Renders the prompt for the agent pane's mode and harness type, and sends it through the agent pane.
+8. Prints the workspace, worktree, branch, agent, and agent status.
 
-To prepare the agent in a new pane, `delegate` polls the pane and answers what it shows, as [The harness picker](herdr-setup.md#the-harness-picker) in the Herdr setup lists.
+Inside the helm, the agent pane (`src/stations/helm/agent-pane.ts`) holds the Herdr side of a delegation behind two steps. `prepare` finds or creates the worktree and its pane, applies the resume rules, and gets the agent ready. `send` sends the prompt and reads the final status. Each returns a failure with its message and report details instead of stopping, and `delegate` turns it into the report. It is the only helm file that runs `herdr`. Its tests run against an in-memory Herdr, and the `delegate` tests use a fake agent pane.
+
+To prepare the agent in a new pane, the agent pane polls the pane and answers what it shows, as [The harness picker](herdr-setup.md#the-harness-picker) in the Herdr setup lists.
 
 The started agent's name always meets Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters). A recorded change's agent is named after its change ID in lowercase. An unrecorded change's agent joins the repository ID and the slug with `_`, gets the prefix `u_` when that starts with a digit, and when it is longer than 32 characters keeps its first 25 characters followed by `_` and the first 6 hexadecimal characters of the SHA-256 hash of the change ID. In rare cases a cut name equals the name of another change; Herdr then refuses the second start, and `delegate` reports its error. Here, `blocked` means that a prerequisite is not done. It is not the Herdr agent status `blocked`.
 
@@ -248,7 +256,7 @@ A blocked agent, such as Claude asking whether to trust the new folder, stops th
 
 If no agent becomes ready within the timeout, `delegate` stops and reports the workspace so the owner can check it.
 
-Before each send attempt, `delegate` checks that the expected agent is in the pane's foreground. Herdr can refuse a prompt before queuing it if it exceeds the terminal's 1,024-byte line-input limit. In that case, `delegate` waits and retries within the existing timeout while the same agent stays idle and in the foreground. It stops on other send failures. It never resends a prompt Herdr accepted.
+Before each send attempt, the agent pane checks that the expected agent is in the pane's foreground. Herdr can refuse a prompt before queuing it if it exceeds the terminal's 1,024-byte line-input limit. In that case, the agent pane waits and retries within the existing timeout while the same agent stays idle and in the foreground. It stops on other send failures. It never resends a prompt Herdr accepted.
 
 The worktree and the agent's state in Herdr are the run record. The Bridge stores no run data.
 

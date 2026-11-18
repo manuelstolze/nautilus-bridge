@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { createLogbook, npmTransport, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import { CHANGE_ID, type Environment, type Runner } from "../../shared/types.ts";
-import { HARNESS_TYPES as HARNESS_PICKER } from "./helm.ts";
+import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
 import { findRepository, originRemote, recordableRemote } from "./repository.ts";
 
 export type QueueDependencies = {

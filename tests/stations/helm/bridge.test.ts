@@ -11,15 +11,13 @@ import test from "node:test";
 import { main } from "../../../scripts/bridge.ts";
 import {
   HARNESS_TYPES,
-  checkForegroundAgent,
   delegate,
-  HERDR_AGENT_NAME,
-  herdrAgentName,
-  isLineLimitRefusal,
   type DelegateOptions,
   type Dependencies,
   type Runtime,
 } from "../../../src/stations/helm/helm.ts";
+import type { AgentPane, PaneFailure, PrepareOptions, ReadyPane } from "../../../src/stations/helm/agent-pane.ts";
+import { HERDR_AGENT_NAME } from "../../../src/stations/helm/harness-types.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { createLogbook, type Change, type LogbookDocument } from "../../../src/shared/logbook.ts";
 import { discoverModules } from "../../../src/shared/modules.ts";
@@ -46,7 +44,6 @@ const BLOCKED_MESSAGE = "NBR-0006 is blocked by its prerequisites: NLO-0011 (app
 const TEMPLATE = fileURLToPath(new URL("../../../src/stations/helm/delegate-prompt.md", import.meta.url));
 const BRIDGE_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
-const PICKER_OUTPUT = readFileSync(new URL("../../fixtures/pane-read-picker.txt", import.meta.url), "utf8");
 const APPROVED: {
   path: string;
   id: string;
@@ -80,65 +77,14 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   change = structuredClone(APPROVED);
   chartStatus = "ok";
-  worktrees: Array<Record<string, unknown>> = [];
-  panes: Array<Record<string, unknown>> = [];
-  paneStatuses = new Map<string, string[]>();
-  promptLines: string[] = [];
-  sendError = false;
-  sendResults: CommandResult[] = [];
-  foregroundProcesses?: Array<{ argv0?: string; name?: string }>;
-  foregroundProcessGroupMatchesShell = false;
-  processInfoError = false;
-  paneAgentChanges = new Map<string, string[]>();
-  onWorktreeCreate?: () => void;
-  worktreeListError = false;
-  paneListError = false;
-  paneGetError = false;
-  openError = false;
   gitRootError = false;
   // The target repository's `origin` remote, or undefined when it has none.
   origin?: string;
   specBody = "# Specification: Sample change\n\nBody.\n";
-  // What a new or reopened pane shows: an agent started by the layout, the
-  // harness picker, a plain shell prompt, or another program.
-  newPane: "agent" | "picker" | "shell" | "busy" = "agent";
-  layoutAgent = "pi";
-  agentStartError = "";
-  paneOutput?: string;
-  paneGetFailures = 0;
-  sentKeys: string[] = [];
-  startedKinds: string[] = [];
 
   constructor(fixture: Fixture) {
     this.worktreePath = fixture.worktree;
     this.repositoryPath = fixture.repository;
-  }
-
-  setPaneStatus(paneId: string, ...statuses: string[]): void {
-    this.paneStatuses.set(paneId, statuses.length ? statuses : ["idle"]);
-  }
-
-  setPaneAgents(paneId: string, ...agents: string[]): void {
-    this.paneAgentChanges.set(paneId, agents);
-  }
-
-  private openPane(paneId: string, workspaceId: string): void {
-    const pane: Record<string, unknown> = {
-      pane_id: paneId,
-      workspace_id: workspaceId,
-      cwd: this.worktreePath,
-      foreground_cwd: this.worktreePath,
-    };
-    if (this.newPane === "agent") pane.agent = this.layoutAgent;
-    this.panes = [pane];
-    this.setPaneStatus(paneId, this.newPane === "agent" ? "idle" : "unknown");
-  }
-
-  private startAgent(paneId: string, agent: string): void {
-    const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
-    if (pane) pane.agent = agent;
-    this.newPane = "agent";
-    this.setPaneStatus(paneId, "idle");
   }
 
   run(command: string, args: string[]) {
@@ -169,111 +115,47 @@ class FakeRunner implements Runner {
       return this.result(2, "unexpected git command");
     }
 
-    if (command !== "herdr") return this.result(2, "unexpected command");
-    const [group, action, ...rest] = args;
-    if (group === "worktree" && action === "list") {
-      if (this.worktreeListError) return this.result(1, "list failed");
-      return this.result(0, JSON.stringify({ result: { worktrees: this.worktrees } }));
-    }
-    if (group === "pane" && action === "list") {
-      if (this.paneListError) return this.result(1, "", "pane list failed");
-      return this.result(0, JSON.stringify({ result: { panes: this.panes } }));
-    }
-    if (group === "pane" && action === "get") {
-      if (this.paneGetError) return this.result(1, "", "pane get failed");
-      if (this.paneGetFailures > 0) {
-        this.paneGetFailures -= 1;
-        return this.result(1, "", "pane get failed");
-      }
-      const paneId = rest[0];
-      const statuses = this.paneStatuses.get(paneId);
-      if (!statuses?.length) return this.result(1, "pane not found");
-      const status = statuses.length > 1 ? statuses.shift()! : statuses[0];
-      const agents = this.paneAgentChanges.get(paneId);
-      if (agents?.length) {
-        const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
-        if (pane) pane.agent = agents.length > 1 ? agents.shift()! : agents[0];
-      }
-      const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
-      const workspaceId = typeof pane?.workspace_id === "string" ? pane.workspace_id : "workspace-new";
-      return this.result(0, JSON.stringify({
-        result: { pane: { pane_id: paneId, agent_status: status, workspace_id: workspaceId, agent: pane?.agent, agent_session: pane?.agent_session } },
-      }));
-    }
-    if (group === "pane" && action === "read") {
-      return this.result(0, this.paneOutput ?? (this.newPane === "picker" ? PICKER_OUTPUT : ""));
-    }
-    if (group === "pane" && action === "send-text") {
-      const [paneId, key] = rest;
-      this.sentKeys.push(key);
-      if (this.newPane === "picker") this.startAgent(paneId, key === "c" ? "claude" : "pi");
-      return this.result(0, "");
-    }
-    if (group === "pane" && action === "process-info") {
-      if (this.processInfoError) return this.result(1, "", "process info failed");
-      const paneId = rest[rest.indexOf("--pane") + 1];
-      const pane = this.panes.find((candidate) => candidate.pane_id === paneId);
-      const session = pane?.agent_session;
-      const sessionAgent = session && typeof session === "object" && !Array.isArray(session)
-        ? (session as Record<string, unknown>).agent
-        : undefined;
-      const agent = typeof pane?.agent === "string" ? pane.agent : typeof sessionAgent === "string" ? sessionAgent : undefined;
-      const foregroundProcesses = this.foregroundProcesses ?? (agent === "pi"
-        ? [{ argv0: "pi", name: "node" }]
-        : agent === "claude" ? [{ argv0: "claude", name: "claude" }] : []);
-      const shellPid = 100;
-      return this.result(0, JSON.stringify({ result: { process_info: {
-        shell_pid: shellPid,
-        foreground_process_group_id: this.newPane === "shell" || this.foregroundProcessGroupMatchesShell ? shellPid : 200,
-        foreground_processes: foregroundProcesses,
-      } } }));
-    }
-    if (group === "agent" && action === "start") {
-      const kind = rest[rest.indexOf("--kind") + 1];
-      const paneId = rest[rest.indexOf("--pane") + 1];
-      this.startedKinds.push(kind);
-      if (this.agentStartError) {
-        this.setPaneStatus(paneId, "blocked");
-        return this.result(1, "", this.agentStartError);
-      }
-      this.startAgent(paneId, kind);
-      return this.result(0, "{}");
-    }
-    if (group === "worktree" && action === "create") {
-      const paneId = "pane-new";
-      this.openPane(paneId, "workspace-new");
-      this.onWorktreeCreate?.();
-      return this.result(0, JSON.stringify({ result: {
-        root_pane: { pane_id: paneId, workspace_id: "workspace-new" },
-        worktree: { path: this.worktreePath },
-      } }));
-    }
-    if (group === "worktree" && action === "open") {
-      if (this.openError) return this.result(1, "open failed");
-      const paneId = "pane-open";
-      this.openPane(paneId, "workspace-open");
-      return this.result(0, JSON.stringify({ result: {
-        root_pane: { pane_id: paneId, workspace_id: "workspace-open" },
-        workspace: { id: "workspace-open" },
-        worktree: { path: this.worktreePath },
-      } }));
-    }
-    if (group === "pane" && action === "run") {
-      this.promptLines.push(rest[1] ?? "");
-      const queuedResult = this.sendResults.shift();
-      if (queuedResult) {
-        if (queuedResult.code === 0) this.setPaneStatus(rest[0], "working");
-        return queuedResult;
-      }
-      if (this.sendError) return this.result(1, "send failed");
-      this.setPaneStatus(rest[0], "working");
-      return this.result(0, "");
-    }
-    return this.result(2, `unexpected Herdr command: ${args.join(" ")}`);
+    return this.result(2, "unexpected command");
   }
 
-  private result(code: number, stdout: string, stderr = "") {
+  private result(code: number, stdout: string, stderr = ""): CommandResult {
     return { code, stdout, stderr };
+  }
+}
+
+type SendResult = Awaited<ReturnType<ReadyPane["send"]>>;
+
+// An agent pane with fixed results. It records what delegate() asks of it.
+class FakeAgentPane implements AgentPane {
+  readonly prepared: PrepareOptions[] = [];
+  readonly prompts: string[] = [];
+  mode: ReadyPane["mode"] = "delegated";
+  // The pane's agent; the requested harness type when unset.
+  harnessType?: ReadyPane["harnessType"];
+  workspace = "workspace-new";
+  status: ReadyPane["status"] = "idle";
+  prepareFailure?: PaneFailure;
+  sendResult: SendResult = { ok: true, status: "working", workspace: "workspace-new" };
+
+  constructor(private readonly worktreePath: string) {}
+
+  async prepare(options: PrepareOptions): ReturnType<AgentPane["prepare"]> {
+    this.prepared.push(options);
+    if (this.prepareFailure) return this.prepareFailure;
+    return {
+      ok: true,
+      ready: {
+        mode: this.mode,
+        harnessType: this.harnessType ?? options.harnessType,
+        worktreePath: this.worktreePath,
+        workspace: this.workspace,
+        status: this.status,
+        send: async (prompt) => {
+          this.prompts.push(prompt);
+          return this.sendResult;
+        },
+      },
+    };
   }
 }
 
@@ -378,9 +260,28 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
 function assertClaimBeforeHerdr(logbook: InMemoryLogbook, runner: FakeRunner): void {
   const claim = logbook.claim.bind(logbook);
   logbook.claim = async (...args) => {
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
     return claim(...args);
   };
+}
+
+const panes = new WeakMap<FakeRunner, FakeAgentPane>();
+
+function paneFor(runner: FakeRunner): FakeAgentPane {
+  const existing = panes.get(runner);
+  if (existing) return existing;
+  const pane = new FakeAgentPane(runner.worktreePath);
+  panes.set(runner, pane);
+  return pane;
+}
+
+// Whether delegate() reached the agent pane, which makes every Herdr call.
+function preparedPane(runner: FakeRunner): boolean {
+  return paneFor(runner).prepared.length > 0;
+}
+
+function sentPrompts(runner: FakeRunner): string[] {
+  return paneFor(runner).prompts;
 }
 
 function dependencies(fixture: Fixture, runner: FakeRunner, env = environment(fixture), runtime?: Runtime): Dependencies {
@@ -391,19 +292,8 @@ function dependencies(fixture: Fixture, runner: FakeRunner, env = environment(fi
     templatePath: TEMPLATE,
     runtime: runtime ?? fakeRuntime(),
     logbook: logbookFor(runner),
+    agentPane: paneFor(runner),
   };
-}
-
-function herdrCalls(runner: FakeRunner, group: string, action: string): number {
-  return runner.calls.filter((call) => call.command === "herdr" && call.args[0] === group && call.args[1] === action).length;
-}
-
-function agentStartCall(runner: FakeRunner) {
-  return runner.calls.find((call) => call.command === "herdr" && call.args[0] === "agent" && call.args[1] === "start");
-}
-
-function agentStartName(runner: FakeRunner): string | undefined {
-  return agentStartCall(runner)?.args[2];
 }
 
 function assertWorktreePrompt(fixture: Fixture, prompt: string): void {
@@ -489,23 +379,13 @@ async function withFixture(run: (fixture: Fixture) => Promise<void>): Promise<vo
   }
 }
 
-function seedExisting(runner: FakeRunner, status: string): void {
-  runner.worktrees = [{
-    branch: "feat/NBR-0006-sample",
-    path: runner.worktreePath,
-    open_workspace_id: "workspace-old",
-  }];
-  if (status !== "missing") {
-    runner.panes = [{
-      pane_id: "pane-old",
-      workspace_id: "workspace-old",
-      cwd: runner.worktreePath,
-      foreground_cwd: runner.worktreePath,
-      agent: "pi",
-      agent_status: status,
-    }];
-    runner.setPaneStatus("pane-old", status);
-  }
+// The agent pane resumes the existing worktree's agent.
+function resumeExisting(runner: FakeRunner, harnessType: ReadyPane["harnessType"] = "pi"): void {
+  const pane = paneFor(runner);
+  pane.mode = "resumed";
+  pane.harnessType = harnessType;
+  pane.workspace = "workspace-old";
+  pane.sendResult = { ok: true, status: "working", workspace: "workspace-old" };
 }
 
 test("discovers modules from NAUTILUS_HOME and accepts per-module overrides", async () => {
@@ -578,13 +458,13 @@ test("stops a blocked delegation before reading the spec, recording, or calling 
 
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], runner, environment(fixture), logbookFor(runner)));
+    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
 
     assert.equal(code, 1);
     assert.ok(output.startsWith(`${BLOCKED_MESSAGE}\n`), output);
     assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show"]);
     assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -596,11 +476,11 @@ test("returns blocked_by in JSON and refuses a blocked resume before Logbook wri
       { id: "NCH-0009", status: "abandoned" },
       { id: "NBR-0099", status: null },
     ];
-    seedExisting(runner, "idle");
+    resumeExisting(runner);
 
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
-    ], runner, environment(fixture), logbookFor(runner)));
+    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
 
     assert.equal(code, 1);
     const report = JSON.parse(output) as { ok: boolean; message: string; blocked_by: unknown[] };
@@ -608,7 +488,7 @@ test("returns blocked_by in JSON and refuses a blocked resume before Logbook wri
     assert.equal(report.message, BLOCKED_MESSAGE);
     assert.deepEqual(report.blocked_by, BLOCKED_BY);
     assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -622,7 +502,7 @@ test("delegates when prerequisites are all done or the field is missing", async 
       const result = await delegate(options(), dependencies(fixture, runner));
 
       assert.equal(result.ok, true, result.message);
-      assert.equal(herdrCalls(runner, "worktree", "create"), 1);
+      assert.equal(preparedPane(runner), true);
     });
   }
 });
@@ -630,7 +510,6 @@ test("delegates when prerequisites are all done or the field is missing", async 
 test("uses the change ID and Logbook repository for lookups and the Herdr name", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.newPane = "shell";
     const result = await delegate(options({ timeoutMs: 120_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
 
@@ -639,7 +518,7 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
     assert.deepEqual(chartsShow?.args, [
       "--prefix", fixture.charts, "run", "-s", "charts", "--", "show", "demo", "--json",
     ]);
-    assert.equal(agentStartName(runner), "nbr-0006");
+    assert.equal(paneFor(runner).prepared[0].herdrName, "nbr-0006");
   });
 });
 
@@ -652,7 +531,7 @@ test("stops when the Logbook record has no repository", async () => {
     assert.equal(result.ok, false);
     assert.equal(result.message, "Logbook show returned no repository");
     assert.equal(runner.calls.some((call) => call.command === "npm" && call.args.includes("charts")), false);
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -680,7 +559,7 @@ test("requires --repo-path when Charts is missing", async () => {
     assert.equal(result.ok, false);
     assert.match(result.message, /Charts was not found/);
     assert.match(result.message, /--repo-path/);
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -747,26 +626,69 @@ test("stops before delegation when not inside Herdr", async () => {
   });
 });
 
-test("stops when worktree listing fails", async () => {
+test("an agent pane failure stops with its message and details in the report", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.worktreeListError = true;
-    const result = await delegate(options(), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /herdr worktree list failed/);
+    runner.origin = "https://github.com/example/demo.git";
+    logbookFor(runner).syncWarnings.claim = ["remote unreachable; saved locally"];
+    paneFor(runner).prepareFailure = {
+      ok: false,
+      message: "The existing worktree has an agent with status 'blocked'. No prompt was sent.",
+      details: { agent: "claude", workspace: "workspace-old", worktree: fixture.worktree, agent_status: "blocked" },
+    };
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+    assert.deepEqual(result, {
+      ok: false,
+      outcome: "stopped",
+      message: "The existing worktree has an agent with status 'blocked'. No prompt was sent.",
+      change: "NBR-0006",
+      branch: "feat/NBR-0006-sample",
+      base: "main",
+      agent: "claude",
+      warnings: ["remote unreachable; saved locally"],
+      workspace: "workspace-old",
+      worktree: fixture.worktree,
+      agent_status: "blocked",
+    });
+    assert.deepEqual(Object.keys(result), [
+      "ok", "outcome", "message", "change", "branch", "base", "agent", "warnings", "workspace", "worktree", "agent_status",
+    ]);
+    assert.equal(sentPrompts(runner).length, 0);
   });
 });
 
-test("stops when multiple worktrees use the requested branch", async () => {
+test("an agent pane failure without details reports the requested harness type", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.worktrees = [
-      { branch: "feat/NBR-0006-sample", path: fixture.worktree },
-      { branch: "feat/NBR-0006-sample", path: join(fixture.root, "other-worktree") },
-    ];
-    const result = await delegate(options(), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /More than one Herdr worktree/);
+    paneFor(runner).prepareFailure = { ok: false, message: "More than one Herdr worktree uses branch feat/NBR-0006-sample.", details: {} };
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
+    assert.deepEqual(result, {
+      ok: false,
+      outcome: "stopped",
+      message: "More than one Herdr worktree uses branch feat/NBR-0006-sample.",
+      change: "NBR-0006",
+      branch: "feat/NBR-0006-sample",
+      base: "main",
+      agent: "claude",
+    });
+  });
+});
+
+test("passes the delegation's options to the agent pane", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true, resume: true, timeoutMs: 30_000 }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(paneFor(runner).prepared, [{
+      repositoryPath: fixture.repository,
+      branch: "feat/NBR-0006-sample",
+      base: "main",
+      harnessType: "claude",
+      harnessTypeGiven: true,
+      resume: true,
+      timeoutMs: 30_000,
+      herdrName: "nbr-0006",
+    }]);
   });
 });
 
@@ -783,11 +705,7 @@ test("stops on unknown prompt placeholders before creating or opening a worktree
 
     assert.equal(result.ok, false);
     assert.match(result.message, /unknown value/);
-    assert.equal(herdrCalls(runner, "worktree", "create"), 0);
-    assert.equal(herdrCalls(runner, "worktree", "open"), 0);
-    assert.equal(herdrCalls(runner, "agent", "start"), 0);
-    assert.equal(herdrCalls(runner, "pane", "send-text"), 0);
-    assert.equal(herdrCalls(runner, "pane", "run"), 0);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -804,7 +722,7 @@ test("stops on a template without a Claude review section before any Herdr call"
 
     assert.equal(result.ok, false);
     assert.match(result.message, /prompt template is missing '# Review: claude'/);
-    assert.equal(runner.calls.filter((call) => call.command === "herdr").length, 0);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -819,625 +737,108 @@ test("stops on a template without either commit section before any Herdr call", 
 
       assert.equal(result.ok, false);
       assert.ok(result.message.includes(`prompt template is missing '${heading.trim()}'`), result.message);
-      assert.equal(runner.calls.filter((call) => call.command === "herdr").length, 0);
+      assert.equal(preparedPane(runner), false);
     });
   }
 });
 
-test("stops without sending to a working or blocked agent, even with --resume", async () => {
-  await withFixture(async (fixture) => {
-    for (const status of ["working", "blocked"]) {
-      const runner = new FakeRunner(fixture);
-      seedExisting(runner, status);
-      const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-      assert.equal(result.ok, false);
-      assert.match(result.message, new RegExp(`status '${status}'`));
-      assert.equal(runner.promptLines.length, 0);
-    }
-  });
-});
-
-test("stops if Herdr cannot list panes for an existing worktree", async () => {
+test("resumes with the resume prompt when the agent pane resumes", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
-    runner.paneListError = true;
-    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /could not list Herdr panes/);
-    assert.equal(runner.promptLines.length, 0);
-    assert.equal(runner.calls.some((call) => call.command === "herdr" && call.args[1] === "open"), false);
-  });
-});
-
-test("stops if Herdr cannot read an existing pane status", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "unknown");
-    runner.paneGetError = true;
-    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /could not read the Herdr pane status/);
-    assert.equal(runner.promptLines.length, 0);
-    assert.equal(runner.calls.some((call) => call.command === "herdr" && call.args[1] === "open"), false);
-  });
-});
-
-test("requires --resume for idle, done, missing, and unknown worktrees", async () => {
-  await withFixture(async (fixture) => {
-    for (const status of ["idle", "done", "missing", "unknown"]) {
-      const runner = new FakeRunner(fixture);
-      seedExisting(runner, status);
-      const result = await delegate(options(), dependencies(fixture, runner));
-      assert.equal(result.ok, false);
-      assert.match(result.message, /Ask the owner before using --resume/);
-      assert.equal(runner.promptLines.length, 0);
-    }
-  });
-});
-
-test("resumes an idle worktree after --resume and sends one prompt", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
+    resumeExisting(runner);
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "resumed");
+    assert.equal(result.message, "Resume prompt sent.");
+    assert.equal(result.workspace, "workspace-old");
     assert.equal(result.agent_status, "working");
-    assert.equal(runner.promptLines.length, 1);
-    assert.match(runner.promptLines[0], /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
-    assert.match(runner.promptLines[0], /Continue the approved change/);
-    assertWorktreePrompt(fixture, runner.promptLines[0]);
-    assertPlanDeviationPrompt(runner.promptLines[0]);
-    assertPiWarningPrompt(runner.promptLines[0]);
-    assert.ok(runner.promptLines[0].includes(`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json`));
-    assert.equal(runner.promptLines[0].includes(join(fixture.logbook, "changes")), false);
+    assert.equal(sentPrompts(runner).length, 1);
+    assert.match(sentPrompts(runner)[0], /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
+    assert.match(sentPrompts(runner)[0], /Continue the approved change/);
+    assertWorktreePrompt(fixture, sentPrompts(runner)[0]);
+    assertPlanDeviationPrompt(sentPrompts(runner)[0]);
+    assertPiWarningPrompt(sentPrompts(runner)[0]);
+    assert.ok(sentPrompts(runner)[0].includes(`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json`));
+    assert.equal(sentPrompts(runner)[0].includes(join(fixture.logbook, "changes")), false);
   });
 });
 
-test("reopens a worktree with no pane only when --resume is set", async () => {
+test("reports and prompts for the agent pane's harness type on a resume", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    seedExisting(runner, "missing");
-    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.outcome, "resumed");
-    assert.ok(runner.calls.some((call) => call.command === "herdr" && call.args[0] === "worktree" && call.args[1] === "open"));
-    assert.equal(runner.promptLines.length, 1);
-    assertWorktreePrompt(fixture, runner.promptLines[0]);
-  });
-});
-
-test("stops a resume when --harness-type names a different agent than the pane's", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
-    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /The worktree's agent is 'pi'/);
-    assert.equal(result.agent, "pi");
-    assert.equal(runner.promptLines.length, 0);
-    assert.equal(herdrCalls(runner, "pane", "send-text"), 0);
-  });
-});
-
-test("resumes the pane's agent without --harness-type or with the same --harness-type", async () => {
-  await withFixture(async (fixture) => {
-    for (const overrides of [{}, { harnessType: "pi" as const, harnessTypeGiven: true }]) {
-      const runner = new FakeRunner(fixture);
-      seedExisting(runner, "idle");
-      const result = await delegate(options({ resume: true, ...overrides }), dependencies(fixture, runner));
-      assert.equal(result.ok, true, result.message);
-      assert.equal(result.outcome, "resumed");
-      assert.equal(result.agent, "pi");
-      assert.equal(runner.promptLines.length, 1);
-      assert.match(runner.promptLines[0], /^Continue `tasks\.md`/);
-    }
-  });
-});
-
-test("reports the pane's agent when resuming without --harness-type", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
-    runner.panes[0].agent = "claude";
+    resumeExisting(runner, "claude");
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
+    assertClaudeReviewPrompt(sentPrompts(runner)[0]);
   });
 });
 
-test("prepares the worktree's own agent when resuming a missing pane", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
-    runner.panes[0].agent = "claude";
-    runner.setPaneStatus("pane-old", "missing");
-    runner.newPane = "picker";
-    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.agent, "claude");
-    assert.deepEqual(runner.sentKeys, ["c"]);
-  });
-});
-
-test("resumes an agent that Herdr names only in its session", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
-    delete runner.panes[0].agent;
-    runner.panes[0].agent_session = { agent: "pi" };
-    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.agent, "pi");
-    assert.equal(runner.promptLines.length, 1);
-    assert.equal(herdrCalls(runner, "pane", "read"), 0);
-  });
-});
-
-test("stops a resume when the worktree's agent is unknown and --harness-type is not given", async () => {
-  await withFixture(async (fixture) => {
-    for (const seed of [
-      (pane: Record<string, unknown>) => { delete pane.agent; pane.agent_session = {}; },
-      (pane: Record<string, unknown>) => { pane.agent = "other"; },
-    ]) {
-      const runner = new FakeRunner(fixture);
-      seedExisting(runner, "idle");
-      seed(runner.panes[0]);
-      const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-      assert.equal(result.ok, false);
-      assert.match(result.message, /The worktree's agent is unknown\. Resume it with --harness-type <pi\|claude>\. No prompt was sent\./);
-      assert.equal(herdrCalls(runner, "pane", "run"), 0);
-    }
-  });
-});
-
-test("resumes a worktree with an unnamed agent as the --harness-type given", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
-    delete runner.panes[0].agent;
-    runner.panes[0].agent_session = {};
-    runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
-    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.agent, "claude");
-    assertClaudeReviewPrompt(runner.promptLines[0]);
-  });
-});
-
-test("names the worktree's agent when a resume stops", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "blocked");
-    runner.panes[0].agent = "claude";
-    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.equal(result.agent, "claude");
-  });
-});
-
-test("answers the harness picker in a reopened worktree", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "missing");
-    runner.newPane = "picker";
-    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.outcome, "resumed");
-    assert.equal(result.agent, "claude");
-    assert.equal(herdrCalls(runner, "worktree", "open"), 1);
-    assert.deepEqual(runner.sentKeys, ["c"]);
-    assert.equal(runner.promptLines.length, 1);
-  });
-});
-
-test("allows resume for unknown agent status only after --resume", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "unknown");
-    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(runner.promptLines.length, 1);
-  });
-});
-
-test("uses a delegation prompt when --resume is set but no worktree exists", async () => {
+test("uses a delegation prompt when --resume is set but the agent pane delegates", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "delegated");
-    assert.match(runner.promptLines[0], /^Implement the approved change/);
+    assert.match(sentPrompts(runner)[0], /^Implement the approved change/);
   });
 });
 
-test("waits for a new idle agent before sending one delegation prompt", async () => {
+test("sends one one-line delegation prompt and reports the agent pane", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "delegated");
+    assert.equal(result.message, "Delegation prompt sent.");
     assert.equal(result.workspace, "workspace-new");
     assert.equal(result.worktree, fixture.worktree);
-    assertWorktreePrompt(fixture, runner.promptLines[0]);
-    assertPlanDeviationPrompt(runner.promptLines[0]);
+    assertWorktreePrompt(fixture, sentPrompts(runner)[0]);
+    assertPlanDeviationPrompt(sentPrompts(runner)[0]);
     assert.equal(result.branch, "feat/NBR-0006-sample");
     assert.equal(result.base, "main");
-    assert.equal(runner.promptLines.length, 1);
-    assert.match(runner.promptLines[0], /Implement the approved change/);
-    assert.match(runner.promptLines[0], /Use branch `feat\/NBR-0006-sample` with base `main`/);
-    assertRecordedDocumentCommands(runner.promptLines[0], fixture.logbook, "NBR-0006");
-    assertPiWarningPrompt(runner.promptLines[0]);
+    assert.equal(sentPrompts(runner).length, 1);
+    assert.doesNotMatch(sentPrompts(runner)[0], /\n/);
+    assert.match(sentPrompts(runner)[0], /Implement the approved change/);
+    assert.match(sentPrompts(runner)[0], /Use branch `feat\/NBR-0006-sample` with base `main`/);
+    assertRecordedDocumentCommands(sentPrompts(runner)[0], fixture.logbook, "NBR-0006");
+    assertPiWarningPrompt(sentPrompts(runner)[0]);
   });
 });
 
-test("stops if a new agent is working or blocked before the prompt is sent", async () => {
-  await withFixture(async (fixture) => {
-    for (const status of ["working", "blocked"]) {
-      const runner = new FakeRunner(fixture);
-      const originalRun = runner.run.bind(runner);
-      runner.run = (command, args) => {
-        const result = originalRun(command, args);
-        if (command === "herdr" && args[0] === "worktree" && args[1] === "create") {
-          runner.setPaneStatus("pane-new", status);
-        }
-        return result;
-      };
-      const result = await delegate(options(), dependencies(fixture, runner));
-      assert.equal(result.ok, false);
-      assert.match(result.message, new RegExp(`became '${status}'`));
-      assert.equal(runner.promptLines.length, 0);
-    }
-  });
-});
-
-test("stops after the configured wait timeout and does not send a prompt", async () => {
+test("reports the final status and workspace that the send returns", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.run = function (command, args) {
-      if (command === "herdr" && args[0] === "worktree" && args[1] === "create") {
-        const result = FakeRunner.prototype.run.call(this, command, args);
-        this.setPaneStatus("pane-new", "unknown");
-        return result;
-      }
-      if (command === "herdr" && args[0] === "pane" && args[1] === "get") {
-        this.setPaneStatus(args[2], "unknown");
-      }
-      return FakeRunner.prototype.run.call(this, command, args);
-    };
-    let time = 0;
-    const runtime: Runtime = {
-      now: () => time,
-      sleep: async (milliseconds) => { time += milliseconds; },
-    };
-    const result = await delegate(options({ timeoutMs: 2_000 }), dependencies(fixture, runner, environment(fixture), runtime));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /No ready agent appeared within 2 seconds/);
-    assert.equal(result.workspace, "workspace-new");
-    assert.equal(result.worktree, fixture.worktree);
-    assert.equal(result.agent_status, "unknown");
-    assert.equal(runner.promptLines.length, 0);
-  });
-});
-
-test("answers the harness picker with the requested agent's key", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.newPane = "picker";
-    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.agent, "claude");
-    assert.deepEqual(runner.sentKeys, ["c"]);
-    assert.equal(runner.promptLines.length, 1);
-    assert.equal(herdrCalls(runner, "agent", "start"), 0);
-  });
-});
-
-test("accepts an agent the layout started when it is the requested agent", async () => {
-  await withFixture(async (fixture) => {
-    for (const overrides of [{}, { harnessType: "pi" as const, harnessTypeGiven: true }]) {
-      const runner = new FakeRunner(fixture);
-      const result = await delegate(options(overrides), dependencies(fixture, runner));
-      assert.equal(result.ok, true, result.message);
-      assert.equal(result.agent, "pi");
-      assert.equal(runner.promptLines.length, 1);
-      assert.equal(runner.sentKeys.length, 0);
-    }
-  });
-});
-
-test("stops when the layout started a different agent", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /started 'pi' instead of 'claude'/);
-    assert.match(result.message, /docs\/herdr-setup\.md/);
-    assert.equal(runner.sentKeys.length, 0);
-    assert.equal(runner.promptLines.length, 0);
-    assert.equal(herdrCalls(runner, "pane", "send-text"), 0);
-    assert.equal(herdrCalls(runner, "pane", "run"), 0);
-  });
-});
-
-test("starts the requested agent in a plain shell after the grace period", async () => {
-  await withFixture(async (fixture) => {
-    for (const [overrides, kind] of [[{}, "pi"], [{ harnessType: "claude" as const, harnessTypeGiven: true }, "claude"]] as const) {
-      const runner = new FakeRunner(fixture);
-      runner.newPane = "shell";
-      const runtime = fakeRuntime();
-      const result = await delegate(options({ ...overrides, timeoutMs: 120_000 }), dependencies(fixture, runner, environment(fixture), runtime));
-      assert.equal(result.ok, true, result.message);
-      assert.equal(result.agent, kind);
-      assert.deepEqual(runner.startedKinds, [kind]);
-      assert.ok(runtime.now() >= 10_000, "started before the grace period ended");
-      const start = agentStartCall(runner);
-      assert.deepEqual(start?.args, ["agent", "start", "nbr-0006", "--kind", kind, "--pane", "pane-new"]);
-      assert.equal(runner.promptLines.length, 1);
-    }
-  });
-});
-
-test("stops when the agent cannot be started, naming the setup guide when blocked", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.newPane = "shell";
-    runner.agentStartError = "agent implementation is blocked during startup and is not ready for prompts";
-    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /Could not start 'claude'/);
-    assert.match(result.message, /docs\/herdr-setup\.md/);
-    assert.equal(result.agent_status, "blocked");
-    assert.equal(runner.promptLines.length, 0);
-  });
-});
-
-test("does not start an agent when another program holds the pane", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.newPane = "busy";
-    const result = await delegate(options({ timeoutMs: 30_000 }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /No ready agent appeared within 30 seconds/);
-    assert.equal(herdrCalls(runner, "agent", "start"), 0);
-    assert.equal(runner.promptLines.length, 0);
-  });
-});
-
-test("ignores an answered harness picker left in the pane's scrollback", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.newPane = "shell";
-    runner.paneOutput = `${PICKER_OUTPUT}\nran pi\n$ \n\n`;
-    const result = await delegate(options({ timeoutMs: 120_000 }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(runner.sentKeys.length, 0);
-    assert.deepEqual(runner.startedKinds, ["pi"]);
-  });
-});
-
-test("continues after answering the picker when one status read fails", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.newPane = "picker";
-    runner.paneGetFailures = 1;
+    paneFor(runner).sendResult = { ok: true, status: "done", workspace: "workspace-moved" };
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(runner.sentKeys, ["p"]);
-    assert.equal(runner.promptLines.length, 1);
+    assert.equal(result.agent_status, "done");
+    assert.equal(result.workspace, "workspace-moved");
   });
 });
 
-test("starts the agent in a plain shell when the timeout is shorter than the grace period", async () => {
+test("a refused send stops with its message and details in the report", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.newPane = "shell";
-    const result = await delegate(options({ timeoutMs: 4_000 }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.deepEqual(runner.startedKinds, ["pi"]);
-  });
-});
-
-test("lists Pi by argv0 even when the shell and foreground process IDs match", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.foregroundProcessGroupMatchesShell = true;
-    runner.foregroundProcesses = [{ argv0: "pi", name: "node" }];
-    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "pi"), { inForeground: true });
-  });
-});
-
-test("lists Claude by argv0 and name", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
-    assert.deepEqual(checkForegroundAgent(runner, "pane-test", "claude"), { inForeground: true });
-  });
-});
-
-test("does not list a shell as the expected foreground agent", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.foregroundProcesses = [{ argv0: "/bin/zsh", name: "zsh" }];
-    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
-  });
-});
-
-test("does not list an agent when pane process-info fails", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.processInfoError = true;
-    assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
-  });
-});
-
-test("does not list an agent when foreground_processes is missing", () => {
-  const runner: Runner = {
-    run: () => ({ code: 0, stdout: JSON.stringify({ result: { process_info: {} } }), stderr: "" }),
-  };
-  assert.equal(checkForegroundAgent(runner, "pane-test", "pi").inForeground, false);
-});
-
-const lineLimitRefusal = (code = "pane_send_failed", message = "input contains a 1101-byte line but the terminal is in canonical mode with a 1024-byte limit; wait for the shell prompt and retry") => ({
-  code: 1,
-  stdout: "",
-  stderr: JSON.stringify({ error: { code, message }, id: "cli:request" }),
-});
-
-test("recognises Herdr's recorded line-limit refusal", () => {
-  assert.equal(isLineLimitRefusal(lineLimitRefusal()), true);
-});
-
-test("does not recognise pane_send_failed with another message", () => {
-  assert.equal(isLineLimitRefusal(lineLimitRefusal("pane_send_failed", "pane is not ready")), false);
-});
-
-test("does not recognise another Herdr error code", () => {
-  assert.equal(isLineLimitRefusal(lineLimitRefusal("pane_not_found")), false);
-});
-
-test("does not recognise unparsable Herdr error output", () => {
-  assert.equal(isLineLimitRefusal({ code: 1, stdout: "", stderr: "not JSON" }), false);
-});
-
-test("retries line-limit refusals twice and sends once when Herdr accepts on the third attempt", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.sendResults = [lineLimitRefusal(), lineLimitRefusal(), { code: 0, stdout: "", stderr: "" }];
-    const runtime = fakeRuntime();
-    const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner, environment(fixture), runtime));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.message, "Delegation prompt sent.");
-    assert.equal(herdrCalls(runner, "pane", "run"), 3);
-    assert.equal(runtime.now(), 2_000);
-    assert.ok(runtime.now() <= 5_000);
-  });
-});
-
-test("retries line-limit refusals on resume and reports a resume prompt", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "idle");
-    runner.sendResults = [lineLimitRefusal(), lineLimitRefusal(), { code: 0, stdout: "", stderr: "" }];
-    const runtime = fakeRuntime();
-    const result = await delegate(options({ resume: true, timeoutMs: 5_000 }), dependencies(fixture, runner, environment(fixture), runtime));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.message, "Resume prompt sent.");
-    assert.equal(herdrCalls(runner, "pane", "run"), 3);
-    assert.equal(runtime.now(), 2_000);
-    assert.ok(runtime.now() <= 5_000);
-  });
-});
-
-for (const [label, failure] of [
-  ["pane_send_failed with another message", lineLimitRefusal("pane_send_failed", "pane is not ready")],
-  ["another Herdr error code", lineLimitRefusal("pane_not_found")],
-  ["unparsable Herdr error output", { code: 1, stdout: "", stderr: "not JSON" }],
-] as const) {
-  test(`does not retry ${label}`, async () => {
-    await withFixture(async (fixture) => {
-      const runner = new FakeRunner(fixture);
-      runner.sendResults = [failure];
-      const result = await delegate(options(), dependencies(fixture, runner));
-      assert.equal(result.ok, false);
-      assert.match(result.message, /failed send was not retried/);
-      assert.ok(result.message.includes(failure.stderr || failure.stdout));
-      assert.equal(herdrCalls(runner, "pane", "run"), 1);
+    paneFor(runner).sendResult = {
+      ok: false,
+      message: "Could not send the prompt. The failed send was not retried: send failed",
+      details: { workspace: "workspace-new", worktree: fixture.worktree, agent_status: "idle" },
+    };
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.deepEqual(result, {
+      ok: false,
+      outcome: "stopped",
+      message: "Could not send the prompt. The failed send was not retried: send failed",
+      change: "NBR-0006",
+      branch: "feat/NBR-0006-sample",
+      base: "main",
+      agent: "pi",
+      workspace: "workspace-new",
+      worktree: fixture.worktree,
+      agent_status: "idle",
     });
-  });
-}
-
-test("stops after a line-limit refusal when the pane becomes blocked", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.sendResults = [lineLimitRefusal()];
-    const runtime = fakeRuntime();
-    runner.onWorktreeCreate = () => runner.setPaneStatus("pane-new", "idle", "idle", "blocked");
-    const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner, environment(fixture), runtime));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /No prompt was sent/);
-    assert.match(result.message, /status 'blocked'/);
-    assert.equal(result.agent_status, "blocked");
-    assert.equal(herdrCalls(runner, "pane", "run"), 1);
-    assert.equal(runtime.now(), 1_000);
-  });
-});
-
-test("stops after a line-limit refusal when another agent takes the pane", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.sendResults = [lineLimitRefusal()];
-    runner.onWorktreeCreate = () => {
-      runner.setPaneStatus("pane-new", "idle", "idle", "idle");
-      runner.setPaneAgents("pane-new", "pi", "pi", "claude");
-    };
-    const result = await delegate(options({ timeoutMs: 5_000 }), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /No prompt was sent/);
-    assert.match(result.message, /did not show the same 'pi' agent/);
-    assert.equal(herdrCalls(runner, "pane", "run"), 1);
-  });
-});
-
-for (const resume of [false, true]) {
-  for (const problem of ["agent absent", "process-info fails"] as const) {
-    test(`${resume ? "resume" : "new delegation"} sends no prompt when the foreground check reports ${problem}`, async () => {
-      await withFixture(async (fixture) => {
-        const runner = new FakeRunner(fixture);
-        if (resume) seedExisting(runner, "idle");
-        if (problem === "agent absent") runner.foregroundProcesses = [{ argv0: "/bin/zsh", name: "zsh" }];
-        else runner.processInfoError = true;
-        const result = await delegate(options({ resume }), dependencies(fixture, runner));
-        assert.equal(result.ok, false);
-        assert.match(result.message, /No prompt was sent/);
-        assert.equal(herdrCalls(runner, "pane", "run"), 0);
-      });
-    });
-  }
-}
-
-test("sends to exec-started Pi when its process group matches the shell ID", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.foregroundProcessGroupMatchesShell = true;
-    runner.foregroundProcesses = [{ argv0: "pi", name: "node" }];
-    const result = await delegate(options(), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(herdrCalls(runner, "pane", "run"), 1);
-  });
-});
-
-test("stops when line-limit refusals continue until the timeout", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.sendResults = [lineLimitRefusal(), lineLimitRefusal()];
-    const runtime = fakeRuntime();
-    const result = await delegate(options({ timeoutMs: 2_000 }), dependencies(fixture, runner, environment(fixture), runtime));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /No prompt was sent/);
-    assert.match(result.message, /1024-byte line limit/);
-    assert.match(result.message, /workspace 'workspace-new'/);
-    assert.equal(result.workspace, "workspace-new");
-    assert.equal(result.worktree, fixture.worktree);
-    assert.equal(herdrCalls(runner, "pane", "run"), 2);
-    assert.ok(runtime.now() <= 2_000);
-
-    const { code, output } = await captureStdout(() => main(["delegate", "--help"], runner, environment(fixture)));
-    assert.equal(code, 0);
-    assert.doesNotMatch(output, /--retry/);
-  });
-});
-
-test("does not retry a failed prompt send", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    runner.sendError = true;
-    const result = await delegate(options(), dependencies(fixture, runner));
-    assert.equal(result.ok, false);
-    assert.match(result.message, /failed send was not retried/);
-    assert.match(result.message, /send failed/);
-    assert.equal(runner.calls.filter((call) => call.command === "herdr" && call.args[0] === "pane" && call.args[1] === "run").length, 1);
+    assert.equal(sentPrompts(runner).length, 1);
   });
 });
 
@@ -1453,7 +854,7 @@ test("returns a compact JSON report from --json", async () => {
     try {
       const code = await main([
         "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-      ], runner, environment(fixture), logbookFor(runner));
+      ], runner, environment(fixture), logbookFor(runner), paneFor(runner));
       assert.equal(code, 0);
     } finally {
       process.stdout.write = originalWrite;
@@ -1474,7 +875,7 @@ test("names the implementation agent in the text report", async () => {
     const runner = new FakeRunner(fixture);
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], runner, environment(fixture), logbookFor(runner)));
+    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
     assert.equal(code, 0);
     assert.match(output, /^agent: pi$/m);
     assert.match(output, /^agent status: working$/m);
@@ -1503,17 +904,17 @@ test("refuses --agent as an unknown option", async () => {
   assert.equal(runner.calls.length, 0);
 });
 
-test("--harness-type claude starts Claude through main, and Pi is the default", async () => {
+test("--harness-type claude asks the agent pane for Claude through main, and Pi is the default", async () => {
   for (const [args, kind] of [[["--harness-type", "claude"], "claude"], [[], "pi"]] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
-      runner.newPane = "picker";
       const { code, output } = await captureStdout(() => main([
         "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json",
-      ], runner, environment(fixture), logbookFor(runner)));
+      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
       assert.equal(code, 0, output);
       assert.equal((JSON.parse(output) as { agent: string }).agent, kind);
-      assert.deepEqual(runner.sentKeys, [kind === "claude" ? "c" : "p"]);
+      assert.equal(paneFor(runner).prepared[0].harnessType, kind);
+      assert.equal(paneFor(runner).prepared[0].harnessTypeGiven, kind === "claude");
     });
   }
 });
@@ -1621,10 +1022,6 @@ function unrecordedOptions(overrides: Partial<DelegateOptions> = {}): DelegateOp
   return options({ changeId: "demo/sample", branch: "feat/sample", unrecorded: true, ...overrides });
 }
 
-function herdrWorktreeCalls(runner: FakeRunner): number {
-  return herdrCalls(runner, "worktree", "create") + herdrCalls(runner, "worktree", "open") + herdrCalls(runner, "pane", "run");
-}
-
 test("delegates an unrecorded change without calling the Logbook", async () => {
   await withFixture(async (fixture) => {
     await seedUnrecorded(fixture);
@@ -1633,7 +1030,7 @@ test("delegates an unrecorded change without calling the Logbook", async () => {
     const result = await delegate(unrecordedOptions(), deps);
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "delegated");
-    assert.equal(runner.promptLines.length, 1);
+    assert.equal(sentPrompts(runner).length, 1);
     assert.deepEqual(logbook.calls, []);
   });
 });
@@ -1645,7 +1042,7 @@ test("stops an unrecorded delegation when a document is a draft", async () => {
     const result = await delegate(unrecordedOptions(), deps);
     assert.equal(result.ok, false);
     assert.equal(result.message, "plan.md must be approved before delegation.");
-    assert.equal(herdrWorktreeCalls(runner), 0);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -1656,7 +1053,7 @@ test("stops an unrecorded delegation when tasks.md is missing", async () => {
     const result = await delegate(unrecordedOptions(), deps);
     assert.equal(result.ok, false);
     assert.equal(result.message, "tasks.md must be approved before delegation.");
-    assert.equal(herdrWorktreeCalls(runner), 0);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -1664,13 +1061,13 @@ test("stops an unrecorded delegation or resume when its folder is gone", async (
   for (const resume of [false, true]) {
     await withFixture(async (fixture) => {
       const { runner, deps } = unrecordedSetup(fixture);
-      seedExisting(runner, "idle");
+      resumeExisting(runner);
       const result = await delegate(unrecordedOptions({ resume }), deps);
       assert.equal(result.ok, false);
       assert.ok(result.message.includes(unrecordedFolder(fixture)), result.message);
       assert.match(result.message, /do not survive a restart/);
-      assert.equal(herdrCalls(runner, "worktree", "list"), 0);
-      assert.equal(herdrWorktreeCalls(runner), 0);
+      assert.equal(preparedPane(runner), false);
+      assert.equal(preparedPane(runner), false);
     });
   }
 });
@@ -1692,14 +1089,12 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
       const folder = await seedUnrecorded(fixture);
       const { runner, deps } = unrecordedSetup(fixture);
       if (resume) {
-        runner.worktrees = [{ branch: "feat/sample", path: runner.worktreePath, open_workspace_id: "workspace-old" }];
-        runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent: "pi" }];
-        runner.setPaneStatus("pane-old", "idle");
+        resumeExisting(runner);
       }
       const result = await delegate(unrecordedOptions({ resume }), deps);
       assert.equal(result.ok, true, result.message);
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
-      const prompt = runner.promptLines[0];
+      const prompt = sentPrompts(runner)[0];
       for (const name of ["spec", "plan", "tasks"]) {
         assert.ok(prompt.includes(`\`${join(folder, `${name}.md`)}\``), `${name}.md path missing`);
       }
@@ -1723,10 +1118,10 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       const runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
       runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
-      if (resume) seedExisting(runner, "idle");
+      if (resume) resumeExisting(runner);
       const result = await delegate(options({ resume }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
-      const prompt = runner.promptLines[0];
+      const prompt = sentPrompts(runner)[0];
       assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
       assert.ok(prompt.includes(`Check the result against the approved specification with \`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
       assert.ok(prompt.includes("`<emoji> <type>(NBR-0006): <subject>`"));
@@ -1776,18 +1171,16 @@ test("the Claude prompts review the branch for a new delegation and a resume", a
   for (const resume of [false, true]) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
-      runner.layoutAgent = "claude";
       runner.origin = "https://github.com/example/demo.git";
       runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
       if (resume) {
-        seedExisting(runner, "idle");
-        runner.panes[0].agent = "claude";
+        resumeExisting(runner, "claude");
       }
       const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
       assert.equal(result.agent, "claude");
-      const prompt = runner.promptLines[0];
+      const prompt = sentPrompts(runner)[0];
       assertPlanDeviationPrompt(prompt);
       assertClaudeReviewPrompt(prompt);
       assert.ok(prompt.includes("the changes from `main` to `HEAD`"));
@@ -1805,16 +1198,13 @@ test("the unrecorded Claude prompts review the branch and have nothing to mark d
     await withFixture(async (fixture) => {
       await seedUnrecorded(fixture);
       const { runner, deps } = unrecordedSetup(fixture);
-      runner.layoutAgent = "claude";
       if (resume) {
-        runner.worktrees = [{ branch: "feat/sample", path: runner.worktreePath, open_workspace_id: "workspace-old" }];
-        runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent: "claude" }];
-        runner.setPaneStatus("pane-old", "idle");
+        resumeExisting(runner, "claude");
       }
       const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), deps);
       assert.equal(result.ok, true, result.message);
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
-      const prompt = runner.promptLines[0];
+      const prompt = sentPrompts(runner)[0];
       assertClaudeReviewPrompt(prompt);
       assert.ok(prompt.includes('End the report with the next step for the change owner: "This change is not in the Logbook, so there is nothing to mark done."'));
       assert.doesNotMatch(prompt, /logbook-status/);
@@ -1855,14 +1245,12 @@ test("the recorded prompts push and open a draft merge request for both agents",
         const runner = new FakeRunner(fixture);
         runner.origin = "https://github.com/example/demo.git";
         runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
-        runner.layoutAgent = agent;
         if (resume) {
-          seedExisting(runner, "idle");
-          runner.panes[0].agent = agent;
+          resumeExisting(runner, agent);
         }
         const result = await delegate(options(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
-        const prompt = runner.promptLines[0];
+        const prompt = sentPrompts(runner)[0];
         assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`);
         assert.ok(prompt.includes(RECORDED_NEXT_STEP));
         assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
@@ -1881,14 +1269,12 @@ test("the merge request section names the label nautilus and how to create it fo
         const runner = new FakeRunner(fixture);
         runner.origin = origin;
         runner.change = { ...runner.change, remote: origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
-        runner.layoutAgent = "claude";
         if (resume) {
-          seedExisting(runner, "idle");
-          runner.panes[0].agent = "claude";
+          resumeExisting(runner, "claude");
         }
         const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
-        const prompt = runner.promptLines[0];
+        const prompt = sentPrompts(runner)[0];
         assert.ok(prompt.includes("open a draft merge request from `feat/NBR-0006-sample` into `main` with the label `nautilus`."));
         assert.ok(prompt.includes('`gh label create nautilus --description "Opened by a Nautilus agent" --force`'));
         assert.ok(prompt.includes("`gh pr create --draft --base main --head feat/NBR-0006-sample --label nautilus`"));
@@ -1909,15 +1295,12 @@ test("the unrecorded prompts open a merge request titled with the specification 
         await writeSpec(join(folder, "spec.md"));
         const { runner, deps } = unrecordedSetup(fixture);
         runner.origin = "git@gitlab.example:group/demo.git";
-        runner.layoutAgent = agent;
         if (resume) {
-          runner.worktrees = [{ branch: "feat/sample", path: runner.worktreePath, open_workspace_id: "workspace-old" }];
-          runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent }];
-          runner.setPaneStatus("pane-old", "idle");
+          resumeExisting(runner, agent);
         }
         const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), deps);
         assert.equal(result.ok, true, result.message);
-        const prompt = runner.promptLines[0];
+        const prompt = sentPrompts(runner)[0];
         assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE);
         assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
         assert.doesNotMatch(prompt, /merge-request demo|logbook-status/);
@@ -1930,10 +1313,9 @@ test("without an origin remote, the prompt skips the push and the merge request"
   for (const agent of ["claude", "pi"] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
-      runner.layoutAgent = agent;
       const result = await delegate(options({ harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
-      const prompt = runner.promptLines[0];
+      const prompt = sentPrompts(runner)[0];
       assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report."));
       assert.doesNotMatch(prompt, /git push/);
       assert.doesNotMatch(prompt, /Do not push/);
@@ -1955,7 +1337,7 @@ test("stops on a template without a merge request section before any Herdr call"
       const result = await delegate(options(), { ...dependencies(fixture, runner), templatePath });
       assert.equal(result.ok, false);
       assert.ok(result.message.includes(`prompt template is missing '${heading.trim()}'`), result.message);
-      assert.equal(herdrCalls(runner, "worktree", "list"), 0);
+      assert.equal(preparedPane(runner), false);
     });
   }
 });
@@ -1976,7 +1358,7 @@ test("delegate claims with the sanitized remote and branch through logbook claim
     });
     assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
     assert.doesNotMatch(result.message, /token/);
-    assert.doesNotMatch(runner.promptLines[0], /token/);
+    assert.doesNotMatch(sentPrompts(runner)[0], /token/);
   });
 });
 
@@ -1987,7 +1369,7 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
     logbookFor(textRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
     const text = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], textRunner, environment(fixture), logbookFor(textRunner)));
+    ], textRunner, environment(fixture), logbookFor(textRunner), paneFor(textRunner)));
     assert.equal(text.code, 0);
     assert.match(text.output, /warning: remote unreachable; saved locally/);
 
@@ -1996,7 +1378,7 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
     logbookFor(jsonRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
     const json = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-    ], jsonRunner, environment(fixture), logbookFor(jsonRunner)));
+    ], jsonRunner, environment(fixture), logbookFor(jsonRunner), paneFor(jsonRunner)));
     assert.equal(json.code, 0);
     assert.deepEqual(JSON.parse(json.output).warnings, ["remote unreachable; saved locally"]);
   });
@@ -2012,7 +1394,7 @@ test("a failing logbook claim stops before every Herdr call", async () => {
     assert.equal(result.ok, false);
     assert.match(result.message, /write refused/);
     assert.ok(logbook.calls.some((call) => call.operation === "claim"));
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -2032,7 +1414,7 @@ test("delegate keeps credentials out of a mismatch message", async () => {
       assert.ok(result.message.includes(kept), result.message);
       assert.doesNotMatch(result.message, /token/);
       assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
-      assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+      assert.equal(preparedPane(runner), false);
     });
   }
 });
@@ -2044,7 +1426,7 @@ test("the title comes from the Logbook document, not comments or code", async ()
     runner.origin = "https://github.com/example/demo.git";
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    assert.ok(runner.promptLines[0].includes('Title it "NBR-0006: Real title".'), runner.promptLines[0]);
+    assert.ok(sentPrompts(runner)[0].includes('Title it "NBR-0006: Real title".'), sentPrompts(runner)[0]);
   });
 });
 
@@ -2058,8 +1440,8 @@ test("an unrecordable origin warns and delegation continues without recording", 
       assert.match(result.message, /has a form the Logbook cannot record, so no branch was recorded/);
       assert.doesNotMatch(result.message, /token/);
       assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
-      assert.ok(runner.promptLines[0].includes("`git push -u origin feat/NBR-0006-sample`"));
-      assert.ok(runner.promptLines[0].includes("After the merge, mark the change done with the `logbook-status` skill."));
+      assert.ok(sentPrompts(runner)[0].includes("`git push -u origin feat/NBR-0006-sample`"));
+      assert.ok(sentPrompts(runner)[0].includes("After the merge, mark the change done with the `logbook-status` skill."));
     });
   }
 });
@@ -2091,8 +1473,8 @@ test("delegate stops without a prompt when the recorded remote or branch differs
       for (const value of [recorded.remote, recorded.branch, runner.origin, "feat/NBR-0006-sample"]) {
         assert.ok(result.message.includes(value), `${value} missing from: ${result.message}`);
       }
-      assert.equal(herdrCalls(runner, "worktree", "create"), 0);
-      assert.equal(herdrCalls(runner, "pane", "run"), 0);
+      assert.equal(preparedPane(runner), false);
+      assert.equal(sentPrompts(runner).length, 0);
     });
   }
 });
@@ -2123,7 +1505,7 @@ test("a resume claims the change before it sends its prompt", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/x.git";
-    seedExisting(runner, "idle");
+    resumeExisting(runner);
     const logbook = logbookFor(runner);
     assertClaimBeforeHerdr(logbook, runner);
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
@@ -2140,7 +1522,7 @@ test("a resume on the claiming machine claims again and changes nothing", async 
     runner.change.remote = runner.origin;
     runner.change.branch = "feat/NBR-0006-sample";
     runner.change.claimed_by = "laptop-1";
-    seedExisting(runner, "idle");
+    resumeExisting(runner);
     const logbook = logbookFor(runner);
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
@@ -2157,10 +1539,10 @@ test("a claim held by another machine stops with exit code 1 before any Herdr ca
     runner.change.claimed_by = "laptop-2";
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], runner, environment(fixture), logbookFor(runner)));
+    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
     assert.equal(code, 1);
     assert.ok(output.startsWith("cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.\n"), output);
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
     assert.equal(logbookFor(runner).changes[0].claimedBy, "laptop-2");
   });
 });
@@ -2171,11 +1553,11 @@ test("an invalid machine name stops with exit code 1 before any Logbook write", 
     runner.origin = "https://github.com/example/x.git";
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], runner, { ...environment(fixture), NAUTILUS_MACHINE: "My_Box" }, logbookFor(runner)));
+    ], runner, { ...environment(fixture), NAUTILUS_MACHINE: "My_Box" }, logbookFor(runner), paneFor(runner)));
     assert.equal(code, 1);
     assert.match(output, /'My_Box'.*NAUTILUS_MACHINE/s);
     assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show"]);
-    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
@@ -2236,37 +1618,69 @@ test("usage output lists the view command", async () => {
   assert.match(output, /view shows recorded and unrecorded changes/);
 });
 
-test("herdrAgentName lowercases a recorded ID and joins an unrecorded one with '_'", () => {
-  assert.equal(herdrAgentName("NBR-0014", false), "nbr-0014");
-  assert.equal(herdrAgentName("nautilus-bridge/fix-agent-name", true), "nautilus-bridge_fix-agent-name");
+// The Herdr agent name that delegate() gives the agent pane for a change.
+async function herdrNameFor(changeId: string, unrecorded = false, resume = false): Promise<string> {
+  let name: string | undefined;
+  await withFixture(async (fixture) => {
+    let runner: FakeRunner;
+    let deps: Dependencies;
+    if (unrecorded) {
+      const folder = join(fixture.root, "tmp", "nautilus-bridge", changeId);
+      await mkdir(folder, { recursive: true });
+      for (const document of ["spec", "plan", "tasks"]) {
+        await writeFile(join(folder, `${document}.md`), "---\nstatus: approved\n---\n");
+      }
+      ({ runner, deps } = unrecordedSetup(fixture));
+    } else {
+      runner = new FakeRunner(fixture);
+      runner.change.id = changeId;
+      deps = dependencies(fixture, runner);
+    }
+    if (resume) resumeExisting(runner);
+    const result = await delegate(options({ changeId, unrecorded, resume }), deps);
+    assert.equal(result.ok, true, result.message);
+    name = paneFor(runner).prepared[0]?.herdrName;
+  });
+  assert.ok(name);
+  return name;
+}
+
+test("names the Herdr agent after a recorded change in lowercase, for a delegation and a resume", async () => {
+  assert.equal(await herdrNameFor("NBR-0014"), "nbr-0014");
+  assert.equal(await herdrNameFor("NBR-0006", false, true), "nbr-0006");
 });
 
-test("herdrAgentName gives different names to IDs that differ only around '/'", () => {
-  assert.equal(herdrAgentName("a-b/c", true), "a-b_c");
-  assert.equal(herdrAgentName("a/b-c", true), "a_b-c");
+test("names the Herdr agent of an unrecorded change by joining its parts with '_'", async () => {
+  assert.equal(await herdrNameFor("nautilus-bridge/fix-agent-name", true), "nautilus-bridge_fix-agent-name");
+  assert.equal(await herdrNameFor("demo/sample", true), "demo_sample");
 });
 
-test("herdrAgentName prefixes a name that starts with a digit", () => {
-  assert.equal(herdrAgentName("1x/fix", true), "u_1x_fix");
+test("gives different Herdr names to IDs that differ only around '/'", async () => {
+  assert.equal(await herdrNameFor("a-b/c", true), "a-b_c");
+  assert.equal(await herdrNameFor("a/b-c", true), "a_b-c");
 });
 
-test("herdrAgentName keeps a 32-character name as it is", () => {
-  const changeId = `demo/${"a".repeat(27)}`;
-  assert.equal(herdrAgentName(changeId, true), `demo_${"a".repeat(27)}`);
-  assert.equal(herdrAgentName(changeId, true).length, 32);
+test("prefixes a Herdr name that starts with a digit", async () => {
+  assert.equal(await herdrNameFor("1x/fix", true), "u_1x_fix");
 });
 
-test("herdrAgentName cuts a longer name and ends it in a stable hash of the change ID", () => {
+test("keeps a 32-character Herdr name as it is", async () => {
+  const name = await herdrNameFor(`demo/${"a".repeat(27)}`, true);
+  assert.equal(name, `demo_${"a".repeat(27)}`);
+  assert.equal(name.length, 32);
+});
+
+test("cuts a longer Herdr name and ends it in a stable hash of the change ID", async () => {
   const changeId = "my-service/add-retry-to-webhook-sender";
-  const name = herdrAgentName(changeId, true);
+  const name = await herdrNameFor(changeId, true);
   assert.equal(name.length, 32);
   assert.equal(name.slice(0, 26), "my-service_add-retry-to-w_");
   assert.equal(name.slice(26), createHash("sha256").update(changeId).digest("hex").slice(0, 6));
-  assert.equal(herdrAgentName(changeId, true), name);
-  assert.notEqual(herdrAgentName("my-service/add-retry-to-webhook-receiver", true), name);
+  assert.equal(await herdrNameFor(changeId, true), name);
+  assert.notEqual(await herdrNameFor("my-service/add-retry-to-webhook-receiver", true), name);
 });
 
-test("every name herdrAgentName builds matches Herdr's rule", () => {
+test("every Herdr name delegate() builds matches Herdr's rule", async () => {
   const samples: Array<[string, boolean]> = [
     ["NBR-0006", false], ["AB-0001", false], ["ABCDE-9999", false], ["N2-0001", false],
     ["demo/sample", true], ["a/b", true], ["1x/fix", true], ["3d-viewer/fix-camera", true],
@@ -2275,49 +1689,9 @@ test("every name herdrAgentName builds matches Herdr's rule", () => {
     ["my-service/add-retry-to-webhook-sender", true], [`a/${"b-".repeat(30)}c`, true],
   ];
   for (const [changeId, unrecorded] of samples) {
-    const name = herdrAgentName(changeId, unrecorded);
+    const name = await herdrNameFor(changeId, unrecorded);
     assert.match(name, HERDR_AGENT_NAME, `${changeId} gave ${name}`);
   }
-});
-
-test("starts the agent of a reopened worktree with the lowercase name", async () => {
-  await withFixture(async (fixture) => {
-    const runner = new FakeRunner(fixture);
-    seedExisting(runner, "missing");
-    runner.newPane = "shell";
-    const result = await delegate(options({ resume: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.outcome, "resumed");
-    assert.equal(agentStartName(runner), "nbr-0006");
-  });
-});
-
-test("starts an unrecorded change's agent with the '_'-joined name", async () => {
-  await withFixture(async (fixture) => {
-    await seedUnrecorded(fixture);
-    const { runner, deps } = unrecordedSetup(fixture);
-    runner.newPane = "shell";
-    const result = await delegate(unrecordedOptions({ timeoutMs: 120_000 }), deps);
-    assert.equal(result.ok, true, result.message);
-    assert.equal(agentStartName(runner), "demo_sample");
-  });
-});
-
-test("starts an unrecorded change with a long ID under the cut, hashed name", async () => {
-  await withFixture(async (fixture) => {
-    const slug = "a".repeat(28);
-    await seedUnrecorded(fixture, {}, slug);
-    const { runner, deps } = unrecordedSetup(fixture);
-    runner.newPane = "shell";
-    const result = await delegate(unrecordedOptions({ changeId: `demo/${slug}`, timeoutMs: 120_000 }), deps);
-    assert.equal(result.ok, true, result.message);
-    assert.equal(result.outcome, "delegated");
-    const name = agentStartName(runner);
-    assert.equal(name, herdrAgentName(`demo/${slug}`, true));
-    assert.equal(name?.length, 32);
-    assert.match(name ?? "", HERDR_AGENT_NAME);
-    assert.equal(runner.promptLines.length, 1);
-  });
 });
 
 test("the prompt tells the agent to adapt or wait only when the target repository has a constitution", async () => {
@@ -2331,10 +1705,10 @@ test("the prompt tells the agent to adapt or wait only when the target repositor
       runner.run = (command, args) => command === "git" && args[2] === "cat-file"
         ? { code: where === "base" && args[4] === "main:CONSTITUTION.md" ? 0 : 128, stdout: "", stderr: "" }
         : run(command, args);
-      if (resume) seedExisting(runner, "idle");
+      if (resume) resumeExisting(runner);
       const result = await delegate(options({ resume }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
-      const prompt = runner.promptLines[0];
+      const prompt = sentPrompts(runner)[0];
       assert.equal(prompt.includes(instruction), where !== "none", `${where} ${resume}`);
       assert.doesNotMatch(prompt, /CONSTITUTION\.md`, follow it, and stop and ask/);
       assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
@@ -2353,6 +1727,6 @@ test("stops on a template without a constitution section before any Herdr call",
     const result = await delegate(options(), { ...dependencies(fixture, runner), templatePath });
     assert.equal(result.ok, false);
     assert.ok(result.message.includes("prompt template is missing '# Constitution'"), result.message);
-    assert.equal(herdrCalls(runner, "worktree", "list"), 0);
+    assert.equal(preparedPane(runner), false);
   });
 });
