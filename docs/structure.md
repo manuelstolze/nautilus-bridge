@@ -50,6 +50,8 @@ nautilus-bridge/
 │       │   ├── refresh.ts
 │       │   └── watch.ts
 │       └── viewer/
+│           ├── diagram.ts
+│           ├── markdown.ts
 │           ├── panels.ts
 │           └── view.ts
 ├── scripts/
@@ -57,7 +59,12 @@ nautilus-bridge/
 │   └── start-agent.sh           # harness picker
 ├── templates/herdr-plus-worktree.toml
 ├── tests/
-│   ├── fixtures/pane-read-picker.txt
+│   ├── fixtures/
+│   │   ├── pane-read-picker.txt
+│   │   ├── viewer-invalid.mmd
+│   │   ├── viewer-markdown.md
+│   │   ├── viewer-plan.mmd
+│   │   └── viewer-plain.mmd
 │   ├── shared/import-rules.test.ts
 │   └── stations/
 │       ├── helm/
@@ -72,6 +79,8 @@ nautilus-bridge/
 │       │   ├── refresh.test.ts
 │       │   └── watch.test.ts
 │       └── viewer/
+│           ├── diagram.test.ts
+│           ├── markdown.test.ts
 │           ├── panels.test.ts
 │           └── view.test.ts
 ├── GLOSSARY.md
@@ -90,7 +99,7 @@ The tooling follows the setup of the other modules: TypeScript, Node 26 or later
 | Radio | `src/stations/radio/` | `watch`, `merge-request` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. A station can import shared code and Node modules, but it does not import another station. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station, because so far it only tracks merge requests. Queued delegation will go in the watch station when it is built.
+Code used by more than one station lives in `src/shared/`. A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station, because so far it only tracks merge requests. Queued delegation will go in the watch station when it is built.
 
 ## Other modules
 
@@ -406,7 +415,7 @@ Lines wrap to the panel width. With no selected change, the panel shows `No chan
 
 ### The document panel
 
-The document panel shows `spec.md`, `plan.md`, or `tasks.md` of the selected change, with dimmed frontmatter and bold headings. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`; a failed read appears as an error in the panel. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. The title names the three documents and marks the current one, for example `[spec] plan tasks`. In the single layout, the reader's title starts with the change, for example `demo/NBR-0001-first · [spec] plan tasks`.
+The document panel shows `spec.md`, `plan.md`, or `tasks.md` of the selected change. It renders Markdown headings, emphasis, inline code, code blocks, lists, task boxes, tables, blockquotes, rules, and links. Frontmatter stays raw and dimmed. A Mermaid fence is drawn as Unicode box art. A legend names nodes assigned to `classDef` classes; `new`, `changed`, and `removed` are colored when color is available. If a diagram type is unsupported, the source does not parse, or the renderer fails, the panel shows a short reason and the source as code. Other code blocks stay code. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`; a failed read appears as an error in the panel. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Prose and tables wrap to the panel width; code and diagrams do not. In the split layout, all code and diagrams share one pan offset. The title names the three documents and marks the current one, for example `[spec] plan tasks`. In the single layout, the reader's title starts with the change, for example `demo/NBR-0001-first · [spec] plan tasks`.
 
 In the split layout, the document follows the selection: moving the selection reads the newly selected change's document of the same kind, scrolled to the top. Reads are not cancelled, but only the latest selection's document is shown; a read that finishes after the selection has moved on is dropped. In the single layout, `Enter` opens `spec.md` first.
 
@@ -426,12 +435,14 @@ In the split layout, the changes panel has focus when the viewer starts. The foc
 | `1`, `2`, `3` | Both panels in the split layout; the reader | Show `spec.md`, `plan.md`, or `tasks.md` |
 | `[`, `]` | Both panels in the split layout; the reader | Cycle through spec, plan, and tasks |
 | `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Document panel, reader | Scroll |
+| `←`, `→` | Document panel, reader | Pan code blocks and diagrams by about half the panel width |
+| `r` | Document panel, reader | Switch between the rendered view and the raw Markdown view |
 
 ### Refresh and colour
 
-The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID, re-reads the shown document, and keeps the document's scroll position when its text does not change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
+The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID, re-reads the shown document, and keeps the document's scroll position and pan offset when its text does not change. The pan offset resets when the viewer switches to another document or change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
 
-`NO_COLOR` disables colours and text styles. Borders and markers stay, and the focused panel shows `*` before its title. The viewer never writes files. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
+`NO_COLOR` disables colours and text styles. The rendered view still shows its indents, bullets, task boxes, tables, diagrams, blockquote bars, and class legend. Borders and markers stay, and the focused panel shows `*` before its title. The raw/rendered view choice stays set across documents and changes until `r` is pressed again. The viewer never writes files. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
 
 The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
