@@ -8,6 +8,7 @@ import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/p
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { compose, drawPanel, fitText, RESET, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import { printable } from "./markdown.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -518,17 +519,6 @@ export function renderList(state: ViewState): string[] {
   const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
   const help = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
   return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
-}
-
-// Expands tabs to stops of four columns and drops other control characters,
-// such as escape sequences, so a document cannot move the panel borders.
-function printable(line: string): string {
-  let result = "";
-  for (const character of line.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")) {
-    if (character === "\t") result += " ".repeat(4 - (Array.from(result).length % 4));
-    else if (!/[\u0000-\u001f\u007f-\u009f]/.test(character)) result += character;
-  }
-  return result;
 }
 
 // In the split layout the document panel shows only the selected change's
