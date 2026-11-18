@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import { harnessInstalled } from "../../../src/stations/radio/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/radio/watch.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
@@ -1066,6 +1067,25 @@ function fakeDelegate(delegated: Delegated[], result = { ok: true, message: "Del
 function claims(fixture: Fixture): string[] {
   return fixture.logbook.calls.filter(({ operation }) => operation === "claim").map(({ changeId }) => changeId!);
 }
+
+test("a harness is installed only when command -v exits 0 with a path", () => {
+  const cases: Array<[CommandResult, boolean]> = [
+    [ok("/usr/local/bin/claude\n"), true],
+    [{ code: 1, stdout: "", stderr: "" }, false],
+    [ok(""), false],
+  ];
+  for (const [result, installed] of cases) {
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const runner: Runner = {
+      run(command, args) {
+        calls.push({ command, args });
+        return result;
+      },
+    };
+    assert.equal(harnessInstalled(runner, "claude"), installed);
+    assert.deepEqual(calls, [{ command: "sh", args: ["-c", 'command -v "$1"', "sh", "claude"] }]);
+  }
+});
 
 test("only queued, approved, unclaimed, unblocked changes with a branch and a harness type are delegated", async () => {
   const changes = [

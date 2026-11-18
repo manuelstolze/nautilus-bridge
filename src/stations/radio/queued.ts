@@ -89,6 +89,14 @@ function repository(context: DelegationContext, change: ChangeSummary): Reposito
   return { kind: "found", repository: { path, base: branch || "main" } };
 }
 
+// Whether the harness type's command, which scripts/start-agent.sh runs, is
+// found on the watcher's PATH. The type is an argument, never part of the
+// script.
+export function harnessInstalled(runner: Runner, harnessType: string): boolean {
+  const result = runner.run("sh", ["-c", 'command -v "$1"', "sh", harnessType]);
+  return result.code === 0 && result.stdout.trim() !== "";
+}
+
 // The `approved` date of the change's task list, or undefined without one.
 async function tasksApproved(context: DelegationContext, change: ChangeSummary): Promise<string | undefined> {
   const tasks = await context.logbook.document(change.id, "tasks");
