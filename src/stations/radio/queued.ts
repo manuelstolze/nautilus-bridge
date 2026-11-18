@@ -1,10 +1,10 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseJson, record, successful } from "../../shared/json.ts";
+import { showChart, type ChartLookup } from "../../shared/charts.ts";
+import { record } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
-import { runModuleCommand } from "../../shared/modules.ts";
 import { blockingPrerequisites } from "../../shared/prerequisites.ts";
-import type { JsonRecord, Runner } from "../../shared/types.ts";
+import type { Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The Helm
@@ -56,15 +56,15 @@ export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
 }
 
 type Repository = { path: string; base: string };
+type RepositoryLookup =
+  | { kind: "not-listed" }
+  | { kind: "no-path" }
+  | { kind: "found"; repository: Repository };
 
-function chartsEntry(context: DelegationContext, change: ChangeSummary): JsonRecord | undefined {
+function chartsEntry(context: DelegationContext, change: ChangeSummary): ChartLookup | undefined {
   if (!context.chartsPath) return undefined;
-  const label = "charts show";
-  const result = runModuleCommand(context.runner, context.chartsPath, "charts", ["show", change.repository, "--json"]);
   try {
-    const chart = record(parseJson(successful(result, label), label));
-    if (!chart) throw new Error(`${label} returned an invalid record`);
-    return chart;
+    return showChart(context.runner, context.chartsPath, change.repository);
   } catch (error) {
     throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
   }
@@ -72,15 +72,21 @@ function chartsEntry(context: DelegationContext, change: ChangeSummary): JsonRec
 
 // The Charts local path with status ok, and the base: the Charts default
 // branch, else the repository's origin/HEAD, else main.
-function repository(context: DelegationContext, change: ChangeSummary): Repository | undefined {
+function repository(context: DelegationContext, change: ChangeSummary): RepositoryLookup {
   const chart = chartsEntry(context, change);
-  if (!chart || chart.local_path_status !== "ok" || typeof chart.local_path !== "string") return undefined;
-  const path = chart.local_path;
-  const charted = chart.default_branch ?? chart["default-branch"];
-  if (typeof charted === "string" && charted.trim()) return { path, base: charted.trim() };
+  if (chart && !chart.listed) return { kind: "not-listed" };
+  const entry = chart?.listed ? chart.entry : undefined;
+  if (!entry || entry.local_path_status !== "ok" || typeof entry.local_path !== "string") {
+    return { kind: "no-path" };
+  }
+  const path = entry.local_path;
+  const charted = entry.default_branch ?? entry["default-branch"];
+  if (typeof charted === "string" && charted.trim()) {
+    return { kind: "found", repository: { path, base: charted.trim() } };
+  }
   const head = context.runner.run("git", ["-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
   const branch = head.code === 0 ? head.stdout.trim().replace(/^origin\//, "") : "";
-  return { path, base: branch || "main" };
+  return { kind: "found", repository: { path, base: branch || "main" } };
 }
 
 // The `approved` date of the change's task list, or undefined without one.
@@ -129,7 +135,11 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     const harnessType = change.harnessType!;
     const key = `${id} delegation`;
     const target = repository(context, change);
-    if (!target) {
+    if (target.kind === "not-listed") {
+      context.note(id, `skipped: Charts does not list ${change.repository}`, key);
+      continue;
+    }
+    if (target.kind === "no-path") {
       context.note(id, `skipped: the repository ${change.repository} has no local path on this machine`, key);
       continue;
     }
@@ -147,7 +157,9 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
     let result: { ok: boolean; message: string };
     try {
-      result = await context.delegate({ changeId: id, branch, base: target.base, harnessType, repoPath: target.path }, context.logbook);
+      result = await context.delegate({
+        changeId: id, branch, base: target.repository.base, harnessType, repoPath: target.repository.path,
+      }, context.logbook);
     } catch (error) {
       result = { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
