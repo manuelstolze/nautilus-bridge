@@ -21,8 +21,8 @@ export type DelegateOptions = {
   branch: string;
   base: string;
   repoPath?: string;
-  agent: AgentName;
-  agentGiven: boolean;
+  harnessType: HarnessType;
+  harnessTypeGiven: boolean;
   resume: boolean;
   timeoutMs: number;
   json: boolean;
@@ -68,7 +68,7 @@ const HERDR_LINE_LIMIT_BYTES = 1_024;
 // Herdr Plus fills a new root pane within a second; wait longer before
 // treating the pane as a plain shell.
 const GRACE_PERIOD_MS = 10_000;
-const PICKER_MARKER = "Nautilus agent?";
+const PICKER_MARKER = "Nautilus harness type?";
 const SETUP_GUIDE = "docs/herdr-setup.md";
 // Herdr's rule for agent names, from its invalid_agent_name error.
 // herdrAgentName always builds a name that matches it.
@@ -91,18 +91,18 @@ export function herdrAgentName(changeId: string, unrecorded: boolean): string {
   return `${name.slice(0, HERDR_AGENT_NAME_MAX - HERDR_AGENT_NAME_HASH - 1)}_${hash}`;
 }
 
-// Agents offered by the picker, with its keys. The first entry is the default.
-// Keep in sync with AGENTS in scripts/start-agent.sh.
-export const AGENTS = [
+// Harness types offered by the harness picker, with its keys. The first entry
+// is the default. Keep in sync with HARNESS_TYPES in scripts/start-agent.sh.
+export const HARNESS_TYPES = [
   { name: "pi", key: "p" },
   { name: "claude", key: "c" },
 ] as const;
-export type AgentName = typeof AGENTS[number]["name"];
-const DEFAULT_AGENT: AgentName = AGENTS[0].name;
-const AGENT_NAMES = AGENTS.map((agent) => agent.name);
+export type HarnessType = typeof HARNESS_TYPES[number]["name"];
+const DEFAULT_HARNESS_TYPE: HarnessType = HARNESS_TYPES[0].name;
+const HARNESS_TYPE_NAMES = HARNESS_TYPES.map((agent) => agent.name);
 
-function isAgentName(value: string): value is AgentName {
-  return (AGENT_NAMES as string[]).includes(value);
+function isHarnessType(value: string): value is HarnessType {
+  return (HARNESS_TYPE_NAMES as string[]).includes(value);
 }
 
 const realRuntime: Runtime = {
@@ -117,7 +117,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   let resume = false;
   let json = false;
   let unrecorded = false;
-  const flags = new Set(["--branch", "--base", "--repo-path", "--agent", "--timeout"]);
+  const flags = new Set(["--branch", "--base", "--repo-path", "--harness-type", "--timeout"]);
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -160,8 +160,8 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   if (!branch) throw new Error("delegate requires --branch <branch>");
   if (!base) throw new Error("delegate requires --base <ref>");
   if (branch.startsWith("-") || base.startsWith("-")) throw new Error("branch and base must not start with '-'");
-  const agent = values["--agent"] ?? DEFAULT_AGENT;
-  if (!isAgentName(agent)) throw new Error(`--agent must be one of: ${AGENT_NAMES.join(", ")}`);
+  const harnessType = values["--harness-type"] ?? DEFAULT_HARNESS_TYPE;
+  if (!isHarnessType(harnessType)) throw new Error(`--harness-type must be one of: ${HARNESS_TYPE_NAMES.join(", ")}`);
 
   const timeoutSeconds = values["--timeout"] === undefined
     ? DEFAULT_TIMEOUT_MS / 1000
@@ -174,8 +174,8 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
     branch,
     base,
     repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
-    agent,
-    agentGiven: values["--agent"] !== undefined,
+    harnessType,
+    harnessTypeGiven: values["--harness-type"] !== undefined,
     resume,
     timeoutMs: timeoutSeconds * 1000,
     json,
@@ -303,7 +303,7 @@ function findPane(
 function renderPrompt(
   template: string,
   mode: "delegate" | "resume",
-  agent: AgentName,
+  agent: HarnessType,
   values: Record<string, string>,
 ): string {
   const content = templateSection(template, mode === "delegate" ? "# Delegation prompt" : "# Resume prompt");
@@ -358,7 +358,7 @@ function refreshStep(changeId: string): string {
 
 // The review step differs per agent. The review sections follow the prompts and
 // are never sent as prompts themselves.
-function reviewSection(template: string, agent: AgentName): string {
+function reviewSection(template: string, agent: HarnessType): string {
   const content = templateSection(template, `${REVIEW_HEADING}${agent}`);
   if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}${agent}'`);
   return content;
@@ -451,7 +451,7 @@ type PromptSendResult =
 type PromptSendOptions = {
   runner: Runner;
   paneId: string;
-  agent: AgentName;
+  agent: HarnessType;
   prompt: string;
   deadline: number;
   workspace?: string;
@@ -541,7 +541,7 @@ function readPaneProcessInfo(
 export function checkForegroundAgent(
   runner: Runner,
   paneId: string,
-  agent: AgentName,
+  agent: HarnessType,
 ): { inForeground: boolean; reason?: string } {
   const { info, reason } = readPaneProcessInfo(runner, paneId);
   if (!info) return { inForeground: false, reason };
@@ -575,7 +575,7 @@ function blockedHint(status: AgentStatus): string {
 async function prepareAgent(
   runner: Runner,
   paneId: string,
-  agent: AgentName,
+  agent: HarnessType,
   herdrName: string,
   timeoutMs: number,
   runtime: Runtime,
@@ -593,7 +593,7 @@ async function prepareAgent(
       };
     }
     if (paneShowsPicker(runner, paneId)) {
-      const key = AGENTS.find((candidate) => candidate.name === agent)!.key;
+      const key = HARNESS_TYPES.find((candidate) => candidate.name === agent)!.key;
       const sent = runner.run("herdr", ["pane", "send-text", paneId, key]);
       if (sent.code !== 0) {
         return { ...current, error: `Could not answer the agent picker: ${(sent.stderr || sent.stdout).trim()}` };
@@ -638,7 +638,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     change: options.changeId,
     branch: options.branch,
     base: options.base,
-    agent: options.agent,
+    agent: options.harnessType,
   };
 
   if (environment.HERDR_ENV !== "1") {
@@ -756,7 +756,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     // Check every prompt before Herdr is asked about the worktree: the mode and
     // a resume's agent are only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
-      for (const name of AGENT_NAMES) {
+      for (const name of HARNESS_TYPE_NAMES) {
         renderPrompt(template, promptMode, name, { ...promptValues, worktree_path: "<worktree>" });
       }
     }
@@ -821,7 +821,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let mode: "delegated" | "resumed" = "delegated";
   let needsReadyWait = false;
   let sendDeadline: number | undefined;
-  let agent: string = options.agent;
+  let agent: string = options.harnessType;
 
   if (existing.length === 1) {
     const item = existing[0];
@@ -835,8 +835,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     workspace = pane.workspace;
     status = pane.status;
     if (pane.agent) {
-      if (options.agentGiven && pane.agent !== options.agent) {
-        return stop(`The worktree's agent is '${pane.agent}'. Resume it without --agent or with --agent ${pane.agent}. No prompt was sent.`, {
+      if (options.harnessTypeGiven && pane.agent !== options.harnessType) {
+        return stop(`The worktree's agent is '${pane.agent}'. Resume it without --harness-type or with --harness-type ${pane.agent}. No prompt was sent.`, {
           ...baseDetails, agent: pane.agent, workspace, worktree: worktreePath, agent_status: status,
         });
       }
@@ -854,8 +854,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       });
     }
     // The prompt differs per agent, so do not guess an agent Herdr does not name.
-    if (pane.hasAgent && !(pane.agent && isAgentName(pane.agent)) && !options.agentGiven) {
-      return stop(`The worktree's agent is unknown. Resume it with --agent <${AGENT_NAMES.join("|")}>. No prompt was sent.`, {
+    if (pane.hasAgent && !(pane.agent && isHarnessType(pane.agent)) && !options.harnessTypeGiven) {
+      return stop(`The worktree's agent is unknown. Resume it with --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`, {
         ...baseDetails, workspace, worktree: worktreePath, agent_status: status,
       });
     }
@@ -925,7 +925,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   // The started agent and the prompt's review text must use the same agent.
-  const promptAgent: AgentName = isAgentName(agent) ? agent : options.agent;
+  const promptAgent: HarnessType = isHarnessType(agent) ? agent : options.harnessType;
 
   if (needsReadyWait) {
     sendDeadline = runtime.now() + options.timeoutMs;

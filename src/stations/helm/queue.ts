@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { createLogbook, npmTransport, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import { CHANGE_ID, type Environment, type Runner } from "../../shared/types.ts";
-import { AGENTS } from "./helm.ts";
+import { HARNESS_TYPES as HARNESS_PICKER } from "./helm.ts";
 import { findRepository, originRemote, recordableRemote } from "./repository.ts";
 
 export type QueueDependencies = {
@@ -25,7 +25,7 @@ type QueueReport = {
   queued?: boolean;
 };
 
-const HARNESS_TYPES: string[] = AGENTS.map((agent) => agent.name);
+const HARNESS_TYPES: string[] = HARNESS_PICKER.map((harness) => harness.name);
 
 function queueUsage(): string {
   return [

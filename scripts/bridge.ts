@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { discoverModules } from "../src/shared/modules.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
-import { AGENTS, runDelegateCommand, type DelegateReport } from "../src/stations/helm/helm.ts";
+import { HARNESS_TYPES, runDelegateCommand, type DelegateReport } from "../src/stations/helm/helm.ts";
 
 const systemRunner: Runner = {
   run(command, args, options = {}) {
@@ -26,8 +26,8 @@ const systemRunner: Runner = {
 };
 
 function helpText(): string {
-  const agentNames = AGENTS.map((agent) => agent.name);
-  const defaultAgent = AGENTS[0].name;
+  const harnessTypes = HARNESS_TYPES.map((harness) => harness.name);
+  const defaultHarnessType = HARNESS_TYPES[0].name;
   return [
     "Usage: bridge view",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
@@ -48,7 +48,8 @@ function helpText(): string {
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
-    `  --agent <${agentNames.join("|")}>    Implementation agent (default: ${defaultAgent}).`,
+    `  --harness-type <${harnessTypes.join("|")}>  Harness that runs the implementation agent (default: ${defaultHarnessType}).`,
+    "                         On --resume, leave it out unless the owner names one.",
     "  --resume               Resume an existing worktree after owner approval.",
     "  --unrecorded           Read an unrecorded change from the temporary folder, not the Logbook.",
     "  --timeout <seconds>   Wait limit for a new agent (default: 120).",

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { main } from "../../../scripts/bridge.ts";
 import {
-  AGENTS,
+  HARNESS_TYPES,
   checkForegroundAgent,
   delegate,
   HERDR_AGENT_NAME,
@@ -310,8 +310,8 @@ function options(overrides: Partial<DelegateOptions> = {}): DelegateOptions {
     changeId: "NBR-0006",
     branch: "feat/NBR-0006-sample",
     base: "main",
-    agent: "pi",
-    agentGiven: false,
+    harnessType: "pi",
+    harnessTypeGiven: false,
     resume: false,
     timeoutMs: 1_000,
     json: false,
@@ -908,11 +908,11 @@ test("reopens a worktree with no pane only when --resume is set", async () => {
   });
 });
 
-test("stops a resume when --agent names a different agent than the pane's", async () => {
+test("stops a resume when --harness-type names a different agent than the pane's", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "idle");
-    const result = await delegate(options({ resume: true, agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /The worktree's agent is 'pi'/);
     assert.equal(result.agent, "pi");
@@ -921,9 +921,9 @@ test("stops a resume when --agent names a different agent than the pane's", asyn
   });
 });
 
-test("resumes the pane's agent without --agent or with the same --agent", async () => {
+test("resumes the pane's agent without --harness-type or with the same --harness-type", async () => {
   await withFixture(async (fixture) => {
-    for (const overrides of [{}, { agent: "pi" as const, agentGiven: true }]) {
+    for (const overrides of [{}, { harnessType: "pi" as const, harnessTypeGiven: true }]) {
       const runner = new FakeRunner(fixture);
       seedExisting(runner, "idle");
       const result = await delegate(options({ resume: true, ...overrides }), dependencies(fixture, runner));
@@ -936,7 +936,7 @@ test("resumes the pane's agent without --agent or with the same --agent", async 
   });
 });
 
-test("reports the pane's agent when resuming without --agent", async () => {
+test("reports the pane's agent when resuming without --harness-type", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "idle");
@@ -975,7 +975,7 @@ test("resumes an agent that Herdr names only in its session", async () => {
   });
 });
 
-test("stops a resume when the worktree's agent is unknown and --agent is not given", async () => {
+test("stops a resume when the worktree's agent is unknown and --harness-type is not given", async () => {
   await withFixture(async (fixture) => {
     for (const seed of [
       (pane: Record<string, unknown>) => { delete pane.agent; pane.agent_session = {}; },
@@ -986,20 +986,20 @@ test("stops a resume when the worktree's agent is unknown and --agent is not giv
       seed(runner.panes[0]);
       const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
       assert.equal(result.ok, false);
-      assert.match(result.message, /The worktree's agent is unknown\. Resume it with --agent <pi\|claude>\. No prompt was sent\./);
+      assert.match(result.message, /The worktree's agent is unknown\. Resume it with --harness-type <pi\|claude>\. No prompt was sent\./);
       assert.equal(herdrCalls(runner, "pane", "run"), 0);
     }
   });
 });
 
-test("resumes a worktree with an unnamed agent as the --agent given", async () => {
+test("resumes a worktree with an unnamed agent as the --harness-type given", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "idle");
     delete runner.panes[0].agent;
     runner.panes[0].agent_session = {};
     runner.foregroundProcesses = [{ argv0: "claude", name: "claude" }];
-    const result = await delegate(options({ resume: true, agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
     assertClaudeReviewPrompt(runner.promptLines[0]);
@@ -1022,7 +1022,7 @@ test("answers the agent picker in a reopened worktree", async () => {
     const runner = new FakeRunner(fixture);
     seedExisting(runner, "missing");
     runner.newPane = "picker";
-    const result = await delegate(options({ resume: true, agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ resume: true, harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "resumed");
     assert.equal(result.agent, "claude");
@@ -1125,7 +1125,7 @@ test("answers the agent picker with the requested agent's key", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.newPane = "picker";
-    const result = await delegate(options({ agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
     assert.deepEqual(runner.sentKeys, ["c"]);
@@ -1136,7 +1136,7 @@ test("answers the agent picker with the requested agent's key", async () => {
 
 test("accepts an agent the layout started when it is the requested agent", async () => {
   await withFixture(async (fixture) => {
-    for (const overrides of [{}, { agent: "pi" as const, agentGiven: true }]) {
+    for (const overrides of [{}, { harnessType: "pi" as const, harnessTypeGiven: true }]) {
       const runner = new FakeRunner(fixture);
       const result = await delegate(options(overrides), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
@@ -1150,7 +1150,7 @@ test("accepts an agent the layout started when it is the requested agent", async
 test("stops when the layout started a different agent", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    const result = await delegate(options({ agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /started 'pi' instead of 'claude'/);
     assert.match(result.message, /docs\/herdr-setup\.md/);
@@ -1163,7 +1163,7 @@ test("stops when the layout started a different agent", async () => {
 
 test("starts the requested agent in a plain shell after the grace period", async () => {
   await withFixture(async (fixture) => {
-    for (const [overrides, kind] of [[{}, "pi"], [{ agent: "claude" as const, agentGiven: true }, "claude"]] as const) {
+    for (const [overrides, kind] of [[{}, "pi"], [{ harnessType: "claude" as const, harnessTypeGiven: true }, "claude"]] as const) {
       const runner = new FakeRunner(fixture);
       runner.newPane = "shell";
       const runtime = fakeRuntime();
@@ -1184,7 +1184,7 @@ test("stops when the agent cannot be started, naming the setup guide when blocke
     const runner = new FakeRunner(fixture);
     runner.newPane = "shell";
     runner.agentStartError = "agent implementation is blocked during startup and is not ready for prompts";
-    const result = await delegate(options({ agent: "claude", agentGiven: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true, timeoutMs: 120_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.match(result.message, /Could not start 'claude'/);
     assert.match(result.message, /docs\/herdr-setup\.md/);
@@ -1481,27 +1481,52 @@ test("names the implementation agent in the text report", async () => {
   });
 });
 
-test("rejects an unknown --agent before any command runs", async () => {
+test("rejects an unknown --harness-type before any command runs", async () => {
   const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
   const { code, output } = await captureStdout(() => main([
-    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--agent", "codex", "--json",
+    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "codex", "--json",
   ], runner, { HERDR_ENV: "1" }));
   assert.equal(code, 2);
   const report = JSON.parse(output) as { ok: boolean; message: string };
   assert.equal(report.ok, false);
-  assert.equal(report.message, "--agent must be one of: pi, claude");
+  assert.equal(report.message, "--harness-type must be one of: pi, claude");
   assert.equal(runner.calls.length, 0);
+});
+
+test("refuses --agent as an unknown option", async () => {
+  const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
+  const { code, output } = await captureStdout(() => main([
+    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--agent", "claude", "--json",
+  ], runner, { HERDR_ENV: "1" }));
+  assert.equal(code, 2);
+  assert.equal((JSON.parse(output) as { message: string }).message, "unknown option: --agent");
+  assert.equal(runner.calls.length, 0);
+});
+
+test("--harness-type claude starts Claude through main, and Pi is the default", async () => {
+  for (const [args, kind] of [[["--harness-type", "claude"], "claude"], [[], "pi"]] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.newPane = "picker";
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json",
+      ], runner, environment(fixture), logbookFor(runner)));
+      assert.equal(code, 0, output);
+      assert.equal((JSON.parse(output) as { agent: string }).agent, kind);
+      assert.deepEqual(runner.sentKeys, [kind === "claude" ? "c" : "p"]);
+    });
+  }
 });
 
 test("the Bridge offers the same agents as the picker script", async () => {
   const script = await readFile(PICKER, "utf8");
-  const list = /^AGENTS="([^"]*)"$/m.exec(script)?.[1];
-  assert.ok(list, "start-agent.sh has no AGENTS line");
+  const list = /^HARNESS_TYPES="([^"]*)"$/m.exec(script)?.[1];
+  assert.ok(list, "start-agent.sh has no HARNESS_TYPES line");
   const picker = list.split(" ").map((entry) => {
     const [key, name] = entry.split(":");
     return { name, key };
   });
-  assert.deepEqual(picker, AGENTS.map(({ name, key }) => ({ name, key })));
+  assert.deepEqual(picker, HARNESS_TYPES.map(({ name, key }) => ({ name, key })));
   assert.equal(picker[0].name, "pi");
 });
 
@@ -1522,7 +1547,8 @@ test("usage output describes the delegate options", async () => {
   assert.match(output, /--base <ref>/);
   assert.match(output, /--resume/);
   assert.match(output, /--repo-path <path>/);
-  assert.match(output, /--agent <pi\|claude> +Implementation agent \(default: pi\)/);
+  assert.match(output, /--harness-type <pi\|claude> +Harness that runs the implementation agent \(default: pi\)/);
+  assert.doesNotMatch(output, /--agent/);
   assert.match(output, /--timeout <seconds>/);
   assert.match(output, /--json/);
 });
@@ -1757,7 +1783,7 @@ test("the Claude prompts review the branch for a new delegation and a resume", a
         seedExisting(runner, "idle");
         runner.panes[0].agent = "claude";
       }
-      const result = await delegate(options(resume ? { resume } : { agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+      const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
       assert.equal(result.agent, "claude");
@@ -1785,7 +1811,7 @@ test("the unrecorded Claude prompts review the branch and have nothing to mark d
         runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent: "claude" }];
         runner.setPaneStatus("pane-old", "idle");
       }
-      const result = await delegate(unrecordedOptions(resume ? { resume } : { agent: "claude", agentGiven: true }), deps);
+      const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), deps);
       assert.equal(result.ok, true, result.message);
       assert.equal(result.outcome, resume ? "resumed" : "delegated");
       const prompt = runner.promptLines[0];
@@ -1834,7 +1860,7 @@ test("the recorded prompts push and open a draft merge request for both agents",
           seedExisting(runner, "idle");
           runner.panes[0].agent = agent;
         }
-        const result = await delegate(options(resume ? { resume } : { agent, agentGiven: true }), dependencies(fixture, runner));
+        const result = await delegate(options(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
         const prompt = runner.promptLines[0];
         assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`);
@@ -1860,7 +1886,7 @@ test("the merge request section names the label nautilus and how to create it fo
           seedExisting(runner, "idle");
           runner.panes[0].agent = "claude";
         }
-        const result = await delegate(options(resume ? { resume } : { agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+        const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
         const prompt = runner.promptLines[0];
         assert.ok(prompt.includes("open a draft merge request from `feat/NBR-0006-sample` into `main` with the label `nautilus`."));
@@ -1889,7 +1915,7 @@ test("the unrecorded prompts open a merge request titled with the specification 
           runner.panes = [{ pane_id: "pane-old", workspace_id: "workspace-old", cwd: runner.worktreePath, agent }];
           runner.setPaneStatus("pane-old", "idle");
         }
-        const result = await delegate(unrecordedOptions(resume ? { resume } : { agent, agentGiven: true }), deps);
+        const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), deps);
         assert.equal(result.ok, true, result.message);
         const prompt = runner.promptLines[0];
         assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE);
@@ -1905,7 +1931,7 @@ test("without an origin remote, the prompt skips the push and the merge request"
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.layoutAgent = agent;
-      const result = await delegate(options({ agent, agentGiven: true }), dependencies(fixture, runner));
+      const result = await delegate(options({ harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = runner.promptLines[0];
       assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report."));

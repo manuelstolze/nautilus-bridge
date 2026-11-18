@@ -1,16 +1,16 @@
 #!/bin/sh
-# Agent picker: asks which implementation agent to start in this pane
+# Harness picker: asks which harness type starts the implementation agent in this pane
 # and replaces itself with it. See docs/herdr-setup.md.
 
-# One entry per agent as <key>:<command>. The first entry is the Enter
-# default. Keep in sync with AGENTS in src/stations/helm/helm.ts.
-AGENTS="p:pi c:claude"
+# One entry per harness type as <key>:<command>. The first entry is the Enter
+# default. Keep in sync with HARNESS_TYPES in src/stations/helm/helm.ts.
+HARNESS_TYPES="p:pi c:claude"
 
-prompt="Nautilus agent?"
-for entry in $AGENTS; do
+prompt="Nautilus harness type?"
+for entry in $HARNESS_TYPES; do
   prompt="$prompt [${entry%%:*}] ${entry#*:} "
 done
-default=${AGENTS%% *}
+default=${HARNESS_TYPES%% *}
 prompt="$prompt (Enter = ${default#*:})"
 
 newline='
@@ -39,7 +39,7 @@ while :; do
   case $key in
     "$newline" | "$carriage") agent=${default#*:} ;;
     *)
-      for entry in $AGENTS; do
+      for entry in $HARNESS_TYPES; do
         [ "$key" = "${entry%%:*}" ] && agent=${entry#*:}
       done
       ;;
