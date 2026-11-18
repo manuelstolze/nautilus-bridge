@@ -26,6 +26,11 @@ export type ChangeRow = {
   // A recorded change's merge request status from `logbook list`.
   mergeRequestStatus?: string | null;
   blockedBy: BlockingPrerequisite[];
+  // A recorded change's queue flag, claim, harness type, and branch.
+  queued?: boolean;
+  claimedBy?: string | null;
+  harnessType?: string | null;
+  branch?: string | null;
   source: RowSource;
 };
 
@@ -131,6 +136,8 @@ function readerHeader(state: ViewState): string[] {
     const blockedBy = `Blocked by ${record.blockedBy.map(({ id, reason }) => `${id} (${reason})`).join(", ")}`;
     headers.push(...wrapLine(blockedBy, state.width));
   }
+  const workflow = record && workflowLine(record);
+  if (workflow) headers.push(...wrapLine(workflow, state.width));
   if (state.error) headers.push(`Error: ${state.error}`);
   return headers;
 }
@@ -254,6 +261,24 @@ function isBlocked(record: ChangeRow): boolean {
     !["done", "abandoned"].includes(record.statuses.spec);
 }
 
+// The queue and claim state of an open recorded change.
+function isOpenRecorded(record: ChangeRow): boolean {
+  return !isUnrecorded(record) && !["done", "abandoned"].includes(record.statuses.spec);
+}
+
+function workflowMarker(record: ChangeRow): string {
+  if (!isOpenRecorded(record)) return "";
+  if (record.claimedBy) return `  @${record.claimedBy}`;
+  return record.queued ? "  queued" : "";
+}
+
+function workflowLine(record: ChangeRow): string | undefined {
+  if (!isOpenRecorded(record)) return undefined;
+  if (record.claimedBy) return `Claimed by ${record.claimedBy}, branch ${record.branch ?? "(none)"}`;
+  if (record.queued) return `Queued: branch ${record.branch ?? "(none)"}, harness type ${record.harnessType ?? "(none)"}`;
+  return undefined;
+}
+
 function statusesText(record: ChangeRow): string {
   return `spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
 }
@@ -262,7 +287,7 @@ function statusText(record: ChangeRow): string {
   const statuses = statusesText(record);
   if (isUnrecorded(record)) return statuses;
   const blocked = isBlocked(record) ? "  blocked" : "";
-  return `${statuses}${blocked}  mr=${record.mergeRequestStatus ?? "-"}`;
+  return `${statuses}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}`;
 }
 
 function fullRow(record: ChangeRow): string {
@@ -304,8 +329,8 @@ function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; bo
         body.push({ text: row, id: record.id });
       } else {
         body.push({ text: `${marker}${rowName(record)}`, id: record.id });
-        if (isBlocked(record)) {
-          body.push({ text: `  ${statusesText(record)}  blocked` });
+        if (isBlocked(record) || workflowMarker(record)) {
+          body.push({ text: `  ${statusesText(record)}${isBlocked(record) ? "  blocked" : ""}${workflowMarker(record)}` });
           body.push({ text: `  mr=${record.mergeRequestStatus ?? "-"}` });
         } else {
           body.push({ text: `  ${statusText(record)}` });
@@ -428,6 +453,10 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
     statuses,
     mergeRequestStatus: item.mergeRequestStatus,
     blockedBy: blockingPrerequisites(item.prerequisites),
+    queued: item.queued,
+    claimedBy: item.claimedBy,
+    harnessType: item.harnessType,
+    branch: item.branch,
     source: { type: "recorded" },
   };
 }

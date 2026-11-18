@@ -403,6 +403,10 @@ test("the recorded loader reads changes through the in-memory Logbook", async ()
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
     mergeRequestStatus: null,
     blockedBy: [],
+    queued: false,
+    claimedBy: null,
+    harnessType: null,
+    branch: null,
     source: { type: "recorded" },
   }]);
 });
@@ -470,6 +474,67 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
 
   const short = plain(renderList(state({ records, showAll: true, height: 16, width: 50 })).join("\n"));
   assert.doesNotMatch(short, /\bblocked\b|mr=/);
+});
+
+test("queued and claimed rows show their marker after blocked and before mr at 60 columns", async () => {
+  const queuedOpen = { ...listed("NBR-0020", "demo", "queued"), queued: true, branch: "feat/q", harnessType: "pi" };
+  const claimedOpen = {
+    ...listed("NBR-0021", "demo", "claimed"),
+    queued: true,
+    claimedBy: "laptop-1",
+    branch: "feat/c",
+    mergeRequestStatus: "open",
+  };
+  const blockedQueued = {
+    ...listed("NBR-0022", "demo", "blocked-queued"),
+    queued: true,
+    prerequisites: [{ id: "NLO-0011", status: "approved" }],
+  };
+  const claimedDone = {
+    ...listed("NBR-0023", "demo", "done"),
+    queued: true,
+    claimedBy: "laptop-1",
+    documents: { spec: "done", plan: "approved", tasks: "approved" },
+  };
+  const queuedAbandoned = {
+    ...listed("NBR-0024", "demo", "abandoned"),
+    queued: true,
+    documents: { spec: "abandoned", plan: "approved", tasks: "approved" },
+  };
+  const logbook = createInMemoryLogbook({ changes: [queuedOpen, claimedOpen, blockedQueued, claimedDone, queuedAbandoned] });
+  const records = [...await loadRecorded(logbook), unrecorded({ repository: "demo", slug: "unrecorded" })];
+  const lines = renderList(state({ records, showAll: true, height: 20, width: 100 })).map((line) => plain(line).trimEnd());
+  assert.ok(lines.includes("> NBR-0020 queued  spec=approved plan=draft tasks=missing  queued  mr=-"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0021 claimed  spec=approved plan=draft tasks=missing  @laptop-1  mr=open"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0022 blocked-queued  spec=approved plan=draft tasks=missing  blocked  queued  mr=-"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0023 done  spec=done plan=approved tasks=approved  mr=-"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0024 abandoned  spec=abandoned plan=approved tasks=approved  mr=-"), lines.join("\n"));
+  assert.ok(lines.includes("  demo/unrecorded  spec=draft plan=missing tasks=missing"), lines.join("\n"));
+
+  const wrapped = renderList(state({ records, showAll: true, height: 30, width: 60 })).map((line) => plain(line).trimEnd());
+  assert.ok(wrapped.includes("  spec=approved plan=draft tasks=missing  @laptop-1"), wrapped.join("\n"));
+  assert.ok(wrapped.includes("  spec=approved plan=draft tasks=missing  blocked  queued"), wrapped.join("\n"));
+
+  const short = plain(renderList(state({ records, showAll: true, height: 20, width: 50 })).join("\n"));
+  assert.doesNotMatch(short, /\bqueued\b +|@laptop-1|mr=/);
+  assert.match(short, /NBR-0020 {2}spec=approved +\n/);
+});
+
+test("the reader shows a queued or claimed line below the Blocked by line", async () => {
+  const logbook = createInMemoryLogbook({ changes: [
+    { ...listed("NBR-0020", "demo", "queued"), queued: true, branch: "feat/q", harnessType: "claude", prerequisites: [{ id: "NLO-0011", status: "approved" }] },
+    { ...listed("NBR-0021", "demo", "claimed"), queued: true, claimedBy: "laptop-1", branch: "feat/c", harnessType: "pi" },
+    { ...listed("NBR-0022", "demo", "plain") },
+  ] });
+  const records = await loadRecorded(logbook);
+  const reader = (id: string) => plain(renderReader(state({
+    screen: "reader", records, selectedId: id, documentText: "# Document", width: 100,
+  })).join("\n")).split("\n").map((line) => line.trimEnd());
+  const queued = reader("NBR-0020");
+  assert.equal(queued[1], "Blocked by NLO-0011 (approved)");
+  assert.equal(queued[2], "Queued: branch feat/q, harness type claude");
+  assert.equal(reader("NBR-0021")[1], "Claimed by laptop-1, branch feat/c");
+  assert.doesNotMatch(reader("NBR-0022").join("\n"), /Queued:|Claimed by/);
 });
 
 test("the reader shows blocking prerequisites and drops the line after refresh", async () => {
@@ -855,7 +920,14 @@ test("a changes/ folder that is not a Git repository still shows its changes", a
     });
     assert.equal(await startupProblem({ path: LOGBOOK, available: true, overridden: false }, logbook), undefined);
     const rows = await loadRows(viewSource(logbook, temporary), []);
-    const expected = { ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null };
+    const expected = {
+      ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }),
+      mergeRequestStatus: null,
+      queued: false,
+      claimedBy: null,
+      harnessType: null,
+      branch: null,
+    };
     assert.deepEqual(rows, { records: [expected], errors: [] });
   } finally {
     await rm(temporary, { recursive: true, force: true });
