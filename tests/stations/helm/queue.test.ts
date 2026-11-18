@@ -19,7 +19,7 @@ class FakeRunner implements Runner {
   run(command: string, args: string[]): CommandResult {
     this.calls.push({ command, args });
     if (command === "git" && args[0] === "check-ref-format") {
-      const name = args[2];
+      const name = args[1].replace(/^refs\/heads\//, "");
       return /\.\.|\s|^\/|\/$|~|\^|:/.test(name)
         ? { code: 128, stdout: "", stderr: `fatal: '${name}' is not a valid branch name` }
         : { code: 0, stdout: `${name}\n`, stderr: "" };
@@ -116,6 +116,8 @@ test("queue refuses with exit code 1 and writes nothing", async () => {
     { name: "an abandoned change", changes: [change({ documents: { spec: "abandoned", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is abandoned/ },
     { name: "a claimed change", changes: [change({ claimedBy: "laptop-2" })], message: /claimed by laptop-2/ },
     { name: "an invalid branch", changes: [change()], args: ["NBR-0006", "--branch", "bad..name", "--harness-type", "pi"], message: /not a valid Git branch name/ },
+    { name: "a reflog form", changes: [change()], args: ["NBR-0006", "--branch", "@{-1}", "--harness-type", "pi"], message: /not a valid Git branch name/ },
+    { name: "a leading dash", changes: [change()], args: ["NBR-0006", "--branch", "-x", "--harness-type", "pi"], message: /not a valid Git branch name/ },
     { name: "a different recorded branch", changes: [change({ branch: "feat/other" })], message: /already records branch feat\/other/ },
     { name: "an unrecorded change", changes: [], message: /Change not found: NBR-0006/ },
   ];

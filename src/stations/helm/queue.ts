@@ -133,8 +133,12 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   };
 
   const { runner } = dependencies;
-  const valid = runner.run("git", ["check-ref-format", "--branch", branch]);
-  if (branch.startsWith("-") || valid.code !== 0) return refuse(`'${branch}' is not a valid Git branch name.`);
+  // Check the literal name as refs/heads/<branch>: --branch would expand forms
+  // such as @{-1} to another branch.
+  if (branch.startsWith("-") || branch.includes("@{") ||
+    runner.run("git", ["check-ref-format", `refs/heads/${branch}`]).code !== 0) {
+    return refuse(`'${branch}' is not a valid Git branch name.`);
+  }
 
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
   if (!dependencies.logbook && !modules.logbook.available) {
