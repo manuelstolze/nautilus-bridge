@@ -44,6 +44,8 @@ function usage(): string {
     "a change done when its merge request is merged and its plan and task list are approved.",
     "On the machine that holds a done change's worktree, it removes the Herdr workspace, the",
     "worktree, and the local branch, unless they hold uncommitted or unpushed work.",
+    "It skips the cleanup of a change whose repository Charts does not list and logs that",
+    "once; any other Charts failure stops the watcher.",
     "Then it claims ready queued changes for this machine and delegates them, oldest task",
     "list approval first, while the machine holds fewer changes than --max-agents.",
     "The machine name is NAUTILUS_MACHINE, else the lowercased host name.",

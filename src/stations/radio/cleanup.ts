@@ -18,10 +18,14 @@ export class WatchStop extends Error {
 
 type Worktree = { path: string; branch: string; linked: boolean; workspace?: string };
 
+// Charts does not list the repository. Unlike a listed repository without a
+// usable path, cleanup does not look for it through Herdr.
+const NOT_LISTED = Symbol("not listed");
+
 // Answers that stay the same within one poll, so every done change does not
 // ask Charts and Herdr again.
 export type PollCache = {
-  chartsPaths: Map<string, string | undefined>;
+  chartsPaths: Map<string, string | typeof NOT_LISTED | undefined>;
   worktrees: Map<string, Worktree[]>;
   linkedRoots?: string[];
 };
@@ -79,13 +83,19 @@ function worktrees(context: CleanupContext, subject: string, repository: string)
   return list;
 }
 
-function chartsPath(context: CleanupContext, change: Change): string | undefined {
+function chartsPath(context: CleanupContext, change: Change): string | typeof NOT_LISTED | undefined {
   if (!context.chartsPath) return undefined;
   if (context.cache.chartsPaths.has(change.repository)) return context.cache.chartsPaths.get(change.repository);
   const label = "charts show";
   let chart: JsonRecord | undefined;
   try {
-    const output = successful(runModuleCommand(context.runner, context.chartsPath, "charts", ["show", change.repository, "--json"]), label);
+    const result = runModuleCommand(context.runner, context.chartsPath, "charts", ["show", change.repository, "--json"]);
+    // Charts answers an unlisted ID with `unknown entry ID: <id>` on stdout.
+    if (result.code !== 0 && `${result.stdout}\n${result.stderr}`.includes(`unknown entry ID: ${change.repository}`)) {
+      context.cache.chartsPaths.set(change.repository, NOT_LISTED);
+      return NOT_LISTED;
+    }
+    const output = successful(result, label);
     chart = record(parseJson(output, label));
   } catch (error) {
     throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
@@ -167,11 +177,17 @@ function openWorkspace(context: CleanupContext, id: string, repository: string, 
 // Removes the Herdr workspace, the worktree, and the local branch of a done
 // change whose merge request is merged, when its worktree is on this machine
 // and holds no uncommitted or unpushed work. The source checkout is never
-// removed. Throws WatchStop when a command fails.
+// removed, and a repository that Charts does not list is skipped. Throws
+// WatchStop when a command fails.
 export function cleanUp(context: CleanupContext, change: Change): void {
   const { id, branch } = change;
   if (typeof branch !== "string") return;
-  const repository = chartsPath(context, change) ?? herdrRepository(context, change, branch);
+  const chartsAnswer = chartsPath(context, change);
+  if (chartsAnswer === NOT_LISTED) {
+    context.note(id, `skipped: Charts does not list ${change.repository}`);
+    return;
+  }
+  const repository = chartsAnswer ?? herdrRepository(context, change, branch);
   if (!repository) return;
   const worktree = worktrees(context, id, repository).find((item) => item.branch === branch);
   if (!worktree) return;

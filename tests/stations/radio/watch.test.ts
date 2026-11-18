@@ -56,8 +56,10 @@ class FakeRunner implements Runner {
       if (args[0] === "worktree" && args[1] === "remove") return ok(JSON.stringify({ result: { type: "worktree_removed" } }));
     }
     if (command === "npm" && args.includes("charts")) {
-      const chart = this.charts.get(args[args.indexOf("show") + 1]);
-      return chart ? ok(JSON.stringify(chart)) : failed("Repository not found");
+      const id = args[args.indexOf("show") + 1];
+      const chart = this.charts.get(id);
+      // The real `charts show` answers an unlisted ID on stdout with exit code 2.
+      return chart ? ok(JSON.stringify(chart)) : { code: 2, stdout: `${JSON.stringify({ error: `unknown entry ID: ${id}` }, null, 2)}\n`, stderr: "" };
     }
     if (command === "git") {
       const path = args[1];
@@ -723,6 +725,46 @@ test("the repository is found through Herdr when Charts has no ok path", async (
       assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
     });
   }
+});
+
+test("a repository Charts does not list is skipped, logged once over two polls, and kept", async () => {
+  await withFixture([doneChange({ repository: "unlisted" })], async (fixture) => {
+    local(fixture);
+    fixture.runner.worktrees.set("/work/unlisted", [{ branch: BRANCH, path: WORKTREE, linked: true, workspace: "wK" }]);
+    fixture.runner.workspaces.push({ workspace_id: "wK", worktree: { repo_root: "/work/unlisted", is_linked_worktree: true } });
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Charts does not list unlisted"]);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
+    // Only the start check asks Herdr for its workspaces.
+    assert.deepEqual(fixture.runner.commands("herdr", "workspace"), [["workspace", "list"]]);
+    assertKept(fixture);
+  });
+});
+
+test("a repository Charts does not list leaves the cleanup of a listed one in the same poll", async () => {
+  const other = "feat/NBR-0007-other";
+  await withFixture([doneChange({ repository: "unlisted" }), doneChange({ id: "NBR-0007", branch: other })], async (fixture) => {
+    local(fixture, { branch: other });
+    fixture.runner.host.set(other, [gh("MERGED")]);
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Charts does not list unlisted"]);
+    assert.deepEqual(changeLines(run, "NBR-0007"), [`cleaned up ${WORKTREE}`]);
+    assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", other]]);
+  });
+});
+
+test("an unknown entry other than the change's repository still stops the watcher", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command) =>
+      (command === "npm" ? { code: 2, stdout: JSON.stringify({ error: "unknown entry ID: other" }), stderr: "" } : undefined);
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
+    assertKept(fixture);
+  });
 });
 
 test("a branch checked out in the source checkout is logged once and never removed", async () => {
