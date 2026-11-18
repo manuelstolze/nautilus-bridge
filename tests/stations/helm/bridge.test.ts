@@ -1149,6 +1149,22 @@ test("delegates an unrecorded change without calling the Logbook", async () => {
   });
 });
 
+test("fetches the remote base for an unrecorded delegation", async () => {
+  await withFixture(async (fixture) => {
+    await seedUnrecorded(fixture);
+    const { runner, deps, logbook } = unrecordedSetup(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 0;
+
+    const result = await delegate(unrecordedOptions(), deps);
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(runner.calls.some(({ command, args }) => command === "git" && args[2] === "fetch"));
+    assert.equal(paneFor(runner).prepared[0].base, "origin/main");
+    assert.deepEqual(logbook.calls, []);
+  });
+});
+
 test("stops an unrecorded delegation when a document is a draft", async () => {
   await withFixture(async (fixture) => {
     await seedUnrecorded(fixture, { plan: "draft" });
