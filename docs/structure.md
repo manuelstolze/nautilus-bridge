@@ -85,10 +85,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 
 ### Calling them
 
-The Bridge reaches other modules only through their commands, with text in and out and no path into their store, except for the temporary Logbook file access that [rule III of the constitution](../CONSTITUTION.md#iii-other-modules-stay-optional) lists until the Bridge switches to the Logbook's commands ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). Within that access:
-
-- The [viewer](#view) reads Logbook documents only inside the Logbook folder.
-- When `delegate` or `merge-request` writes a recorded change's `spec.md`, it runs `logbook check --json` before and after the write, stops only on an error the write added, and commits only that `spec.md`.
+The Bridge reaches other modules only through their commands, with text in and out and no path into their stores ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). For recorded changes, the Bridge uses Logbook commands to create and write documents, record approvals and implementation fields, read document text, and mark changes done. It uses no Logbook store paths. The [skills](../.agents/skills/) describe the commands for each stage.
 
 The Bridge adds Charts entries only through `bridge-charts` and `charts add`; [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
@@ -116,9 +113,9 @@ flowchart TD
 
 Only the change owner approves, as [rule I of the constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
 
-`changes/` in the Logbook is a separate Git repository that the Logbook ignores. Every approval of a recorded change is committed there with `git -C "$LOGBOOK/changes"` and the fixed message from rule I, so approvals are easy to find in `git log`. For example `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
+For a recorded change, the skills use `logbook approve` after the owner approves. The Logbook commits the approval with the fixed message from rule I. For example: `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
 
-Before the skills create a change folder or commit an approval, they run `logbook check --json`. When it warns that `changes/` is missing or is not a Git repository, they stop and give the fix `git init <LOGBOOK>/changes` with the absolute path.
+The skills run `logbook check --json` and show its warnings.
 
 For an unrecorded change, approval sets `status: approved` and `approved: YYYY-MM-DD` in the document's frontmatter. Nothing is committed.
 
@@ -130,15 +127,15 @@ The `bridge-specify` skill:
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It shows the owner one info alert about what it searched and read, or that the Library or its shelves are missing.
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket.
-5. Gets the next change ID and its folder with `logbook --json next <key> --repo <repository-id> --slug <slug>`, creates the returned `changes/<repository-id>/<change-id>-<slug>/` from the Logbook templates, and drafts `spec.md` and `plan.md` together.
-6. Presents both and asks for approval. On approval, it sets both to `approved` with the current date, runs `logbook check`, and commits with the approval message.
+5. For a recorded change, creates the draft with `logbook new`, reads its templates with `logbook show --document`, and drafts the specification and plan with `logbook write`. It passes an optional ticket to `new` when the owner names one.
+6. Presents both documents and asks for approval. On approval, it records the approval with `logbook approve <change-id> spec plan`.
 7. Only after approval, offers a short list of knowledge found while clarifying that is worth keeping beyond the change. The owner picks entries and confirms the shelf for each. It drafts each with `library add --shelf`, shows an info alert with the drafts, and never approves them; they wait in the Library's review queue. It skips the offer without the Library or without shelves.
 
-For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). In step 5, it skips `logbook next` and `logbook check` and writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the owner; it never overwrites them. On approval, it sets the frontmatter and does not commit. Step 7 then runs as for a recorded change.
+For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). It writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the owner; it never overwrites them. On approval, it sets the frontmatter and does not commit. Step 7 then runs as for a recorded change.
 
 ## Tasks
 
-The `bridge-tasks` skill runs after the specification and plan are approved. It drafts `tasks.md` as ordered tasks, each with an observable check, that together cover every acceptance criterion. It presents the list, and on approval sets it to `approved`, runs `logbook check`, and commits with the approval message.
+The `bridge-tasks` skill runs after the specification and plan are approved. It reads them with `logbook show --document`, writes ordered tasks with `logbook write`, and reads the draft through the same command. Each task has an observable check, and the task list covers every acceptance criterion. After the owner approves, the skill records approval with `logbook approve <change-id> tasks`.
 
 For an unrecorded change, it stops when the temporary folder is missing or when `spec.md` and `plan.md` are not both `approved` in their frontmatter. It writes `tasks.md` in that folder and, on approval, sets its frontmatter without a commit.
 
@@ -168,20 +165,21 @@ flowchart TD
     Herdr -->|yes| Flag{--unrecorded?}
     Flag -->|no| Logbook{Logbook found?}
     Logbook -->|no| Stop
-    Logbook -->|yes| Committed{All three documents<br/>approved and committed?}
-    Flag -->|yes| Folder{Folder exists, all three approved,<br/>no links, owned by the user?}
-    Committed -->|no| Stop
-    Folder -->|no| Stop
-    Committed -->|yes| Path[Resolve repository path<br/>Charts or --repo-path]
-    Folder -->|yes| Path
-    Path --> Origin{Recorded change<br/>with an origin remote?}
+    Logbook -->|yes| Show[Read change with logbook show]
+    Flag -->|yes| Folder[Read temporary documents]
+    Show --> Approved{All three documents<br/>approved?}
+    Approved -->|no| Stop
+    Folder -->|missing or unsafe| Stop
+    Folder -->|approved| Path[Resolve target repository<br/>Charts or --repo-path]
+    Approved -->|yes| Path
+    Path --> Origin{Recorded change<br/>with a recordable origin?}
     Origin -->|no| Worktree{Worktree for<br/>the branch?}
-    Origin -->|yes| Recorded{remote and branch<br/>in spec.md?}
-    Recorded -->|none| Record[Record and commit them]
-    Recorded -->|same| Worktree
+    Origin -->|yes| Recorded{remote and branch<br/>match?}
+    Recorded -->|missing| Record[logbook record]
+    Recorded -->|match| Worktree
     Recorded -->|different| Stop
-    Record -->|logbook check fails| Stop
-    Record --> Worktree
+    Record -->|error| Stop
+    Record -->|success or warning| Worktree
     Worktree -->|none| Create[Create worktree, prepare agent,<br/>send delegation prompt]
     Worktree -->|agent working or blocked| Stop
     Worktree -->|agent idle, done, or missing| Resume{--resume?}
@@ -194,17 +192,10 @@ flowchart TD
 ```
 
 1. Checks that it runs inside Herdr (`HERDR_ENV=1`).
-2. Reads the change with `logbook show --json`. It stops unless `spec.md`, `plan.md`, and `tasks.md` are all `approved`. Without the Logbook, it stops and points to `--unrecorded`.
-3. Stops if the change folder is outside the Logbook's `changes/` folder. Stops if `changes/` is not the top level of its own Git repository, and names the fix `git init <logbook>/changes` with the absolute path; otherwise Git would use the Logbook repository, which ignores `changes/`. Stops if `git status` in the `changes/` repository shows uncommitted changes in the change folder.
-
-   With `--unrecorded`, steps 2 and 3 are replaced: it makes no Logbook call and no `git status` check. It stops with "The unrecorded change was not found at <folder>. Unrecorded changes do not survive a restart." when the folder is missing, also with `--resume`. It stops with "<name>.md must be approved before delegation." unless `spec.md`, `plan.md`, and `tasks.md` exist with `status: approved` in their frontmatter. Because `/tmp` can be shared, it also stops when a folder or document of the change is a link or belongs to another user.
-4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path, and reads its `origin` remote with `git remote get-url origin`. The Logbook does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
-5. For a recorded change with an `origin` remote, records where its merge request will come from, before any worktree exists:
-   - When `spec.md` records no `remote` and `branch`, it writes both into its frontmatter. An `http://` or `https://` remote loses its user information, such as a token, and any other URL loses its password. It runs `logbook check --json` before and after the write. When the write adds an error, it restores `spec.md` and stops; errors the Logbook already had do not count. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> branch`.
-   - When the recorded values match, it writes nothing.
-   - When `spec.md` records a different remote or branch, it stops, names both, and sends no prompt.
-
-   An unrecorded change, or a repository without `origin`, records nothing. An `origin` in a form the Logbook cannot record, such as a local path, an `http://` URL, or an ssh alias without `user@`, records nothing either: `delegate` still sends the merge request prompt and adds a warning to its output.
+2. For a recorded change, reads statuses with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. Without the Logbook, it stops and points to `--unrecorded`.
+3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
+4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
+5. For a recorded change with a recordable `origin` remote, it records `remote` and `branch` with `logbook record` before any worktree exists. It removes credentials from the remote first. If the recorded values match, it writes nothing. If they differ, it stops and names both values. If `record` fails, it stops before any Herdr call and shows the Logbook error. If it reports a sync warning, it shows the warning and continues. An unrecorded change, a repository without `origin`, or an origin the Logbook cannot record makes no record; delegation continues with the merge-request warning when needed.
 6. Looks for an existing Herdr worktree for the branch:
    - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
    - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
@@ -227,16 +218,16 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
 
 ### Delegation prompt
 
-[`src/stations/helm/delegate-prompt.md`](../src/stations/helm/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. `delegate` fills in the worktree, branch, base, and the absolute paths of `spec.md`, `plan.md`, and `tasks.md`.
+[`src/stations/helm/delegate-prompt.md`](../src/stations/helm/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. `delegate` fills in the worktree, branch, base, and the recorded change ID. For recorded changes, the prompts tell the agent to read the specification, plan, and task list with `logbook show <change-id> --document <kind> --json`. Unrecorded prompts still name their temporary file paths.
 
-The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, commit without merging, and follow the target repository's constitution. It sets the **Plan deviation** limits and when to stop and ask the change owner, and asks for a final report with a "Deviations from the plan" section. The agent never edits the change documents.
+The recorded prompt tells the agent to stop and ask the owner if any document status is not `approved`. It tells the agent never to change the documents. The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, commit without merging, and follow the target repository's constitution. It sets the **Plan deviation** limits and when to stop and ask the owner, and asks for a final report with a "Deviations from the plan" section.
 
 For a recorded change, the prompt follows the target repository's commit rules when it has them. Otherwise it uses `<emoji> <type>(<change-id>): <subject>`, as the branch rule does. Every commit names at least one task and ends with one `Task: <task-id>` trailer for each task it touches. A code review fix names the task whose code it fixes, and a plan deviation names the task it belongs to. For an unrecorded change, the prompt says to follow the target repository's commit rules.
 
 The end of the prompt depends on the implementation agent. The template keeps it in a `# Review: <agent>` section for each agent, and `delegate` fills in the section for the agent that gets the prompt. A resume uses the worktree's agent.
 
-- **Claude**: a code review after the last task, with `/code-review` and a sub-agent that checks the branch against `spec.md` and `plan.md`. The prompt states it as plain text, without a reference to the Bridge, so an agent without the Bridge can follow it.
-- **Pi**: no code review yet, only a warning that code review is not automated, with the absolute path of `spec.md`.
+- **Claude**: a code review after the last task, with `/code-review` and a sub-agent that checks the branch against the approved specification and plan. For a recorded change, the review reads them with the same `logbook show --document` commands. The prompt states this in plain text, without a reference to the Bridge, so an agent without the Bridge can follow it.
+- **Pi**: no code review yet. The prompt warns that code review is not automated. It names the specification file for an unrecorded change and gives the `logbook show` command for a recorded change.
 
 Both sections end with the next step for the change owner, which `delegate` fills in:
 
@@ -258,16 +249,14 @@ npm run -s bridge -- merge-request [<change-id>] [--json]
 
 For each change, it:
 
-1. Skips the change when `spec.md` has uncommitted edits in `changes/` or records no branch.
-2. Lists the merge requests from the recorded branch on the host of the recorded remote: `gh pr list --repo <host>/<owner>/<repo> --head <branch> --state all --json url,state,isDraft,createdAt,isCrossRepository` for `github.com`, and `glab mr list --repo https://<host>/<path> --source-branch <branch> --all --output json` for every other host. It ignores merge requests from a fork's branch of the same name. A failing, missing, or silent `gh` or `glab`, after 60 seconds, or output without a needed field, skips the change.
+1. Reads the change with `logbook show --json`, or reads the approved list with `logbook list --json`. It skips a change that records no branch.
+2. Lists merge requests from the recorded branch on the host of the recorded remote: `gh pr list --repo <host>/<owner>/<repo> --head <branch> --state all --json url,state,isDraft,createdAt,isCrossRepository` for `github.com`, and `glab mr list --repo https://<host>/<path> --source-branch <branch> --all --output json` for every other host. It ignores merge requests from a fork's branch of the same name. A failing, missing, or silent `gh` or `glab`, after 60 seconds, or output without a needed field, skips the change.
 3. Takes the newest merge request by creation time. Without one, it changes nothing and prints `no merge request`.
 4. Maps its state to `draft`, `open`, `merged`, or `closed`. GitLab's `locked` counts as `closed`.
-5. Writes `merge-request` and `merge-request-status` into `spec.md` when they differ from the recorded values. When the status is `merged` and `spec.md`, `plan.md`, and `tasks.md` are `approved`, it also sets `spec.md` to `done` and keeps its `approved` date. A `closed` merge request is only recorded.
-6. Runs `logbook check --json` before and after the write. When the write adds an error, it restores `spec.md` and reports an error; errors the Logbook already had do not count. Otherwise it commits only `spec.md` in `changes/` with `🔗 chore(logbook): record <change-id> merge request`, or `✅ chore(logbook): mark <change-id> done` when it set `done`.
+5. When the link or status changes, records them with `logbook record <change-id> --merge-request <url> --merge-request-status <status>`. When a merged merge request has an approved specification, plan, and task list, it then runs `logbook done <change-id>`. It runs `done` even when the recorded link and status are unchanged. If `done` fails after `record` succeeds, it reports an error. The next run tries `done` again.
+6. Keeps the same output lines and exit codes. It prints one line per change, `<change-id>: <status> <link>`, `<change-id>: no merge request`, or `<change-id>: skipped: <reason>`, or with `--json` one record per change with its ID, outcome, status, and link. It continues after a skipped or failed change and then exits with code 1. A change ID that is not in the Logbook, or a missing Logbook, is an error.
 
-It prints one line per change, `<change-id>: <status> <link>`, `<change-id>: no merge request`, or `<change-id>: skipped: <reason>`, or with `--json` one record per change with its ID, outcome, status, and link. It continues after a skipped or failed change and then exits with code 1. A change ID that is not in the Logbook, or a missing Logbook, is an error.
-
-A change delegated before the Bridge recorded branches has no `branch`. Delegate it again, or record `remote` and `branch` in `spec.md` by hand.
+A change delegated before the Bridge recorded its branch has no branch. Delegate it again so the Bridge can record the branch with `logbook record`.
 
 ## View
 
@@ -275,12 +264,12 @@ A change delegated before the Bridge recorded branches has no `branch`. Delegate
 
 ### Startup checks
 
-The viewer runs only when the Logbook and its `changes/` folder are in place. Before it draws the screen:
+The viewer needs the Logbook and its change data. Before it draws the screen:
 
 - Without the Logbook, found as in [Finding them](#finding-them), it prints `The Logbook was not found at <logbook>.` and exits with code 1.
-- It runs `logbook check --json` once. When a warning starts with `changes/ not found`, it prints `The Logbook has no changes folder: <logbook>/changes.` and exits with code 1.
+- It runs `logbook check --json` once. When a warning says the change data is missing, it prints `The Logbook has no changes folder.` and exits with code 1.
 
-Other warnings, such as `changes/` not being a Git repository, and errors in the Logbook's content do not stop it. If `check` itself cannot run, the viewer starts and the refresh shows the `list` errors. The checks run only at startup: if the Logbook or `changes/` disappears later, the list shows the error until the viewer is restarted.
+Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. The checks run only at startup.
 
 ### The list
 
@@ -290,7 +279,7 @@ The list shows open changes by default: changes whose `spec.md` is not `done` or
 
 ### The reader
 
-The reader opens `spec.md` first. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen. A missing document shows `<document>.md does not exist yet`.
+The reader opens `spec.md` first. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`. A failed read appears as an error in the reader. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen.
 
 ### Refresh and layout
 
@@ -315,3 +304,4 @@ The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-
 ## Open points
 
 - How a Pi implementation agent reviews its own branch.
+- The Logbook could report uncommitted document edits through `logbook show --json`; `delegate` no longer checks for them.
