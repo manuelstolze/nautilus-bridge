@@ -1,6 +1,19 @@
 <!--
 Sync Impact Report
 
+5.0.0 (2026-11-18)
+- Version: 4.1.0 → 5.0.0
+- Changed rules: IV. The Bridge marks a recorded change done when its merge request is
+  merged and its plan and task list are approved, without a command from the change
+  owner. `bridge watch` does this; `bridge merge-request` stays as the one-shot fallback.
+  The reference moves from ADR 0005 to ADR 0010, which supersedes it (NBR-0024).
+- Affected guidance: docs/structure.md, docs/overview.md, README.md, CONTRIBUTING.md,
+  src/stations/helm/delegate-prompt.md, docs/adr/0005-the-agent-opens-the-merge-request.md,
+  and docs/adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md.
+- Open follow-up: the second watcher change adds queued delegation and claims. ADR 0010
+  already says the watcher refreshes claimed changes; until claims exist, every watcher
+  refreshes every approved change that records a branch.
+
 4.1.0 (2026-11-18)
 - Version: 4.0.0 → 4.1.0
 - Changed rules: II. Delegation and resume also require every prerequisite to be done.
@@ -91,7 +104,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 4.1.0
+Version 5.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -130,7 +143,7 @@ The Bridge is responsible for:
 - Clarifying a change with the change owner and drafting its specification, plan, and task list.
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass and no code review finding is open.
-- Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when the change owner runs `bridge merge-request` after the merge. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0005).
+- Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
 - Showing recorded and unrecorded changes in a read-only viewer.
 - Keeping the overview of all Nautilus modules.
 

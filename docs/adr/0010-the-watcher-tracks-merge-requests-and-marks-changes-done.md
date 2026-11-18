@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # The watcher tracks merge requests and marks changes done

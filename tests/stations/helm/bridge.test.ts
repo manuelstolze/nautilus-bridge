@@ -1810,7 +1810,7 @@ function assertMergeRequestPrompt(prompt: string, branch: string, base: string, 
   assert.ok(prompt.includes("and otherwise your report"));
   assert.ok(prompt.includes(`Title it "${title}".`));
   assert.ok(prompt.includes(`If a merge request for \`${branch}\` already exists, for example on a resume, only push.`));
-  assert.ok(prompt.includes("If the push or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry."));
+  assert.ok(prompt.includes("If the push, the label creation, or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry."));
   assert.ok(prompt.includes("Add the merge request link to your report."));
 }
 
@@ -1835,6 +1835,33 @@ test("the recorded prompts push and open a draft merge request for both agents",
         assert.doesNotMatch(prompt, /logbook-status/);
         const review = agent === "claude" ? "`/code-review`" : "Code review is not automated yet.";
         assert.ok(prompt.indexOf(review) < prompt.indexOf("git push -u origin"), `${agent}: review before the merge request step`);
+      });
+    }
+  }
+});
+
+test("the merge request section names the label nautilus and how to create it for gh and glab", async () => {
+  for (const origin of ["https://github.com/example/demo.git", "git@gitlab.example:group/demo.git"]) {
+    for (const resume of [false, true]) {
+      await withFixture(async (fixture) => {
+        const runner = new FakeRunner(fixture);
+        runner.origin = origin;
+        runner.change = { ...runner.change, remote: origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+        runner.layoutAgent = "claude";
+        if (resume) {
+          seedExisting(runner, "idle");
+          runner.panes[0].agent = "claude";
+        }
+        const result = await delegate(options(resume ? { resume } : { agent: "claude", agentGiven: true }), dependencies(fixture, runner));
+        assert.equal(result.ok, true, result.message);
+        const prompt = runner.promptLines[0];
+        assert.ok(prompt.includes("open a draft merge request from `feat/NBR-0006-sample` into `main` with the label `nautilus`."));
+        assert.ok(prompt.includes('`gh label create nautilus --description "Opened by a Nautilus agent" --force`'));
+        assert.ok(prompt.includes("`gh pr create --draft --base main --head feat/NBR-0006-sample --label nautilus`"));
+        assert.ok(prompt.includes("first run `glab label list`, create the label with `glab label create --name nautilus` when the list does not show it"));
+        assert.ok(prompt.includes("`glab mr create --draft --target-branch main --source-branch feat/NBR-0006-sample --label nautilus`"));
+        assert.ok(prompt.includes("If a merge request for `feat/NBR-0006-sample` already exists, for example on a resume, only push."));
+        assert.doesNotMatch(prompt, /\{\{|\}\}/);
       });
     }
   }

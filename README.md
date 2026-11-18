@@ -52,7 +52,7 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 
 Run `npm run bridge -- view` in a terminal to see the changes in a read-only viewer, which needs the Logbook; see [View](docs/structure.md#view).
 
-After a merge request is merged, run `npm run bridge -- merge-request <change-id>` to record it and mark the change done; see [Merge request](docs/structure.md#merge-request).
+Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it; see [Watch](docs/structure.md#watch). It needs both `gh` and `glab` installed and logged in. When no watcher runs, `npm run bridge -- merge-request <change-id>` records the merge request and marks the change done once; see [Merge request](docs/structure.md#merge-request).
 
 ## Requirements
 
@@ -60,7 +60,7 @@ After a merge request is merged, run `npm run bridge -- merge-request <change-id
 | --- | --- |
 | [Node 26 or later](docs/overview.md#toolchain) | The Bridge does not run. |
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
-| [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. |
+| [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. `bridge watch` needs both, logged in, and refuses to start without them. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds no entry, and the Bridge asks the owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup and drafting. |
@@ -94,7 +94,7 @@ To delegate, install Herdr and start your agent session inside it, as described 
 
 ## More
 
-- [docs/structure.md](docs/structure.md): stages, approval, and the `delegate`, `merge-request`, and `view` commands in detail.
+- [docs/structure.md](docs/structure.md): stages, approval, and the `delegate`, `watch`, `merge-request`, and `view` commands in detail.
 - [CONSTITUTION.md](CONSTITUTION.md): the mandatory rules.
 - [GLOSSARY.md](GLOSSARY.md): the terms the Bridge uses.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to change the Bridge.
