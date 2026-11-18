@@ -167,7 +167,7 @@ The `bridge-specify` skill:
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It shows the owner one info alert about what it searched and read, or that the Library or its shelves are missing.
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket.
-5. For a recorded change, creates the draft with `logbook new`, reads its templates with `logbook show --document`, and drafts the specification and plan with `logbook write`. It passes an optional ticket to `new` when the owner names one.
+5. For a recorded change, creates the draft with `logbook new` in the volume of the repository's changes. For a repository without changes, it takes the only volume or asks the owner to choose among several, and stops with the setup hint when there is none. It reads its templates with `logbook show --document`, and drafts the specification and plan with `logbook write`. It passes an optional ticket to `new` when the owner names one.
 6. Presents both documents and asks for approval. On approval, it records the approval with `logbook approve <change-id> spec plan`.
 7. After approval, offers lasting knowledge found while clarifying the change. If the owner says yes, it drafts every candidate that passes its filters on the Library's default shelf. It does not ask which candidates to keep or which shelf to use. It shows an info alert with successful drafts, and never approves them; they wait in the Library's review queue. It skips the offer when the owner says no, or when the Library or its shelves are missing.
 8. After the Library offer is done or skipped, continues with `bridge-tasks` for the same change. The owner approves the task list separately. For an unrecorded change, the skill follows the steps in its `rare-paths.md`.
@@ -391,10 +391,10 @@ npm run bridge -- view [--no-watch] [--interval <seconds>] [--max-agents <n>]
 
 ### Startup checks
 
-The viewer needs the Logbook and its change data. Before it draws the screen:
+The viewer needs the Logbook and at least one volume. Before it draws the screen:
 
 - Without the Logbook, found as in [Finding them](#finding-them), it prints `The Logbook was not found at <logbook>.` and exits with code 1.
-- It runs `logbook check --json` once. When a warning says the change data is missing, it prints `The Logbook has no changes folder.` and exits with code 1.
+- It runs `logbook check --json` once. When a warning says no volume is registered, it prints ``The Logbook has no volume. Create one with `logbook init <name>`.`` and exits with code 1.
 
 Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. After these startup checks pass, the viewer starts `bridge watch` as a silent, detached child unless `--no-watch` is set or a live `watch.lock` already exists. The detached child does not receive the viewer terminal's SIGHUP. The viewer itself writes nothing to the Logbook, Charts, or a target repository. It does not stop a watcher that it did not start. If the watcher it starts cannot start or stops with an error, the viewer stays open and shows the reason on the log screen. The viewer does not restart a failed watcher.
 
@@ -414,20 +414,20 @@ The layout follows the width on every resize and keeps the selection.
 
 ### The changes panel
 
-The changes panel shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID. Below them, a section `Unrecorded` lists the [unrecorded changes](#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. An unrecorded row shows `<repository-id>/<slug>`, and its statuses come from the frontmatter of `spec.md`, `plan.md`, and `tasks.md`, or `missing` for an absent document. Like `delegate`, the viewer hides a whole unrecorded change when its folders or documents are unsafe: links, or entries of another user. Repository and `Unrecorded` headers are bold and dimmed, and the selected row is in reverse video.
+The changes panel shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID. A repository header reads `<repository> · <volume>` when the Logbook gives the volume. Below them, a section `Unrecorded` lists the [unrecorded changes](#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. An unrecorded row shows `<repository-id>/<slug>`, and its statuses come from the frontmatter of `spec.md`, `plan.md`, and `tasks.md`, or `missing` for an absent document. Like `delegate`, the viewer hides a whole unrecorded change when its folders or documents are unsafe: links, or entries of another user. Repository and `Unrecorded` headers are bold and dimmed, and the selected row is in reverse video.
 
 A row shows one marker each for `spec`, `plan`, and `tasks`, in that order: `○` draft, `●` approved, `✓` done, `✗` abandoned, `·` missing, and `?` for any other status. With colour, draft is yellow, approved green, done blue, and abandoned and missing are dimmed.
 
 The row rules follow the screen width. From 60 columns, a row shows the change ID, slug, ticket, and markers. A recorded row ends with `mr=<status>`, the merge request status from `logbook list --json`, or `mr=-` without one; unrecorded rows have no such badge. A recorded open change with blocking prerequisites shows `blocked` before `mr=<status>`. After `blocked`, a queued, unclaimed open change shows `queued`, and a claimed open change shows `@<machine>`. Done and abandoned changes and unrecorded changes have none of these badges. A row that does not fit the changes panel of the split layout leaves out its slug and ticket and keeps its markers and badges. In the single layout, a row that does not fit puts its markers and badges on lines of their own. From 40 to 59 columns, a row shows only the change ID and its markers.
 
-The panel shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. While the filter is edited, keys type into it. The title shows the mode and the number of visible changes, for example `Changes (open, 12)`, followed by ` /<filter>` while a filter is set.
+The panel shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, ticket, or volume; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. While the filter is edited, keys type into it. The title shows the mode and the number of visible changes, for example `Changes (open, 12)`, followed by ` /<filter>` while a filter is set.
 
 ### The details panel
 
 The details panel shows the selected change, one fact per line, and leaves out facts that are not set:
 
 - the change ID, or `<repository-id>/<slug>` for an unrecorded change, and the slug;
-- the repository and ticket;
+- the repository, the volume for a recorded change, and the ticket;
 - the status of `spec`, `plan`, and `tasks` in words;
 - for a recorded change, the merge request status, the merge request link, the branch, and the remote, from `merge_request_status`, `merge_request`, `branch`, and `remote` in `logbook list --json`;
 - one `Blocked by <id> (<reason>)` line for each blocking prerequisite of an open recorded change, in order. The lines disappear after a refresh when no prerequisites block.
