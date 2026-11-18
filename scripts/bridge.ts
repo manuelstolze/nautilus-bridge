@@ -32,11 +32,15 @@ function helpText(): string {
     "Usage: bridge view",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+    "       bridge watch [--interval <seconds>]",
     "       bridge merge-request [<change-id>] [--json]",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
-    "merge-request records a recorded change's merge request and marks it done after the merge.",
-    "Run bridge merge-request --help for its options.",
+    "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
+    "cleans up their worktrees. Run bridge watch --help for its options.",
+    "merge-request is the one-shot fallback for when no watcher runs: it records a recorded",
+    "change's merge request and marks it done after the merge. Run bridge merge-request --help",
+    "for its options.",
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
@@ -79,6 +83,10 @@ export async function main(
     }
     const { runViewer } = await import("../src/stations/viewer/view.ts");
     return runViewer({ logbook: discoverModules(environment, homedir()).logbook, temporaryDirectory: tmpdir() });
+  }
+  if (command === "watch") {
+    const { runWatch } = await import("../src/stations/radio/watch.ts");
+    return runWatch(args, { runner, environment, homeDirectory: homedir() });
   }
   if (command === "merge-request") {
     const { runMergeRequest } = await import("../src/stations/radio/merge-request.ts");
