@@ -10,6 +10,7 @@ import {
   applyRefresh,
   handleKey,
   loadRecorded,
+  render,
   loadRows,
   loadUnrecorded,
   runViewer,
@@ -100,6 +101,11 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
 
 function plain(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, "");
+}
+
+// A screen line without styles, its panel's side borders, and trailing spaces.
+function inside(line: string): string {
+  return plain(line).replace(/^│/, "").replace(/ *│$/, "").trimEnd();
 }
 
 test("an empty Logbook shows the empty list state", () => {
@@ -337,6 +343,165 @@ test("terminal keys name Tab and Shift-Tab", () => {
   assert.equal(terminalKey("]", { name: undefined }), "]");
 });
 
+function splitState(overrides: Partial<ViewState> = {}): ViewState {
+  const records: ChangeRow[] = [
+    {
+      ...record({
+        id: "NBR-0029",
+        repository: "nautilus-bridge",
+        slug: "viewer-panels",
+        plan: "draft",
+        tasks: "missing",
+        blockedBy: [{ id: "NLO-0011", reason: "approved" }],
+      }),
+      mergeRequestStatus: "open",
+      mergeRequest: "https://example.com/pr/7",
+      branch: "feat/NBR-0029-viewer-panels",
+      remote: "git@github.com:example/demo.git",
+    },
+    record({ id: "NBR-0030", repository: "nautilus-bridge", slug: "later" }),
+    unrecorded({ repository: "demo", slug: "draft" }),
+  ];
+  return state({
+    records,
+    selectedId: "NBR-0029",
+    documentText: "---\nstatus: approved\n---\n\n# Specification\n\nBody.",
+    documentFor: "NBR-0029",
+    width: 120,
+    height: 40,
+    ...overrides,
+  });
+}
+
+test("at 120 by 40 the split layout shows three titled panels in place and the help line last", () => {
+  const lines = render(splitState()).map(plain);
+  assert.equal(lines.length, 40);
+  for (const line of lines) assert.equal(Array.from(line).length, 120);
+  // The left column is 44 columns: the changes panel above the details panel.
+  assert.match(lines[0], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(lines[0].indexOf("╮"), 43);
+  assert.match(lines[2], /^│> NBR-0029 {2}● ○ · +││status: approved +│$/);
+  const details = lines.findIndex((line) => line.startsWith("╭─ Details "));
+  assert.ok(details > 5, lines.join("\n"));
+  const detailRows = lines.slice(details + 1, 38).map((line) => line.slice(1, 43).trimEnd());
+  assert.deepEqual(detailRows, [
+    "Change     NBR-0029",
+    "Slug       viewer-panels",
+    "Repository nautilus-bridge",
+    "Spec       approved",
+    "Plan       draft",
+    "Tasks      missing",
+    "MR status  open",
+    "MR         https://example.com/pr/7",
+    "Branch     feat/NBR-0029-viewer-panels",
+    "Remote     git@github.com:example/demo.git",
+    "Blocked by NLO-0011 (approved)",
+  ]);
+  assert.match(lines[38], /^╰─+╯╰─+╯$/);
+  assert.match(lines[39], /^↑\/↓ or j\/k move · Tab\/Enter\/l document/);
+  assert.doesNotMatch(lines.slice(1, 8).join("\n"), /Blocked by/, "the document panel has no blocked line");
+  // An unrecorded change has no merge request, branch, or remote details.
+  const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain).join("\n");
+  assert.match(draft, /Change     demo\/draft/);
+  assert.doesNotMatch(draft, /MR status|MR {9}|Branch|Remote|Blocked by/);
+});
+
+test("focus moves the green border and changes the help line", () => {
+  const list = render(splitState({ color: true }));
+  const reader = render(splitState({ color: true, screen: "reader" }));
+  assert.ok(list[0].startsWith("\u001b[1;32m╭─ Changes"), list[0]);
+  assert.ok(!reader[0].startsWith("\u001b[1;32m"), reader[0]);
+  assert.match(reader[0], /\u001b\[1;32m╭─ \[spec\] plan tasks/);
+  assert.doesNotMatch(list[0], /\u001b\[1;32m╭─ \[spec\]/);
+  // Only the focused panel's border is green.
+  const greenRows = (lines: string[]) => lines.filter((line) => line.includes("\u001b[1;32m")).length;
+  const changesHeight = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
+  assert.equal(greenRows(list), changesHeight);
+  assert.equal(greenRows(reader), 39);
+  assert.ok(reader.slice(0, 39).every((line) => !line.startsWith("\u001b[1;32m")), "the left column is not green");
+  // The details panel is never focused.
+  const details = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
+  assert.doesNotMatch(list[details], /^\u001b\[1;32m/);
+  assert.doesNotMatch(reader[details], /^\u001b\[1;32m/);
+  assert.notEqual(plain(list.at(-1) ?? ""), plain(reader.at(-1) ?? ""));
+  assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q changes/);
+  // Without colour, the star marks the focused panel.
+  const plainReader = render(splitState({ screen: "reader" }));
+  assert.match(plainReader[0], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
+});
+
+test("the split document panel scrolls within its own height and waits for the selected change's document", () => {
+  const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
+  const reader = splitState({ screen: "reader", documentText, height: 20 });
+  const last = handleKey(reader, "G").state;
+  assert.equal(last.scroll, 100 - 17, "19 panel rows minus the border");
+  const lines = render(last).map(plain);
+  assert.match(lines[17], /│Line 99 +│$/);
+  // A document of another change is not shown under the new selection.
+  const stale = render(splitState({ selectedId: "NBR-0030", documentFor: "NBR-0029" })).map(plain).join("\n");
+  assert.doesNotMatch(stale, /Specification/);
+  const empty = render(splitState({ records: [], selectedId: null })).map(plain).join("\n");
+  assert.match(empty, /No changes match\./);
+  assert.match(empty, /No change selected/);
+});
+
+test("the changes title shows the open/all mode, the count, and the filter", () => {
+  const title = (current: ViewState) => plain(render(current)[0]);
+  assert.match(title(splitState()), /Changes \(open, 3\) ─/);
+  assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) ─/);
+  assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo ─/);
+  assert.match(title(splitState({ filter: "dem", filterEditing: true })), /Changes \(open, 1\) \/dem▌ ─/);
+  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[0]), /Changes \(open, 1\) \/later ─/);
+});
+
+test("repository headers are bold and dimmed and the selected row is in reverse video", () => {
+  const lines = render(splitState({ color: true }));
+  assert.ok(lines[1].includes("\u001b[1;2mnautilus-bridge\u001b[0m"), lines[1]);
+  assert.ok(lines.some((line) => line.includes("\u001b[1;2mUnrecorded\u001b[0m")));
+  assert.ok(lines[2].includes("\u001b[7m> NBR-0029"), lines[2]);
+});
+
+test("below 100 columns the list and reader are one bordered panel each", () => {
+  const current = splitState({ width: 99, height: 24 });
+  const list = render(current).map(plain);
+  assert.equal(list.length, 24);
+  assert.match(list[0], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(Array.from(list[0]).length, 99);
+  assert.match(list[22], /^╰─+╯$/);
+  assert.match(list[23], /Enter open/);
+  assert.match(list.join("\n"), /│> NBR-0029 viewer-panels {2}● ○ · {2}blocked {2}mr=open +│/);
+
+  const opened = handleKey(current, "enter");
+  assert.deepEqual(opened.effect, { type: "load-document", changeId: "NBR-0029", documentKind: "spec" });
+  const reader = render({ ...opened.state, documentText: "# Specification", documentFor: "NBR-0029" }).map(inside);
+  assert.match(reader[0], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
+  assert.equal(reader[1], "Change     NBR-0029");
+  const separator = reader.indexOf("─".repeat(97));
+  assert.ok(separator > reader.indexOf("Blocked by NLO-0011 (approved)"));
+  assert.equal(reader[separator + 1], "# Specification");
+
+  const short = render(splitState({ width: 50 })).map(inside);
+  assert.ok(short.includes("> NBR-0029  ● ○ ·"), short.join("\n"));
+  assert.match(render(splitState({ width: 30 })).map(plain).join("\n"), /Pane too narrow/);
+});
+
+test("with NO_COLOR no styles are written, and borders, markers, and the focus star stay", () => {
+  for (const current of [
+    splitState(),
+    splitState({ screen: "reader" }),
+    splitState({ width: 80 }),
+    splitState({ width: 80, screen: "reader" }),
+    splitState({ width: 50 }),
+  ]) {
+    const output = render(current).join("\n");
+    assert.doesNotMatch(output, /\u001b\[/);
+    assert.match(output, /╭─ \* /);
+    assert.match(output, /╰─+╯/);
+  }
+  assert.match(render(splitState()).join("\n"), /● ○ ·/);
+  assert.match(render(splitState({ width: 80 })).join("\n"), /○ · ·/);
+});
+
 test("list rows use full, short, and narrow layouts at 80, 50, and 30 columns", () => {
   const records = [record({ id: "NBR-0001", repository: "repo", slug: "sample-change", ticket: "ABC-12345" })];
   const full = plain(renderList(state({ records, height: 8, width: 80 })).join("\n"));
@@ -382,7 +547,7 @@ test("status markers tell every status apart, with and without colour", () => {
   assert.match(rows, /NBR-0002 second {2}✓ ✗ \? {2}mr=-/);
   // The selected row stays in reverse video after each coloured marker.
   const selected = renderList(state({ records, color: true, width: 80 })).find((line) => line.includes("NBR-0001")) ?? "";
-  assert.ok(selected.startsWith("\u001b[7m"));
+  assert.ok(selected.includes("\u001b[7m> NBR-0001"), selected);
   assert.match(selected, /●\u001b\[0m\u001b\[7m /);
 });
 
@@ -395,10 +560,10 @@ test("reader wraps long lines, styles frontmatter and headings, and shows missin
     height: 14,
     color: true,
   })).join("\n");
-  const visible = plain(styled);
-  assert.match(visible, /A long line that/);
-  assert.match(visible, /must wrap at th/);
-  assert.match(visible, /e pane width\./);
+  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 15 })).map(inside);
+  const wrapAt = visible.indexOf("A long line th");
+  assert.deepEqual(visible.slice(wrapAt, wrapAt + 4), ["A long line th", "at must wrap a", "t the pane wid", "th."]);
+  for (const line of styled.split("\n")) assert.equal(Array.from(plain(line)).length, 16);
   assert.match(styled, /\u001b\[2m/);
   assert.match(styled, /\u001b\[1m/);
 
@@ -451,8 +616,8 @@ test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted 
     visibleRows(current).map(({ id }) => id),
     ["NCH-0001", "NBR-0001", "demo/first", "demo/second", "zeta/alpha"],
   );
-  const lines = renderList(current).map(plain).map((line) => line.trimEnd());
-  assert.match(lines[0], /Logbook · 5 changes/);
+  const lines = renderList(current).map(inside);
+  assert.match(lines[0], /^╭─ \* Changes \(open, 5\) ─+╮$/);
   const section = lines.indexOf("Unrecorded");
   assert.ok(section > lines.findIndex((line) => line.includes("NBR-0001")));
   assert.deepEqual(lines.slice(section, section + 4), [
@@ -516,7 +681,7 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "alpha/draft", documentKind: "spec" });
   const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[0]);
-  assert.match(header, /^alpha\/draft · spec\.md/);
+  assert.match(header, /^╭─ \* alpha\/draft · \[spec\] plan tasks ─+╮$/);
 });
 
 function listed(id: string, repository: string, slug: string): Change {
@@ -638,18 +803,18 @@ test("a recorded row shows its merge request status at 60 columns or more", asyn
     ...await loadRecorded(logbook),
     unrecorded({ repository: "demo", slug: "third" }),
   ];
-  const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map((line) => plain(line).trimEnd());
+  const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map(inside);
   assert.ok(lines.includes("> NBR-0001 first  ● ○ ·  mr=open"), lines.join("\n"));
   assert.ok(lines.includes("  NBR-0002 second  ● ○ ·  mr=-"), lines.join("\n"));
   assert.ok(lines.includes("  demo/third  ○ · ·"), lines.join("\n"));
   // A row that does not fit wraps, and the status line keeps the column.
   const long = { ...records[1], slug: "a-slug-long-enough-to-wrap-the-row-at-sixty-cols" };
   const wrapped = renderList(state({ records: [records[0], long, records[2]], showAll: true, height: 12, width: 60 }))
-    .map((line) => plain(line).trimEnd());
+    .map(inside);
   assert.ok(wrapped.includes("  ● ○ ·  mr=-"), wrapped.join("\n"));
   assert.ok(wrapped.includes("  demo/third  ○ · ·"), wrapped.join("\n"));
   const short = plain(renderList(state({ records, showAll: true, height: 12, width: 50 })).join("\n"));
-  assert.match(short, /> NBR-0001 {2}● ○ · +\n/);
+  assert.match(short, /> NBR-0001 {2}● ○ · +│\n/);
   assert.doesNotMatch(short, /mr=/);
 });
 
@@ -678,13 +843,13 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
     ...await loadRecorded(logbook),
     unrecorded({ repository: "demo", slug: "unrecorded" }),
   ];
-  const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map((line) => plain(line).trimEnd());
+  const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map(inside);
   assert.ok(lines.includes("> NBR-0010 blocked  ● ○ ·  blocked  mr=open"), lines.join("\n"));
   assert.ok(lines.includes("  NBR-0011 unblocked  ● ○ ·  mr=open"), lines.join("\n"));
   // A row that does not fit puts blocked and mr on lines of their own.
   const long = { ...records[0], slug: "blocked-with-a-slug-long-enough-to-wrap-it" };
   const wrapped = renderList(state({ records: [long, ...records.slice(1)], showAll: true, height: 16, width: 60 }))
-    .map((line) => plain(line).trimEnd());
+    .map(inside);
   const blockedRow = wrapped.findIndex((line) => line.includes("NBR-0010 blocked-with"));
   const blockedMarker = wrapped.findIndex((line) => line === "  ● ○ ·  blocked");
   const blockedMergeRequest = wrapped.findIndex((line) => line === "  mr=open");
@@ -719,9 +884,17 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
     selectedId: blocked.id,
     documentText: "# Document",
   });
-  const readerLines = plain(renderReader(current).join("\n")).split("\n");
-  const blockedHeader = readerLines.slice(1, 3).map((line) => line.trim()).join("");
-  assert.equal(blockedHeader, "Blocked by NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook)");
+  const readerLines = renderReader({ ...current, height: 16 }).map(inside);
+  const firstBlocker = readerLines.indexOf("Blocked by NLO-0011 (approved)");
+  assert.ok(firstBlocker > 0, readerLines.join("\n"));
+  assert.deepEqual(readerLines.slice(firstBlocker, firstBlocker + 4), [
+    "Blocked by NLO-0011 (approved)",
+    "Blocked by NCH-0009 (abandoned)",
+    "Blocked by NBR-0099 (not in the Logbook)",
+    "─".repeat(78),
+  ]);
+  assert.equal(readerLines[firstBlocker + 4], "# Document", "the details block sits above the document");
+  assert.equal(readerLines.filter((line) => line.startsWith("Blocked by")).length, 3);
 
   const unblockedLogbook = createInMemoryLogbook({ changes: [{
     ...listed("NBR-0023", "demo", "prerequisite-gate"),
@@ -920,10 +1093,12 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     };
     const shown = () => plain(renderReader(current).join("\n"));
 
+    current = { ...current, height: 24 };
     await open("enter");
-    assert.match(shown(), /demo\/NBR-0001-first · spec\.md/);
+    assert.match(shown(), /demo\/NBR-0001-first · \[spec\] plan tasks/);
     assert.match(shown(), /# Recorded spec/);
     await open("2");
+    assert.match(shown(), /demo\/NBR-0001-first · spec \[plan\] tasks/);
     assert.match(shown(), /# Recorded plan/);
     logbook.failures.document = "Logbook show --document failed: tasks document is missing";
     await open("3");
@@ -933,7 +1108,7 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("q");
     await open("j");
     await open("enter");
-    assert.match(shown(), /demo\/draft · spec\.md/);
+    assert.match(shown(), /demo\/draft · \[spec\] plan tasks/);
     assert.match(shown(), /# Unrecorded spec/);
     await open("2");
     assert.match(shown(), /plan\.md does not exist yet/);

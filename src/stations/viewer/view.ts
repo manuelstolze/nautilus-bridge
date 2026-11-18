@@ -7,7 +7,7 @@ import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type Log
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { fitText, SPLIT_MIN_WIDTH, visibleWidth } from "./panels.ts";
+import { compose, drawPanel, fitText, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -79,6 +79,9 @@ const ALT_SCREEN_OFF = "\u001b[?1049l";
 const CURSOR_HIDE = "\u001b[?25l";
 const CURSOR_SHOW = "\u001b[?25h";
 const RESET = "\u001b[0m";
+const DIM = "\u001b[2m";
+const BOLD = "\u001b[1m";
+const SECTION_STYLE = "\u001b[1;2m";
 
 export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filter">): ChangeRow[] {
   const filter = state.filter.toLocaleLowerCase();
@@ -133,25 +136,9 @@ function wrapLine(line: string, width: number): string[] {
   return result;
 }
 
-function readerHeader(state: ViewState): string[] {
-  const record = state.records.find((item) => item.id === state.selectedId);
-  const name = record && (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`);
-  const title = name
-    ? `${name} · ${state.documentKind}.md`
-    : `${state.selectedId ?? "Logbook"} · ${state.documentKind}.md`;
-  const headers = [title];
-  if (record && isBlocked(record)) {
-    const blockedBy = `Blocked by ${record.blockedBy.map(({ id, reason }) => `${id} (${reason})`).join(", ")}`;
-    headers.push(...wrapLine(blockedBy, state.width));
-  }
-  if (state.error) headers.push(`Error: ${state.error}`);
-  return headers;
-}
-
 function maxReaderScroll(state: ViewState): number {
-  const headerCount = readerHeader(state).length;
-  const contentHeight = Math.max(0, Math.max(1, state.height) - headerCount - 1);
-  return Math.max(0, styledDocumentLines(state).length - contentHeight);
+  const area = documentArea(state);
+  return Math.max(0, area.prefix.length + styledDocumentLines(state, area.width).length - area.height);
 }
 
 // Clears the previous document, so it never shows under the new title.
@@ -294,9 +281,6 @@ export function applyRefresh(state: ViewState, records: ChangeRow[], documentTex
   };
 }
 
-// Cuts or pads a line to the width; style sequences take no width.
-const fitLine = fitText;
-
 // The ID of an unrecorded change already holds its repository and slug.
 function rowName(record: ChangeRow): string {
   if (isUnrecorded(record)) return record.id;
@@ -373,17 +357,12 @@ function shortRow(record: ChangeRow, color: boolean): string {
   return `${record.id}  ${markersText(record, color)}`;
 }
 
-// The row rules follow the width the rows get: below 40 columns no rows,
-// from 40 to 59 the ID and markers, and from 60 all fields.
-function listLines(state: ViewState, rows: ChangeRow[], width = state.width): { headers: string[]; body: DisplayLine[] } {
-  const count = rows.length;
-  const headers = [
-    `Logbook · ${count} ${count === 1 ? "change" : "changes"} · ${state.showAll ? "All changes" : "Open changes only"}`,
-  ];
-  if (state.filter || state.filterEditing) headers.push(`Filter: ${state.filter}${state.filterEditing ? "▌" : ""}`);
-  if (state.error) headers.push(`Error: ${state.error}`);
-  if (width < 40) return { headers, body: [{ text: "Pane too narrow" }] };
-
+// The changes panel's rows. The row rules follow ruleWidth: below 40
+// columns no rows, from 40 to 59 the ID and markers, and from 60 all fields.
+// A row wider than fitWidth puts its status on lines of its own.
+function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWidth: number): DisplayLine[] {
+  if (ruleWidth < 40) return [{ text: "Pane too narrow" }];
+  const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
   const body: DisplayLine[] = [];
   let repository = "";
   let unrecorded = false;
@@ -391,18 +370,18 @@ function listLines(state: ViewState, rows: ChangeRow[], width = state.width): { 
     if (isUnrecorded(record)) {
       if (!unrecorded) {
         unrecorded = true;
-        body.push({ text: "Unrecorded" });
+        body.push({ text: section("Unrecorded") });
       }
     } else if (record.repository !== repository) {
       repository = record.repository;
-      body.push({ text: repository });
+      body.push({ text: section(repository) });
     }
     const pointer = record.id === state.selectedId ? "> " : "  ";
-    if (width < 60) {
+    if (ruleWidth < 60) {
       body.push({ text: `${pointer}${shortRow(record, state.color)}`, id: record.id });
     } else {
       const row = `${pointer}${fullRow(record, state.color)}`;
-      if (visibleWidth(row) <= width) {
+      if (visibleWidth(row) <= fitWidth) {
         body.push({ text: row, id: record.id });
       } else {
         body.push({ text: `${pointer}${rowName(record)}`, id: record.id });
@@ -416,27 +395,40 @@ function listLines(state: ViewState, rows: ChangeRow[], width = state.width): { 
     }
   }
   if (body.length === 0) body.push({ text: "No changes match." });
-  return { headers, body };
+  return body;
 }
 
-function screenLines(headers: string[], body: DisplayLine[], help: string, state: ViewState): string[] {
-  const height = Math.max(1, state.height);
-  const bodyHeight = Math.max(0, height - headers.length - 1);
-  let selectedAt = body.findIndex((line) => line.id === state.selectedId);
+// The content of the changes panel: an optional error line, then the rows,
+// scrolled so the selected row stays in view and shown in reverse video.
+function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean): string[] {
+  const headers = error && state.error ? [`Error: ${state.error}`] : [];
+  let body = listBody(state, visibleRows(state), ruleWidth, width);
+  const bodyHeight = Math.max(0, height - headers.length);
+  const selectedAt = body.findIndex((line) => line.id === state.selectedId);
   if (bodyHeight > 0 && body.length > bodyHeight && selectedAt >= 0) {
     const start = Math.max(0, Math.min(selectedAt - Math.floor(bodyHeight / 2), body.length - bodyHeight));
     body = body.slice(start, start + bodyHeight);
   } else {
     body = body.slice(0, bodyHeight);
   }
-
-  const lines = [...headers.map((line) => fitLine(line, state.width)), ...body.map((line) => {
-    const fitted = fitLine(line.text, state.width);
-    return line.id === state.selectedId && state.color ? reverse(fitted) : fitted;
+  return [...headers, ...body.map((line) => {
+    if (line.id !== state.selectedId || !state.color) return line.text;
+    return reverse(fitText(line.text, width));
   })];
-  while (lines.length < height - 1) lines.push(" ".repeat(Math.max(0, state.width)));
-  lines.push(fitLine(help, state.width));
-  return lines.slice(0, height - 1).concat(lines.at(-1) ?? fitLine(help, state.width));
+}
+
+function changesTitle(state: ViewState): string {
+  const filter = state.filter || state.filterEditing ? ` /${state.filter}${state.filterEditing ? "▌" : ""}` : "";
+  return `Changes (${state.showAll ? "all" : "open"}, ${visibleRows(state).length})${filter}`;
+}
+
+// Names the three documents and marks the current one: [spec] plan tasks.
+function documentTitle(documentKind: DocumentKind): string {
+  return DOCUMENT_KINDS.map((kind) => (kind === documentKind ? `[${kind}]` : kind)).join(" ");
+}
+
+function selectedRecord(state: ViewState): ChangeRow | undefined {
+  return state.records.find((item) => item.id === state.selectedId);
 }
 
 const REVERSE = "\u001b[7m";
@@ -448,28 +440,71 @@ function reverse(text: string): string {
 
 const LIST_HELP = "↑/↓ or j/k move · Enter open · a all/open · / filter · q quit";
 const LIST_HELP_COMPACT = "j/k ↑↓ Enter / a q";
-const READER_HELP = "1/2/3 documents · ↑/↓ or j/k scroll · PgUp/PgDn · g/G · Esc or q list";
-const READER_HELP_COMPACT = "1-3 ↑↓ j/k PgUp/Dn g/G Esc q";
+const READER_HELP = "1/2/3 [ ] documents · ↑/↓ or j/k scroll · PgUp/PgDn · g/G · Esc or q list";
+const READER_HELP_COMPACT = "1-3 [ ] ↑↓ j/k PgUp/Dn g/G Esc q";
+const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · q quit";
+const SPLIT_READER_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · 1-3 [ ] documents · Shift-Tab/h/Esc/q changes";
 
-export function renderList(state: ViewState): string[] {
-  const rows = visibleRows(state);
-  const { headers, body } = listLines(state, rows);
-  const help = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
-  return screenLines(headers, body, help, state);
+function fullPanel(state: ViewState): Rect {
+  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - 1) };
 }
 
-function styledDocumentLines(state: ViewState): string[] {
-  const text = state.documentText ?? `${state.documentKind}.md does not exist yet`;
+// The split layout, with the details panel sized to the selected change.
+function splitGeometry(state: ViewState): { layout: SplitLayout; details: string[] } {
+  const left = splitLayout(state.width, state.height, 0).changes.width;
+  const details = detailLines(selectedRecord(state), left - 2);
+  return { layout: splitLayout(state.width, state.height, details.length), details };
+}
+
+// Where the document goes. headers stay in place; prefix scrolls with the
+// document, which gets width columns and height rows below the headers.
+type DocumentArea = { headers: string[]; prefix: string[]; width: number; height: number };
+
+function documentArea(state: ViewState): DocumentArea {
+  const headers = state.error ? [`Error: ${state.error}`] : [];
+  if (layoutFor(state.width) === "split") {
+    const { document } = splitGeometry(state).layout;
+    return { headers, prefix: [], width: Math.max(0, document.width - 2), height: Math.max(0, document.height - 2 - headers.length) };
+  }
+  const panel = fullPanel(state);
+  const width = Math.max(0, panel.width - 2);
+  const separator = "─".repeat(width);
+  const prefix = [...detailLines(selectedRecord(state), width), state.color ? `${DIM}${separator}${RESET}` : separator];
+  return { headers, prefix, width, height: Math.max(0, panel.height - 2 - headers.length) };
+}
+
+function documentContent(state: ViewState, area: DocumentArea): string[] {
+  const lines = [...area.prefix, ...styledDocumentLines(state, area.width)];
+  const maxScroll = Math.max(0, lines.length - area.height);
+  const start = Math.min(Math.max(0, state.scroll), maxScroll);
+  return [...area.headers, ...lines.slice(start, start + area.height)];
+}
+
+export function renderList(state: ViewState): string[] {
+  const rect = fullPanel(state);
+  const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
+  const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
+  const help = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
+  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
+}
+
+// In the split layout the document panel shows only the selected change's
+// document; until it arrives the panel stays empty.
+function styledDocumentLines(state: ViewState, width: number): string[] {
+  const split = layoutFor(state.width) === "split";
+  if (split && !state.selectedId) return ["No change selected"];
+  const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
+  const text = documentText ?? `${state.documentKind}.md does not exist yet`;
   const source = text.split(/\r?\n/);
   let frontmatter = source[0] === "---";
   const result: string[] = [];
   for (let index = 0; index < source.length; index += 1) {
     const line = source[index];
     const inFrontmatter = frontmatter;
-    const wrapped = wrapLine(line, state.width);
+    const wrapped = wrapLine(line, width);
     if (!state.color) result.push(...wrapped);
-    else if (inFrontmatter) result.push(...wrapped.map((part) => `\u001b[2m${part}${RESET}`));
-    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => `\u001b[1m${part}${RESET}`));
+    else if (inFrontmatter) result.push(...wrapped.map((part) => `${DIM}${part}${RESET}`));
+    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => `${BOLD}${part}${RESET}`));
     else result.push(...wrapped);
     if (frontmatter && index > 0 && line === "---") frontmatter = false;
   }
@@ -477,17 +512,57 @@ function styledDocumentLines(state: ViewState): string[] {
 }
 
 export function renderReader(state: ViewState): string[] {
-  const headers = readerHeader(state).map((line) => fitLine(line, state.width));
-  const height = Math.max(1, state.height);
-  const contentHeight = Math.max(0, height - headers.length - 1);
-  const lines = styledDocumentLines(state);
-  const maxScroll = Math.max(0, lines.length - contentHeight);
-  const start = Math.min(Math.max(0, state.scroll), maxScroll);
-  const content = lines.slice(start, start + contentHeight);
-  while (content.length < contentHeight) content.push("");
+  const record = selectedRecord(state);
+  const name = record
+    ? (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`)
+    : state.selectedId ?? "Logbook";
+  const rect = fullPanel(state);
+  const lines = documentContent(state, documentArea(state));
+  const title = `${name} · ${documentTitle(state.documentKind)}`;
+  const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
   const help = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
-  const result = [...headers, ...content, fitLine(help, state.width)];
-  return result.slice(0, height - 1).concat(result.at(-1) ?? fitLine(READER_HELP, state.width));
+  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
+}
+
+// The split layout: the changes panel top left, the details panel bottom
+// left, the document panel on the right, and the help line last.
+export function renderSplit(state: ViewState): string[] {
+  const { layout, details } = splitGeometry(state);
+  const inner = layout.changes.width - 2;
+  const panels: PlacedPanel[] = [
+    {
+      rect: layout.changes,
+      rows: drawPanel({
+        rect: layout.changes,
+        title: changesTitle(state),
+        lines: changesContent(state, inner, inner, layout.changes.height - 2, false),
+        focused: state.screen === "list",
+        color: state.color,
+      }),
+    },
+    {
+      rect: layout.details,
+      rows: drawPanel({ rect: layout.details, title: "Details", lines: details, focused: false, color: state.color }),
+    },
+    {
+      rect: layout.document,
+      rows: drawPanel({
+        rect: layout.document,
+        title: documentTitle(state.documentKind),
+        lines: documentContent(state, documentArea(state)),
+        focused: state.screen === "reader",
+        color: state.color,
+      }),
+    },
+  ];
+  const help = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
+  return compose(state.width, Math.max(1, state.height), panels, help);
+}
+
+// Draws the screen for the layout that fits the width.
+export function render(state: ViewState): string[] {
+  if (layoutFor(state.width) === "split") return renderSplit(state);
+  return state.screen === "list" ? renderList(state) : renderReader(state);
 }
 
 export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
@@ -770,7 +845,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const draw = () => {
       // A load that ends after quitting must not draw on the restored terminal.
       if (finished) return;
-      const frame = (viewState.screen === "list" ? renderList(viewState) : renderReader(viewState)).join("\r\n");
+      const frame = render(viewState).join("\r\n");
       if (frame === lastFrame) return;
       lastFrame = frame;
       output.write(`\u001b[H\u001b[2J${frame}`);
