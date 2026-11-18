@@ -87,6 +87,14 @@ test("a new delegation makes the same Herdr calls as before the move", async () 
   ]);
 });
 
+test("creates a worktree from a resolved origin base", async () => {
+  const world = setup();
+  await prepared(world, { base: "origin/main" });
+  assert.deepEqual(world.herdr.herdrCalls()[1], [
+    "worktree", "create", "--cwd", REPOSITORY, "--branch", BRANCH, "--base", "origin/main", "--no-focus",
+  ]);
+});
+
 test("a resume makes the same Herdr calls as before the move", async () => {
   const world = setup();
   seedExisting(world.herdr, "idle");

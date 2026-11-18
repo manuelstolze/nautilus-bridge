@@ -66,3 +66,44 @@ export function originRemote(runner: Runner, repositoryPath: string): string | u
     ? withoutUserInfo(originResult.stdout.trim())
     : undefined;
 }
+
+export type BaseResolution = { ok: true; ref: string } | { ok: false; error: string };
+
+function gitError(result: ReturnType<Runner["run"]>): string {
+  const output = result.stderr.trim() || result.stdout.trim();
+  return output
+    ? output.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s'"]*@/gi, "$1")
+    : `Git exited with code ${result.code}`;
+}
+
+function baseFetchFailure(base: string, repositoryPath: string, result: ReturnType<Runner["run"]>): BaseResolution {
+  return {
+    ok: false,
+    error: `Could not fetch ${base} from origin in ${repositoryPath}: ${gitError(result)}. Nothing was delegated.`,
+  };
+}
+
+// Fetches only the requested remote branch and returns the ref the delegation
+// must use. A base that is not a remote branch keeps its given value.
+export function resolveBase(
+  runner: Runner,
+  repositoryPath: string,
+  base: string,
+  hasOrigin: boolean,
+): BaseResolution {
+  if (!hasOrigin) return { ok: true, ref: base };
+
+  const timeout = { timeoutMs: 60_000 };
+  const remoteBranch = runner.run("git", [
+    "-C", repositoryPath, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${base}`,
+  ], timeout);
+  if (remoteBranch.code === 2) return { ok: true, ref: base };
+  if (remoteBranch.code !== 0) return baseFetchFailure(base, repositoryPath, remoteBranch);
+
+  const fetched = runner.run("git", [
+    "-C", repositoryPath, "fetch", "origin",
+    `refs/heads/${base}:refs/remotes/origin/${base}`,
+  ], timeout);
+  if (fetched.code !== 0) return baseFetchFailure(base, repositoryPath, fetched);
+  return { ok: true, ref: `origin/${base}` };
+}

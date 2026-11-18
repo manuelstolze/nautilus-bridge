@@ -57,6 +57,10 @@ _Avoid_: Prefix, project key
 One of the Bridge's three stages for a change: specify and plan, tasks, and delegate. Each ends with an approval or, for delegation, a running implementation agent.
 _Avoid_: Step, phase
 
+**Base**:
+The branch a change's branch starts from and its merge request targets. A new delegation starts from the base as the target repository's remote last showed it.
+_Avoid_: Base ref, parent branch, target branch
+
 **Worktree**:
 The separate Git worktree of the target repository that a delegation creates on the change's branch, where the implementation agent works.
 _Avoid_: Workspace, sandbox
