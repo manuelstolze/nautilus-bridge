@@ -33,7 +33,7 @@ export function discoverModules(
   return { home, logbook: locate("logbook"), charts: locate("charts"), library: locate("library") };
 }
 
-export function moduleCommand(
+export function runModuleCommand(
   runner: Runner,
   modulePath: string,
   script: string,

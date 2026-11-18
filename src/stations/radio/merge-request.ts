@@ -1,8 +1,13 @@
-import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
-import { discoverModules, moduleCommand } from "../../shared/modules.ts";
-import { markDone, recordFields } from "../../shared/logbook.ts";
+import { parseJson, record, successful } from "../../shared/json.ts";
+import { discoverModules } from "../../shared/modules.ts";
+import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { CHANGE_ID, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
-export type MergeRequestDependencies = { runner: Runner; environment: Environment; homeDirectory: string };
+export type MergeRequestDependencies = {
+  runner: Runner;
+  environment: Environment;
+  homeDirectory: string;
+  logbook?: Logbook;
+};
 type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
 type Found = { url: string; status: MergeRequestStatus; createdAt: number };
 type Outcome = "recorded" | "done" | "unchanged" | "none" | "skipped" | "error";
@@ -23,7 +28,7 @@ function usage(): string {
     "",
     "Finds the merge request of a recorded change on its host by the branch recorded",
     "at delegation, with gh for github.com and glab for every other host. Records its",
-    "link and status in spec.md, and marks the change done when it is merged and the",
+    "link and status in the Logbook, and marks the change done when it is merged and the",
     "plan and task list are approved. Without a change ID, it refreshes every approved",
     "change that records a branch.",
     "",
@@ -119,12 +124,8 @@ function findMergeRequest(runner: Runner, remote: string, branch: string): Found
   return found.reduce<Found | undefined>((newest, item) => (!newest || item.createdAt > newest.createdAt ? item : newest), undefined);
 }
 
-function documentStatus(change: JsonRecord, name: string): unknown {
-  return record(record(change.documents)?.[name])?.status;
-}
-
-function refreshChange(runner: Runner, logbookPath: string, change: JsonRecord): ChangeResult {
-  const id = String(change.id);
+async function refreshChange(runner: Runner, logbook: Logbook, change: Change): Promise<ChangeResult> {
+  const id = change.id;
   const result = (outcome: Outcome, message?: string, found?: Found): ChangeResult => ({
     change: id,
     outcome,
@@ -134,7 +135,7 @@ function refreshChange(runner: Runner, logbookPath: string, change: JsonRecord):
   });
   const { remote, branch } = change;
   if (typeof branch !== "string" || typeof remote !== "string") {
-    return result("skipped", "spec.md records no branch. Delegate the change again, or record remote and branch by hand.");
+    return result("skipped", "the Logbook records no branch. Delegate the change again, or record remote and branch by hand.");
   }
   let found: Found | undefined;
   try {
@@ -145,19 +146,19 @@ function refreshChange(runner: Runner, logbookPath: string, change: JsonRecord):
   if (!found) return result("none");
 
   const shouldMarkDone = found.status === "merged" &&
-    ["spec", "plan", "tasks"].every((name) => documentStatus(change, name) === "approved");
+    (["spec", "plan", "tasks"] as const).every((name) => change.documents[name] === "approved");
   const fields: { mergeRequest?: string; mergeRequestStatus?: string } = {};
-  if (change.merge_request !== found.url) fields.mergeRequest = found.url;
-  if (change.merge_request_status !== found.status) fields.mergeRequestStatus = found.status;
+  if (change.mergeRequest !== found.url) fields.mergeRequest = found.url;
+  if (change.mergeRequestStatus !== found.status) fields.mergeRequestStatus = found.status;
 
   let recorded = false;
   if (Object.keys(fields).length) {
-    const write = recordFields(runner, logbookPath, id, fields);
+    const write = await logbook.record(id, fields);
     if (!write.ok) return result("error", write.error, found);
     recorded = true;
   }
   if (shouldMarkDone) {
-    const done = markDone(runner, logbookPath, id);
+    const done = await logbook.done(id);
     if (!done.ok) return result("error", done.error, found);
     return result("done", undefined, found);
   }
@@ -181,7 +182,7 @@ function resultLine(item: ChangeResult): string {
 
 // Runs `bridge merge-request` and returns its exit code: 0 when every change
 // was refreshed, 1 when a change was skipped or failed, 2 for a usage error.
-export function runMergeRequest(args: string[], dependencies: MergeRequestDependencies): number {
+export async function runMergeRequest(args: string[], dependencies: MergeRequestDependencies): Promise<number> {
   const { runner, environment, homeDirectory } = dependencies;
   if (args.includes("--help") || args.includes("-h")) {
     process.stdout.write(`${usage()}\n`);
@@ -202,28 +203,24 @@ export function runMergeRequest(args: string[], dependencies: MergeRequestDepend
     return fail("change ID must be <KEY>-<NNNN>, for example NBR-0006", 2);
   }
 
-  const logbook = discoverModules(environment, homeDirectory).logbook;
-  if (!logbook.available) return fail(`Logbook is required but was not found at ${logbook.path}.`, 1);
+  const location = discoverModules(environment, homeDirectory).logbook;
+  if (!location.available) return fail(`Logbook is required but was not found at ${location.path}.`, 1);
+  const asyncRunner = (command: string, commandArgs: string[]) => Promise.resolve(runner.run(command, commandArgs));
+  const logbook = dependencies.logbook ?? createLogbook(location.path, npmTransport(asyncRunner));
 
-  let changes: JsonRecord[];
-  try {
-    if (changeId) {
-      const output = successful(moduleCommand(runner, logbook.path, "logbook", ["show", changeId, "--json"]), "Logbook show");
-      changes = [requireObject(parseJson(output, "Logbook show"), "Logbook show returned an invalid record")];
-    } else {
-      const output = successful(moduleCommand(runner, logbook.path, "logbook", ["list", "--json"]), "Logbook list");
-      const list = parseJson(output, "Logbook list");
-      if (!Array.isArray(list)) throw new Error("Logbook list returned no change list");
-      changes = list
-        .map(record)
-        .filter((change): change is JsonRecord => Boolean(change))
-        .filter((change) => documentStatus(change, "spec") === "approved" && typeof change.branch === "string");
-    }
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error), 1);
+  let changes: Change[];
+  if (changeId) {
+    const result = await logbook.show(changeId);
+    if (!result.ok) return fail(result.error, 1);
+    changes = [result.value];
+  } else {
+    const result = await logbook.list();
+    if (!result.ok) return fail(result.error, 1);
+    changes = result.value.filter((change) => change.documents.spec === "approved" && typeof change.branch === "string");
   }
 
-  const results = changes.map((change) => refreshChange(runner, logbook.path, change));
+  const results: ChangeResult[] = [];
+  for (const change of changes) results.push(await refreshChange(runner, logbook, change));
   if (json) process.stdout.write(`${JSON.stringify(results)}\n`);
   else if (results.length) process.stdout.write(`${results.map(resultLine).join("\n")}\n`);
   else process.stdout.write("No approved change records a branch.\n");

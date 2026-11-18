@@ -3,11 +3,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import { parseJson, record as jsonRecord, successful } from "../../shared/json.ts";
-import { showDocumentAsync } from "../../shared/logbook.ts";
+import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type LogbookRunner } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
-import type { CommandResult } from "../../shared/types.ts";
+import type { ModuleLocation } from "../../shared/types.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 export type ViewScreen = "list" | "reader";
@@ -398,14 +397,12 @@ function terminalKey(text: string, key: { name?: string; ctrl?: boolean }): stri
   }
 }
 
-export type AsyncRunner = (command: string, args: string[]) => Promise<CommandResult>;
-
 const COMMAND_TIMEOUT_MS = 30_000;
 
 // Runs a command without blocking the screen while the viewer waits for it.
 // The signal stops a running command when the viewer quits; the timeout ends
 // a hanging one, so later refreshes run again.
-function commandRunner(signal?: AbortSignal): AsyncRunner {
+function commandRunner(signal?: AbortSignal): LogbookRunner {
   return (command, args) =>
     new Promise((resolveResult) => {
       const options = { encoding: "utf8" as const, maxBuffer: 64 * 1024 * 1024, env: process.env, timeout: COMMAND_TIMEOUT_MS, signal };
@@ -416,41 +413,30 @@ function commandRunner(signal?: AbortSignal): AsyncRunner {
     });
 }
 
-function logbookArgs(logbook: string, args: string[]): string[] {
-  return ["--prefix", logbook, "run", "-s", "logbook", "--", ...args];
-}
-
-function recordedRow(value: unknown): ChangeRow | undefined {
-  const item = jsonRecord(value);
-  const documents = jsonRecord(item?.documents);
-  if (!item || !documents) return undefined;
-  const { id, repository, slug, ticket, merge_request_status: mergeRequestStatus } = item;
-  if (typeof id !== "string" || typeof repository !== "string" || typeof slug !== "string") return undefined;
+function recordedRow(item: ChangeSummary): ChangeRow | undefined {
   const statuses = {} as Record<DocumentKind, string>;
   for (const kind of DOCUMENT_KINDS) {
-    const document = jsonRecord(documents[kind]);
-    if (typeof document?.status !== "string") return undefined;
-    statuses[kind] = document.status;
+    const status = item.documents[kind];
+    if (typeof status !== "string") return undefined;
+    statuses[kind] = status;
   }
   return {
-    id,
-    repository,
-    slug,
-    ticket: typeof ticket === "string" ? ticket : null,
+    id: item.id,
+    repository: item.repository,
+    slug: item.slug,
+    ticket: item.ticket,
     statuses,
-    mergeRequestStatus: typeof mergeRequestStatus === "string" ? mergeRequestStatus : null,
+    mergeRequestStatus: item.mergeRequestStatus,
     blockedBy: blockingPrerequisites(item.prerequisites),
     source: { type: "recorded" },
   };
 }
 
-// Reads the change list only through the Logbook's npm script. Records with
-// an unexpected shape are dropped.
-export async function loadRecorded(logbook: string, run: AsyncRunner = commandRunner()): Promise<ChangeRow[]> {
-  const result = await run("npm", logbookArgs(logbook, ["list", "--json"]));
-  const list = parseJson(successful(result, "Logbook list"), "Logbook list");
-  if (!Array.isArray(list)) throw new Error("Logbook list returned no change list");
-  return list.flatMap((item) => recordedRow(item) ?? []);
+// Records without all three document statuses are dropped from the list.
+export async function loadRecorded(logbook: Logbook): Promise<ChangeRow[]> {
+  const result = await logbook.list();
+  if (!result.ok) throw new Error(result.error);
+  return result.value.flatMap((item) => recordedRow(item) ?? []);
 }
 
 // Lists the subfolders of a folder that is the user's own and not a link. A
@@ -497,14 +483,14 @@ export async function loadUnrecorded(temporaryDirectory: string): Promise<Change
 
 // Builds the viewer's source. Recorded documents use the Logbook command.
 // Unrecorded documents are read only inside a folder that is still safe.
-export function viewSource(logbook: string, temporaryDirectory: string, run: AsyncRunner = commandRunner()): ViewSource {
+export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSource {
   const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
   return {
-    recorded: () => loadRecorded(logbook, run),
+    recorded: () => loadRecorded(logbook),
     unrecorded: () => loadUnrecorded(temporaryDirectory),
     async readDocument(row, documentKind) {
       if (row.source.type === "recorded") {
-        const result = await showDocumentAsync(run, logbook, row.id, documentKind);
+        const result = await logbook.document(row.id, documentKind);
         return result.ok ? { text: result.value.text } : { text: null, error: result.error };
       }
       const folder = row.source.folder;
@@ -548,6 +534,19 @@ export function applyLoad(state: ViewState, loaded: LoadedRows): ViewState {
   return { ...applyRefresh(state, loaded.records), error: loaded.errors.join("; ") || undefined };
 }
 
+export type DocumentLoad = { id: number; selectedId: string; documentKind: DocumentKind };
+
+export function applyDocumentLoad(
+  state: ViewState,
+  currentLoadId: number,
+  request: DocumentLoad,
+  result: DocumentResult,
+): ViewState {
+  if (request.id !== currentLoadId || state.screen !== "reader" ||
+    state.selectedId !== request.selectedId || state.documentKind !== request.documentKind) return state;
+  return { ...state, documentText: result.text, error: result.error };
+}
+
 async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
   const record = state.records.find((item) => item.id === state.selectedId);
   if (!record) return { text: null };
@@ -555,28 +554,23 @@ async function readDocument(source: ViewSource, state: ViewState): Promise<Docum
 }
 
 export type ViewerOptions = {
-  logbook: { path: string; available: boolean };
+  logbook: ModuleLocation;
   temporaryDirectory: string;
-  run?: AsyncRunner;
+  logbookApi?: Logbook;
+  run?: LogbookRunner;
 };
 
 // The viewer needs the Logbook's data store to be set up. Other warnings and
 // errors in the Logbook's content do not stop it. If check cannot run, refresh
 // shows the list errors.
 export async function startupProblem(
-  logbook: ViewerOptions["logbook"],
-  run: AsyncRunner = commandRunner(),
+  location: ModuleLocation,
+  logbook: Logbook,
 ): Promise<string | undefined> {
-  if (!logbook.available) return `The Logbook was not found at ${logbook.path}.`;
-  const result = await run("npm", logbookArgs(logbook.path, ["check", "--json"]));
-  let warnings: unknown;
-  try {
-    warnings = jsonRecord(JSON.parse(result.stdout))?.warnings;
-  } catch {
-    return undefined;
-  }
-  const noChanges = Array.isArray(warnings) &&
-    warnings.some((warning) => typeof warning === "string" && warning.startsWith("changes/ not found"));
+  if (!location.available) return `The Logbook was not found at ${location.path}.`;
+  const result = await logbook.check();
+  if (!result.ok) return undefined;
+  const noChanges = result.value.warnings.some((warning) => warning.startsWith("changes/ not found"));
   return noChanges ? "The Logbook has no changes folder." : undefined;
 }
 
@@ -588,13 +582,14 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
 
   const commands = new AbortController();
   const run = options.run ?? commandRunner(commands.signal);
-  const problem = await startupProblem(options.logbook, run);
+  const logbook = options.logbookApi ?? createLogbook(options.logbook.path, npmTransport(run));
+  const problem = await startupProblem(options.logbook, logbook);
   if (problem) {
     process.stderr.write(`${problem}\n`);
     return 1;
   }
 
-  const source = viewSource(options.logbook.path, options.temporaryDirectory, run);
+  const source = viewSource(logbook, options.temporaryDirectory);
   const loaded = await loadRows(source, []);
   const input = process.stdin;
   const output = process.stdout;
@@ -665,20 +660,12 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     };
 
     const loadCurrentDocument = async () => {
-      if (viewState.screen !== "reader") return;
+      if (viewState.screen !== "reader" || !viewState.selectedId) return;
       const loadId = ++documentLoad;
       const selectedId = viewState.selectedId;
       const documentKind = viewState.documentKind;
       const result = await readDocument(source, viewState);
-      if (
-        loadId !== documentLoad ||
-        viewState.screen !== "reader" ||
-        viewState.selectedId !== selectedId ||
-        viewState.documentKind !== documentKind
-      ) {
-        return;
-      }
-      viewState = { ...viewState, documentText: result.text, error: result.error };
+      viewState = applyDocumentLoad(viewState, documentLoad, { id: loadId, selectedId, documentKind }, result);
       draw();
     };
 

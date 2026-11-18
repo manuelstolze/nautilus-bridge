@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createLogbook, npmTransport, type Change } from "../../src/shared/logbook.ts";
+import type { CommandResult } from "../../src/shared/types.ts";
+import { createInMemoryLogbook } from "./in-memory-logbook.ts";
+
+const change: Change = {
+  id: "NBR-0001",
+  repository: "nautilus-bridge",
+  slug: "sample",
+  ticket: "NBR-42",
+  documents: { spec: "approved", plan: "draft", tasks: "approved" },
+  mergeRequest: "https://github.com/owner/repo/pull/1",
+  mergeRequestStatus: "open",
+  prerequisites: [{ id: "NBR-0002", status: "done" }],
+  remote: "git@github.com:owner/repo.git",
+  branch: "feat/sample",
+};
+const document = {
+  text: "---\nstatus: approved\napproved: 2026-11-18\n---\n\n# Specification\n",
+  body: "# Specification\n",
+  status: "approved",
+  frontmatter: { status: "approved", approved: "2026-11-18" },
+};
+const fields = {
+  remote: "git@github.com:owner/repo.git",
+  branch: "feat/sample",
+  mergeRequest: "https://github.com/owner/repo/pull/1",
+  mergeRequestStatus: "open",
+};
+
+function scriptedLogbook() {
+  const responses: CommandResult[] = [
+    { code: 0, stdout: JSON.stringify({
+      id: change.id,
+      repository: change.repository,
+      slug: change.slug,
+      ticket: change.ticket,
+      remote: change.remote,
+      branch: change.branch,
+      merge_request: change.mergeRequest,
+      merge_request_status: change.mergeRequestStatus,
+      prerequisites: change.prerequisites,
+      documents: Object.fromEntries(Object.entries(change.documents).map(([name, status]) => [name, { status }])),
+    }), stderr: "" },
+    { code: 0, stdout: JSON.stringify([{
+      id: change.id,
+      repository: change.repository,
+      slug: change.slug,
+      ticket: change.ticket,
+      remote: change.remote,
+      branch: change.branch,
+      merge_request: change.mergeRequest,
+      merge_request_status: change.mergeRequestStatus,
+      prerequisites: change.prerequisites,
+      documents: Object.fromEntries(Object.entries(change.documents).map(([name, status]) => [name, { status }])),
+    }]), stderr: "" },
+    { code: 0, stdout: JSON.stringify({ frontmatter: document.frontmatter, body: document.body }), stderr: "" },
+    { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["record warning"] } }), stderr: "" },
+    { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["done warning"] } }), stderr: "" },
+  ];
+  return createLogbook("/logbook", npmTransport(async () => responses.shift()!));
+}
+
+test("the in-memory Logbook matches parsed operations and returns configured failures", async () => {
+  const memory = createInMemoryLogbook({
+    changes: [change],
+    documents: { [change.id]: { spec: document } },
+    syncWarnings: { record: ["record warning"], done: ["done warning"] },
+  });
+  const npm = scriptedLogbook();
+
+  assert.deepEqual(await memory.show(change.id), await npm.show(change.id));
+  assert.deepEqual(await memory.list(), await npm.list());
+  assert.deepEqual(await memory.document(change.id, "spec"), await npm.document(change.id, "spec"));
+  assert.deepEqual(await memory.record(change.id, fields), await npm.record(change.id, fields));
+  assert.deepEqual(await memory.done(change.id), await npm.done(change.id));
+  assert.deepEqual(memory.calls.filter(({ operation }) => operation === "record" || operation === "done").map(({ operation }) => operation), [
+    "record", "done",
+  ]);
+
+  memory.failures.show = "configured failure";
+  assert.deepEqual(await memory.show(change.id), {
+    ok: false,
+    error: "configured failure",
+    warnings: [],
+  });
+});

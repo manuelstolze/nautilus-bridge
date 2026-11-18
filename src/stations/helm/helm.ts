@@ -7,8 +7,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
-import { discoverModules, isDirectory, moduleCommand } from "../../shared/modules.ts";
-import { markDone, recordFields, showChange, showDocument } from "../../shared/logbook.ts";
+import { discoverModules, isDirectory, runModuleCommand } from "../../shared/modules.ts";
+import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { CHANGE_ID, type CommandResult, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
@@ -52,6 +52,7 @@ export type Dependencies = {
   homeDirectory: string;
   templatePath: string;
   runtime: Runtime;
+  logbook: Logbook;
   temporaryDirectory?: string;
 };
 
@@ -315,18 +316,15 @@ const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is not
 
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
 
-function logbookDocumentCommand(logbookPath: string, changeId: string, document: "spec" | "plan" | "tasks"): string {
-  const quotedPath = `"${logbookPath.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-  return `npm --prefix ${quotedPath} run -s logbook -- show ${changeId} --document ${document} --json`;
-}
-
 function recordedDocumentInstructions(logbookPath: string, changeId: string): string {
   return [
     "Read the specification, plan, and task list with these Logbook commands.",
     "Check each result's `frontmatter.status`. Stop and ask the change owner if any status is not `approved`.",
     "",
     "```sh",
-    ...(["spec", "plan", "tasks"] as const).map((document) => logbookDocumentCommand(logbookPath, changeId, document)),
+    ...(["spec", "plan", "tasks"] as const).map((document) =>
+      logbookShellCommand(logbookPath, ["show", changeId, "--document", document]),
+    ),
     "```",
   ].join("\n");
 }
@@ -343,8 +341,8 @@ function reviewDocumentInstructions(
     "Read the approved specification and plan with these Logbook commands:",
     "",
     "```sh",
-    logbookDocumentCommand(logbookPath, changeId, "spec"),
-    logbookDocumentCommand(logbookPath, changeId, "plan"),
+    logbookShellCommand(logbookPath, ["show", changeId, "--document", "spec"]),
+    logbookShellCommand(logbookPath, ["show", changeId, "--document", "plan"]),
     "```",
   ].join("\n");
 }
@@ -659,7 +657,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   const modules = discoverModules(environment, homeDirectory);
   let repositoryId: string;
-  let recordedChange: JsonRecord | undefined;
+  let recordedChange: Change | undefined;
   let recordedSpecBody: string | undefined;
   let unrecordedPaths: { spec: string; plan: string; tasks: string } | undefined;
   if (options.unrecorded) {
@@ -691,22 +689,12 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       return stop(`Logbook is required but was not found at ${modules.logbook.path}. For an unrecorded change, pass --unrecorded.`, baseDetails);
     }
 
-    const showResult = showChange(runner, modules.logbook.path, options.changeId);
+    const showResult = await dependencies.logbook.show(options.changeId);
     if (!showResult.ok) return stop(showResult.error, baseDetails);
     const change = showResult.value;
-    if (typeof change.repository !== "string" || !change.repository.trim()) {
-      return stop("Logbook show returned no repository", baseDetails);
-    }
     repositoryId = change.repository.trim();
-    let documents: JsonRecord;
-    try {
-      documents = requireObject(change.documents, "Logbook show returned no documents");
-    } catch (error) {
-      return stop(error instanceof Error ? error.message : String(error), baseDetails);
-    }
-    for (const name of ["spec", "plan", "tasks"]) {
-      const document = record(documents[name]);
-      if (!document || document.status !== "approved") {
+    for (const name of ["spec", "plan", "tasks"] as const) {
+      if (change.documents[name] !== "approved") {
         return stop(`${name}.md must be approved before delegation.`, baseDetails);
       }
     }
@@ -714,7 +702,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (blockedBy.length > 0) {
       return stop(blockedMessage(options.changeId, blockedBy), { ...baseDetails, blocked_by: blockedBy });
     }
-    const specification = showDocument(runner, modules.logbook.path, options.changeId, "spec");
+    const specification = await dependencies.logbook.document(options.changeId, "spec");
     if (!specification.ok) return stop(specification.error, baseDetails);
     if (specification.value.status !== "approved") {
       return stop("spec.md must be approved before delegation.", baseDetails);
@@ -726,7 +714,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let repositoryPath: string | undefined;
   let chartsProblem: string | undefined;
   if (modules.charts.available) {
-    const chartResult = moduleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
+    const chartResult = runModuleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
     try {
       const chart = requireObject(parseJson(successful(chartResult, "Charts show"), "Charts show"), "Charts show returned an invalid entry");
       if (chart.local_path_status === "ok" && typeof chart.local_path === "string") {
@@ -794,7 +782,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       review_documents: reviewDocumentInstructions(modules.logbook.path, options.changeId, reviewPaths),
       spec_reference: options.unrecorded
         ? `at \`${unrecordedPaths!.spec}\``
-        : `with \`${logbookDocumentCommand(modules.logbook.path, options.changeId, "spec")}\``,
+        : `with \`${logbookShellCommand(modules.logbook.path, ["show", options.changeId, "--document", "spec"])}\``,
       finish: `. ${nextStep}`,
       done: `: "${nextStep}"`,
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
@@ -816,10 +804,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   // mismatch or a failed check stops before a worktree exists. A later stop
   // keeps the commit.
   if (recordedChange && trackable) {
-    const recordedRemote = typeof recordedChange.remote === "string" ? recordedChange.remote : undefined;
-    const recordedBranch = typeof recordedChange.branch === "string" ? recordedChange.branch : undefined;
+    const recordedRemote = recordedChange.remote ?? undefined;
+    const recordedBranch = recordedChange.branch ?? undefined;
     if (recordedRemote === undefined && recordedBranch === undefined) {
-      const recorded = recordFields(runner, modules.logbook.path, options.changeId, {
+      const recorded = await dependencies.logbook.record(options.changeId, {
         remote: origin,
         branch: options.branch,
       });
@@ -827,7 +815,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       if (recorded.warnings.length) baseDetails.warnings = recorded.warnings;
     } else if (recordedRemote !== origin || recordedBranch !== options.branch) {
       return stop(
-        `spec.md records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
+        `the Logbook records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
           `but this delegation uses remote ${origin} and branch ${options.branch}. No prompt was sent.`,
         baseDetails,
       );
@@ -1029,6 +1017,7 @@ export async function runDelegateCommand(
   args: string[],
   runner: Runner,
   environment: Environment,
+  logbookOverride?: Logbook,
 ): Promise<DelegateCommandResult> {
   let options: DelegateOptions | "help";
   try {
@@ -1043,6 +1032,9 @@ export async function runDelegateCommand(
   }
   if (options === "help") return { kind: "help", code: 0 };
 
+  const modules = discoverModules(environment, homedir());
+  const asyncRunner = (command: string, commandArgs: string[]) => Promise.resolve(runner.run(command, commandArgs));
+  const logbook = logbookOverride ?? createLogbook(modules.logbook.path, npmTransport(asyncRunner));
   const report = await delegate(options, {
     runner,
     environment,
@@ -1050,6 +1042,7 @@ export async function runDelegateCommand(
     templatePath: TEMPLATE_PATH,
     runtime: realRuntime,
     temporaryDirectory: tmpdir(),
+    logbook,
   });
   return { kind: "report", code: report.ok ? 0 : 1, report, json: options.json };
 }
