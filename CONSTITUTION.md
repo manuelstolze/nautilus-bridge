@@ -1,6 +1,13 @@
 <!--
 Sync Impact Report
 
+4.1.0 (2026-11-18)
+- Version: 4.0.0 → 4.1.0
+- Changed rules: II. Delegation and resume also require every prerequisite to be done.
+- Affected guidance: .agents/skills/bridge-delegate/SKILL.md,
+  docs/structure.md, and docs/overview.md.
+- Open follow-up: none.
+
 4.0.0 (2026-11-18)
 - Version: 3.1.0 → 4.0.0
 - Changed rules: III. Removed the temporary Logbook exceptions. The Bridge reaches
@@ -84,7 +91,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 4.0.0
+Version 4.1.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -104,7 +111,7 @@ An unrecorded change is approved in its documents' frontmatter, without a commit
 
 ### II. Delegate only on direct request
 
-The Bridge delegates or resumes a change only when the change owner directly asks for it in the current session, and only when `spec.md`, `plan.md`, and `tasks.md` are approved. It never infers the request from an earlier one.
+The Bridge delegates or resumes a change only when the change owner directly asks for it in the current session, and only when `spec.md`, `plan.md`, and `tasks.md` are approved and every prerequisite is done. It never infers the request from an earlier one.
 
 ### III. Other modules stay optional
 
