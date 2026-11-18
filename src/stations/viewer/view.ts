@@ -7,7 +7,8 @@ import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type Log
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { compose, drawPanel, fitText, RESET, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -64,6 +65,8 @@ export type ViewState = {
   // The change whose document is in documentText.
   documentFor: string | null;
   scroll: number;
+  raw: boolean;
+  pan: number;
   width: number;
   height: number;
   color: boolean;
@@ -85,6 +88,8 @@ const CURSOR_SHOW = "\u001b[?25h";
 const DIM = "\u001b[2m";
 const BOLD = "\u001b[1m";
 const SECTION_STYLE = "\u001b[1;2m";
+const RENDERED_DOCUMENT_CACHE = new Map<string, RenderedLine[]>();
+const MAX_DOCUMENT_CACHE = 64;
 
 export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filter">): ChangeRow[] {
   const filter = state.filter.toLocaleLowerCase();
@@ -151,7 +156,7 @@ function pageSize(state: ViewState): number {
 
 // Clears the previous document, so it never shows under the new title.
 function openDocument(state: ViewState, documentKind: DocumentKind): ViewState {
-  return { ...state, documentKind, documentText: "", documentFor: null, error: undefined, scroll: 0 };
+  return { ...state, documentKind, documentText: "", documentFor: null, error: undefined, scroll: 0, pan: 0 };
 }
 
 export function layoutFor(width: number): ViewLayout {
@@ -160,7 +165,13 @@ export function layoutFor(width: number): ViewLayout {
 
 export function withLayout(state: ViewState): ViewState {
   const layout = layoutFor(state.width);
-  return state.layout === layout ? state : { ...state, layout };
+  const next = state.layout === layout ? state : { ...state, layout };
+  if (!next.raw && next.pan > 0) {
+    const area = documentArea(next);
+    const pan = Math.min(next.pan, maxDocumentPan(next, area.width));
+    return pan === next.pan ? next : { ...next, pan };
+  }
+  return next;
 }
 
 // Whether the screen shows a document: always in the split layout, and in
@@ -276,16 +287,34 @@ function readerKey(state: ViewState, key: string): KeyResult {
   }
   if (key === "g") return { state: { ...state, scroll: 0 } };
   if (key === "G") return { state: { ...state, scroll: maxReaderScroll(state) } };
+  if (lower === "r") {
+    const next = { ...state, raw: !state.raw, scroll: 0 };
+    if (!next.raw) {
+      const area = documentArea(next);
+      next.pan = Math.min(next.pan, maxDocumentPan(next, area.width));
+    }
+    return { state: next };
+  }
+  if (!state.raw && (key === "left" || key === "right")) {
+    const area = documentArea(state);
+    const maxPan = maxDocumentPan(state, area.width);
+    const currentPan = Math.min(maxPan, state.pan);
+    const step = Math.max(1, Math.floor(area.width / 2));
+    const pan = key === "right" ? Math.min(maxPan, currentPan + step) : Math.max(0, currentPan - step);
+    return { state: { ...state, pan } };
+  }
   return { state };
 }
 
 export function applyRefresh(state: ViewState, records: ChangeRow[], documentText?: string | null): ViewState {
   const next = keepVisibleSelection(state, { ...state, records });
   const textChanged = documentText !== undefined && documentText !== state.documentText;
+  const selectionChanged = next.selectedId !== state.selectedId;
   return {
     ...next,
     documentText: documentText === undefined ? state.documentText : documentText,
     scroll: textChanged ? 0 : state.scroll,
+    pan: textChanged || selectionChanged ? 0 : state.pan,
   };
 }
 
@@ -472,10 +501,10 @@ function reverse(text: string): string {
 
 const LIST_HELP = "↑/↓ or j/k move · Enter open · a all/open · / filter · q quit";
 const LIST_HELP_COMPACT = "j/k ↑↓ Enter / a q";
-const READER_HELP = "1/2/3 [ ] documents · ↑/↓ or j/k scroll · PgUp/PgDn · g/G · Esc or q list";
-const READER_HELP_COMPACT = "1-3 [ ] ↑↓ j/k PgUp/Dn g/G Esc q";
+const READER_HELP = "1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
+const READER_HELP_COMPACT = "←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
 const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · q quit";
-const SPLIT_READER_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · 1-3 [ ] documents · Shift-Tab/h/Esc/q changes";
+const SPLIT_READER_HELP = "↑/↓ or j/k scroll · ←/→ pan · r raw · PgUp/PgDn · g/G · 1-3 [ ] documents · Shift-Tab/h/Esc/q changes";
 
 function fullPanel(state: ViewState): Rect {
   return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - 1) };
@@ -520,38 +549,71 @@ export function renderList(state: ViewState): string[] {
   return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
 }
 
-// Expands tabs to stops of four columns and drops other control characters,
-// such as escape sequences, so a document cannot move the panel borders.
-function printable(line: string): string {
-  let result = "";
-  for (const character of line.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")) {
-    if (character === "\t") result += " ".repeat(4 - (Array.from(result).length % 4));
-    else if (!/[\u0000-\u001f\u007f-\u009f]/.test(character)) result += character;
+function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
+  const source = printable(text).split("\n");
+  let frontmatter = source[0] === "---";
+  const result: RenderedLine[] = [];
+  for (let index = 0; index < source.length; index += 1) {
+    const line = source[index];
+    const inFrontmatter = frontmatter;
+    const wrapped = wrapLine(line, width);
+    if (!color) result.push(...wrapped.map((part) => ({ text: part, mode: "wrap" as const })));
+    else if (inFrontmatter) result.push(...wrapped.map((part) => ({ text: `${DIM}${part}${RESET}`, mode: "wrap" as const })));
+    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => ({ text: `${BOLD}${part}${RESET}`, mode: "wrap" as const })));
+    else result.push(...wrapped.map((part) => ({ text: part, mode: "wrap" as const })));
+    if (frontmatter && index > 0 && line === "---") frontmatter = false;
   }
   return result;
 }
 
 // In the split layout the document panel shows only the selected change's
 // document; until it arrives the panel stays empty.
-function styledDocumentLines(state: ViewState, width: number): string[] {
+export function cachedDocumentLines(state: ViewState, width: number): RenderedLine[] {
   const split = layoutFor(state.width) === "split";
-  if (split && !state.selectedId) return ["No change selected"];
+  if (split && !state.selectedId) return [{ text: "No change selected", mode: "wrap" }];
   const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
   const text = documentText ?? `${state.documentKind}.md does not exist yet`;
-  const source = text.split(/\r?\n/).map(printable);
-  let frontmatter = source[0] === "---";
-  const result: string[] = [];
-  for (let index = 0; index < source.length; index += 1) {
-    const line = source[index];
-    const inFrontmatter = frontmatter;
-    const wrapped = wrapLine(line, width);
-    if (!state.color) result.push(...wrapped);
-    else if (inFrontmatter) result.push(...wrapped.map((part) => `${DIM}${part}${RESET}`));
-    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => `${BOLD}${part}${RESET}`));
-    else result.push(...wrapped);
-    if (frontmatter && index > 0 && line === "---") frontmatter = false;
+  const key = JSON.stringify([text, width, state.color, state.raw]);
+  const cached = RENDERED_DOCUMENT_CACHE.get(key);
+  if (cached) return cached;
+  const lines = state.raw ? rawDocumentLines(text, width, state.color) : renderMarkdown(text, width, state.color);
+  if (RENDERED_DOCUMENT_CACHE.size >= MAX_DOCUMENT_CACHE) {
+    const oldest = RENDERED_DOCUMENT_CACHE.keys().next().value;
+    if (oldest !== undefined) RENDERED_DOCUMENT_CACHE.delete(oldest);
   }
-  return result;
+  RENDERED_DOCUMENT_CACHE.set(key, lines);
+  return lines;
+}
+
+function maxDocumentPan(state: ViewState, width: number): number {
+  if (state.raw) return 0;
+  const widest = Math.max(0, ...cachedDocumentLines(state, width)
+    .filter((line) => line.mode === "pan")
+    .map((line) => visibleWidth(line.text)));
+  return Math.max(0, widest - width);
+}
+
+function panHint(text: string, color: boolean): string {
+  return color ? `${DIM}${text}${RESET}` : text;
+}
+
+function panLine(line: string, start: number, width: number, color: boolean): string {
+  if (width <= 0) return "";
+  const lineWidth = visibleWidth(line);
+  const left = start > 0 && lineWidth > 0;
+  const right = start + width < lineWidth;
+  if (width === 1) return left ? panHint("‹", color) : right ? panHint("›", color) : sliceColumns(line, start, 1);
+  const leftWidth = left ? 1 : 0;
+  const rightWidth = right ? 1 : 0;
+  const contentStart = Math.min(lineWidth, start + leftWidth);
+  const contentWidth = Math.max(0, width - leftWidth - rightWidth);
+  return `${left ? panHint("‹", color) : ""}${sliceColumns(line, contentStart, contentWidth)}${right ? panHint("›", color) : ""}`;
+}
+
+function styledDocumentLines(state: ViewState, width: number): string[] {
+  const lines = cachedDocumentLines(state, width);
+  const offset = Math.min(state.pan, maxDocumentPan(state, width));
+  return lines.map((line) => line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text);
 }
 
 export function renderReader(state: ViewState): string[] {
@@ -616,6 +678,7 @@ export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
 export function terminalKey(text: string | undefined, key: TerminalKey): string {
   if (key.ctrl && key.name === "c") return "ctrl-c";
   if (key.name === "tab") return key.shift ? "shift-tab" : "tab";
+  if (key.name === "left" || key.name === "right") return key.name;
   switch (key.name) {
     case "up":
     case "down":
@@ -794,6 +857,7 @@ export function applyDocumentLoad(
     documentFor: request.selectedId,
     error: result.error,
     scroll: unchanged ? state.scroll : 0,
+    pan: unchanged ? state.pan : 0,
   };
 }
 
@@ -854,6 +918,8 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     documentText: null,
     documentFor: null,
     scroll: 0,
+    raw: false,
+    pan: 0,
     layout: layoutFor(output.columns || 80),
     width: output.columns || 80,
     height: output.rows || 24,

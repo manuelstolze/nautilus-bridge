@@ -1,0 +1,10 @@
+flowchart LR
+  View["view.ts<br/>state, keys, help, cache"]:::changed --> Markdown["markdown.ts<br/>tokens to lines"]:::new
+  Markdown --> Marked[("marked")]:::new
+  Markdown --> Diagram["diagram.ts<br/>box art, legend, fallback"]:::new
+  Diagram --> Mermaid[("beautiful-mermaid")]:::new
+  View --> Panels["panels.ts<br/>sliceColumns"]:::changed
+  View --> Logbook["logbook show --json"]
+  Rules["import-rules.test.ts<br/>declared dependencies"]:::changed -.-> View
+  classDef new fill:#d4f7d4,stroke:#2e7d32
+  classDef changed fill:#fff3b0,stroke:#b58900

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   applyDocumentLoad,
+  cachedDocumentLines,
   detailLines,
   applyLoad,
   applyRefresh,
@@ -17,6 +18,7 @@ import {
   startupProblem,
   renderList,
   renderReader,
+  renderSplit,
   statusMarker,
   terminalKey,
   visibleRows,
@@ -91,6 +93,8 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     documentText: "",
     documentFor: null,
     scroll: 0,
+    raw: false,
+    pan: 0,
     layout: (overrides.width ?? 80) >= 100 ? "split" : "single",
     width: 80,
     height: 12,
@@ -223,6 +227,121 @@ test("reader keys switch documents, scroll, and return to the same selection", (
   }
 });
 
+test("horizontal arrows pan code in both layouts and leave prose wrapped", () => {
+  const code = "x".repeat(120);
+  const fence = "```";
+  const documentText = `Prose stays wrapped on the left edge.\n\n${fence}ts\n${code}\n${fence}`;
+  const single = state({ screen: "reader", width: 60, height: 14, documentText });
+  const initial = renderReader(single).map(plain);
+  const firstRight = handleKey(single, "right").state;
+  assert.equal(firstRight.pan, 29);
+  const panned = renderReader(firstRight).map(plain);
+  assert.equal(panned.find((line) => line.includes("Prose stays")), initial.find((line) => line.includes("Prose stays")));
+  assert.ok(panned.some((line) => line.includes("‹") && line.includes("›") && !line.includes("←/→")));
+
+  let atRight = firstRight;
+  for (let index = 0; index < 10; index += 1) atRight = handleKey(atRight, "right").state;
+  assert.equal(atRight.pan, 64);
+  assert.equal(handleKey(atRight, "right").state.pan, 64);
+  assert.equal(handleKey({ ...atRight, width: 80 }, "x").state.pan, 44);
+  let atLeft = atRight;
+  for (let index = 0; index < 10; index += 1) atLeft = handleKey(atLeft, "left").state;
+  assert.equal(atLeft.pan, 0);
+  assert.equal(handleKey(atLeft, "left").state.pan, 0);
+
+  const split = state({
+    screen: "reader",
+    records: splitRecords(),
+    width: 120,
+    height: 30,
+    documentText: `${fence}ts\n${"y".repeat(150)}\n${fence}`,
+    documentFor: "NBR-0001",
+  });
+  const splitPanned = handleKey(split, "right").state;
+  assert.equal(splitPanned.pan, 37);
+  const splitOutput = render(splitPanned).map(plain).join("\n");
+  assert.match(splitOutput, /‹.*›/);
+});
+
+test("r toggles raw Markdown, resets scroll, and stays set across documents and changes", () => {
+  const fence = "```";
+  const current = state({
+    screen: "reader",
+    width: 60,
+    documentText: `# Source heading\n\nA **bold** sentence.\n\n${fence}ts\n${"x".repeat(120)}\n${fence}`,
+    scroll: 4,
+    pan: 10,
+  });
+  const raw = handleKey(current, "r").state;
+  assert.equal(raw.raw, true);
+  assert.equal(raw.scroll, 0);
+  assert.equal(raw.pan, 10);
+  const rawOutput = renderReader(raw).map(plain).join("\n");
+  assert.match(rawOutput, /# Source heading/);
+  assert.doesNotMatch(rawOutput, /◆ Source heading/);
+
+  const rendered = handleKey(raw, "r").state;
+  assert.equal(rendered.raw, false);
+  assert.equal(rendered.scroll, 0);
+  assert.match(renderReader(rendered).map(plain).join("\n"), /◆ Source heading/);
+  assert.equal(handleKey({ ...raw, width: 80, pan: 100 }, "r").state.pan, 44);
+
+  const rawAgain = handleKey(current, "r").state;
+  const nextDocument = handleKey(rawAgain, "2").state;
+  assert.equal(nextDocument.raw, true);
+  assert.equal(nextDocument.pan, 0);
+
+  const split = state({
+    records: splitRecords(),
+    width: 120,
+    raw: true,
+    pan: 17,
+    screen: "list",
+  });
+  const nextChange = handleKey(split, "j").state;
+  assert.equal(nextChange.raw, true);
+  assert.equal(nextChange.pan, 0);
+
+  const list = state({ records: splitRecords(), raw: true, pan: 12, width: 60 });
+  const entered = handleKey(list, "enter").state;
+  assert.equal(entered.raw, true);
+  assert.equal(entered.pan, 0);
+});
+
+test("raw mode ignores pan keys and list focus ignores pan and raw keys", () => {
+  const reader = state({ screen: "reader", raw: true, pan: 12, documentText: "raw text" });
+  assert.equal(handleKey(reader, "right").state.pan, 12);
+  const list = state({ records: splitRecords(), screen: "list" });
+  for (const key of ["left", "right", "r"]) {
+    assert.deepEqual(handleKey(list, key).state, list, key);
+  }
+  const splitList = state({ records: splitRecords(), screen: "list", width: 120 });
+  for (const key of ["left", "right", "r"]) {
+    assert.deepEqual(handleKey(splitList, key).state, splitList, key);
+  }
+});
+
+test("reader help names pan and raw keys at full and compact widths", () => {
+  for (const width of [50, 120]) {
+    const help = plain(renderReader(state({ screen: "reader", width })).at(-1) ?? "");
+    assert.match(help, /←\/→ pan/);
+    assert.match(help, /r raw/);
+  }
+  const splitHelp = plain(renderSplit(state({ screen: "reader", width: 120 })).at(-1) ?? "");
+  assert.match(splitHelp, /←\/→ pan/);
+  assert.match(splitHelp, /r raw/);
+});
+
+test("the rendered document cache uses text, width, color, and raw mode", () => {
+  const current = state({ screen: "reader", documentText: "# Cached heading", width: 60 });
+  const first = cachedDocumentLines(current, 58);
+  assert.strictEqual(cachedDocumentLines(current, 58), first);
+  assert.notStrictEqual(cachedDocumentLines({ ...current, documentText: "# Other heading" }, 58), first);
+  assert.notStrictEqual(cachedDocumentLines(current, 59), first);
+  assert.notStrictEqual(cachedDocumentLines({ ...current, color: true }, 58), first);
+  assert.notStrictEqual(cachedDocumentLines({ ...current, raw: true }, 58), first);
+});
+
 function splitRecords(): ChangeRow[] {
   return [
     record({ id: "NBR-0001", repository: "repo", slug: "first" }),
@@ -240,6 +359,7 @@ test("in the split layout moving the selection loads the new change's current do
     documentText: "old plan",
     documentFor: "NBR-0001",
     scroll: 3,
+    pan: 19,
   });
   const moved = handleKey(current, "j");
   assert.equal(moved.state.selectedId, "NBR-0002");
@@ -247,6 +367,7 @@ test("in the split layout moving the selection loads the new change's current do
   assert.equal(moved.state.documentKind, "plan");
   assert.equal(moved.state.documentText, "");
   assert.equal(moved.state.scroll, 0);
+  assert.equal(moved.state.pan, 0);
   assert.deepEqual(moved.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "plan" });
   assert.deepEqual(handleKey(moved.state, "down").effect, { type: "load-document", changeId: "demo/draft", documentKind: "plan" });
   // At the top the selection does not move and nothing is loaded.
@@ -289,12 +410,13 @@ test("in the split layout focus moves between the changes and document panels", 
 test("in the split layout 1-3, [, and ] switch the document from both panels and wrap around", () => {
   const records = splitRecords();
   for (const screen of ["list", "reader"] as const) {
-    const current = state({ records, width: 120, height: 30, screen, documentText: "text", scroll: 2 });
+    const current = state({ records, width: 120, height: 30, screen, documentText: "text", scroll: 2, pan: 12 });
     for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"], ["]", "plan"], ["[", "tasks"]] as const) {
       const result = handleKey(current, key);
       assert.equal(result.state.documentKind, documentKind, `${screen} ${key}`);
       assert.equal(result.state.screen, screen);
       assert.equal(result.state.scroll, 0);
+      assert.equal(result.state.pan, 0);
       assert.deepEqual(result.effect, { type: "load-document", changeId: "NBR-0001", documentKind });
     }
     const last = state({ records, width: 120, screen, documentKind: "tasks" });
@@ -335,9 +457,11 @@ test("the layout follows the width", () => {
   assert.equal(handleKey(state({ width: 99, layout: "split" }), "x").state.layout, "single");
 });
 
-test("terminal keys name Tab and Shift-Tab", () => {
+test("terminal keys name Tab, Shift-Tab, and the horizontal arrows", () => {
   assert.equal(terminalKey("\t", { name: "tab" }), "tab");
   assert.equal(terminalKey(undefined, { name: "tab", shift: true }), "shift-tab");
+  assert.equal(terminalKey(undefined, { name: "left" }), "left");
+  assert.equal(terminalKey(undefined, { name: "right" }), "right");
   assert.equal(terminalKey("\r", { name: "return" }), "enter");
   assert.equal(terminalKey("\u0003", { name: "c", ctrl: true }), "ctrl-c");
   assert.equal(terminalKey("]", { name: undefined }), "]");
@@ -481,7 +605,7 @@ test("below 100 columns the list and reader are one bordered panel each", () => 
   assert.equal(reader[1], "Change     NBR-0029");
   const separator = reader.indexOf("─".repeat(97));
   assert.ok(separator > reader.indexOf("Blocked by NLO-0011 (approved)"));
-  assert.equal(reader[separator + 1], "# Specification");
+  assert.equal(reader[separator + 1], "◆ Specification");
 
   const short = render(splitState({ width: 50 })).map(inside);
   assert.ok(short.includes("> NBR-0029  ● ○ ·"), short.join("\n"));
@@ -562,15 +686,16 @@ test("reader wraps long lines, styles frontmatter and headings, and shows missin
     width: 16,
     height: 14,
     color: true,
+    raw: true,
   })).join("\n");
-  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 15 })).map(inside);
+  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 15, raw: true })).map(inside);
   const wrapAt = visible.indexOf("A long line th");
   assert.deepEqual(visible.slice(wrapAt, wrapAt + 4), ["A long line th", "at must wrap a", "t the pane wid", "th."]);
   for (const line of styled.split("\n")) assert.equal(Array.from(plain(line)).length, 16);
   assert.match(styled, /\u001b\[2m/);
   assert.match(styled, /\u001b\[1m/);
 
-  const unstyled = renderReader(state({ screen: "reader", documentText, width: 16, color: false })).join("\n");
+  const unstyled = renderReader(state({ screen: "reader", documentText, width: 16, color: false, raw: true })).join("\n");
   assert.doesNotMatch(unstyled, /\u001b\[[0-9;]*m/);
   const missing = plain(renderReader(state({ screen: "reader", documentText: null })).join("\n"));
   assert.match(missing, /spec\.md does not exist yet/);
@@ -582,7 +707,7 @@ test("both screens keep their help line last and name the current screen keys", 
   assert.match(list, /j|k|↑|↓/);
   assert.match(list, /enter/i);
   assert.match(list, /q/);
-  const reader = plain(renderReader(state({ screen: "reader", documentText: "# Heading" })).at(-1) ?? "");
+  const reader = plain(renderReader(state({ screen: "reader", documentText: "# Heading", width: 120 })).at(-1) ?? "");
   assert.match(reader, /1|2|3/);
   assert.match(reader, /PgUp|PgDn|g|G/);
   assert.match(reader, /q|Esc/i);
@@ -594,16 +719,19 @@ test("refresh keeps selection by ID, chooses the nearest row, and resets scroll 
     record({ id: "NBR-0002", repository: "repo", slug: "second" }),
     record({ id: "NBR-0003", repository: "repo", slug: "third" }),
   ];
-  const current = state({ records, screen: "reader", selectedId: "NBR-0002", documentText: "same", scroll: 4 });
+  const current = state({ records, screen: "reader", selectedId: "NBR-0002", documentText: "same", scroll: 4, pan: 14 });
   const kept = applyRefresh(current, [...records]);
   assert.equal(kept.selectedId, "NBR-0002");
   assert.equal(kept.scroll, 4);
+  assert.equal(kept.pan, 14);
   const changedText = applyRefresh(current, [...records], "changed");
   assert.equal(changedText.scroll, 0);
+  assert.equal(changedText.pan, 0);
 
   const removed = applyRefresh(current, [records[0], records[2]]);
   assert.equal(removed.selectedId, "NBR-0003");
   assert.equal(removed.scroll, 4);
+  assert.equal(removed.pan, 0);
 });
 
 test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted by repository and slug", () => {
@@ -962,7 +1090,7 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
     "Blocked by NBR-0099 (not in the Logbook)",
     "─".repeat(78),
   ]);
-  assert.equal(readerLines[firstBlocker + 4], "# Document", "the details block sits above the document");
+  assert.equal(readerLines[firstBlocker + 4], "◆ Document", "the details block sits above the document");
   assert.equal(readerLines.filter((line) => line.startsWith("Blocked by")).length, 3);
 
   const unblockedLogbook = createInMemoryLogbook({ changes: [{
@@ -1165,10 +1293,10 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     current = { ...current, height: 24 };
     await open("enter");
     assert.match(shown(), /demo\/NBR-0001-first · \[spec\] plan tasks/);
-    assert.match(shown(), /# Recorded spec/);
+    assert.match(shown(), /◆ Recorded spec/);
     await open("2");
     assert.match(shown(), /demo\/NBR-0001-first · spec \[plan\] tasks/);
-    assert.match(shown(), /# Recorded plan/);
+    assert.match(shown(), /◆ Recorded plan/);
     logbook.failures.document = "Logbook show --document failed: tasks document is missing";
     await open("3");
     assert.match(shown(), /Error: Logbook show --document failed: tasks document is missing/);
@@ -1178,7 +1306,7 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("j");
     await open("enter");
     assert.match(shown(), /demo\/draft · \[spec\] plan tasks/);
-    assert.match(shown(), /# Unrecorded spec/);
+    assert.match(shown(), /◆ Unrecorded spec/);
     await open("2");
     assert.match(shown(), /plan\.md does not exist yet/);
     assert.equal(current.error, undefined);
@@ -1296,13 +1424,16 @@ test("in the split layout a read for an earlier selection is dropped and the cur
   assert.doesNotMatch(render(applied).map(plain).join("\n"), /first spec/);
 });
 
-test("a document read keeps the scroll for unchanged text and resets it for new text or another change", () => {
+test("a document read keeps scroll and pan for unchanged text and resets them for new text or another change", () => {
   const records = [record({ id: "NBR-0001", repository: "demo", slug: "first" })];
-  const current = state({ records, width: 120, height: 30, documentText: "same", documentFor: "NBR-0001", scroll: 4 });
+  const current = state({ records, width: 120, height: 30, documentText: "same", documentFor: "NBR-0001", scroll: 4, pan: 14 });
   const request = { id: 3, selectedId: "NBR-0001", documentKind: "spec" as const };
   assert.equal(applyDocumentLoad(current, 3, request, { text: "same" }).scroll, 4);
+  assert.equal(applyDocumentLoad(current, 3, request, { text: "same" }).pan, 14);
   assert.equal(applyDocumentLoad(current, 3, request, { text: "changed" }).scroll, 0);
+  assert.equal(applyDocumentLoad(current, 3, request, { text: "changed" }).pan, 0);
   assert.equal(applyDocumentLoad({ ...current, documentFor: "NBR-0009" }, 3, request, { text: "same" }).scroll, 0);
+  assert.equal(applyDocumentLoad({ ...current, documentFor: "NBR-0009" }, 3, request, { text: "same" }).pan, 0);
   // In the single layout's list no document is shown, so a read is dropped.
   const list = { ...current, width: 80 };
   assert.strictEqual(applyDocumentLoad(list, 3, request, { text: "changed" }), list);
@@ -1351,8 +1482,8 @@ test("opening another document forgets which change the cleared text belonged to
 test("tabs and control characters in a document cannot move the panel borders", () => {
   const documentText = "a\tb\u001b[2Jc\u0007d\u001b[31mred";
   for (const current of [
-    state({ screen: "reader", documentText, width: 80 }),
-    state({ records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })], documentText, documentFor: "NBR-0001", width: 120, height: 20, color: true }),
+    state({ screen: "reader", documentText, width: 80, raw: true }),
+    state({ records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })], documentText, documentFor: "NBR-0001", width: 120, height: 20, color: true, raw: true }),
   ]) {
     const lines = render(current);
     for (const line of lines) assert.equal(Array.from(plain(line)).length, current.width);
