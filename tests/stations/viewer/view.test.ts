@@ -16,6 +16,7 @@ import {
   startupProblem,
   renderList,
   renderReader,
+  statusMarker,
   visibleRows,
   viewSource,
   type ChangeRow,
@@ -219,26 +220,47 @@ test("list rows use full, short, and narrow layouts at 80, 50, and 30 columns", 
   assert.match(full, /NBR-0001/);
   assert.match(full, /sample-change/);
   assert.match(full, /ABC-12345/);
-  assert.match(full, /spec=approved/);
-  assert.match(full, /plan=approved/);
-  assert.match(full, /tasks=draft/);
+  assert.match(full, /● ● ○/);
 
   const medium = plain(renderList(state({ records, height: 8, width: 60 })).join("\n"));
   assert.match(medium, /NBR-0001/);
   assert.match(medium, /sample-change/);
   assert.match(medium, /ABC-12345/);
-  assert.match(medium, /spec=approved/);
-  assert.match(medium, /plan=approved/);
-  assert.match(medium, /tasks=draft/);
+  assert.match(medium, /● ● ○/);
 
   const short = plain(renderList(state({ records, height: 8, width: 50 })).join("\n"));
   assert.match(short, /NBR-0001/);
-  assert.match(short, /spec=approved/);
-  assert.doesNotMatch(short, /sample-change|ABC-12345|plan=|tasks=/);
+  assert.match(short, /> NBR-0001 {2}● ● ○/);
+  assert.doesNotMatch(short, /sample-change|ABC-12345|mr=/);
 
   const narrowLines = renderList(state({ records, height: 8, width: 30 })).map(plain);
   assert.match(narrowLines.join("\n"), /Pane too narrow/);
   assert.match(narrowLines.at(-1) ?? "", /q/);
+});
+
+test("status markers tell every status apart, with and without colour", () => {
+  assert.deepEqual(
+    ["draft", "approved", "done", "abandoned", "missing", "invalid", "toString"].map((status) => statusMarker(status, false)),
+    ["○", "●", "✓", "✗", "·", "?", "?"],
+  );
+  assert.equal(statusMarker("draft", true), "\u001b[33m○\u001b[0m");
+  assert.equal(statusMarker("approved", true), "\u001b[32m●\u001b[0m");
+  assert.equal(statusMarker("done", true), "\u001b[34m✓\u001b[0m");
+  assert.equal(statusMarker("abandoned", true), "\u001b[2m✗\u001b[0m");
+  assert.equal(statusMarker("missing", true), "\u001b[2m·\u001b[0m");
+  assert.equal(statusMarker("invalid", true), "?");
+
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first", spec: "approved", plan: "draft", tasks: "missing" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second", spec: "done", plan: "abandoned", tasks: "unknown" }),
+  ];
+  const rows = plain(renderList(state({ records, showAll: true, width: 80 })).join("\n"));
+  assert.match(rows, /NBR-0001 first {2}● ○ · {2}mr=-/);
+  assert.match(rows, /NBR-0002 second {2}✓ ✗ \? {2}mr=-/);
+  // The selected row stays in reverse video after each coloured marker.
+  const selected = renderList(state({ records, color: true, width: 80 })).find((line) => line.includes("NBR-0001")) ?? "";
+  assert.ok(selected.startsWith("\u001b[7m"));
+  assert.match(selected, /●\u001b\[0m\u001b\[7m /);
 });
 
 test("reader wraps long lines, styles frontmatter and headings, and shows missing text", () => {
@@ -312,12 +334,12 @@ test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted 
   assert.ok(section > lines.findIndex((line) => line.includes("NBR-0001")));
   assert.deepEqual(lines.slice(section, section + 4), [
     "Unrecorded",
-    "  demo/first  spec=approved plan=approved tasks=draft",
-    "  demo/second  spec=approved plan=draft tasks=missing",
-    "  zeta/alpha  spec=draft plan=missing tasks=missing",
+    "  demo/first  ● ● ○",
+    "  demo/second  ● ○ ·",
+    "  zeta/alpha  ○ · ·",
   ]);
   const short = plain(renderList({ ...current, width: 50 }).join("\n"));
-  assert.match(short, /demo\/first {2}spec=approved/);
+  assert.match(short, /demo\/first {2}● ● ○/);
 });
 
 test("without unrecorded rows the list has no Unrecorded section", () => {
@@ -494,15 +516,17 @@ test("a recorded row shows its merge request status at 60 columns or more", asyn
     unrecorded({ repository: "demo", slug: "third" }),
   ];
   const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map((line) => plain(line).trimEnd());
-  assert.ok(lines.includes("> NBR-0001 first  spec=approved plan=draft tasks=missing  mr=open"), lines.join("\n"));
-  assert.ok(lines.includes("  NBR-0002 second  spec=approved plan=draft tasks=missing  mr=-"), lines.join("\n"));
-  assert.ok(lines.includes("  demo/third  spec=draft plan=missing tasks=missing"), lines.join("\n"));
-  // At 60 columns the row wraps, and the status line keeps the column.
-  const wrapped = renderList(state({ records, showAll: true, height: 12, width: 60 })).map((line) => plain(line).trimEnd());
-  assert.ok(wrapped.includes("  spec=approved plan=draft tasks=missing  mr=-"), wrapped.join("\n"));
-  assert.ok(wrapped.includes("  demo/third  spec=draft plan=missing tasks=missing"), wrapped.join("\n"));
+  assert.ok(lines.includes("> NBR-0001 first  ● ○ ·  mr=open"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0002 second  ● ○ ·  mr=-"), lines.join("\n"));
+  assert.ok(lines.includes("  demo/third  ○ · ·"), lines.join("\n"));
+  // A row that does not fit wraps, and the status line keeps the column.
+  const long = { ...records[1], slug: "a-slug-long-enough-to-wrap-the-row-at-sixty-cols" };
+  const wrapped = renderList(state({ records: [records[0], long, records[2]], showAll: true, height: 12, width: 60 }))
+    .map((line) => plain(line).trimEnd());
+  assert.ok(wrapped.includes("  ● ○ ·  mr=-"), wrapped.join("\n"));
+  assert.ok(wrapped.includes("  demo/third  ○ · ·"), wrapped.join("\n"));
   const short = plain(renderList(state({ records, showAll: true, height: 12, width: 50 })).join("\n"));
-  assert.match(short, /> NBR-0001 {2}spec=approved +\n/);
+  assert.match(short, /> NBR-0001 {2}● ○ · +\n/);
   assert.doesNotMatch(short, /mr=/);
 });
 
@@ -532,11 +556,16 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
     unrecorded({ repository: "demo", slug: "unrecorded" }),
   ];
   const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map((line) => plain(line).trimEnd());
-  const blockedRow = lines.findIndex((line) => line.includes("NBR-0010 blocked"));
-  const blockedMarker = lines.findIndex((line) => line.includes("spec=approved plan=draft tasks=missing  blocked"));
-  const blockedMergeRequest = lines.findIndex((line) => line.trim() === "mr=open");
-  assert.ok(blockedRow >= 0 && blockedMarker > blockedRow && blockedMergeRequest > blockedMarker, lines.join("\n"));
-  assert.ok(lines.includes("  spec=approved plan=draft tasks=missing  mr=open"), lines.join("\n"));
+  assert.ok(lines.includes("> NBR-0010 blocked  ● ○ ·  blocked  mr=open"), lines.join("\n"));
+  assert.ok(lines.includes("  NBR-0011 unblocked  ● ○ ·  mr=open"), lines.join("\n"));
+  // A row that does not fit puts blocked and mr on lines of their own.
+  const long = { ...records[0], slug: "blocked-with-a-slug-long-enough-to-wrap-it" };
+  const wrapped = renderList(state({ records: [long, ...records.slice(1)], showAll: true, height: 16, width: 60 }))
+    .map((line) => plain(line).trimEnd());
+  const blockedRow = wrapped.findIndex((line) => line.includes("NBR-0010 blocked-with"));
+  const blockedMarker = wrapped.findIndex((line) => line === "  ● ○ ·  blocked");
+  const blockedMergeRequest = wrapped.findIndex((line) => line === "  mr=open");
+  assert.ok(blockedRow >= 0 && blockedMarker === blockedRow + 1 && blockedMergeRequest === blockedMarker + 1, wrapped.join("\n"));
   const unblockedRow = lines.findIndex((line) => line.includes("NBR-0011 unblocked"));
   const doneRow = lines.findIndex((line) => line.includes("NBR-0012 done"));
   const abandonedRow = lines.findIndex((line) => line.includes("NBR-0013 abandoned"));

@@ -7,6 +7,7 @@ import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type Log
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
+import { fitText, visibleWidth } from "./panels.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 export type ViewScreen = "list" | "reader";
@@ -235,16 +236,8 @@ export function applyRefresh(state: ViewState, records: ChangeRow[], documentTex
   };
 }
 
-function fitLine(text: string, width: number): string {
-  const safeWidth = Math.max(0, width);
-  const characters = Array.from(text);
-  if (characters.length > safeWidth) {
-    if (safeWidth === 0) return "";
-    if (safeWidth === 1) return "…";
-    return `${characters.slice(0, safeWidth - 1).join("")}…`;
-  }
-  return text + " ".repeat(safeWidth - characters.length);
-}
+// Cuts or pads a line to the width; style sequences take no width.
+const fitLine = fitText;
 
 // The ID of an unrecorded change already holds its repository and slug.
 function rowName(record: ChangeRow): string {
@@ -286,33 +279,52 @@ export function detailLines(record: ChangeRow | undefined, width: number): strin
   return lines.flatMap((line) => wrapLine(line, width));
 }
 
-function statusesText(record: ChangeRow): string {
-  return `spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
+const MARKERS: Record<string, { symbol: string; style: string }> = {
+  draft: { symbol: "○", style: "\u001b[33m" },
+  approved: { symbol: "●", style: "\u001b[32m" },
+  done: { symbol: "✓", style: "\u001b[34m" },
+  abandoned: { symbol: "✗", style: "\u001b[2m" },
+  missing: { symbol: "·", style: "\u001b[2m" },
+};
+
+// One marker for a document status. The symbols tell the statuses apart
+// without colour; with colour, each is coloured by its status.
+export function statusMarker(status: string, color: boolean): string {
+  const marker = Object.hasOwn(MARKERS, status) ? MARKERS[status] : undefined;
+  if (!marker) return "?";
+  return color ? `${marker.style}${marker.symbol}${RESET}` : marker.symbol;
 }
 
-function statusText(record: ChangeRow): string {
-  const statuses = statusesText(record);
-  if (isUnrecorded(record)) return statuses;
+// The markers for spec, plan, and tasks, in that order.
+function markersText(record: ChangeRow, color: boolean): string {
+  return DOCUMENT_KINDS.map((kind) => statusMarker(record.statuses[kind], color)).join(" ");
+}
+
+function statusText(record: ChangeRow, color: boolean): string {
+  const markers = markersText(record, color);
+  if (isUnrecorded(record)) return markers;
   const blocked = isBlocked(record) ? "  blocked" : "";
-  return `${statuses}${blocked}  mr=${record.mergeRequestStatus ?? "-"}`;
+  return `${markers}${blocked}  mr=${record.mergeRequestStatus ?? "-"}`;
 }
 
-function fullRow(record: ChangeRow): string {
-  return `${rowName(record)}  ${statusText(record)}`;
+function fullRow(record: ChangeRow, color: boolean): string {
+  return `${rowName(record)}  ${statusText(record, color)}`;
 }
 
-function shortRow(record: ChangeRow): string {
-  return `${record.id}  spec=${record.statuses.spec}`;
+function shortRow(record: ChangeRow, color: boolean): string {
+  return `${record.id}  ${markersText(record, color)}`;
 }
 
-function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; body: DisplayLine[] } {
+// The row rules follow the width the rows get: below 40 columns no rows,
+// from 40 to 59 the ID and markers, and from 60 all fields.
+function listLines(state: ViewState, rows: ChangeRow[], width = state.width): { headers: string[]; body: DisplayLine[] } {
   const count = rows.length;
   const headers = [
     `Logbook · ${count} ${count === 1 ? "change" : "changes"} · ${state.showAll ? "All changes" : "Open changes only"}`,
   ];
   if (state.filter || state.filterEditing) headers.push(`Filter: ${state.filter}${state.filterEditing ? "▌" : ""}`);
   if (state.error) headers.push(`Error: ${state.error}`);
-  if (state.width < 40) return { headers, body: [{ text: "Pane too narrow" }] };
+  if (width < 40) return { headers, body: [{ text: "Pane too narrow" }] };
 
   const body: DisplayLine[] = [];
   let repository = "";
@@ -327,20 +339,20 @@ function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; bo
       repository = record.repository;
       body.push({ text: repository });
     }
-    if (state.width < 60) {
-      body.push({ text: `${record.id === state.selectedId ? "> " : "  "}${shortRow(record)}`, id: record.id });
+    const pointer = record.id === state.selectedId ? "> " : "  ";
+    if (width < 60) {
+      body.push({ text: `${pointer}${shortRow(record, state.color)}`, id: record.id });
     } else {
-      const marker = record.id === state.selectedId ? "> " : "  ";
-      const row = `${marker}${fullRow(record)}`;
-      if (Array.from(row).length <= state.width) {
+      const row = `${pointer}${fullRow(record, state.color)}`;
+      if (visibleWidth(row) <= width) {
         body.push({ text: row, id: record.id });
       } else {
-        body.push({ text: `${marker}${rowName(record)}`, id: record.id });
+        body.push({ text: `${pointer}${rowName(record)}`, id: record.id });
         if (isBlocked(record)) {
-          body.push({ text: `  ${statusesText(record)}  blocked` });
+          body.push({ text: `  ${markersText(record, state.color)}  blocked` });
           body.push({ text: `  mr=${record.mergeRequestStatus ?? "-"}` });
         } else {
-          body.push({ text: `  ${statusText(record)}` });
+          body.push({ text: `  ${statusText(record, state.color)}` });
         }
       }
     }
@@ -362,11 +374,18 @@ function screenLines(headers: string[], body: DisplayLine[], help: string, state
 
   const lines = [...headers.map((line) => fitLine(line, state.width)), ...body.map((line) => {
     const fitted = fitLine(line.text, state.width);
-    return line.id === state.selectedId && state.color ? `\u001b[7m${fitted}${RESET}` : fitted;
+    return line.id === state.selectedId && state.color ? reverse(fitted) : fitted;
   })];
   while (lines.length < height - 1) lines.push(" ".repeat(Math.max(0, state.width)));
   lines.push(fitLine(help, state.width));
   return lines.slice(0, height - 1).concat(lines.at(-1) ?? fitLine(help, state.width));
+}
+
+const REVERSE = "\u001b[7m";
+
+// Reverse video across a whole line, also after the resets of styled parts.
+function reverse(text: string): string {
+  return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
 const LIST_HELP = "↑/↓ or j/k move · Enter open · a all/open · / filter · q quit";
