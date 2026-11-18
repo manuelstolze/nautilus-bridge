@@ -5,7 +5,7 @@ import { machineName } from "../../shared/machine.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
-import { delegateReady, type WatchDelegate } from "./queued.ts";
+import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
@@ -275,6 +275,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     machine: machine.name,
     maxAgents: parsed.maxAgents,
     delegate: dependencies.delegate,
+    stateDirectory: directory,
+    now,
     log,
     note,
     stopping: () => stopping,
@@ -328,6 +330,8 @@ type PollContext = {
   machine: string;
   maxAgents: number;
   delegate?: WatchDelegate;
+  stateDirectory: string;
+  now(): Date;
   log(subject: string, text: string): void;
   note(subject: string, text: string, key?: string): void;
   stopping(): boolean;
@@ -383,4 +387,5 @@ async function poll(context: PollContext): Promise<void> {
   await yieldToEvents();
   if (context.stopping()) return;
   await delegateReady(context, [...current.values()]);
+  checkStaleClaims(context, [...current.values()]);
 }

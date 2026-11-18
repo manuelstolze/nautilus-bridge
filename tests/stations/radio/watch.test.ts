@@ -1013,3 +1013,53 @@ test("the claim comes before Herdr, and a Herdr failure after it stops the watch
     assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
   });
 });
+
+// Stale claims
+
+function at(hours: number): () => Date {
+  return () => new Date(Date.parse("2026-11-17T10:00:00Z") + hours * 60 * 60 * 1000);
+}
+
+function seen(fixture: Fixture): Record<string, string> {
+  const path = join(fixture.state, "claims-seen.json");
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as Record<string, string> : {};
+}
+
+test("a claim without a merge request is logged once at 24 hours, and the first-seen time survives a restart", async () => {
+  const claimed = change({ claimedBy: "laptop-1" });
+  await withFixture([claimed], async (fixture) => {
+    const first = await watch(fixture, [], 1, { now: at(0) });
+    assert.equal(first.code, 0, first.stderr);
+    assert.deepEqual(changeLines(first, "NBR-0006"), []);
+    assert.deepEqual(seen(fixture), { "NBR-0006": "2026-11-17T10:00:00.000Z" });
+
+    const early = await watch(fixture, [], 2, { now: at(23) });
+    assert.deepEqual(changeLines(early, "NBR-0006"), []);
+    assert.deepEqual(seen(fixture), { "NBR-0006": "2026-11-17T10:00:00.000Z" });
+
+    const late = await watch(fixture, [], 3, { now: at(24) });
+    assert.equal(late.code, 0, late.stderr);
+    assert.deepEqual(changeLines(late, "NBR-0006"), ["claimed for 24 h without a merge request"]);
+  });
+});
+
+test("another machine's claim is never logged as stale", async () => {
+  await withFixture([change({ claimedBy: "laptop-2" })], async (fixture) => {
+    await watch(fixture, [], 1, { now: at(0) });
+    const late = await watch(fixture, [], 1, { now: at(48) });
+    assert.deepEqual(changeLines(late, "NBR-0006"), []);
+    assert.deepEqual(seen(fixture), {});
+  });
+});
+
+test("a change that gets a merge request link is dropped from the first-seen file", async () => {
+  await withFixture([change({ claimedBy: "laptop-1" })], async (fixture) => {
+    await watch(fixture, [], 1, { now: at(0) });
+    assert.deepEqual(Object.keys(seen(fixture)), ["NBR-0006"]);
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    const later = await watch(fixture, [], 1, { now: at(30) });
+    assert.equal(later.code, 0, later.stderr);
+    assert.deepEqual(changeLines(later, "NBR-0006"), [`open ${URL_ONE}`]);
+    assert.deepEqual(seen(fixture), {});
+  });
+});

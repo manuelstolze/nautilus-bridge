@@ -1,3 +1,5 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
 import { runModuleCommand } from "../../shared/modules.ts";
@@ -155,5 +157,66 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     context.log(id, `delegated ${branch} with harness type ${harnessType}`);
     held += 1;
+  }
+}
+
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+export const CLAIMS_SEEN = "claims-seen.json";
+
+export type StaleContext = {
+  machine: string;
+  stateDirectory: string;
+  now(): Date;
+  log(subject: string, text: string): void;
+  note(subject: string, text: string, key?: string): void;
+};
+
+function readSeen(context: StaleContext, path: string): Record<string, string> {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new WatchStop("watch", `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const seen = record((() => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return undefined;
+    }
+  })());
+  const entries = seen ? Object.entries(seen).filter((entry): entry is [string, string] =>
+    typeof entry[1] === "string" && !Number.isNaN(Date.parse(entry[1]))) : [];
+  if (!seen || entries.length !== Object.keys(seen).length) {
+    context.log("watch", `warning: ${path} holds invalid entries; their first-seen times start again`);
+  }
+  return Object.fromEntries(entries);
+}
+
+// Logs once when one of this machine's claims has no merge request link 24
+// hours after the watcher first saw it. The first-seen times are kept in the
+// state directory, so they survive a restart; entries of changes that are no
+// longer held without a link are dropped.
+export function checkStaleClaims(context: StaleContext, changes: ChangeSummary[]): void {
+  const path = join(context.stateDirectory, CLAIMS_SEEN);
+  const before = readSeen(context, path);
+  const now = context.now();
+  const after: Record<string, string> = {};
+  for (const change of heldChanges(changes, context.machine)) {
+    if (change.mergeRequest !== null) continue;
+    const firstSeen = before[change.id] ?? now.toISOString();
+    after[change.id] = firstSeen;
+    if (now.getTime() - Date.parse(firstSeen) >= STALE_AFTER_MS) {
+      context.note(change.id, "claimed for 24 h without a merge request", `${change.id} stale`);
+    }
+  }
+  if (JSON.stringify(after) === JSON.stringify(before)) return;
+  try {
+    const temporary = `${path}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(after, null, 2)}\n`);
+    renameSync(temporary, path);
+  } catch (error) {
+    throw new WatchStop("watch", `cannot write ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
