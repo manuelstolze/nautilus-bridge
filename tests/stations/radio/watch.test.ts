@@ -209,6 +209,7 @@ test("--help prints the usage with the interval", async () => {
     const run = await watch(fixture, ["--help"]);
     assert.equal(run.code, 0);
     assert.match(run.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
+    assert.match(run.stdout, /at least one of gh and glab logged in; it skips changes\non the host of a missing one\./);
     assert.equal(fixture.runner.calls.length, 0);
   });
 });
