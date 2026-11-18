@@ -351,4 +351,3 @@ export function renderMarkdown(text: string, width: number, color: boolean): Ren
   while (result.at(-1)?.text === "") result.pop();
   return result;
 }
-
