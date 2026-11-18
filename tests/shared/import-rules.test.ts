@@ -124,7 +124,12 @@ function importSpecifiers(text: string): string[] {
   return specifiers;
 }
 
-function importViolations(files: SourceFile[], sourceRoot: string): string[] {
+function packageName(specifier: string): string {
+  const parts = specifier.split("/");
+  return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+}
+
+function importViolations(files: SourceFile[], sourceRoot: string, dependencies: ReadonlySet<string>): string[] {
   const violations: string[] = [];
   for (const file of files) {
     const sourcePath = relative(sourceRoot, file.path).split(sep);
@@ -136,6 +141,7 @@ function importViolations(files: SourceFile[], sourceRoot: string): string[] {
       if (sourceStation) {
         if (specifier.startsWith("node:")) continue;
         if (!specifier.startsWith(".")) {
+          if (dependencies.has(packageName(specifier))) continue;
           violations.push(`${file.path} imports non-Node module ${specifier}`);
           continue;
         }
@@ -167,6 +173,10 @@ async function readTypeScriptFiles(folder: string): Promise<SourceFile[]> {
 
 const repositoryRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const sourceRoot = join(repositoryRoot, "src");
+const packageJson = JSON.parse(await readFile(join(repositoryRoot, "package.json"), "utf8")) as {
+  dependencies?: Record<string, string>;
+};
+const declaredDependencies = new Set(Object.keys(packageJson.dependencies ?? {}));
 
 const fixtures = (files: Array<{ path: string; text: string }>): SourceFile[] =>
   files.map((file) => ({ path: join(sourceRoot, file.path), text: file.text }));
@@ -174,7 +184,7 @@ const fixtures = (files: Array<{ path: string; text: string }>): SourceFile[] =>
 test("stations do not import another station", () => {
   const violations = importViolations(fixtures([
     { path: "stations/helm/helm.ts", text: 'import "../radio/merge-request.ts";' },
-  ]), sourceRoot);
+  ]), sourceRoot, declaredDependencies);
   assert.equal(violations.length, 1);
   assert.match(violations[0], /imports station 'radio'/);
 });
@@ -182,7 +192,7 @@ test("stations do not import another station", () => {
 test("shared code does not import a station", () => {
   const violations = importViolations(fixtures([
     { path: "shared/modules.ts", text: 'import "../stations/helm/helm.ts";' },
-  ]), sourceRoot);
+  ]), sourceRoot, declaredDependencies);
   assert.equal(violations.length, 1);
   assert.match(violations[0], /imports station code/);
 });
@@ -193,17 +203,27 @@ test("a station can import shared code and Node modules", () => {
       path: "stations/helm/helm.ts",
       text: 'import "../../shared/json.ts"; import "node:fs"; import("node:path");',
     },
-  ]), sourceRoot);
+  ]), sourceRoot, declaredDependencies);
   assert.deepEqual(violations, []);
 });
 
-test("stations cannot import scripts or external packages", () => {
+test("a station can import a declared dependency and its subpath", () => {
+  const violations = importViolations(fixtures([
+    {
+      path: "stations/viewer/view.ts",
+      text: 'import "marked"; import "marked/lib/marked.esm.js";',
+    },
+  ]), sourceRoot, declaredDependencies);
+  assert.deepEqual(violations, []);
+});
+
+test("stations cannot import scripts or undeclared external packages", () => {
   const violations = importViolations(fixtures([
     {
       path: "stations/helm/helm.ts",
       text: 'import "../../../scripts/bridge.ts"; import("typescript");',
     },
-  ]), sourceRoot);
+  ]), sourceRoot, declaredDependencies);
   assert.equal(violations.length, 2);
   assert.match(violations[0], /outside its station and shared folders/);
   assert.match(violations[1], /non-Node module typescript/);
@@ -211,5 +231,5 @@ test("stations cannot import scripts or external packages", () => {
 
 test("source files follow the station import rules", async () => {
   const files = await readTypeScriptFiles(sourceRoot);
-  assert.deepEqual(importViolations(files, sourceRoot), []);
+  assert.deepEqual(importViolations(files, sourceRoot, declaredDependencies), []);
 });
