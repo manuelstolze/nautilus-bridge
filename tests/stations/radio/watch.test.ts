@@ -1,0 +1,459 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { Change } from "../../../src/shared/logbook.ts";
+import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import { runWatch } from "../../../src/stations/radio/watch.ts";
+import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
+
+const GITHUB = "git@github.com:example/demo.git";
+const URL_ONE = "https://github.com/example/demo/pull/7";
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z (watch|[A-Z][A-Z0-9]{1,4}-\d{4}) \S.*$/;
+
+const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
+const failed = (stderr: string): CommandResult => ({ code: 1, stdout: "", stderr });
+
+type Worktree = { branch: string; path: string; linked: boolean; workspace?: string };
+
+// Answers every command the watcher runs. Tests change the maps, or set
+// `override` for a single command.
+class FakeRunner implements Runner {
+  readonly calls: Array<{ command: string; args: string[] }> = [];
+  readonly host = new Map<string, unknown[] | { error: string }>();
+  readonly worktrees = new Map<string, Worktree[]>();
+  readonly workspaces: unknown[] = [];
+  readonly charts = new Map<string, Record<string, unknown>>();
+  readonly status = new Map<string, string>();
+  readonly unpushed = new Map<string, number>();
+  readonly missingCommits = new Set<string>();
+  fetchFails = false;
+  override?: (command: string, args: string[]) => CommandResult | undefined;
+
+  run(command: string, args: string[]): CommandResult {
+    this.calls.push({ command, args });
+    const overridden = this.override?.(command, args);
+    if (overridden) return overridden;
+    const joined = args.join(" ");
+    if ((command === "gh" || command === "glab") && joined === "auth status") return ok();
+    if (command === "gh" && args[0] === "pr") {
+      const output = this.host.get(args[args.indexOf("--head") + 1]) ?? [];
+      return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
+    }
+    if (command === "herdr") {
+      if (joined === "workspace list") return ok(JSON.stringify({ result: { workspaces: this.workspaces } }));
+      if (args[0] === "worktree" && args[1] === "list") {
+        const list = (this.worktrees.get(args[3]) ?? []).map((item) => ({
+          branch: item.branch, path: item.path, is_linked_worktree: item.linked,
+          ...(item.workspace ? { open_workspace_id: item.workspace } : {}),
+        }));
+        return ok(JSON.stringify({ result: { worktrees: list } }));
+      }
+      if (args[0] === "worktree" && args[1] === "open") return ok(JSON.stringify({ result: { workspace: { workspace_id: "wOpened" } } }));
+      if (args[0] === "worktree" && args[1] === "remove") return ok(JSON.stringify({ result: { type: "worktree_removed" } }));
+    }
+    if (command === "npm" && args.includes("charts")) {
+      const chart = this.charts.get(args[args.indexOf("show") + 1]);
+      return chart ? ok(JSON.stringify(chart)) : failed("Repository not found");
+    }
+    if (command === "git") {
+      const path = args[1];
+      const verb = args[2];
+      if (verb === "status") return ok(this.status.get(path) ?? "");
+      if (verb === "cat-file") return this.missingCommits.has(path) ? failed("missing") : ok();
+      if (verb === "fetch") return this.fetchFails ? failed("fatal: couldn't find remote ref") : ok();
+      if (verb === "rev-list") return ok(`${this.unpushed.get(path) ?? 0}\n`);
+      if (verb === "branch") return ok();
+    }
+    return failed(`unexpected command ${command} ${joined}`);
+  }
+
+  commands(command: string, ...prefix: string[]): string[][] {
+    return this.calls
+      .filter((call) => call.command === command && prefix.every((part, index) => call.args[index] === part))
+      .map((call) => call.args);
+  }
+}
+
+function change(overrides: Partial<Change> = {}): Change {
+  return {
+    id: "NBR-0006",
+    repository: "demo",
+    slug: "sample",
+    ticket: null,
+    remote: GITHUB,
+    branch: "feat/NBR-0006-sample",
+    documents: { spec: "approved", plan: "approved", tasks: "approved" },
+    mergeRequest: null,
+    mergeRequestStatus: null,
+    prerequisites: [],
+    ...overrides,
+  };
+}
+
+function gh(state: string, headRefOid = SHA): Record<string, unknown> {
+  return { url: URL_ONE, state, isDraft: false, createdAt: "2026-11-12T10:00:00Z", isCrossRepository: false, headRefOid };
+}
+
+type Fixture = {
+  root: string;
+  state: string;
+  logbookPath: string;
+  chartsPath: string;
+  logbook: InMemoryLogbook;
+  runner: FakeRunner;
+  alive: Set<number>;
+};
+
+type Run = { code: number; stdout: string; stderr: string; lines: string[] };
+
+async function withFixture(changes: Change[], body: (fixture: Fixture) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "bridge-watch-"));
+  const logbookPath = join(root, "logbook");
+  mkdirSync(logbookPath);
+  try {
+    await body({
+      root,
+      state: join(root, "state", "nautilus-bridge"),
+      logbookPath,
+      chartsPath: join(root, "charts"),
+      logbook: createInMemoryLogbook({ changes }),
+      runner: new FakeRunner(),
+      alive: new Set(),
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+// Runs the watcher for the given number of polls, then sends SIGINT.
+async function watch(fixture: Fixture, args: string[] = [], polls = 1): Promise<Run> {
+  let stdout = "";
+  let stderr = "";
+  let handler: ((signal: string) => void) | undefined;
+  let sleeps = 0;
+  const code = await runWatch(args, {
+    runner: fixture.runner,
+    environment: {
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      XDG_STATE_HOME: join(fixture.root, "state"),
+    },
+    homeDirectory: fixture.root,
+    logbook: fixture.logbook,
+    now: () => new Date("2026-11-17T10:05:00.123Z"),
+    sleep: async () => {
+      sleeps += 1;
+      if (sleeps >= polls) handler?.("SIGINT");
+    },
+    onSignal: (listener) => {
+      handler = listener;
+      return () => {
+        handler = undefined;
+      };
+    },
+    processId: 1000,
+    isAlive: (processId) => fixture.alive.has(processId),
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
+    },
+  });
+  return { code, stdout, stderr, lines: stdout.split("\n").filter(Boolean) };
+}
+
+function writes(fixture: Fixture): string[] {
+  return fixture.logbook.calls.filter(({ operation }) => operation === "record" || operation === "done").map(({ operation }) => operation);
+}
+
+function lockPath(fixture: Fixture): string {
+  return join(fixture.state, "watch.lock");
+}
+
+function changeLines(run: Run, id: string): string[] {
+  return run.lines.filter((line) => line.split(" ")[1] === id).map((line) => line.split(" ").slice(2).join(" "));
+}
+
+// Arguments
+
+test("a bad interval or an unknown option is a usage error before any check", async () => {
+  await withFixture([], async (fixture) => {
+    for (const args of [["--interval", "59"], ["--interval", "x"], ["--interval"], ["--interval", "90.5"], ["--every", "60"]]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 2, args.join(" "));
+      assert.match(run.stderr, /Usage: bridge watch/);
+    }
+    assert.equal(fixture.runner.calls.length, 0);
+    assert.equal(existsSync(fixture.state), false);
+  });
+});
+
+test("the interval defaults to 300 seconds and accepts 60", async () => {
+  await withFixture([], async (fixture) => {
+    const standard = await watch(fixture);
+    assert.equal(standard.code, 0, standard.stderr);
+    assert.match(standard.lines[0], / watch started, interval 300 seconds/);
+    const shortest = await watch(fixture, ["--interval", "60"]);
+    assert.match(shortest.lines[0], / watch started, interval 60 seconds/);
+  });
+});
+
+test("--help prints the usage with the interval", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture, ["--help"]);
+    assert.equal(run.code, 0);
+    assert.match(run.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
+    assert.equal(fixture.runner.calls.length, 0);
+  });
+});
+
+// Start checks
+
+async function assertRefused(fixture: Fixture, message: RegExp): Promise<void> {
+  const run = await watch(fixture);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, message);
+  assert.equal(run.stdout, "");
+  assert.deepEqual(fixture.logbook.calls, []);
+  assert.deepEqual(fixture.runner.commands("herdr", "worktree", "remove"), []);
+}
+
+test("refuses to start when gh is missing", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command) => (command === "gh" ? failed("spawnSync gh ENOENT") : undefined);
+    await assertRefused(fixture, /gh is not installed or not logged in: spawnSync gh ENOENT/);
+  });
+});
+
+test("refuses to start when glab is not logged in", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command) => (command === "glab" ? failed("No token found for gitlab.com") : undefined);
+    await assertRefused(fixture, /glab is not installed or not logged in/);
+  });
+});
+
+test("refuses to start without the Logbook", async () => {
+  await withFixture([change()], async (fixture) => {
+    await rm(fixture.logbookPath, { recursive: true });
+    await assertRefused(fixture, /Logbook is required but was not found/);
+    assert.equal(fixture.runner.calls.length, 0);
+  });
+});
+
+test("refuses to start when herdr does not answer", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command) => (command === "herdr" ? failed("cannot connect to the herdr socket") : undefined);
+    await assertRefused(fixture, /herdr does not answer: cannot connect/);
+  });
+});
+
+test("refuses to start when the log cannot be opened", async () => {
+  await withFixture([change()], async (fixture) => {
+    mkdirSync(join(fixture.state, "watch.log"), { recursive: true });
+    await assertRefused(fixture, /cannot open the log/);
+  });
+});
+
+test("refuses to start while another watcher runs, and names its process ID", async () => {
+  await withFixture([change()], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    fixture.alive.add(4242);
+    await assertRefused(fixture, /process ID 4242/);
+    assert.equal(readFileSync(lockPath(fixture), "utf8"), "4242\n");
+  });
+});
+
+test("takes over the lock of a process that no longer runs, and logs it", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[1], / watch took over the lock of process 4242, which no longer runs$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+// Log and interrupt
+
+test("every line has the log format, and the log file holds the pane's lines", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.ok(run.lines.length >= 3);
+    for (const line of run.lines) assert.match(line, LINE);
+    assert.equal(run.lines[1], `2026-11-17T10:05:00Z NBR-0006 open ${URL_ONE}`);
+    assert.equal(readFileSync(join(fixture.state, "watch.log"), "utf8"), run.stdout);
+  });
+});
+
+test("SIGINT logs stopped, removes the lock, and exits with code 0", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture);
+    assert.equal(run.code, 0);
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("an interrupt during a poll abandons the rest of the poll", async () => {
+  const first = change();
+  const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([first, second], async (fixture) => {
+    let handler: ((signal: string) => void) | undefined;
+    fixture.runner.override = (command, args) => {
+      if (command === "gh" && args[0] === "pr") handler?.("SIGTERM");
+      return undefined;
+    };
+    let stdout = "";
+    const code = await runWatch([], {
+      runner: fixture.runner,
+      environment: { NAUTILUS_LOGBOOK: fixture.logbookPath, NAUTILUS_HOME: fixture.root, XDG_STATE_HOME: join(fixture.root, "state") },
+      homeDirectory: fixture.root,
+      logbook: fixture.logbook,
+      sleep: async () => assert.fail("no sleep after an interrupt"),
+      onSignal: (listener) => {
+        handler = listener;
+        return () => undefined;
+      },
+      isAlive: () => false,
+      stdout: (text) => {
+        stdout += text;
+      },
+      stderr: () => undefined,
+    });
+    assert.equal(code, 0);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+    assert.match(stdout, / watch stopped\n$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+// Refresh
+
+test("a merged merge request with approved documents is recorded and marked done in one line", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+  });
+});
+
+test("an open merge request is recorded only", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    const run = await watch(fixture);
+    assert.deepEqual(writes(fixture), ["record"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`open ${URL_ONE}`]);
+    assert.equal(fixture.logbook.changes[0].documents.spec, "approved");
+  });
+});
+
+test("a closed merge request is recorded and logged, and the change is neither done nor cleaned up", async () => {
+  await withFixture([change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" })], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("CLOSED")]);
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`closed ${URL_ONE}`]);
+    assert.equal(fixture.logbook.changes[0].documents.spec, "approved");
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
+  });
+});
+
+test("an unchanged change logs nothing", async () => {
+  await withFixture([change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" })], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    const run = await watch(fixture, [], 2);
+    assert.deepEqual(writes(fixture), []);
+    assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 2);
+  });
+});
+
+test("refreshes only approved changes with a branch", async () => {
+  const noBranch = change({ id: "NBR-0007", branch: null, remote: null });
+  const draft = change({ id: "NBR-0008", branch: "feat/NBR-0008", documents: { spec: "draft", plan: "draft", tasks: "draft" } });
+  await withFixture([change(), noBranch, draft], async (fixture) => {
+    await watch(fixture);
+    assert.deepEqual(fixture.runner.commands("gh", "pr").map((args) => args[args.indexOf("--head") + 1]), ["feat/NBR-0006-sample"]);
+  });
+});
+
+// Errors
+
+test("a failing gh call logs the error, removes the lock, and exits with code 1", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", { error: "HTTP 401: Bad credentials" });
+    const run = await watch(fixture, [], 5);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: HTTP 401: Bad credentials"]);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+  });
+});
+
+test("a failing glab call stops the watcher", async () => {
+  await withFixture([change({ remote: "git@gitlab.example:group/demo.git" })], async (fixture) => {
+    fixture.runner.override = (command, args) => (command === "glab" && args[0] === "mr" ? failed("401 Unauthorized") : undefined);
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: glab mr list failed: 401 Unauthorized"]);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("a failing logbook done stops the watcher", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
+    fixture.logbook.failures.done = "Logbook done failed: refused";
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook done failed: refused"]);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("a failing logbook list stops the watcher", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.logbook.failures.list = "Logbook list failed: broken";
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.ok(run.lines.some((line) => line.endsWith(" watch error: Logbook list failed: broken")));
+  });
+});
+
+test("a Logbook sync warning is logged and the poll goes on", async () => {
+  const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([change(), other], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+    fixture.logbook.syncWarnings.record = ["changes: push failed"];
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["warning: changes: push failed", `open ${URL_ONE}`]);
+    assert.deepEqual(changeLines(run, "NBR-0007"), ["warning: changes: push failed", `open ${URL_ONE}`]);
+  });
+});
+
+test("a remote of unknown form is logged once over two polls and skipped", async () => {
+  const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([change({ remote: "not a remote" }), other], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: the recorded remote has an unknown form: not a remote"]);
+    assert.deepEqual(changeLines(run, "NBR-0007"), [`open ${URL_ONE}`]);
+  });
+});

@@ -1,0 +1,296 @@
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createLogbook, npmTransport, type Logbook } from "../../shared/logbook.ts";
+import { discoverModules } from "../../shared/modules.ts";
+import type { Environment, Runner } from "../../shared/types.ts";
+import { WatchStop } from "./cleanup.ts";
+import { refreshChange, type RefreshResult } from "./refresh.ts";
+
+export type WatchDependencies = {
+  runner: Runner;
+  environment: Environment;
+  homeDirectory: string;
+  logbook?: Logbook;
+  now?: () => Date;
+  // Waits the interval, or less when the signal aborts.
+  sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  // Calls the handler on SIGINT or SIGTERM, and returns a function that stops listening.
+  onSignal?: (handler: (signal: string) => void) => () => void;
+  stateDirectory?: string;
+  processId?: number;
+  isAlive?: (processId: number) => boolean;
+  stdout?: (text: string) => void;
+  stderr?: (text: string) => void;
+};
+
+const DEFAULT_INTERVAL_SECONDS = 300;
+const MINIMUM_INTERVAL_SECONDS = 60;
+const WATCH = "watch";
+
+function usage(): string {
+  return [
+    "Usage: bridge watch [--interval <seconds>]",
+    "",
+    "Runs in the foreground, in a Herdr pane, until it is interrupted. On every poll it",
+    "refreshes the merge request of every approved change that records a branch, and marks",
+    "a change done when its merge request is merged and its plan and task list are approved.",
+    "On the machine that holds a done change's worktree, it removes the Herdr workspace, the",
+    "worktree, and the local branch, unless they hold uncommitted or unpushed work.",
+    "It needs the Logbook, herdr, and both gh and glab logged in. One watcher runs per machine.",
+    "Each event is one line in the pane and in watch.log under",
+    "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/.",
+    "",
+    "Options:",
+    `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
+    "  -h, --help            Show this help.",
+  ].join("\n");
+}
+
+function parseArguments(args: string[]): { interval: number } | { help: true } | { error: string } {
+  let interval = DEFAULT_INTERVAL_SECONDS;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--help" || argument === "-h") return { help: true };
+    if (argument !== "--interval") return { error: `unknown option: ${argument}` };
+    const value = args[index + 1];
+    index += 1;
+    if (value === undefined || !/^\d+$/.test(value) || Number(value) < MINIMUM_INTERVAL_SECONDS) {
+      return { error: `--interval needs a whole number of seconds of at least ${MINIMUM_INTERVAL_SECONDS}` };
+    }
+    interval = Number(value);
+  }
+  return { interval };
+}
+
+export function stateDirectory(environment: Environment, homeDirectory: string): string {
+  const base = environment.XDG_STATE_HOME?.trim() || join(homeDirectory, ".local", "state");
+  return join(base, "nautilus-bridge");
+}
+
+function processIsAlive(processId: number): boolean {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((done) => {
+    if (signal.aborted) return done();
+    const timer = setTimeout(done, milliseconds);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      done();
+    }, { once: true });
+  });
+}
+
+function defaultOnSignal(handler: (signal: string) => void): () => void {
+  const listener = (signal: NodeJS.Signals) => handler(signal);
+  process.on("SIGINT", listener);
+  process.on("SIGTERM", listener);
+  return () => {
+    process.off("SIGINT", listener);
+    process.off("SIGTERM", listener);
+  };
+}
+
+// Lets signal handlers run between the steps of a poll.
+function yieldToEvents(): Promise<void> {
+  return new Promise((done) => setImmediate(done));
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+type Lock = { path: string; processId: number; takenOver?: number };
+
+// Takes the lock with an exclusive create. A lock whose process is gone is
+// replaced; a lock of a live process refuses.
+function takeLock(path: string, processId: number, isAlive: (processId: number) => boolean): Lock | string {
+  let takenOver: number | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      writeFileSync(path, `${processId}\n`, { flag: "wx" });
+      return { path, processId, takenOver };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return `cannot take the lock ${path}: ${errorMessage(error)}`;
+    }
+    let owner: number | undefined;
+    try {
+      const text = readFileSync(path, "utf8").trim();
+      owner = /^\d+$/.test(text) ? Number(text) : undefined;
+    } catch (error) {
+      return `cannot read the lock ${path}: ${errorMessage(error)}`;
+    }
+    if (owner !== undefined && owner !== processId && isAlive(owner)) {
+      return `another watcher runs on this machine with process ID ${owner} (lock ${path})`;
+    }
+    takenOver = owner ?? 0;
+    try {
+      rmSync(path, { force: true });
+    } catch (error) {
+      return `cannot replace the lock ${path}: ${errorMessage(error)}`;
+    }
+  }
+  return `cannot take the lock ${path}`;
+}
+
+function releaseLock(lock: Lock): void {
+  try {
+    if (readFileSync(lock.path, "utf8").trim() === String(lock.processId)) rmSync(lock.path, { force: true });
+  } catch {
+    // The lock is already gone.
+  }
+}
+
+function hostCheck(runner: Runner, tool: "gh" | "glab"): string | undefined {
+  const result = runner.run(tool, ["auth", "status"]);
+  if (result.code === 0) return undefined;
+  const detail = (result.stderr || result.stdout).trim().split(/\r?\n/)[0];
+  return `${tool} is not installed or not logged in${detail ? `: ${detail}` : ""}. The watcher needs both gh and glab logged in.`;
+}
+
+// Runs `bridge watch` and returns its exit code: 0 after an interrupt, 1 when a
+// start check fails or a command fails while it runs, 2 for a usage error.
+export async function runWatch(args: string[], dependencies: WatchDependencies): Promise<number> {
+  const { runner, environment, homeDirectory } = dependencies;
+  const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
+  const stderr = dependencies.stderr ?? ((text: string) => void process.stderr.write(text));
+  const parsed = parseArguments(args);
+  if ("help" in parsed) {
+    stdout(`${usage()}\n`);
+    return 0;
+  }
+  if ("error" in parsed) {
+    stderr(`${parsed.error}\n${usage()}\n`);
+    return 2;
+  }
+  const refuse = (message: string): number => {
+    stderr(`bridge watch: ${message}\n`);
+    return 1;
+  };
+
+  const modules = discoverModules(environment, homeDirectory);
+  if (!modules.logbook.available) return refuse(`Logbook is required but was not found at ${modules.logbook.path}.`);
+  for (const tool of ["gh", "glab"] as const) {
+    const problem = hostCheck(runner, tool);
+    if (problem) return refuse(problem);
+  }
+  const herdr = runner.run("herdr", ["workspace", "list"]);
+  if (herdr.code !== 0) {
+    return refuse(`herdr does not answer: ${(herdr.stderr || herdr.stdout).trim() || `exit code ${herdr.code}`}`);
+  }
+
+  const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
+  const logPath = join(directory, "watch.log");
+  try {
+    mkdirSync(directory, { recursive: true });
+    closeSync(openSync(logPath, "a"));
+  } catch (error) {
+    return refuse(`cannot open the log ${logPath}: ${errorMessage(error)}`);
+  }
+  const lock = takeLock(join(directory, "watch.lock"), dependencies.processId ?? process.pid, dependencies.isAlive ?? processIsAlive);
+  if (typeof lock === "string") return refuse(lock);
+
+  const now = dependencies.now ?? (() => new Date());
+  const log = (subject: string, text: string): void => {
+    const time = now().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const line = `${time} ${subject} ${text.replace(/\s*\r?\n\s*/g, " ")}\n`;
+    stdout(line);
+    appendFileSync(logPath, line);
+  };
+  // The last kept or skipped reason per change. A reason is logged again only
+  // after it changes, or after a poll in which the change had none.
+  let notes = new Map<string, string>();
+  let notedThisPoll = new Map<string, string>();
+  const note = (subject: string, text: string): void => {
+    if (notes.get(subject) !== text) log(subject, text);
+    notedThisPoll.set(subject, text);
+  };
+
+  const logbook = dependencies.logbook ?? createLogbook(
+    modules.logbook.path,
+    npmTransport((command, commandArgs) => Promise.resolve(runner.run(command, commandArgs))),
+  );
+  let stopping = false;
+  const context: PollContext = { runner, logbook, log, note, stopping: () => stopping };
+  const sleeper = new AbortController();
+  const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
+    stopping = true;
+    sleeper.abort();
+  });
+  const sleep = dependencies.sleep ?? defaultSleep;
+  try {
+    log(WATCH, `started, interval ${parsed.interval} seconds, process ID ${lock.processId}`);
+    if (lock.takenOver !== undefined) {
+      log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
+    }
+    while (!stopping) {
+      try {
+        await poll(context);
+      } catch (error) {
+        // An interrupt can make the current command fail; that is a stop, not an error.
+        await yieldToEvents();
+        if (stopping) break;
+        const subject = error instanceof WatchStop ? error.subject : WATCH;
+        log(subject, `error: ${errorMessage(error)}`);
+        log(WATCH, "stopped on an error");
+        return 1;
+      }
+      notes = notedThisPoll;
+      notedThisPoll = new Map();
+      if (stopping) break;
+      await sleep(parsed.interval * 1000, sleeper.signal);
+    }
+    log(WATCH, "stopped");
+    return 0;
+  } finally {
+    stopListening();
+    releaseLock(lock);
+  }
+}
+
+type PollContext = {
+  runner: Runner;
+  logbook: Logbook;
+  log(subject: string, text: string): void;
+  note(subject: string, text: string): void;
+  stopping(): boolean;
+};
+
+function logRefresh(context: PollContext, result: RefreshResult): void {
+  const { change: id } = result;
+  for (const warning of result.warnings) context.log(id, `warning: ${warning}`);
+  switch (result.outcome) {
+    case "done":
+      context.log(id, `merged ${result.url}, marked done`);
+      return;
+    case "recorded":
+      context.log(id, `${result.status === "closed" ? "closed" : result.status} ${result.url}`);
+      return;
+    case "skipped":
+    case "error":
+      if (result.errorKind === "data") {
+        context.note(id, `skipped: ${result.message}`);
+        return;
+      }
+      throw new WatchStop(id, result.message ?? `refresh ${result.outcome}`);
+    default:
+  }
+}
+
+async function poll(context: PollContext): Promise<void> {
+  const listed = await context.logbook.list();
+  if (!listed.ok) throw new WatchStop(WATCH, listed.error);
+  const tracked = listed.value.filter((change) => typeof change.branch === "string");
+  for (const change of tracked.filter((item) => item.documents.spec === "approved")) {
+    await yieldToEvents();
+    if (context.stopping()) return;
+    logRefresh(context, await refreshChange(context.runner, context.logbook, change));
+  }
+}
+
