@@ -917,6 +917,19 @@ test("the filter matches the repository and slug of unrecorded rows", () => {
   assert.doesNotMatch(lines, /Unrecorded/);
 });
 
+test("a repository heading names the volume when known, and search matches the volume", () => {
+  const records = [
+    { ...record({ id: "NBR-0001", repository: "orchid", slug: "first" }), volume: "work" },
+    { ...record({ id: "NCH-0001", repository: "coral", slug: "second" }), volume: "private" },
+    record({ id: "NLO-0001", repository: "lagoon", slug: "third" }),
+    unrecorded({ repository: "reef", slug: "draft" }),
+  ];
+  const lines = renderList(state({ records, width: 100 })).map(inside);
+  for (const heading of ["coral · private", "lagoon", "orchid · work", "Unrecorded"]) assert.ok(lines.includes(heading), heading);
+  assert.deepEqual(visibleRows(state({ records, filter: "work" })).map(({ id }) => id), ["NBR-0001"]);
+  assert.deepEqual(visibleRows(state({ records, filter: "PRIVATE" })).map(({ id }) => id), ["NCH-0001"]);
+});
+
 test("the open/all toggle hides and shows done and abandoned unrecorded rows", () => {
   const records = [
     unrecorded({ repository: "demo", slug: "open" }),
@@ -976,6 +989,7 @@ test("the recorded loader reads changes through the in-memory Logbook", async ()
     slug: "first",
     ticket: null,
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
+    volume: null,
     mergeRequestStatus: null,
     mergeRequest: null,
     branch: null,
@@ -1017,6 +1031,7 @@ test("the details list every set fact of a recorded change in order, with each b
       tasks: "missing",
       blockedBy: [{ id: "NLO-0011", reason: "approved" }, { id: "NBR-0099", reason: "not in the Logbook" }],
     }),
+    volume: "work",
     mergeRequestStatus: "open",
     mergeRequest: "https://github.com/example/demo/pull/7",
     branch: "feat/NBR-0029-viewer-panels",
@@ -1026,6 +1041,7 @@ test("the details list every set fact of a recorded change in order, with each b
     "Change     NBR-0029",
     "Slug       viewer-panels",
     "Repository nautilus-bridge",
+    "Volume     work",
     "Ticket     ABC-1",
     "Spec       approved",
     "Plan       draft",
@@ -1053,7 +1069,9 @@ test("the details leave out facts that are not set and show no merge request for
     "Tasks      draft",
     "Branch     feat/first",
   ]);
-  const draft = { ...unrecorded({ repository: "demo", slug: "draft" }), branch: "ignored", remote: "ignored", mergeRequest: "ignored" };
+  const draft = {
+    ...unrecorded({ repository: "demo", slug: "draft" }), volume: "ignored", branch: "ignored", remote: "ignored", mergeRequest: "ignored",
+  };
   assert.deepEqual(detailLines(draft, 80), [
     "Change     demo/draft",
     "Slug       draft",
@@ -1783,6 +1801,7 @@ test("a changes/ folder that is not a Git repository still shows its changes", a
     const rows = await loadRows(viewSource(logbook, temporary), []);
     const expected = {
       ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null, mergeRequest: null, branch: null, remote: null,
+      volume: null,
       queued: false,
       claimedBy: null,
       harnessType: null,
