@@ -32,10 +32,14 @@ function helpText(): string {
     "Usage: bridge view",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+    "       bridge queue <change-id> --branch <branch> --harness-type <type> [--repo-path <path>] [--json]",
+    "       bridge unqueue <change-id> [--json]",
     "       bridge watch [--interval <seconds>]",
     "       bridge merge-request [<change-id>] [--json]",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "queue records a recorded change's branch and harness type and queues it for the watcher;",
+    "unqueue removes the queue flag. Run bridge queue --help for its options.",
     "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
     "cleans up their worktrees. Run bridge watch --help for its options.",
     "merge-request is the one-shot fallback for when no watcher runs: it records a recorded",
@@ -87,6 +91,11 @@ export async function main(
   if (command === "watch") {
     const { runWatch } = await import("../src/stations/radio/watch.ts");
     return runWatch(args, { runner, environment, homeDirectory: homedir() });
+  }
+  if (command === "queue" || command === "unqueue") {
+    const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
+    const dependencies = { runner, environment, homeDirectory: homedir(), logbook };
+    return command === "queue" ? runQueue(args, dependencies) : runUnqueue(args, dependencies);
   }
   if (command === "merge-request") {
     const { runMergeRequest } = await import("../src/stations/radio/merge-request.ts");

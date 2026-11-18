@@ -6,11 +6,13 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
-import { discoverModules, isDirectory, runModuleCommand } from "../../shared/modules.ts";
+import { parseJson, record, successful } from "../../shared/json.ts";
+import { discoverModules, isDirectory } from "../../shared/modules.ts";
 import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import { findRepository, originRemote, recordableRemote } from "./repository.ts";
+export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { CHANGE_ID, type CommandResult, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -347,13 +349,6 @@ function reviewDocumentInstructions(
   ].join("\n");
 }
 
-// The forms `logbook check` accepts for `remote`. Another form, such as a
-// local path or an ssh alias, cannot be recorded.
-export function recordableRemote(url: string): boolean {
-  return !/[?#\s]/.test(url) &&
-    (/^https:\/\/[^/@]+/.test(url) || /^ssh:\/\/(?:[^/@:]+@)?[^/@]+/.test(url) || /^[^/@:]+@[^/@:]+:/.test(url));
-}
-
 function refreshStep(changeId: string): string {
   return `After the merge, run \`npm run bridge -- merge-request ${changeId}\` to record the merge request and mark the change done.`;
 }
@@ -409,14 +404,6 @@ function specificationTitle(text: string, fallback: string): string {
   }
   const title = headings.find((heading) => heading.startsWith("Specification:"))?.replace(/^Specification: */, "") ?? headings[0];
   return title?.trim() || fallback;
-}
-
-// Credentials in a remote must not reach the Logbook or the output: an
-// http(s):// URL loses its user information, and any other URL its password.
-export function withoutUserInfo(url: string): string {
-  return url
-    .replace(/^(https?:\/\/)[^/@]*@/i, "$1")
-    .replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, "$1@");
 }
 
 function fillTemplate(content: string, values: Record<string, string>): string {
@@ -711,40 +698,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     recordedChange = change;
   }
 
-  let repositoryPath: string | undefined;
-  let chartsProblem: string | undefined;
-  if (modules.charts.available) {
-    const chartResult = runModuleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
-    try {
-      const chart = requireObject(parseJson(successful(chartResult, "Charts show"), "Charts show"), "Charts show returned an invalid entry");
-      if (chart.local_path_status === "ok" && typeof chart.local_path === "string") {
-        repositoryPath = resolve(chart.local_path);
-      } else {
-        chartsProblem = `Charts has no usable local path (${String(chart.local_path_status ?? "unknown")}).`;
-      }
-    } catch (error) {
-      chartsProblem = error instanceof Error ? error.message : String(error);
-    }
-  } else {
-    chartsProblem = `Charts was not found at ${modules.charts.path}.`;
-  }
-
-  if (!repositoryPath && options.repoPath) repositoryPath = options.repoPath;
-  if (!repositoryPath) {
-    return stop(`${chartsProblem ?? "Charts did not provide a local path."} Pass --repo-path <path> to set it.`, baseDetails);
-  }
-  if (!isDirectory(repositoryPath)) {
-    return stop(`Repository path is not a folder: ${repositoryPath}.`, baseDetails);
-  }
-  const rootResult = runner.run("git", ["-C", repositoryPath, "rev-parse", "--show-toplevel"]);
-  if (rootResult.code !== 0 || !rootResult.stdout.trim()) {
-    return stop(`Repository path is not a Git worktree: ${repositoryPath}.`, baseDetails);
-  }
-  repositoryPath = resolve(rootResult.stdout.trim());
-  const originResult = runner.run("git", ["-C", repositoryPath, "remote", "get-url", "origin"]);
-  const origin = originResult.code === 0 && originResult.stdout.trim()
-    ? withoutUserInfo(originResult.stdout.trim())
-    : undefined;
+  const repository = findRepository(runner, modules, repositoryId, options.repoPath);
+  if (!repository.ok) return stop(repository.error, baseDetails);
+  const repositoryPath = repository.path;
+  const origin = originRemote(runner, repositoryPath);
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
   const warning = !options.unrecorded && origin !== undefined && !trackable
     ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and bridge merge-request cannot find the merge request.`
