@@ -34,7 +34,6 @@ function record(options: {
   plan?: string;
   tasks?: string;
 }): ChangeRow {
-  const path = `changes/${options.repository}/${options.id}-${options.slug}`;
   return {
     id: options.id,
     ticket: options.ticket ?? null,
@@ -45,10 +44,7 @@ function record(options: {
       plan: options.plan ?? "approved",
       tasks: options.tasks ?? "draft",
     },
-    source: {
-      type: "recorded",
-      paths: { spec: `${path}/spec.md`, plan: `${path}/plan.md`, tasks: `${path}/tasks.md` },
-    },
+    source: { type: "recorded" },
   };
 }
 
@@ -411,14 +407,7 @@ test("the recorded loader reads the change list through the Logbook's npm script
     ticket: null,
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
     mergeRequestStatus: null,
-    source: {
-      type: "recorded",
-      paths: {
-        spec: "changes/demo/NBR-0001-first/spec.md",
-        plan: "changes/demo/NBR-0001-first/plan.md",
-        tasks: "changes/demo/NBR-0001-first/tasks.md",
-      },
-    },
+    source: { type: "recorded" },
   }]);
 });
 
@@ -442,14 +431,14 @@ test("a recorded row shows its merge request status at 60 columns or more", asyn
   assert.doesNotMatch(short, /mr=/);
 });
 
-test("the recorded loader drops records with unsafe paths or an unexpected shape", async () => {
+test("the recorded loader ignores deprecated paths and drops unexpected records", async () => {
   const outside = listed("NBR-0002", "demo", "outside", "../x");
   const absolute = listed("NBR-0003", "demo", "absolute", "/etc");
   const { run } = fakeRunner({
     stdout: JSON.stringify([listed("NBR-0001", "demo", "first"), outside, absolute, { id: "NBR-0004" }, null]),
   });
   assert.equal(outside.documents.spec.path, "../x/spec.md");
-  assert.deepEqual((await loadRecorded(LOGBOOK, run)).map(({ id }) => id), ["NBR-0001"]);
+  assert.deepEqual((await loadRecorded(LOGBOOK, run)).map(({ id }) => id), ["NBR-0001", "NBR-0002", "NBR-0003"]);
 });
 
 test("the recorded loader raises an error for a failing command, invalid JSON, or no list", async () => {
@@ -604,12 +593,13 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
   const temporary = await temporaryFolder();
   try {
     const logbook = join(temporary, "nautilus-logbook");
-    const change = join(logbook, "changes", "demo", "NBR-0001-first");
-    await mkdir(change, { recursive: true });
-    await writeFile(join(change, "spec.md"), "# Recorded spec\n");
-    await writeFile(join(change, "plan.md"), "# Recorded plan\n");
     await seedUnrecorded(temporary, "demo/draft", { spec: "# Unrecorded spec\n" });
-    const { run } = fakeRunner({ stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) });
+    const { run } = fakeRunner(
+      { stdout: JSON.stringify([listed("NBR-0001", "demo", "first")]) },
+      { stdout: JSON.stringify({ id: "NBR-0001", document: "spec", frontmatter: { status: "approved" }, body: "# Recorded spec\n" }) },
+      { stdout: JSON.stringify({ id: "NBR-0001", document: "plan", frontmatter: { status: "approved" }, body: "# Recorded plan\n" }) },
+      { code: 1, stderr: "tasks document is missing" },
+    );
     const source = viewSource(logbook, temporary, run);
     let current = applyLoad(state(), await loadRows(source, []));
     const open = async (key: string) => {
@@ -628,8 +618,8 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("2");
     assert.match(shown(), /# Recorded plan/);
     await open("3");
-    assert.match(shown(), /tasks\.md does not exist yet/);
-    assert.equal(current.error, undefined);
+    assert.match(shown(), /Error: Logbook show --document failed: tasks document is missing/);
+    assert.match(current.error ?? "", /tasks document is missing/);
 
     await open("q");
     await open("j");
@@ -644,28 +634,33 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
   }
 });
 
-test("the reader does not read a document outside the Logbook or a linked unrecorded document", async () => {
+test("the reader uses show for recorded documents and reports a command error", async () => {
   const temporary = await temporaryFolder();
   try {
     const logbook = join(temporary, "nautilus-logbook");
-    await mkdir(join(temporary, "x"), { recursive: true });
-    await writeFile(join(temporary, "x", "spec.md"), "secret");
-    const source = viewSource(logbook, temporary);
-    const outside: ChangeRow = {
-      ...record({ id: "NBR-0002", repository: "demo", slug: "outside" }),
-      source: { type: "recorded", paths: { spec: "../x/spec.md", plan: "../x/plan.md", tasks: "../x/tasks.md" } },
-    };
-    assert.deepEqual(await source.readDocument(outside, "spec"), {
-      text: null,
-      error: "spec.md path is outside the Logbook folder",
+    const { run, calls } = fakeRunner(
+      { stdout: JSON.stringify([listed("NBR-0002", "demo", "outside", "../x")]) },
+      { code: 1, stderr: "document read failed" },
+    );
+    const source = viewSource(logbook, temporary, run);
+    const [row] = await source.recorded();
+    const result = await source.readDocument(row, "spec");
+    assert.deepEqual(result, { text: null, error: "Logbook show --document failed: document read failed" });
+    assert.deepEqual(calls[1], {
+      command: "npm",
+      args: ["--prefix", logbook, "run", "-s", "logbook", "--", "show", "NBR-0002", "--document", "spec", "--json"],
     });
+    const reader = state({ records: [row], screen: "reader", selectedId: row.id, error: result.error });
+    assert.match(plain(renderReader(reader).join("\\n")), /Error: Logbook show --document failed: document read failed/);
 
     const folder = await seedUnrecorded(temporary, "demo/linked", {});
+    await mkdir(join(temporary, "x"), { recursive: true });
+    await writeFile(join(temporary, "x", "spec.md"), "secret");
     await symlink(join(temporary, "x", "spec.md"), join(folder, "spec.md"));
     const linked = unrecorded({ repository: "demo", slug: "linked" });
-    const result = await source.readDocument({ ...linked, source: { type: "unrecorded", folder } }, "spec");
-    assert.equal(result.text, null);
-    assert.match(result.error ?? "", /not safe to read: .*spec\.md is a link/);
+    const unsafe = await source.readDocument({ ...linked, source: { type: "unrecorded", folder } }, "spec");
+    assert.equal(unsafe.text, null);
+    assert.match(unsafe.error ?? "", /not safe to read: .*spec\.md is a link/);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
