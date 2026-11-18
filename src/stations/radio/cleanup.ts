@@ -16,8 +16,23 @@ export class WatchStop extends Error {
   }
 }
 
+type Worktree = { path: string; branch: string; linked: boolean; workspace?: string };
+
+// Answers that stay the same within one poll, so every done change does not
+// ask Charts and Herdr again.
+export type PollCache = {
+  chartsPaths: Map<string, string | undefined>;
+  worktrees: Map<string, Worktree[]>;
+  linkedRoots?: string[];
+};
+
+export function newPollCache(): PollCache {
+  return { chartsPaths: new Map(), worktrees: new Map() };
+}
+
 export type CleanupContext = {
   runner: Runner;
+  cache: PollCache;
   // The Charts module path, when Charts is available.
   chartsPath?: string;
   log(subject: string, text: string): void;
@@ -25,8 +40,6 @@ export type CleanupContext = {
   // the same change.
   note(subject: string, text: string): void;
 };
-
-type Worktree = { path: string; branch: string; linked: boolean; workspace?: string };
 
 function run(context: CleanupContext, subject: string, label: string, command: string, args: string[]): string {
   try {
@@ -47,10 +60,12 @@ function herdrResult(subject: string, output: string, label: string): JsonRecord
 }
 
 function worktrees(context: CleanupContext, subject: string, repository: string): Worktree[] {
+  const cached = context.cache.worktrees.get(repository);
+  if (cached) return cached;
   const label = "herdr worktree list";
   const result = herdrResult(subject, run(context, subject, label, "herdr", ["worktree", "list", "--cwd", repository]), label);
   if (!Array.isArray(result.worktrees)) throw new WatchStop(subject, `${label} returned no worktree list`);
-  return result.worktrees.flatMap((value) => {
+  const list = result.worktrees.flatMap((value) => {
     const item = record(value);
     if (!item || typeof item.path !== "string" || typeof item.branch !== "string") return [];
     return [{
@@ -60,10 +75,13 @@ function worktrees(context: CleanupContext, subject: string, repository: string)
       workspace: typeof item.open_workspace_id === "string" ? item.open_workspace_id : undefined,
     }];
   });
+  context.cache.worktrees.set(repository, list);
+  return list;
 }
 
 function chartsPath(context: CleanupContext, change: Change): string | undefined {
   if (!context.chartsPath) return undefined;
+  if (context.cache.chartsPaths.has(change.repository)) return context.cache.chartsPaths.get(change.repository);
   const label = "charts show";
   let chart: JsonRecord | undefined;
   try {
@@ -73,21 +91,29 @@ function chartsPath(context: CleanupContext, change: Change): string | undefined
     throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
   }
   if (!chart) throw new WatchStop(change.id, `${label} returned an invalid record`);
-  return chart.local_path_status === "ok" && typeof chart.local_path === "string" ? chart.local_path : undefined;
+  const path = chart.local_path_status === "ok" && typeof chart.local_path === "string" ? chart.local_path : undefined;
+  context.cache.chartsPaths.set(change.repository, path);
+  return path;
 }
 
 // Without a Charts path, the repository is the one of an open Herdr workspace
 // whose linked worktree is on the recorded branch.
-function herdrRepository(context: CleanupContext, change: Change, branch: string): string | undefined {
+function linkedRoots(context: CleanupContext, subject: string): string[] {
+  if (context.cache.linkedRoots) return context.cache.linkedRoots;
   const label = "herdr workspace list";
-  const result = herdrResult(change.id, run(context, change.id, label, "herdr", ["workspace", "list"]), label);
-  if (!Array.isArray(result.workspaces)) throw new WatchStop(change.id, `${label} returned no workspace list`);
+  const result = herdrResult(subject, run(context, subject, label, "herdr", ["workspace", "list"]), label);
+  if (!Array.isArray(result.workspaces)) throw new WatchStop(subject, `${label} returned no workspace list`);
   const roots = new Set<string>();
   for (const value of result.workspaces) {
     const worktree = record(record(value)?.worktree);
     if (worktree?.is_linked_worktree === true && typeof worktree.repo_root === "string") roots.add(worktree.repo_root);
   }
-  for (const root of roots) {
+  context.cache.linkedRoots = [...roots];
+  return context.cache.linkedRoots;
+}
+
+function herdrRepository(context: CleanupContext, change: Change, branch: string): string | undefined {
+  for (const root of linkedRoots(context, change.id)) {
     if (worktrees(context, change.id, root).some((item) => item.branch === branch && item.linked && item.workspace)) {
       return root;
     }
@@ -118,8 +144,10 @@ function keepReason(context: CleanupContext, change: Change, repository: string,
     const fetched = context.runner.run("git", ["-C", repository, "fetch", "origin", sha]);
     if (fetched.code !== 0) return `cannot fetch the merge request head ${sha}`;
   }
-  const count = Number(run(context, id, "git rev-list", "git", ["-C", worktree.path, "rev-list", "--count", `${sha}..HEAD`]));
-  if (!Number.isInteger(count)) throw new WatchStop(id, "git rev-list returned no count");
+  // Without a count, the worktree might hold work, so stop instead of removing it.
+  const output = run(context, id, "git rev-list", "git", ["-C", worktree.path, "rev-list", "--count", `${sha}..HEAD`]);
+  if (!/^\d+$/.test(output)) throw new WatchStop(id, `git rev-list returned no count: ${output || "empty output"}`);
+  const count = Number(output);
   if (count > 0) return `${count} unpushed commit${count === 1 ? "" : "s"}`;
   return undefined;
 }
@@ -158,6 +186,8 @@ export function cleanUp(context: CleanupContext, change: Change): void {
   }
   const workspace = openWorkspace(context, id, repository, worktree);
   run(context, id, "herdr worktree remove", "herdr", ["worktree", "remove", "--workspace", workspace]);
+  context.cache.worktrees.delete(repository);
+  context.cache.linkedRoots = undefined;
   run(context, id, "git branch -D", "git", ["-C", repository, "branch", "-D", branch]);
   context.log(id, `cleaned up ${worktree.path}`);
 }

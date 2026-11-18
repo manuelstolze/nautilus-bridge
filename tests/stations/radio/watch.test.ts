@@ -737,3 +737,25 @@ async function runWatchWith(
   });
   return { code, stderr };
 }
+
+test("a rev-list without a count stops the watcher and keeps the worktree", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command, args) => (command === "git" && args[2] === "rev-list" ? ok("") : undefined);
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: git rev-list returned no count: empty output"]);
+    assertKept(fixture);
+  });
+});
+
+test("Charts and Herdr are asked once per repository in a poll", async () => {
+  const changes = ["NBR-0006", "NBR-0007", "NBR-0008"].map((id) => doneChange({ id, branch: `feat/${id}` }));
+  await withFixture(changes, async (fixture) => {
+    local(fixture);
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(fixture.runner.commands("npm").length, 2);
+    assert.equal(fixture.runner.commands("herdr", "worktree", "list").length, 2);
+  });
+});

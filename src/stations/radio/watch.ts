@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createLogbook, npmTransport, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
-import { cleanUp, WatchStop } from "./cleanup.ts";
+import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
@@ -329,9 +329,10 @@ async function poll(context: PollContext): Promise<void> {
     // A change marked done in this poll is cleaned up in the same poll.
     if (result.outcome === "done") merged.push({ ...change, mergeRequestStatus: "merged" });
   }
+  const cache = newPollCache();
   for (const change of merged) {
     await yieldToEvents();
     if (context.stopping()) return;
-    cleanUp(context, change);
+    cleanUp({ ...context, cache }, change);
   }
 }
