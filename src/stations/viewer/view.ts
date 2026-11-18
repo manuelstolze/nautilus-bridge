@@ -7,7 +7,7 @@ import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type Log
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { compose, drawPanel, fitText, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import { compose, drawPanel, fitText, RESET, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -78,7 +78,6 @@ const ALT_SCREEN_ON = "\u001b[?1049h";
 const ALT_SCREEN_OFF = "\u001b[?1049l";
 const CURSOR_HIDE = "\u001b[?25l";
 const CURSOR_SHOW = "\u001b[?25h";
-const RESET = "\u001b[0m";
 const DIM = "\u001b[2m";
 const BOLD = "\u001b[1m";
 const SECTION_STYLE = "\u001b[1;2m";
@@ -141,9 +140,14 @@ function maxReaderScroll(state: ViewState): number {
   return Math.max(0, area.prefix.length + styledDocumentLines(state, area.width).length - area.height);
 }
 
+// A page is the number of document rows the panel shows.
+function pageSize(state: ViewState): number {
+  return Math.max(1, documentArea(state).height);
+}
+
 // Clears the previous document, so it never shows under the new title.
 function openDocument(state: ViewState, documentKind: DocumentKind): ViewState {
-  return { ...state, documentKind, documentText: "", error: undefined, scroll: 0 };
+  return { ...state, documentKind, documentText: "", documentFor: null, error: undefined, scroll: 0 };
 }
 
 export function layoutFor(width: number): ViewLayout {
@@ -259,11 +263,11 @@ function readerKey(state: ViewState, key: string): KeyResult {
     return { state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + 1) } };
   }
   if (lower === "pageup" || lower === "pgup") {
-    return { state: { ...state, scroll: Math.max(0, state.scroll - Math.max(1, state.height - 2)) } };
+    return { state: { ...state, scroll: Math.max(0, state.scroll - pageSize(state)) } };
   }
   if (lower === "pagedown" || lower === "pgdn") {
     return {
-      state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + Math.max(1, state.height - 2)) },
+      state: { ...state, scroll: Math.min(maxReaderScroll(state), state.scroll + pageSize(state)) },
     };
   }
   if (key === "g") return { state: { ...state, scroll: 0 } };
@@ -460,10 +464,10 @@ function splitGeometry(state: ViewState): { layout: SplitLayout; details: string
 // document, which gets width columns and height rows below the headers.
 type DocumentArea = { headers: string[]; prefix: string[]; width: number; height: number };
 
-function documentArea(state: ViewState): DocumentArea {
+function documentArea(state: ViewState, geometry?: { layout: SplitLayout }): DocumentArea {
   const headers = state.error ? [`Error: ${state.error}`] : [];
   if (layoutFor(state.width) === "split") {
-    const { document } = splitGeometry(state).layout;
+    const { document } = (geometry ?? splitGeometry(state)).layout;
     return { headers, prefix: [], width: Math.max(0, document.width - 2), height: Math.max(0, document.height - 2 - headers.length) };
   }
   const panel = fullPanel(state);
@@ -488,6 +492,17 @@ export function renderList(state: ViewState): string[] {
   return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
 }
 
+// Expands tabs to stops of four columns and drops other control characters,
+// such as escape sequences, so a document cannot move the panel borders.
+function printable(line: string): string {
+  let result = "";
+  for (const character of line.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")) {
+    if (character === "\t") result += " ".repeat(4 - (Array.from(result).length % 4));
+    else if (!/[\u0000-\u001f\u007f-\u009f]/.test(character)) result += character;
+  }
+  return result;
+}
+
 // In the split layout the document panel shows only the selected change's
 // document; until it arrives the panel stays empty.
 function styledDocumentLines(state: ViewState, width: number): string[] {
@@ -495,7 +510,7 @@ function styledDocumentLines(state: ViewState, width: number): string[] {
   if (split && !state.selectedId) return ["No change selected"];
   const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
   const text = documentText ?? `${state.documentKind}.md does not exist yet`;
-  const source = text.split(/\r?\n/);
+  const source = text.split(/\r?\n/).map(printable);
   let frontmatter = source[0] === "---";
   const result: string[] = [];
   for (let index = 0; index < source.length; index += 1) {
@@ -527,7 +542,8 @@ export function renderReader(state: ViewState): string[] {
 // The split layout: the changes panel top left, the details panel bottom
 // left, the document panel on the right, and the help line last.
 export function renderSplit(state: ViewState): string[] {
-  const { layout, details } = splitGeometry(state);
+  const geometry = splitGeometry(state);
+  const { layout, details } = geometry;
   const inner = layout.changes.width - 2;
   const panels: PlacedPanel[] = [
     {
@@ -549,7 +565,7 @@ export function renderSplit(state: ViewState): string[] {
       rows: drawPanel({
         rect: layout.document,
         title: documentTitle(state.documentKind),
-        lines: documentContent(state, documentArea(state)),
+        lines: documentContent(state, documentArea(state, geometry)),
         focused: state.screen === "reader",
         color: state.color,
       }),

@@ -1256,6 +1256,42 @@ test("a resize across 100 columns switches the layout and keeps the selection", 
   assert.match(render(back).map(plain).join("\n"), /│> NBR-0002/);
 });
 
+test("PgDn and PgUp page by the rows the document panel shows", () => {
+  const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
+  // Single layout, 24 rows: 23 panel rows, 21 inside, and no details for an unknown change.
+  const single = state({ screen: "reader", selectedId: "none", documentText, width: 80, height: 24 });
+  assert.equal(handleKey(single, "pagedown").state.scroll, 21);
+  assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 9);
+  const split = state({
+    records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
+    screen: "reader", documentText, documentFor: "NBR-0001", width: 120, height: 24, error: "boom",
+  });
+  // 23 panel rows, minus the border and the error line.
+  assert.equal(handleKey(split, "pagedown").state.scroll, 20);
+});
+
+test("opening another document forgets which change the cleared text belonged to", () => {
+  const records = [record({ id: "NBR-0001", repository: "demo", slug: "first" })];
+  const opened = handleKey(state({ records, documentText: "spec", documentFor: "NBR-0001" }), "enter").state;
+  assert.equal(opened.documentFor, null);
+  const back = handleKey(opened, "escape").state;
+  assert.equal(back.documentFor, null, "a resize to the split layout then reads the document again");
+  assert.equal(handleKey({ ...back, width: 120, documentFor: "NBR-0001" }, "2").state.documentFor, null);
+});
+
+test("tabs and control characters in a document cannot move the panel borders", () => {
+  const documentText = "a\tb\u001b[2Jc\u0007d\u001b[31mred";
+  for (const current of [
+    state({ screen: "reader", documentText, width: 80 }),
+    state({ records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })], documentText, documentFor: "NBR-0001", width: 120, height: 20, color: true }),
+  ]) {
+    const lines = render(current);
+    for (const line of lines) assert.equal(Array.from(plain(line)).length, current.width);
+    assert.doesNotMatch(lines.join("\n"), /\u001b\[2J|\u001b\[31m|\u0007|\t/);
+    assert.match(lines.map(plain).join("\n"), /│a   bcdred +│/);
+  }
+});
+
 test("without the Logbook the viewer exits with code 1, names the path, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook();
   const result = await runInTerminal({
