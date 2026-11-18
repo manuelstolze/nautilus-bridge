@@ -217,30 +217,35 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 
 ## Target workflow
 
-This is where the workflow is going. It is decided but not designed in detail. The watcher is not built yet. Everything runs on the change owner's machine, and the Bridge stays the workflow module that drives each change.
+This is where the workflow is going. It is decided but not designed in detail. The prerequisite gate is built; the watcher and the claim are not built yet. Everything runs on the change owner's machines, one watcher on each, and the Bridge stays the workflow module that drives each change. The watcher is the normal way to delegate; delegating by hand with `bridge delegate` stays only as a fallback.
 
 1. **Specify and plan.** As today. The specification also names the change's prerequisites: other changes, in any target repository, that must be done before this one may be delegated. A prerequisite is recorded only on the change it blocks.
 2. **Tasks.** As today.
-3. **Queue.** Any time after the task list is approved, the change owner may flag the change for the watcher, which makes it a queued change. The owner can remove the flag until the change is delegated. A change without the flag is delegated on the owner's request, as today. Unrecorded changes are never queued.
-4. **Delegate.** The watcher, `bridge watch` in a Herdr pane, delegates a queued change once every prerequisite is `done` and, when it records a merge request, that merge request is merged. The watcher reads only the Logbook; keeping local checkouts up to date is the change owner's job. The Bridge shows a change as blocked while any prerequisite is not `done`. The owner revises or abandons a change whose prerequisite is abandoned. The watcher takes the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing.
-5. **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to fit the target repository's constitution within the plan deviation limits and reports that as a plan deviation; when the change cannot fit, it stops and asks. Herdr notifies the change owner when an agent waits. When the gate passes, it pushes and opens a draft merge request (`NBR-0013`).
+3. **Queue.** Any time after the task list is approved, the change owner may flag the change for the watcher, which makes it a queued change. The owner can remove the flag until the change is delegated. A change without the flag is delegated only by hand, as a fallback. Unrecorded changes are never queued.
+4. **Delegate.** The watcher, `bridge watch` in a Herdr pane, delegates a queued change once every prerequisite is `done` and, when it records a merge request, that merge request is merged. The watcher reads only the Logbook; keeping local checkouts up to date is the change owner's job. The Bridge shows a change as blocked while any prerequisite is not `done`. The owner revises or abandons a change whose prerequisite is abandoned. The watcher takes the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing. Before it starts an agent, it claims the change: it records the machine's name with the branch through the Logbook and pushes `changes/`. It starts the agent only after the push succeeds; when another machine's claim wins or the remote cannot be reached, it starts nothing and logs why ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). Only the change owner releases a claim, and the watcher logs claims that stay without a merge request for long.
+5. **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to fit the target repository's constitution within the plan deviation limits and reports that as a plan deviation; when the change cannot fit, it stops and asks. Herdr notifies the change owner when an agent waits. When the gate passes, it pushes and opens a draft merge request (`NBR-0013`) with the label `nautilus`, which it creates in the repository when it is missing. Its code review is decided separately.
 6. **Merge.** The change owner reviews the merge request, marks it ready, and merges it on the host.
-7. **Done.** On each poll, the watcher refreshes the merge request status of delegated changes. A merged merge request with an approved plan and task list sets the change to `done`, which unblocks the changes that name it as a prerequisite.
+7. **Done.** On each poll, the watcher refreshes the merge request status of claimed changes, found by their recorded branch, as `bridge merge-request` does. A merged merge request with an approved plan and task list sets the change to `done`, which unblocks the changes that name it as a prerequisite. The change owner no longer runs `bridge merge-request` ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md), proposed). The machine that claimed the change then removes its worktree, its Herdr workspace, and its local branch; when the worktree has uncommitted or unpushed work, it keeps all three and logs why. A closed merge request is only recorded and logged; the worktree stays and the change owner decides.
+8. **Log.** The watcher writes one line per event, such as a claim, a delegation, a status change, or a cleanup, to its pane and to a log file on its machine.
 
 The change owner keeps writing and approving every document and merging every change. Rule I stays.
 
 Not in the target:
 
-- Remote or cloud runners, and issues on the host. Moving implementation off the change owner's machine would need its own decision on how the agent gets the documents and where it asks the change owner.
+- Remote or cloud runners, and issues on the host. Moving implementation off the change owner's machines would need its own decision on how the agent gets the documents and where it asks the change owner.
+- Claims that expire, or another machine taking over a claimed change.
+- Code review of the merge request, which is decided separately.
 - Handling review comments or failed CI on a merge request. The change owner handles them.
 - A relation between changes other than prerequisite.
 
 Follow-up changes:
 
 - A Logbook change that adds the prerequisite and queue fields to `spec.md`, with their checks (`NLO-0011`).
-- A Bridge change that blocks delegation on unfinished prerequisites and shows blocked changes (`NBR-0023`).
-- A Bridge change that adds the watcher, including the automatic merge request refresh that `NBR-0013` leaves out.
-- A constitution change that relaxes rules II, IV, and V. It is a major version that the owner must approve, and it ships with the watcher. Rule IV was already amended for `NBR-0013`, because `bridge merge-request` sets `done`.
+- A Bridge change that blocks delegation on unfinished prerequisites and shows blocked changes (`NBR-0023`). It shipped with a minor amendment of rule II: "…and every prerequisite is done". The watcher reuses the same check.
+- A Logbook change that adds the claim fields to `spec.md`, with their checks, and a way for the change owner to release a claim.
+- A first Bridge change that adds `bridge watch` for merge requests: the automatic refresh that `NBR-0013` leaves out, `done` on merge, worktree cleanup, the `nautilus` label in the delegation prompt, and the log. It cleans up only worktrees on its own machine, so it needs no claim. It ships with an amendment of rule IV, because `done` no longer waits for the change owner to run a command.
+- A second Bridge change that adds queued delegation and the claim to the watcher, and moves `bridge delegate` to the same claim. It needs the Logbook claim change and ships with the amendment of rules II and V.
+- Together, the two remaining constitution amendments are a major version that the owner must approve.
 
 Still open: who approves documents if the change owner ever stops doing it, and who starts a change.
 

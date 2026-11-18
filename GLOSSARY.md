@@ -13,7 +13,7 @@ The repository key followed by a number that the Logbook counts per repository, 
 _Avoid_: Change number, ticket number
 
 **Prerequisite**:
-A change that must be done and merged before another change may be delegated. It is recorded only on the change it blocks, and it may belong to another target repository.
+A recorded change that must be done before another recorded change may be delegated or resumed. It is recorded only on the change it blocks, and it may belong to another target repository. A prerequisite that is abandoned keeps blocking until the change owner removes it from the specification. Unrecorded changes neither have nor are prerequisites.
 _Avoid_: Dependency, blocker, linked change
 
 **Ticket**:
@@ -33,8 +33,12 @@ A recorded change with an approved task list that the change owner has flagged f
 _Avoid_: Auto change, scheduled change
 
 **Watcher**:
-The part of the Bridge that delegates queued changes on its own once their prerequisites are done. It is the only watcher in Nautilus; record modules have none.
+The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
+
+**Claim**:
+The record that one machine has taken a change for delegation. A change has at most one claim, which counts only once every other machine can see it. Claims never expire; only the change owner releases one.
+_Avoid_: Lock, lease, reservation
 
 **Target repository**:
 The repository a change modifies, identified by its repository ID.
