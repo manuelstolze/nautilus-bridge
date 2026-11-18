@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { commitSpec, readFrontmatter } from "../../shared/frontmatter.ts";
+import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseJson, record, requireObject, successful } from "../../shared/json.ts";
 import { discoverModules, isDirectory, moduleCommand } from "../../shared/modules.ts";
-import { pathIsWithin, safeRelativePath, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import { markDone, recordFields, showChange, showDocument } from "../../shared/logbook.ts";
+import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { CHANGE_ID, type CommandResult, type Environment, type JsonRecord, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -35,6 +36,7 @@ type Report = {
   base?: string;
   agent?: string;
   agent_status?: AgentStatus;
+  warnings?: string[];
 };
 
 export type DelegateReport = Report;
@@ -237,14 +239,6 @@ function worktreeList(runner: Runner, repositoryPath: string): JsonRecord[] {
   return result.worktrees.map(record).filter((item): item is JsonRecord => Boolean(item));
 }
 
-function realPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
-
 function samePath(left: unknown, right: string): boolean {
   return typeof left === "string" && resolve(left) === resolve(right);
 }
@@ -319,6 +313,40 @@ const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is not
 
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
 
+function logbookDocumentCommand(logbookPath: string, changeId: string, document: "spec" | "plan" | "tasks"): string {
+  const quotedPath = `"${logbookPath.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+  return `npm --prefix ${quotedPath} run -s logbook -- show ${changeId} --document ${document} --json`;
+}
+
+function recordedDocumentInstructions(logbookPath: string, changeId: string): string {
+  return [
+    "Read the specification, plan, and task list with these Logbook commands.",
+    "Check each result's `frontmatter.status`. Stop and ask the change owner if any status is not `approved`.",
+    "",
+    "```sh",
+    ...(["spec", "plan", "tasks"] as const).map((document) => logbookDocumentCommand(logbookPath, changeId, document)),
+    "```",
+  ].join("\n");
+}
+
+function reviewDocumentInstructions(
+  logbookPath: string,
+  changeId: string,
+  unrecordedPaths?: { spec: string; plan: string },
+): string {
+  if (unrecordedPaths) {
+    return `Read the approved specification at \`${unrecordedPaths.spec}\` and plan at \`${unrecordedPaths.plan}\`.`;
+  }
+  return [
+    "Read the approved specification and plan with these Logbook commands:",
+    "",
+    "```sh",
+    logbookDocumentCommand(logbookPath, changeId, "spec"),
+    logbookDocumentCommand(logbookPath, changeId, "plan"),
+    "```",
+  ].join("\n");
+}
+
 // The forms `logbook check` accepts for `remote`. Another form, such as a
 // local path or an ssh alias, cannot be recorded.
 export function recordableRemote(url: string): boolean {
@@ -369,13 +397,7 @@ function templateSection(template: string, heading: string): string {
 
 // The merge request title is the specification's title. A document without a
 // heading falls back to the given name.
-function specificationTitle(path: string, fallback: string): string {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return fallback;
-  }
+function specificationTitle(text: string, fallback: string): string {
   const lines = text.split(/\r?\n/);
   let start = 0;
   if (lines[0]?.trim() === "---") start = lines.findIndex((line, index) => index > 0 && line.trim() === "---") + 1;
@@ -634,14 +656,14 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   const modules = discoverModules(environment, homeDirectory);
-  let changePath: string;
   let repositoryId: string;
-  let pathFor: (name: string) => string;
   let recordedChange: JsonRecord | undefined;
+  let recordedSpecBody: string | undefined;
+  let unrecordedPaths: { spec: string; plan: string; tasks: string } | undefined;
   if (options.unrecorded) {
     const temporaryRoot = resolve(dependencies.temporaryDirectory ?? tmpdir(), "nautilus-bridge");
     repositoryId = options.changeId.split("/")[0];
-    changePath = resolve(temporaryRoot, options.changeId);
+    const changePath = resolve(temporaryRoot, options.changeId);
     if (!pathIsWithin(temporaryRoot, changePath)) {
       return stop("The unrecorded change path is outside the temporary folder.", baseDetails);
     }
@@ -652,24 +674,24 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (unsafe) {
       return stop(`The unrecorded change folder is not safe to read: ${unsafe}.`, baseDetails);
     }
-    for (const name of ["spec", "plan", "tasks"]) {
-      if (readFrontmatter(join(changePath, `${name}.md`))?.status !== "approved") {
+    unrecordedPaths = {
+      spec: join(changePath, "spec.md"),
+      plan: join(changePath, "plan.md"),
+      tasks: join(changePath, "tasks.md"),
+    };
+    for (const name of ["spec", "plan", "tasks"] as const) {
+      if (readFrontmatter(unrecordedPaths[name])?.status !== "approved") {
         return stop(`${name}.md must be approved before delegation.`, baseDetails);
       }
     }
-    pathFor = (name) => join(changePath, `${name}.md`);
   } else {
     if (!modules.logbook.available) {
       return stop(`Logbook is required but was not found at ${modules.logbook.path}. For an unrecorded change, pass --unrecorded.`, baseDetails);
     }
 
-    const showResult = moduleCommand(runner, modules.logbook.path, "logbook", ["show", options.changeId, "--json"]);
-    let change: JsonRecord;
-    try {
-      change = requireObject(parseJson(successful(showResult, "Logbook show"), "Logbook show"), "Logbook show returned an invalid record");
-    } catch (error) {
-      return stop(error instanceof Error ? error.message : String(error), baseDetails);
-    }
+    const showResult = showChange(runner, modules.logbook.path, options.changeId);
+    if (!showResult.ok) return stop(showResult.error, baseDetails);
+    const change = showResult.value;
     if (typeof change.repository !== "string" || !change.repository.trim()) {
       return stop("Logbook show returned no repository", baseDetails);
     }
@@ -686,43 +708,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         return stop(`${name}.md must be approved before delegation.`, baseDetails);
       }
     }
-    if (!safeRelativePath(change.path)) {
-      return stop("Logbook returned an unsafe change path.", baseDetails);
+    const specification = showDocument(runner, modules.logbook.path, options.changeId, "spec");
+    if (!specification.ok) return stop(specification.error, baseDetails);
+    if (specification.value.status !== "approved") {
+      return stop("spec.md must be approved before delegation.", baseDetails);
     }
-    changePath = resolve(modules.logbook.path, change.path);
-    if (!pathIsWithin(modules.logbook.path, changePath)) {
-      return stop("Logbook change path is outside the Logbook folder.", baseDetails);
-    }
-    const changesRoot = join(modules.logbook.path, "changes");
-    if (!pathIsWithin(changesRoot, changePath)) {
-      return stop("Logbook change path is outside the changes folder.", baseDetails);
-    }
-    // Inside the Logbook, Git falls back to the Logbook repository, which
-    // ignores changes/, so the folder must be the top level of its own.
-    const changesTopLevel = runner.run("git", ["-C", changesRoot, "rev-parse", "--show-toplevel"]);
-    if (changesTopLevel.code !== 0 || realPath(changesTopLevel.stdout.trim()) !== realPath(changesRoot)) {
-      return stop(`The Logbook changes folder is not a Git repository: ${changesRoot}. Set it up with: git init ${changesRoot}`, baseDetails);
-    }
-
-    const statusResult = runner.run("git", [
-      "-C", changesRoot, "status", "--porcelain", "--untracked-files=all", "--", relative(changesRoot, changePath),
-    ]);
-    if (statusResult.code !== 0) {
-      return stop(`Could not check the Logbook change folder: ${(statusResult.stderr || statusResult.stdout).trim()}`, baseDetails);
-    }
-    if (statusResult.stdout.trim()) {
-      return stop(`The Logbook change folder has uncommitted changes: ${change.path}.`, baseDetails);
-    }
-
+    recordedSpecBody = specification.value.body;
     recordedChange = change;
-    pathFor = (name) => {
-      const document = record(documents[name]);
-      const value = document?.path;
-      if (!safeRelativePath(value)) throw new Error(`Logbook returned an unsafe ${name}.md path.`);
-      const absolute = resolve(modules.logbook.path, value);
-      if (!pathIsWithin(modules.logbook.path, absolute)) throw new Error(`${name}.md path is outside the Logbook folder.`);
-      return absolute;
-    };
   }
 
   let repositoryPath: string | undefined;
@@ -778,16 +770,25 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       ? NOTHING_TO_MARK_DONE
       : trackable ? refreshStep(options.changeId) : LOGBOOK_STATUS_STEP;
     const slug = options.changeId.split("/").at(-1)!;
-    const title = specificationTitle(pathFor("spec"), options.unrecorded ? slug : options.changeId);
+    const specText = options.unrecorded
+      ? readFileSync(unrecordedPaths!.spec, "utf8")
+      : recordedSpecBody!;
+    const title = specificationTitle(specText, options.unrecorded ? slug : options.changeId);
+    const reviewPaths = options.unrecorded
+      ? { spec: unrecordedPaths!.spec, plan: unrecordedPaths!.plan }
+      : undefined;
     promptValues = {
-      change_path: changePath,
-      spec_path: pathFor("spec"),
-      plan_path: pathFor("plan"),
-      tasks_path: pathFor("tasks"),
       branch: options.branch,
       base: options.base,
-      documents: options.unrecorded ? "change documents" : "Logbook documents",
       change_id: options.unrecorded ? "" : options.changeId,
+      logbook_path: modules.logbook.path,
+      document_reading: options.unrecorded
+        ? `Read these change documents at their absolute paths:\n\n- Specification: \`${unrecordedPaths!.spec}\`\n- Plan: \`${unrecordedPaths!.plan}\`\n- Tasks: \`${unrecordedPaths!.tasks}\``
+        : recordedDocumentInstructions(modules.logbook.path, options.changeId),
+      review_documents: reviewDocumentInstructions(modules.logbook.path, options.changeId, reviewPaths),
+      spec_reference: options.unrecorded
+        ? `at \`${unrecordedPaths!.spec}\``
+        : `with \`${logbookDocumentCommand(modules.logbook.path, options.changeId, "spec")}\``,
       finish: `. ${nextStep}`,
       done: `: "${nextStep}"`,
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
@@ -812,14 +813,12 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const recordedRemote = typeof recordedChange.remote === "string" ? recordedChange.remote : undefined;
     const recordedBranch = typeof recordedChange.branch === "string" ? recordedChange.branch : undefined;
     if (recordedRemote === undefined && recordedBranch === undefined) {
-      const problem = commitSpec(
-        runner,
-        modules.logbook.path,
-        promptValues.spec_path,
-        { remote: origin, branch: options.branch },
-        `🔗 chore(logbook): record ${options.changeId} branch`,
-      );
-      if (problem) return stop(problem, baseDetails);
+      const recorded = recordFields(runner, modules.logbook.path, options.changeId, {
+        remote: origin,
+        branch: options.branch,
+      });
+      if (!recorded.ok) return stop(recorded.error, baseDetails);
+      if (recorded.warnings.length) baseDetails.warnings = recorded.warnings;
     } else if (recordedRemote !== origin || recordedBranch !== options.branch) {
       return stop(
         `spec.md records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +

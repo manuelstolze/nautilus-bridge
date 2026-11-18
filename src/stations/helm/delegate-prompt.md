@@ -5,11 +5,7 @@ Use branch `{{branch}}` with base `{{base}}`.
 
 This delegation approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. Do not ask for routine confirmation.
 
-Read these {{documents}} at their absolute paths:
-
-- Specification: `{{spec_path}}`
-- Plan: `{{plan_path}}`
-- Tasks: `{{tasks_path}}`
+{{document_reading}}
 
 Implement the tasks in order.
 Before running checks, install the worktree's dependencies as the target repository's
@@ -20,7 +16,7 @@ Commit in small steps.
 {{commits}}
 Do not merge. Change files only inside this worktree.
 If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
-You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
+You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never change these documents.
 
 At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
 
@@ -34,11 +30,7 @@ Use branch `{{branch}}` with base `{{base}}`.
 
 This delegation approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. Do not ask for routine confirmation.
 
-Read these {{documents}} at their absolute paths:
-
-- Specification: `{{spec_path}}`
-- Plan: `{{plan_path}}`
-- Tasks: `{{tasks_path}}`
+{{document_reading}}
 
 Implement the remaining tasks in order.
 Before running checks, install the worktree's dependencies as the target repository's
@@ -49,7 +41,7 @@ Commit in small steps.
 {{commits}}
 Do not merge. Change files only inside this worktree.
 If the target repository has a `CONSTITUTION.md`, follow it, and stop and ask the change owner when a task conflicts with it.
-You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never edit {{documents}}.
+You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never change these documents.
 
 At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
 
@@ -58,7 +50,7 @@ At the end, report the changed files, the checks that passed, failed, or were sk
 # Review: claude
 
 After the last task, review the whole branch, the changes from `{{base}}` to `HEAD`, before you report. If all tasks are committed and the code review has not run, run it now.
-Run `/code-review` at effort `medium` on the branch for correctness. In parallel, start a separate sub-agent on the `sonnet` model that checks the branch against `{{spec_path}}` and `{{plan_path}}` for missing or partial requirements, behavior that was not asked for, requirements that look implemented but wrong, and plan deviations you did not report.
+Run `/code-review` at effort `medium` on the branch for correctness. In parallel, start a separate sub-agent on the `sonnet` model that checks the branch against the approved specification and plan. {{review_documents}} Check for missing or partial requirements, behavior that was not asked for, requirements that look implemented but wrong, and plan deviations you did not report.
 If `/code-review` or sub-agents are not available, stop and ask the change owner.
 Fix a finding without asking when the fix stays within the plan deviation limits, run the checks again, and commit the fixes as their own commits. For every other finding, stop, list the open findings with a recommendation for each, and wait for the change owner's decision.
 
@@ -68,7 +60,7 @@ In the report, add a "Code review" section with the findings and results for Cor
 
 Then include this warning:
 
-> ⚠️ **Code review is not automated yet.** Check the result against `{{spec_path}}`{{finish}}
+> ⚠️ **Code review is not automated yet.** Check the result against the approved specification {{spec_reference}}{{finish}}
 
 # Commits
 
