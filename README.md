@@ -46,13 +46,17 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 
 - "Specify a change to `<repository>`: …" starts `bridge-specify`. The agent asks questions until the change is clear, then drafts the specification and plan for approval.
 - "Draft the tasks for `<change-id>`" starts `bridge-tasks`.
-- "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr. The Bridge delegates only when the change owner asks for it directly.
+- "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr. The Bridge delegates only when the change owner asks for it directly or has queued the change.
 - "Add a system, repository, or external service to Charts" starts [`bridge-charts`](.agents/skills/bridge-charts/SKILL.md).
 - Add "as an unrecorded change" to a specify, tasks, or delegate request, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
 Run `npm run bridge -- view` in a terminal to see the changes in a read-only viewer, which needs the Logbook; see [View](docs/structure.md#view).
 
-Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it; see [Watch](docs/structure.md#watch). It needs both `gh` and `glab` installed and logged in. When no watcher runs, `npm run bridge -- merge-request <change-id>` records the merge request and marks the change done once; see [Merge request](docs/structure.md#merge-request).
+To let a watcher delegate an approved change, queue it: `npm run bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude>`. `bridge-tasks` offers this after the task list is approved. `npm run bridge -- unqueue <change-id>` takes it out of the queue until it is claimed; see [Queue](docs/structure.md#queue).
+
+Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it. It also claims ready queued changes for its machine and delegates them, up to `--max-agents` changes per machine, 3 by default; see [Watch](docs/structure.md#watch). It needs both `gh` and `glab` installed and logged in.
+
+A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, otherwise its lowercased host name. Set `NAUTILUS_MACHINE` when two machines may have the same host name, or when the host name has characters the Logbook does not accept, such as `_`. `bridge delegate` claims the same way. When no watcher runs, `npm run bridge -- merge-request <change-id>` records the merge request and marks the change done once; see [Merge request](docs/structure.md#merge-request).
 
 ## Requirements
 
@@ -86,7 +90,7 @@ for skill in .agents/skills/bridge-* .agents/skills/engineering/*; do
 done
 ```
 
-To delegate, install Herdr and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the implementation agent per delegation.
+To delegate, install Herdr and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type per delegation.
 
 ## Rules
 
@@ -94,7 +98,7 @@ To delegate, install Herdr and start your agent session inside it, as described 
 
 ## More
 
-- [docs/structure.md](docs/structure.md): stages, approval, and the `delegate`, `watch`, `merge-request`, and `view` commands in detail.
+- [docs/structure.md](docs/structure.md): stages, approval, and the `queue`, `delegate`, `watch`, `merge-request`, and `view` commands in detail.
 - [CONSTITUTION.md](CONSTITUTION.md): the mandatory rules.
 - [GLOSSARY.md](GLOSSARY.md): the terms the Bridge uses.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to change the Bridge.

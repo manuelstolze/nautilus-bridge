@@ -162,6 +162,10 @@ _Avoid_: Assistant, drafting agent
 The one agent a delegation starts in the worktree to implement the task list.
 _Avoid_: Worker, coder, sub-agent
 
-**Agent picker**:
-The prompt in a new worktree's first pane where the implementation agent is chosen, Pi or Claude. `bridge delegate --agent` answers it.
-_Avoid_: Agent menu, launcher
+**Harness type**:
+The program that runs the implementation agent, Pi or Claude. The change owner chooses it per delegation, or when queuing a change, which records it in the Logbook.
+_Avoid_: Agent (for this choice), agent kind
+
+**Harness picker**:
+The prompt in a new worktree's first pane where the harness type is chosen, Pi or Claude. `bridge delegate --harness-type` answers it.
+_Avoid_: Agent picker, agent menu, launcher

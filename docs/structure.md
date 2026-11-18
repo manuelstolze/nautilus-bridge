@@ -24,28 +24,34 @@ nautilus-bridge/
 │   ├── bridge-delegate/SKILL.md
 │   ├── bridge-charts/SKILL.md
 │   └── engineering/             # grilling, domain modeling, and related skills
-├── docs/herdr-setup.md          # Herdr and agent picker setup
+├── docs/herdr-setup.md          # Herdr and harness picker setup
 ├── src/
 │   ├── shared/
 │   │   ├── frontmatter.ts
 │   │   ├── json.ts
+│   │   ├── logbook.ts
+│   │   ├── machine.ts           # machine name for claims
 │   │   ├── modules.ts
 │   │   ├── paths.ts
+│   │   ├── prerequisites.ts
 │   │   └── types.ts
 │   └── stations/
 │       ├── helm/
 │       │   ├── delegate-prompt.md
-│       │   └── helm.ts
+│       │   ├── helm.ts
+│       │   ├── queue.ts         # bridge queue and unqueue
+│       │   └── repository.ts    # target repository lookup
 │       ├── radio/
 │       │   ├── cleanup.ts
 │       │   ├── merge-request.ts
+│       │   ├── queued.ts        # queued delegation and stale claims
 │       │   ├── refresh.ts
 │       │   └── watch.ts
 │       └── viewer/
 │           └── view.ts
 ├── scripts/
 │   ├── bridge.ts                # command entry
-│   └── start-agent.sh           # agent picker
+│   └── start-agent.sh           # harness picker
 ├── templates/herdr-plus-worktree.toml
 ├── tests/
 │   ├── fixtures/pane-read-picker.txt
@@ -144,18 +150,33 @@ For an unrecorded change, it first decides the path as described in [Unrecorded 
 
 ## Tasks
 
-The `bridge-tasks` skill runs after the specification and plan are approved. It reads them with `logbook show --document`, writes ordered tasks with `logbook write`, and reads the draft through the same command. Each task has an observable check, and the task list covers every acceptance criterion. After the owner approves, the skill records approval with `logbook approve <change-id> tasks`.
+The `bridge-tasks` skill runs after the specification and plan are approved. It reads them with `logbook show --document`, writes ordered tasks with `logbook write`, and reads the draft through the same command. Each task has an observable check, and the task list covers every acceptance criterion. After the owner approves, the skill records approval with `logbook approve <change-id> tasks`. It then offers to [queue](#queue) the change, with a branch and harness type the owner confirms.
 
 For an unrecorded change, it stops when the temporary folder is missing or when `spec.md` and `plan.md` are not both `approved` in their frontmatter. It writes `tasks.md` in that folder and, on approval, sets its frontmatter without a commit.
 
-## Delegate
-
-The `bridge-delegate` skill agrees the branch, base, and implementation agent with the owner, then runs:
+## Queue
 
 ```bash
-npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--agent <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
-npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--agent <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+npm run -s bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] [--json]
+npm run -s bridge -- unqueue <change-id> [--json]
 ```
+
+`bridge queue` makes a recorded change a queued change, which a [watcher](#watch) delegates once it is ready. Queuing is the change owner's request to delegate ([rule II](../CONSTITUTION.md#ii-delegate-only-on-direct-request)). The command refuses with exit code 1, and writes nothing, when the change is not in the Logbook; when `spec.md`, `plan.md`, or `tasks.md` is not approved; when the change is `done` or `abandoned`; when it is claimed; when the branch is not a valid Git branch name (`git check-ref-format --branch`); or when the change already records a different branch. An unknown harness type is a usage error with exit code 2.
+
+Otherwise it finds the target repository as `delegate` does, through Charts, else `--repo-path`, and reads its `origin` remote without credentials. It records the branch, the harness type, and the remote, when there is a recordable one and none is recorded yet, with `logbook record`, then runs `logbook queue`. It writes only the values that differ: queuing a queued change again with the same values changes nothing, and with another harness type records only that.
+
+`bridge unqueue` runs `logbook unqueue`. The Logbook refuses a claimed change; the command then prints the Logbook's message and exits with code 1. Only the change owner releases a claim, with the Logbook's `logbook-status` skill.
+
+## Delegate
+
+The `bridge-delegate` skill agrees the branch, base, and harness type with the owner, then runs:
+
+```bash
+npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+```
+
+A watcher delegates a queued change the same way, with the recorded branch and harness type; see [Watch](#watch). `bridge delegate` stays the fallback, and delegating a queued change by hand is allowed: its claim makes the watcher skip the change.
 
 A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecorded` reads an unrecorded change from its temporary folder instead of the Logbook. Without it, `delegate` accepts only a change ID.
 
@@ -163,7 +184,7 @@ A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecor
 
 - **Branch**: follows the target repository's branch rules when it has them. Otherwise `<type>/<change-id>-<slug>`, for example `feat/NBR-0012-commit-symbolic-links`, or `<type>/<slug>` for an unrecorded change. The agent proposes the type and the owner confirms it.
 - **Base**: the repository's `default-branch` from Charts. Without Charts, the repository's `origin/HEAD`, else `main`. The skill shows it to the owner before running the command.
-- **Agent**: `--agent pi` or `--agent claude`, with Pi as the default. The skill asks the owner and shows the agent with the branch and base. Any other value stops the command before anything is created.
+- **Harness type**: `--harness-type pi` or `--harness-type claude`, with Pi as the default. The skill asks the owner and shows it with the branch and base. On a resume, it is left out unless the owner names one. Any other value, or `--agent`, is a usage error before anything is created.
 
 ### What `delegate` does
 
@@ -182,20 +203,21 @@ flowchart TD
     Folder -->|approved| Path[Resolve target repository<br/>Charts or --repo-path]
     Approved -->|yes| Prerequisites{Every prerequisite<br/>done?}
     Prerequisites -->|no| Stop
-    Prerequisites -->|yes| Path
-    Path --> Origin{Recorded change<br/>with a recordable origin?}
+    Prerequisites -->|yes| Machine{Valid machine<br/>name?}
+    Machine -->|no| Stop
+    Machine -->|yes| Path
+    Path --> Origin{Recorded change?}
     Origin -->|no| Worktree{Worktree for<br/>the branch?}
     Origin -->|yes| Recorded{remote and branch<br/>match?}
-    Recorded -->|missing| Record[logbook record]
-    Recorded -->|match| Worktree
     Recorded -->|different| Stop
-    Record -->|error| Stop
-    Record -->|success or warning| Worktree
+    Recorded -->|match or missing| Claim[logbook claim --machine]
+    Claim -->|another machine or error| Stop
+    Claim -->|success or warning| Worktree
     Worktree -->|none| Create[Create worktree, prepare agent,<br/>send delegation prompt]
     Worktree -->|agent working or blocked| Stop
     Worktree -->|agent idle, done, or missing| Resume{--resume?}
     Resume -->|no| Stop
-    Resume -->|yes| Same{--agent names a<br/>different agent?}
+    Resume -->|yes| Same{--harness-type names a<br/>different agent?}
     Same -->|yes| Stop
     Same -->|no| Continue[Keep or prepare the agent,<br/>send resume prompt]
     Create --> Print([Print workspace, worktree,<br/>branch, agent, and status])
@@ -203,17 +225,17 @@ flowchart TD
 ```
 
 1. Checks that it runs inside Herdr (`HERDR_ENV=1`).
-2. For a recorded change, reads statuses and prerequisites with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. It then applies the shared prerequisite rule. If any prerequisite is not `done`, it stops before reading the specification, recording fields, rendering a prompt, or calling Herdr. The message names every blocking prerequisite and its reason in the recorded order. For example: `NBR-0023 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.` With `--json`, the report adds `blocked_by`, a list of IDs and reasons. A missing or empty prerequisite list does not block. Without the Logbook, it stops and points to `--unrecorded`.
+2. For a recorded change, reads statuses and prerequisites with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. It then applies the shared prerequisite rule. If any prerequisite is not `done`, it stops before reading the specification, claiming, rendering a prompt, or calling Herdr. The message names every blocking prerequisite and its reason in the recorded order. For example: `NBR-0023 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.` With `--json`, the report adds `blocked_by`, a list of IDs and reasons. A missing or empty prerequisite list does not block. Without the Logbook, it stops and points to `--unrecorded`. It then computes the machine name: `NAUTILUS_MACHINE` when it is set, else the lowercased host name. The name must match the Logbook's rule: lowercase letters, digits, dots, and hyphens, starting with a letter or digit, with at most 63 characters. Otherwise it stops with exit code 1 and a message that names the value and `NAUTILUS_MACHINE`, before any Logbook write.
 3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It does not check prerequisites. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
-5. For a recorded change with a recordable `origin` remote, it records `remote` and `branch` with `logbook record` before any worktree exists. It removes credentials from the remote first. If the recorded values match, it writes nothing. If they differ, it stops and names both values. If `record` fails, it stops before any Herdr call and shows the Logbook error. If it reports a sync warning, it shows the warning and continues. An unrecorded change, a repository without `origin`, or an origin the Logbook cannot record makes no record; delegation continues with the merge-request warning when needed.
+5. For a recorded change, it claims the change for this machine with `logbook claim <change-id> --machine <name>` before any Herdr call ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). With a recordable `origin` remote, the claim also records `--remote` and `--branch`; it removes credentials from the remote first. If a recorded remote or branch differs, it stops before the claim and names both values. When this machine already holds the claim without a remote, for example from the watcher for a change queued without one, it claims again without new fields and records the remote after it. A resume on the claiming machine claims again, which changes nothing. When another machine holds the claim, it stops with exit code 1 and the Logbook's message, which names that machine, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` Nothing is created. Any other claim failure also stops before Herdr and shows the Logbook error. A sync warning is shown, and delegation continues. A later stop keeps the claim. A repository without `origin`, or an origin the Logbook cannot record, claims with the machine name only; delegation continues with the merge-request warning when needed. An unrecorded change runs no claim.
 6. Looks for an existing Herdr worktree for the branch:
    - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
    - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
-   - **Exists, agent idle, done, or missing**: stops unless `--resume` is given. The skill asks the owner before adding it. With `--resume`, it keeps the agent already in the worktree and sends the resume prompt. It stops if `--agent` names a different agent, or if Herdr does not name the worktree's agent as one it knows and `--agent` is not given. A worktree without an agent is reopened and prepared like a new one.
+   - **Exists, agent idle, done, or missing**: stops unless `--resume` is given. The skill asks the owner before adding it. With `--resume`, it keeps the agent already in the worktree and sends the resume prompt. It stops if `--harness-type` names a different agent, or if Herdr does not name the worktree's agent as one it knows and `--harness-type` is not given. A worktree without an agent is reopened and prepared like a new one.
 7. Prints the workspace, worktree, branch, agent, and agent status.
 
-To prepare the agent in a new pane, `delegate` polls the pane and answers what it shows, as [The agent picker](herdr-setup.md#the-agent-picker) in the Herdr setup lists.
+To prepare the agent in a new pane, `delegate` polls the pane and answers what it shows, as [The harness picker](herdr-setup.md#the-harness-picker) in the Herdr setup lists.
 
 The started agent's name always meets Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters). A recorded change's agent is named after its change ID in lowercase. An unrecorded change's agent joins the repository ID and the slug with `_`, gets the prefix `u_` when that starts with a digit, and when it is longer than 32 characters keeps its first 25 characters followed by `_` and the first 6 hexadecimal characters of the SHA-256 hash of the change ID. In rare cases a cut name equals the name of another change; Herdr then refuses the second start, and `delegate` reports its error. Here, `blocked` means that a prerequisite is not done. It is not the Herdr agent status `blocked`.
 
@@ -231,7 +253,7 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
 
 [`src/stations/helm/delegate-prompt.md`](../src/stations/helm/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. `delegate` fills in the worktree, branch, base, and the recorded change ID. For recorded changes, the prompts tell the agent to read the specification, plan, and task list with `logbook show <change-id> --document <kind> --json`. Unrecorded prompts still name their temporary file paths.
 
-The recorded prompt tells the agent to stop and ask the owner if any document status is not `approved`. It tells the agent never to change the documents. The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, commit without merging, and follow the target repository's constitution. It sets the **Plan deviation** limits and when to stop and ask the owner, and asks for a final report with a "Deviations from the plan" section.
+The recorded prompt tells the agent to stop and ask the owner if any document status is not `approved`. It tells the agent never to change the documents. The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, and commit without merging. When the target repository has a `CONSTITUTION.md`, in its checkout or at the base, `delegate` fills in the `# Constitution` section: follow it; when the change conflicts with it, adapt the change within the plan deviation limits and report the adaptation as a plan deviation; when it cannot fit, stop and wait for the change owner, push nothing, and open no merge request ([rule V](../CONSTITUTION.md#v-the-target-repositorys-constitution-comes-first)). Without one, the prompt says nothing about a constitution. It sets the **Plan deviation** limits and when to stop and ask the owner, and asks for a final report with a "Deviations from the plan" section.
 
 For a recorded change, the prompt follows the target repository's commit rules when it has them. Otherwise it uses `<emoji> <type>(<change-id>): <subject>`, as the branch rule does. Every commit names at least one task and ends with one `Task: <task-id>` trailer for each task it touches. A code review fix names the task whose code it fixes, and a plan deviation names the task it belongs to. For an unrecorded change, the prompt says to follow the target repository's commit rules.
 
@@ -272,14 +294,14 @@ A change delegated before the Bridge recorded its branch has no branch. Delegate
 ## Watch
 
 ```bash
-npm run -s bridge -- watch [--interval <seconds>]
+npm run -s bridge -- watch [--interval <seconds>] [--max-agents <n>]
 ```
 
-`bridge watch` is the watcher's merge request part ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). The change owner runs it in a Herdr pane on each machine. It runs in the foreground until it is interrupted or stops on an error. It polls once at start and then every interval: 300 seconds by default, at least 60. Another option, a value that is not a whole number, or one below 60 is a usage error with exit code 2. It neither delegates nor claims a change.
+`bridge watch` is the watcher's merge request part ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). The change owner runs it in a Herdr pane on each machine. It runs in the foreground until it is interrupted or stops on an error. It polls once at start and then every interval: 300 seconds by default, at least 60. `--max-agents` sets how many changes this machine may hold at once: 3 by default, at least 1. Another option, an interval that is not a whole number or is below 60, or a `--max-agents` value that is not a whole number of at least 1, is a usage error with exit code 2. After the merge request part, it delegates ready [queued changes](#queue) with a claim; see [Delegation](#delegation).
 
 ### Start checks
 
-Before the first poll, it checks, in this order: the Logbook is available; `gh auth status` and `glab auth status` succeed, and the message names the tool that fails; `herdr workspace list` answers; the state directory `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/` can be created and `watch.log` opened for appending; and the lock can be taken. On the first failure, it prints the reason, writes nothing to the Logbook, removes nothing, and exits with code 1.
+Before the first poll, it checks, in this order: the machine name is valid, as [What `delegate` does](#what-delegate-does) describes; the Logbook is available; `gh auth status` and `glab auth status` succeed, and the message names the tool that fails; `herdr workspace list` answers; the state directory `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/` can be created and `watch.log` opened for appending; and the lock can be taken. On the first failure, it prints the reason, writes nothing to the Logbook, removes nothing, and exits with code 1.
 
 ### Lock
 
@@ -298,13 +320,28 @@ Then, for every change that is `done`, records a branch, and records the merge r
 3. **Keep checks.** It keeps the worktree, the workspace, and the branch, and logs the reason once, when `git status --porcelain --untracked-files=all` shows uncommitted changes or untracked files, or when `git rev-list --count <head>..HEAD` counts local commits that the merge request's head commit does not contain. It asks the host for that head commit (`headRefOid` from `gh`, `sha` from `glab`) and fetches it with `git fetch origin <sha>` when the worktree lacks it. When the fetch fails, it keeps the worktree. It also keeps it when the host shows no merge request for the branch, or when the newest one is no longer merged.
 4. **Remove.** Otherwise it opens the worktree's Herdr workspace when none is open, runs `herdr worktree remove --workspace <id>` without `--force`, deletes the local branch with `git branch -D`, and logs `cleaned up <path>`. `-D` is safe here, because the keep check proved that the merge request's head contains every commit, and a squash merge would make `-d` refuse.
 
+### Delegation
+
+After refresh and cleanup, the watcher delegates ready queued changes ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). It reads only the Logbook; keeping local checkouts up to date is the change owner's job.
+
+1. **Held changes.** A change this machine holds is claimed by this machine, is not `done` or `abandoned`, and has no `merged` or `closed` merge request. The watcher delegates only while it holds fewer than `--max-agents`.
+2. **Ready changes.** From `logbook list --json`, a change is ready when it is queued; its `spec.md`, `plan.md`, and `tasks.md` are approved; it is not `done` or `abandoned`; it is not claimed; it records a branch and a harness type; and no prerequisite blocks it, by the shared rule of `delegate`. A queued change without a harness type is not ready until it is queued again.
+3. **Order.** Ready changes go oldest first, by the `approved` date of `tasks.md`, then by change ID. `logbook list --json` has no approval dates, so the watcher reads each ready change's task list with `logbook show <change-id> --document tasks --json`. A task list without a date goes last.
+4. **Repository and base.** It uses the Charts `local_path` of the change's repository when its status is `ok`. Without one, it does not claim the change and logs `skipped: the repository <repository> has no local path on this machine` once. The base is the Charts default branch, else the repository's `origin/HEAD`, else `main`.
+5. **Claim.** It runs `logbook claim <change-id> --machine <name>`, with `--remote` and `--branch` as recorded. When another machine holds the change, the push is rejected, or the remote cannot be reached, it starts nothing, logs `not claimed: <the Logbook's reason>` once per change and reason, and tries the next change. This is the one Logbook failure that does not stop the watcher.
+6. **Delegate.** It delegates as `bridge delegate` would, with the recorded branch, the base, and the recorded harness type, which claims again without a change, and logs `delegated <branch> with harness type <harness-type>`. When the delegation fails after the claim, for example because Herdr cannot create the worktree or the agent does not start, it logs the error, keeps the claim, removes its lock, and exits with code 1. The change owner resumes with `bridge delegate <change-id> --resume`, or releases the claim with the Logbook.
+
+A delegation waits for its agent, up to 120 seconds, so a poll that delegates several changes takes longer; the next interval starts after the poll ends.
+
+**Stale claims.** For each change this machine holds without a merge request link, the watcher keeps the time it first saw the claim in `claims-seen.json` in the state directory, so the time survives a restart. When the claim is 24 hours old, it logs `claimed for 24 h without a merge request` once. It drops the entries of changes it no longer holds or that have a link, and never checks another machine's claims.
+
 ### Errors
 
-The watcher stops on any failure of `gh`, `glab`, a Logbook command, Charts, `herdr`, or `git` while it runs, including a timeout, a lost login, and a failed write to `watch.log`: it logs the error, removes its lock, and exits with code 1. It logs a Logbook sync warning and goes on. It logs a change whose recorded remote has an unknown form once, and skips that change until its remote changes. SIGINT or SIGTERM ends the current step or abandons the rest of the poll, logs `stopped`, removes the lock, and exits with code 0.
+The watcher stops on any failure of `gh`, `glab`, a Logbook command, Charts, `herdr`, or `git` while it runs, including a timeout, a lost login, and a failed write to `watch.log`: it logs the error, removes its lock, and exits with code 1. It logs a Logbook sync warning and goes on. A refused claim is logged, not an error; a failed delegation after a claim stops the watcher and keeps the claim. It logs a change whose recorded remote has an unknown form once, and skips that change until its remote changes. SIGINT or SIGTERM ends the current step or abandons the rest of the poll, logs `stopped`, removes the lock, and exits with code 0.
 
 ### Log
 
-Each event is one line, `<UTC time, ISO 8601, seconds> <change ID or "watch"> <text>`, for example `2026-11-17T10:05:00Z NBR-0023 merged https://github.com/o/r/pull/7, marked done`. The watcher prints the line in its pane and appends it to `watch.log` in the state directory. The events are the start with the interval, a lock takeover, a new or changed merge request link or status, done, closed, cleaned up, kept with the reason, skipped, warning, error, and stopped. An unchanged change logs nothing, and a kept or skipped reason is logged again only after it changes. The log is not rotated.
+Each event is one line, `<UTC time, ISO 8601, seconds> <change ID or "watch"> <text>`, for example `2026-11-17T10:05:00Z NBR-0023 merged https://github.com/o/r/pull/7, marked done`. The watcher prints the line in its pane and appends it to `watch.log` in the state directory. The events are the start with the interval, the machine name, and the agent limit, a lock takeover, a new or changed merge request link or status, done, closed, cleaned up, kept with the reason, skipped, not claimed, delegated, a claim without a merge request for 24 hours, warning, error, and stopped. An unchanged change logs nothing, and a kept or skipped reason is logged again only after it changes. The log is not rotated.
 
 ## View
 
@@ -323,11 +360,11 @@ Other warnings and errors in the Logbook's content do not stop it. If `check` ca
 
 The list shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID, with the status of each document. Below them, a section `Unrecorded` lists the [unrecorded changes](#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. Each unrecorded row shows `<repository-id>/<slug>` and the status of `spec.md`, `plan.md`, and `tasks.md` from their frontmatter, or `missing` for an absent document. Like `delegate`, the viewer hides a whole unrecorded change when its folders or documents are unsafe: links, or entries of another user.
 
-The list shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. At 60 columns or more, a recorded open change with blocking prerequisites shows `blocked` before `mr=<status>`. Done and abandoned changes, unrecorded changes, and rows below 60 columns have no marker. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. Use `↑`/`↓` or `k`/`j` to select a change, also across the `Unrecorded` section. Press `Enter` to open its reader. Press `q` to quit.
+The list shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. At 60 columns or more, a recorded open change with blocking prerequisites shows `blocked` before `mr=<status>`. After `blocked`, a queued, unclaimed change shows `queued`, and a claimed change shows `@<machine>`. Done and abandoned changes, unrecorded changes, and rows below 60 columns have no marker. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, or ticket; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. Use `↑`/`↓` or `k`/`j` to select a change, also across the `Unrecorded` section. Press `Enter` to open its reader. Press `q` to quit.
 
 ### The reader
 
-The reader opens `spec.md` first. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`. A failed read appears as an error in the reader. For a blocked recorded change, it adds one `Blocked by <id> (<reason>), …` line above the document with every blocker in order. The line wraps to the pane width and disappears after a refresh when no prerequisites block. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen.
+The reader opens `spec.md` first. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`. A failed read appears as an error in the reader. For a blocked recorded change, it adds one `Blocked by <id> (<reason>), …` line above the document with every blocker in order. The line wraps to the pane width and disappears after a refresh when no prerequisites block. Below it, a queued, unclaimed change shows `Queued: branch <branch>, harness type <harness-type>`, and a claimed change shows `Claimed by <machine>, branch <branch>`. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Press `1`, `2`, or `3` to select `spec.md`, `plan.md`, or `tasks.md`. Use `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, or `G` to scroll. Press `Esc` or `q` to return to the list. The help line shows the keys for the current screen.
 
 ### Refresh and layout
 
