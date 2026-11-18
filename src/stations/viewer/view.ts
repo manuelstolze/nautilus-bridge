@@ -287,7 +287,14 @@ function readerKey(state: ViewState, key: string): KeyResult {
   }
   if (key === "g") return { state: { ...state, scroll: 0 } };
   if (key === "G") return { state: { ...state, scroll: maxReaderScroll(state) } };
-  if (lower === "r") return { state: { ...state, raw: !state.raw, scroll: 0 } };
+  if (lower === "r") {
+    const next = { ...state, raw: !state.raw, scroll: 0 };
+    if (!next.raw) {
+      const area = documentArea(next);
+      next.pan = Math.min(next.pan, maxDocumentPan(next, area.width));
+    }
+    return { state: next };
+  }
   if (!state.raw && (key === "left" || key === "right")) {
     const area = documentArea(state);
     const maxPan = maxDocumentPan(state, area.width);

@@ -284,6 +284,7 @@ test("r toggles raw Markdown, resets scroll, and stays set across documents and 
   assert.equal(rendered.raw, false);
   assert.equal(rendered.scroll, 0);
   assert.match(renderReader(rendered).map(plain).join("\n"), /◆ Source heading/);
+  assert.equal(handleKey({ ...raw, width: 80, pan: 100 }, "r").state.pan, 44);
 
   const rawAgain = handleKey(current, "r").state;
   const nextDocument = handleKey(rawAgain, "2").state;
