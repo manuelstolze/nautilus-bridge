@@ -64,6 +64,7 @@ nautilus-bridge/
 │       │   ├── agent-pane.test.ts
 │       │   ├── bridge.test.ts
 │       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
+│       │   ├── in-memory-herdr.test.ts
 │       │   └── start-agent.test.ts
 │       ├── radio/
 │       │   ├── cli.test.ts
