@@ -22,7 +22,7 @@ export type RefreshResult = {
 };
 
 // A host that does not answer must not block the refresh of other changes.
-const HOST_TIMEOUT_MS = 60_000;
+export const HOST_TIMEOUT_MS = 60_000;
 
 export class RefreshError extends Error {
   readonly kind: RefreshErrorKind;

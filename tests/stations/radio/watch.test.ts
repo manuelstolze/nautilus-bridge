@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/radio/watch.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
@@ -22,7 +23,7 @@ type Worktree = { branch: string; path: string; linked: boolean; workspace?: str
 // Answers every command the watcher runs. Tests change the maps, or set
 // `override` for a single command.
 class FakeRunner implements Runner {
-  readonly calls: Array<{ command: string; args: string[] }> = [];
+  readonly calls: Array<{ command: string; args: string[]; options?: { timeoutMs?: number } }> = [];
   readonly host = new Map<string, unknown[] | { error: string }>();
   readonly worktrees = new Map<string, Worktree[]>();
   readonly workspaces: unknown[] = [];
@@ -31,10 +32,13 @@ class FakeRunner implements Runner {
   readonly unpushed = new Map<string, number>();
   readonly missingCommits = new Set<string>();
   fetchFails = false;
+  refreshFetchFails = false;
+  lsRemoteCode = 0;
+  updateRefFails = false;
   override?: (command: string, args: string[]) => CommandResult | undefined;
 
-  run(command: string, args: string[]): CommandResult {
-    this.calls.push({ command, args });
+  run(command: string, args: string[], options?: { timeoutMs?: number }): CommandResult {
+    this.calls.push({ command, args, ...(options ? { options } : {}) });
     const overridden = this.override?.(command, args);
     if (overridden) return overridden;
     const joined = args.join(" ");
@@ -67,7 +71,18 @@ class FakeRunner implements Runner {
       if (verb === "status") return ok(this.status.get(path) ?? "");
       if (verb === "ls-remote") return ok(`${SHA}\trefs/heads/main\n`);
       if (verb === "cat-file") return this.missingCommits.has(path) ? failed("missing") : ok();
-      if (verb === "fetch") return this.fetchFails ? failed("fatal: couldn't find remote ref") : ok();
+      if (verb === "fetch") {
+        if (args[4]?.startsWith("refs/heads/")) {
+          return this.refreshFetchFails ? failed("fatal: couldn't find remote ref") : ok();
+        }
+        return this.fetchFails ? failed("fatal: couldn't find remote ref") : ok();
+      }
+      if (verb === "ls-remote") {
+        return this.lsRemoteCode === 0
+          ? ok(`${SHA}\trefs/heads/${args.at(-1)}\n`)
+          : { code: this.lsRemoteCode, stdout: "", stderr: "fatal: remote query failed" };
+      }
+      if (verb === "update-ref") return this.updateRefFails ? failed("fatal: cannot update ref") : ok();
       if (verb === "rev-list") return ok(`${this.unpushed.get(path) ?? 0}\n`);
       if (verb === "branch") return ok();
     }
@@ -100,10 +115,10 @@ function change(overrides: Partial<Change> = {}): Change {
   };
 }
 
-function gh(state: string, headRefOid = SHA): Record<string, unknown> {
+function gh(state: string, headRefOid = SHA, baseRefName = "main"): Record<string, unknown> {
   return {
     url: URL_ONE, state, isDraft: false, createdAt: "2026-11-12T10:00:00Z",
-    isCrossRepository: false, headRefOid, baseRefName: "main",
+    isCrossRepository: false, headRefOid, baseRefName,
   };
 }
 
@@ -599,6 +614,19 @@ function branchDeletions(fixture: Fixture): string[][] {
   return fixture.runner.commands("git").filter((args) => args[2] === "branch");
 }
 
+function remoteRefCalls(fixture: Fixture): string[][] {
+  return fixture.runner.commands("git").filter((args) =>
+    args[2] === "ls-remote" || args[2] === "update-ref" ||
+    (args[2] === "fetch" && args[4]?.startsWith("refs/heads/")));
+}
+
+function remoteRefTimeouts(fixture: Fixture): Array<number | undefined> {
+  return fixture.runner.calls
+    .filter(({ command, args }) => command === "git" && (
+      args[2] === "ls-remote" || (args[2] === "fetch" && args[4]?.startsWith("refs/heads/"))))
+    .map(({ options }) => options?.timeoutMs);
+}
+
 function assertNoForce(fixture: Fixture): void {
   assert.ok(fixture.runner.calls.every((call) => !call.args.includes("--force")));
 }
@@ -619,10 +647,84 @@ test("a change done before the start with a clean, pushed worktree is cleaned up
     assert.deepEqual(fixture.runner.calls[remove].args, ["worktree", "remove", "--workspace", "wK"]);
     assert.deepEqual(fixture.runner.calls[deletion].args, ["-C", REPO, "branch", "-D", BRANCH]);
     assert.ok(remove < deletion);
-    assert.deepEqual(fixture.runner.commands("git").map((args) => args[2]), ["status", "cat-file", "rev-list", "branch"]);
+    assert.deepEqual(fixture.runner.commands("git").map((args) => args[2]), [
+      "status", "cat-file", "rev-list", "branch", "fetch", "ls-remote",
+    ]);
     assert.deepEqual(fixture.runner.commands("git", "-C", WORKTREE, "rev-list"), [["-C", WORKTREE, "rev-list", "--count", `${SHA}..HEAD`]]);
     assert.deepEqual(writes(fixture), []);
     assertNoForce(fixture);
+  });
+});
+
+test("refreshes the base, then removes a deleted branch ref after cleanup", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.lsRemoteCode = 2;
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+
+    const git = fixture.runner.commands("git");
+    const deletion = git.findIndex((args) => args[2] === "branch");
+    assert.deepEqual(git.slice(deletion + 1).map((args) => args[2]), ["fetch", "ls-remote", "update-ref"]);
+    assert.deepEqual(remoteRefCalls(fixture), [
+      ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
+      ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", BRANCH],
+      ["-C", REPO, "update-ref", "-d", `refs/remotes/origin/${BRANCH}`],
+    ]);
+    assert.deepEqual(remoteRefTimeouts(fixture), [HOST_TIMEOUT_MS, HOST_TIMEOUT_MS]);
+  });
+});
+
+test("fetches another target branch and keeps its remote ref when the host still has it", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.host.set(BRANCH, [gh("MERGED", SHA, "develop")]);
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.deepEqual(remoteRefCalls(fixture), [
+      ["-C", REPO, "fetch", "origin", "refs/heads/develop:refs/remotes/origin/develop"],
+      ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", BRANCH],
+    ]);
+    assert.deepEqual(remoteRefTimeouts(fixture), [HOST_TIMEOUT_MS, HOST_TIMEOUT_MS]);
+  });
+});
+
+test("a failed base fetch stops the watcher after removing the worktree and branch", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.refreshFetchFails = true;
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `cleaned up ${WORKTREE}`, "error: git fetch failed: fatal: couldn't find remote ref",
+    ]);
+    assert.equal(removals(fixture).length, 1);
+    assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
+    assert.deepEqual(remoteRefCalls(fixture), [
+      ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
+    ]);
+    assert.deepEqual(remoteRefTimeouts(fixture), [HOST_TIMEOUT_MS]);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("a failed remote branch lookup stops the watcher and leaves the ref alone", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.lsRemoteCode = 128;
+    const run = await watch(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `cleaned up ${WORKTREE}`, "error: git ls-remote failed: fatal: remote query failed",
+    ]);
+    assert.deepEqual(remoteRefCalls(fixture), [
+      ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
+      ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", BRANCH],
+    ]);
+    assert.deepEqual(remoteRefTimeouts(fixture), [HOST_TIMEOUT_MS, HOST_TIMEOUT_MS]);
+    assert.equal(existsSync(lockPath(fixture)), false);
   });
 });
 
@@ -646,6 +748,7 @@ test("uncommitted changes or an untracked file keep the worktree, logged once ov
       assert.deepEqual(changeLines(run, "NBR-0006"), [`kept ${WORKTREE}: uncommitted changes`]);
       assert.deepEqual(fixture.runner.commands("git", "-C", WORKTREE, "status"),
         Array(2).fill(["-C", WORKTREE, "status", "--porcelain", "--untracked-files=all"]));
+      assert.deepEqual(remoteRefCalls(fixture), []);
       assertKept(fixture);
     });
   }
@@ -700,12 +803,14 @@ test("a change without a local worktree causes no removal and no line", async ()
     const run = await watch(fixture);
     assert.deepEqual(changeLines(run, "NBR-0006"), []);
     assert.deepEqual(fixture.runner.commands("gh", "pr"), []);
+    assert.deepEqual(remoteRefCalls(fixture), []);
     assertKept(fixture);
   });
   await withFixture([doneChange()], async (fixture) => {
     const run = await watch(fixture);
     assert.deepEqual(changeLines(run, "NBR-0006"), []);
     assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
+    assert.deepEqual(remoteRefCalls(fixture), []);
     assertKept(fixture);
   });
 });
@@ -743,6 +848,7 @@ test("a repository Charts does not list is skipped, logged once over two polls, 
     assert.deepEqual(fixture.runner.commands("herdr", "worktree"), []);
     // Only the start check asks Herdr for its workspaces.
     assert.deepEqual(fixture.runner.commands("herdr", "workspace"), [["workspace", "list"]]);
+    assert.deepEqual(remoteRefCalls(fixture), []);
     assertKept(fixture);
   });
 });

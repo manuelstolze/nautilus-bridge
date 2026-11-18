@@ -2,8 +2,8 @@ import { resolve } from "node:path";
 import { showChart } from "../../shared/charts.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { Change } from "../../shared/logbook.ts";
-import type { JsonRecord, Runner } from "../../shared/types.ts";
-import { findMergeRequest, RefreshError } from "./refresh.ts";
+import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
+import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "./refresh.ts";
 
 // A failure of a command the watcher relies on. The watcher logs it, removes
 // its lock, and exits with code 1.
@@ -46,12 +46,54 @@ export type CleanupContext = {
   note(subject: string, text: string): void;
 };
 
-function run(context: CleanupContext, subject: string, label: string, command: string, args: string[]): string {
+function runResult(
+  context: CleanupContext,
+  subject: string,
+  command: string,
+  args: string[],
+  options?: { timeoutMs?: number },
+): CommandResult {
   try {
-    return successful(context.runner.run(command, args), label);
+    return context.runner.run(command, args, options);
   } catch (error) {
     throw new WatchStop(subject, error instanceof Error ? error.message : String(error));
   }
+}
+
+function output(context: CleanupContext, subject: string, label: string, result: CommandResult): string {
+  try {
+    return successful(result, label);
+  } catch (error) {
+    throw new WatchStop(subject, error instanceof Error ? error.message : String(error));
+  }
+}
+
+function run(
+  context: CleanupContext,
+  subject: string,
+  label: string,
+  command: string,
+  args: string[],
+  options?: { timeoutMs?: number },
+): string {
+  return output(context, subject, label, runResult(context, subject, command, args, options));
+}
+
+function refreshRemoteRefs(context: CleanupContext, id: string, repository: string, base: string, branch: string): void {
+  run(context, id, "git fetch", "git", [
+    "-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`,
+  ], { timeoutMs: HOST_TIMEOUT_MS });
+
+  const remoteBranch = runResult(context, id, "git", [
+    "-C", repository, "ls-remote", "--exit-code", "--heads", "origin", branch,
+  ], { timeoutMs: HOST_TIMEOUT_MS });
+  if (remoteBranch.code === 2) {
+    run(context, id, "git update-ref", "git", [
+      "-C", repository, "update-ref", "-d", `refs/remotes/origin/${branch}`,
+    ]);
+    return;
+  }
+  output(context, id, "git ls-remote", remoteBranch);
 }
 
 function herdrResult(subject: string, output: string, label: string): JsonRecord {
@@ -206,4 +248,5 @@ export function cleanUp(context: CleanupContext, change: Change): void {
   context.cache.linkedRoots = undefined;
   run(context, id, "git branch -D", "git", ["-C", repository, "branch", "-D", branch]);
   context.log(id, `cleaned up ${worktree.path}`);
+  refreshRemoteRefs(context, id, repository, decision.base, branch);
 }
