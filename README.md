@@ -52,7 +52,7 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 
 Run `npm run bridge -- view` in a terminal to see the changes in a read-only viewer, which needs the Logbook; see [View](docs/structure.md#view).
 
-Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it; see [Watch](docs/structure.md#watch). It needs both `gh` and `glab` installed and logged in. When no watcher runs, `npm run bridge -- merge-request <change-id>` records the merge request and marks the change done once; see [Merge request](docs/structure.md#merge-request).
+Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it; see [Watch](docs/structure.md#watch). It needs at least one of `gh` and `glab` installed and logged in, and skips changes on the host of a missing one. When no watcher runs, `npm run bridge -- merge-request <change-id>` records the merge request and marks the change done once; see [Merge request](docs/structure.md#merge-request).
 
 ## Requirements
 
@@ -60,7 +60,7 @@ Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher recor
 | --- | --- |
 | [Node 26 or later](docs/overview.md#toolchain) | The Bridge does not run. |
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
-| [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. `bridge watch` needs both, logged in, and refuses to start without them. |
+| [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. `bridge watch` needs at least one, logged in, refuses to start without either, and skips changes on the host of a missing one. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds no entry, and the Bridge asks the owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup and drafting. |

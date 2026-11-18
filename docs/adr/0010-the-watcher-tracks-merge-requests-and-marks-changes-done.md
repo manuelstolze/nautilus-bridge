@@ -22,5 +22,5 @@ What changes is who refreshes the snapshot. The watcher, `bridge watch` in a Her
 
 - Constitution rule IV changes in the same change: the Bridge marks a change done when its merge request is merged, not when the change owner runs a command. Its reference moves from ADR 0005 to this ADR, and ADR 0005 gets `Superseded by ADR 0010`.
 - A closed merge request is still only recorded and logged. It does not set a change to `abandoned`, and the worktree stays.
-- `gh` and `glab` must be installed and logged in on every machine that runs a watcher.
+- At least one of `gh` and `glab` must be installed and logged in on every machine that runs a watcher. The watcher skips changes on the host of a missing one until it restarts.
 - Watchers write `spec.md` only through the Logbook's commands, so several machines can record the same merge request without losing a commit (ADR 0009).
