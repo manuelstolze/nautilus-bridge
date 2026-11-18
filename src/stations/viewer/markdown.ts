@@ -314,9 +314,20 @@ function renderBlocks(tokens: Token[], width: number, color: boolean): RenderedL
   return tokens.flatMap((token) => renderBlock(token, width, color));
 }
 
+function wrapRawLine(line: string, width: number): string[] {
+  const characters = Array.from(line);
+  const limit = Math.max(1, Math.floor(width));
+  if (characters.length === 0) return [""];
+  const result: string[] = [];
+  for (let offset = 0; offset < characters.length; offset += limit) {
+    result.push(characters.slice(offset, offset + limit).join(""));
+  }
+  return result;
+}
+
 function frontmatterLines(lines: string[], width: number, color: boolean): RenderedLine[] {
   return lines.flatMap((line) =>
-    wrapStyled(line, width).map((part) => rendered(color ? `${DIM}${part}${RESET}` : part)),
+    wrapRawLine(line, width).map((part) => rendered(color ? `${DIM}${part}${RESET}` : part)),
   );
 }
 

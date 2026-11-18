@@ -94,6 +94,11 @@ test("removes escape sequences and control characters from prose, code, and diag
   assert.match(output, /diagramsafe/);
 });
 
+test("frontmatter keeps its original spacing before Markdown parsing", () => {
+  const lines = renderMarkdown("---\n  owner:  team\n---", 40, false);
+  assert.deepEqual(lines.map(({ text }) => text), ["---", "  owner:  team", "---"]);
+});
+
 test("printable keeps line breaks, expands tabs, and drops other controls", () => {
   assert.equal(printable("a\tb\nq\u0001z"), "a   b\nqz");
   assert.equal(printable("name\u001b]0;title\u0007body"), "namebody");
