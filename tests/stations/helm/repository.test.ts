@@ -26,7 +26,7 @@ const TIMEOUT = { timeoutMs: 60_000 };
 function lsRemoteCall(): Call {
   return {
     command: "git",
-    args: ["-C", REPOSITORY, "ls-remote", "--exit-code", "--heads", "origin", BASE],
+    args: ["-C", REPOSITORY, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${BASE}`],
     options: TIMEOUT,
   };
 }

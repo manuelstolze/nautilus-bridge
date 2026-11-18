@@ -70,7 +70,7 @@ export function originRemote(runner: Runner, repositoryPath: string): string | u
 export type BaseResolution = { ok: true; ref: string } | { ok: false; error: string };
 
 function gitError(result: ReturnType<Runner["run"]>): string {
-  const output = (result.stderr || result.stdout).trim();
+  const output = result.stderr.trim() || result.stdout.trim();
   return output || `Git exited with code ${result.code}`;
 }
 
@@ -93,7 +93,7 @@ export function resolveBase(
 
   const timeout = { timeoutMs: 60_000 };
   const remoteBranch = runner.run("git", [
-    "-C", repositoryPath, "ls-remote", "--exit-code", "--heads", "origin", base,
+    "-C", repositoryPath, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${base}`,
   ], timeout);
   if (remoteBranch.code === 2) return { ok: true, ref: base };
   if (remoteBranch.code !== 0) return baseFetchFailure(base, repositoryPath, remoteBranch);
