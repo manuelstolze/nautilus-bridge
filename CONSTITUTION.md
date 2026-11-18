@@ -1,6 +1,14 @@
 <!--
 Sync Impact Report
 
+6.1.0 (2026-11-19)
+- Version: 6.0.0 → 6.1.0
+- Changed rules: IV. The read-only viewer may start and stop the watcher on its
+  machine and show its log, but writes nothing itself (ADR 0012).
+- Affected guidance: none yet. The change that implements ADR 0012 updates README.md
+  and docs/structure.md, which still describe a viewer without a watcher.
+- Open follow-up: specify and implement ADR 0012.
+
 6.0.0 (2026-11-18)
 - Version: 5.0.0 → 6.0.0
 - Changed rules: II. The Bridge also delegates a change the change owner has queued;
@@ -117,7 +125,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 6.0.0
+Version 6.1.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -157,7 +165,7 @@ The Bridge is responsible for:
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass and no code review finding is open.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
-- Showing recorded and unrecorded changes in a read-only viewer.
+- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine and show its log, but writes nothing itself (ADR 0012).
 - Keeping the overview of all Nautilus modules.
 
 The Bridge is not responsible for:
