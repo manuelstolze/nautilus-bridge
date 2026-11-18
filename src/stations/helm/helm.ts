@@ -994,6 +994,46 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   });
 }
 
+export type QueuedRequest = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string };
+export type QueuedContext = {
+  runner: Runner;
+  environment: Environment;
+  homeDirectory: string;
+  runtime?: Runtime;
+  templatePath?: string;
+  hostname?: () => string;
+};
+
+// Delegates a change the watcher has claimed, as `bridge delegate` would with
+// the recorded branch and harness type. It never resumes.
+export async function delegateQueued(request: QueuedRequest, logbook: Logbook, context: QueuedContext): Promise<Report> {
+  if (!isHarnessType(request.harnessType)) {
+    return stop(`the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
+      change: request.changeId,
+    });
+  }
+  return delegate({
+    changeId: request.changeId,
+    branch: request.branch,
+    base: request.base,
+    repoPath: request.repoPath,
+    harnessType: request.harnessType,
+    harnessTypeGiven: true,
+    resume: false,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+    json: false,
+  }, {
+    runner: context.runner,
+    environment: context.environment,
+    homeDirectory: context.homeDirectory,
+    templatePath: context.templatePath ?? TEMPLATE_PATH,
+    runtime: context.runtime ?? realRuntime,
+    temporaryDirectory: tmpdir(),
+    logbook,
+    hostname: context.hostname,
+  });
+}
+
 export async function runDelegateCommand(
   args: string[],
   runner: Runner,

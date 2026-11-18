@@ -34,7 +34,7 @@ function helpText(): string {
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
     "       bridge queue <change-id> --branch <branch> --harness-type <type> [--repo-path <path>] [--json]",
     "       bridge unqueue <change-id> [--json]",
-    "       bridge watch [--interval <seconds>]",
+    "       bridge watch [--interval <seconds>] [--max-agents <n>]",
     "       bridge merge-request [<change-id>] [--json]",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
@@ -91,7 +91,13 @@ export async function main(
   }
   if (command === "watch") {
     const { runWatch } = await import("../src/stations/radio/watch.ts");
-    return runWatch(args, { runner, environment, homeDirectory: homedir() });
+    const { delegateQueued } = await import("../src/stations/helm/helm.ts");
+    return runWatch(args, {
+      runner,
+      environment,
+      homeDirectory: homedir(),
+      delegate: (request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory: homedir() }),
+    });
   }
   if (command === "queue" || command === "unqueue") {
     const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
