@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { discoverModules } from "../src/shared/modules.ts";
+import type { Logbook } from "../src/shared/logbook.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
 import { AGENTS, runDelegateCommand, type DelegateReport } from "../src/stations/helm/helm.ts";
 
@@ -64,6 +65,7 @@ export async function main(
   argv = process.argv.slice(2),
   runner: Runner = systemRunner,
   environment: Environment = process.env,
+  logbook?: Logbook,
 ): Promise<number> {
   const [command, ...args] = argv;
   if (command === "--help" || command === "-h" || command === "help") {
@@ -87,7 +89,7 @@ export async function main(
     return command ? 2 : 0;
   }
 
-  const result = await runDelegateCommand(args, runner, environment);
+  const result = await runDelegateCommand(args, runner, environment, logbook);
   if (result.kind === "help") {
     process.stdout.write(`${helpText()}\n`);
     return 0;
