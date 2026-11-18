@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseJson, record as jsonRecord, successful } from "../../shared/json.ts";
 import { showDocumentAsync } from "../../shared/logbook.ts";
+import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { CommandResult } from "../../shared/types.ts";
 
@@ -25,6 +26,7 @@ export type ChangeRow = {
   statuses: Record<DocumentKind, string>;
   // A recorded change's merge request status from `logbook list`.
   mergeRequestStatus?: string | null;
+  blockedBy: BlockingPrerequisite[];
   source: RowSource;
 };
 
@@ -125,7 +127,13 @@ function readerHeader(state: ViewState): string[] {
   const title = name
     ? `${name} · ${state.documentKind}.md`
     : `${state.selectedId ?? "Logbook"} · ${state.documentKind}.md`;
-  return state.error ? [title, `Error: ${state.error}`] : [title];
+  const headers = [title];
+  if (record && isBlocked(record)) {
+    const blockedBy = `Blocked by ${record.blockedBy.map(({ id, reason }) => `${id} (${reason})`).join(", ")}`;
+    headers.push(...wrapLine(blockedBy, state.width));
+  }
+  if (state.error) headers.push(`Error: ${state.error}`);
+  return headers;
 }
 
 function maxReaderScroll(state: ViewState): number {
@@ -242,9 +250,20 @@ function rowName(record: ChangeRow): string {
   return `${record.id} ${record.slug}${ticket}`;
 }
 
+function isBlocked(record: ChangeRow): boolean {
+  return !isUnrecorded(record) && record.blockedBy.length > 0 &&
+    !["done", "abandoned"].includes(record.statuses.spec);
+}
+
+function statusesText(record: ChangeRow): string {
+  return `spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
+}
+
 function statusText(record: ChangeRow): string {
-  const statuses = `spec=${record.statuses.spec} plan=${record.statuses.plan} tasks=${record.statuses.tasks}`;
-  return isUnrecorded(record) ? statuses : `${statuses}  mr=${record.mergeRequestStatus ?? "-"}`;
+  const statuses = statusesText(record);
+  if (isUnrecorded(record)) return statuses;
+  const blocked = isBlocked(record) ? "  blocked" : "";
+  return `${statuses}${blocked}  mr=${record.mergeRequestStatus ?? "-"}`;
 }
 
 function fullRow(record: ChangeRow): string {
@@ -286,7 +305,12 @@ function listLines(state: ViewState, rows: ChangeRow[]): { headers: string[]; bo
         body.push({ text: row, id: record.id });
       } else {
         body.push({ text: `${marker}${rowName(record)}`, id: record.id });
-        body.push({ text: `  ${statusText(record)}` });
+        if (isBlocked(record)) {
+          body.push({ text: `  ${statusesText(record)}  blocked` });
+          body.push({ text: `  mr=${record.mergeRequestStatus ?? "-"}` });
+        } else {
+          body.push({ text: `  ${statusText(record)}` });
+        }
       }
     }
   }
@@ -415,6 +439,7 @@ function recordedRow(value: unknown): ChangeRow | undefined {
     ticket: typeof ticket === "string" ? ticket : null,
     statuses,
     mergeRequestStatus: typeof mergeRequestStatus === "string" ? mergeRequestStatus : null,
+    blockedBy: blockingPrerequisites(item.prerequisites),
     source: { type: "recorded" },
   };
 }
@@ -462,6 +487,7 @@ export async function loadUnrecorded(temporaryDirectory: string): Promise<Change
         slug,
         ticket: null,
         statuses,
+        blockedBy: [],
         source: { type: "unrecorded", folder },
       });
     }

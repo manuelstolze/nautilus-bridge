@@ -217,12 +217,12 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 
 ## Target workflow
 
-This is where the workflow is going. It is decided but not designed in detail, and none of it is built yet. Everything runs on the change owner's machine, and the Bridge stays the workflow module that drives each change.
+This is where the workflow is going. It is decided but not designed in detail. The watcher is not built yet. Everything runs on the change owner's machine, and the Bridge stays the workflow module that drives each change.
 
 1. **Specify and plan.** As today. The specification also names the change's prerequisites: other changes, in any target repository, that must be done before this one may be delegated. A prerequisite is recorded only on the change it blocks.
 2. **Tasks.** As today.
 3. **Queue.** Any time after the task list is approved, the change owner may flag the change for the watcher, which makes it a queued change. The owner can remove the flag until the change is delegated. A change without the flag is delegated on the owner's request, as today. Unrecorded changes are never queued.
-4. **Delegate.** The watcher, `bridge watch` in a Herdr pane, delegates a queued change once every prerequisite is `done` and, when it records a merge request, that merge request is merged. The watcher reads only the Logbook; keeping local checkouts up to date is the change owner's job. A change whose prerequisite is abandoned is shown as blocked in the viewer, and the owner revises or abandons it. The watcher takes the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing.
+4. **Delegate.** The watcher, `bridge watch` in a Herdr pane, delegates a queued change once every prerequisite is `done` and, when it records a merge request, that merge request is merged. The watcher reads only the Logbook; keeping local checkouts up to date is the change owner's job. The Bridge shows a change as blocked while any prerequisite is not `done`. The owner revises or abandons a change whose prerequisite is abandoned. The watcher takes the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing.
 5. **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to fit the target repository's constitution within the plan deviation limits and reports that as a plan deviation; when the change cannot fit, it stops and asks. Herdr notifies the change owner when an agent waits. When the gate passes, it pushes and opens a draft merge request (`NBR-0013`).
 6. **Merge.** The change owner reviews the merge request, marks it ready, and merges it on the host.
 7. **Done.** On each poll, the watcher refreshes the merge request status of delegated changes. A merged merge request with an approved plan and task list sets the change to `done`, which unblocks the changes that name it as a prerequisite.
@@ -237,7 +237,8 @@ Not in the target:
 
 Follow-up changes:
 
-- A Logbook change that adds the prerequisite and queue fields to `spec.md`, with their checks.
+- A Logbook change that adds the prerequisite and queue fields to `spec.md`, with their checks (`NLO-0011`).
+- A Bridge change that blocks delegation on unfinished prerequisites and shows blocked changes (`NBR-0023`).
 - A Bridge change that adds the watcher, including the automatic merge request refresh that `NBR-0013` leaves out.
 - A constitution change that relaxes rules II, IV, and V. It is a major version that the owner must approve, and it ships with the watcher. Rule IV was already amended for `NBR-0013`, because `bridge merge-request` sets `done`.
 

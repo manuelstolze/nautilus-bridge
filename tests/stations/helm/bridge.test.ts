@@ -35,6 +35,12 @@ type Fixture = {
 type Environment = Record<string, string | undefined>;
 
 const RECORDED_NEXT_STEP = "After the merge, run `npm run bridge -- merge-request NBR-0006` to record the merge request and mark the change done.";
+const BLOCKED_BY = [
+  { id: "NLO-0011", reason: "approved" },
+  { id: "NCH-0009", reason: "abandoned" },
+  { id: "NBR-0099", reason: "not in the Logbook" },
+];
+const BLOCKED_MESSAGE = "NBR-0006 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.";
 const TEMPLATE = fileURLToPath(new URL("../../../src/stations/helm/delegate-prompt.md", import.meta.url));
 const BRIDGE_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
@@ -46,12 +52,14 @@ const APPROVED: {
   repository: string | undefined;
   remote?: string;
   branch?: string;
+  prerequisites?: unknown;
   documents: Record<"spec" | "plan" | "tasks", { status: string }>;
 } = {
   path: "../deprecated-path-must-not-be-read",
   id: "NBR-0006",
   key: "NBR",
   repository: "demo",
+  prerequisites: [],
   documents: {
     spec: { status: "approved" },
     plan: { status: "approved" },
@@ -520,6 +528,68 @@ test("checks approval for spec, plan, and tasks before continuing", async () => 
       assert.equal(runner.calls.some((call) => call.command === "git"), false);
     }
   });
+});
+
+test("stops a blocked delegation before reading the spec, recording, or calling Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.prerequisites = [
+      { id: "NLO-0011", status: "approved" },
+      { id: "NCH-0009", status: "abandoned" },
+      { id: "NBR-0099", status: null },
+    ];
+    runner.origin = "https://github.com/example/demo.git";
+
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
+    ], runner, environment(fixture)));
+
+    assert.equal(code, 1);
+    assert.ok(output.startsWith(`${BLOCKED_MESSAGE}\n`), output);
+    const showCalls = runner.calls.filter((call) => call.command === "npm" && call.args.includes("logbook") && call.args.includes("show"));
+    assert.equal(showCalls.length, 1, "the gate runs before the specification document read");
+    assert.equal(runner.calls.some((call) => call.command === "npm" && call.args.includes("record")), false);
+    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+  });
+});
+
+test("returns blocked_by in JSON and refuses a blocked resume before Logbook writes or Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.prerequisites = [
+      { id: "NLO-0011", status: "approved" },
+      { id: "NCH-0009", status: "abandoned" },
+      { id: "NBR-0099", status: null },
+    ];
+    seedExisting(runner, "idle");
+
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
+    ], runner, environment(fixture)));
+
+    assert.equal(code, 1);
+    const report = JSON.parse(output) as { ok: boolean; message: string; blocked_by: unknown[] };
+    assert.equal(report.ok, false);
+    assert.equal(report.message, BLOCKED_MESSAGE);
+    assert.deepEqual(report.blocked_by, BLOCKED_BY);
+    assert.equal(runner.calls.some((call) => call.command === "npm" && call.args.includes("record")), false);
+    assert.equal(runner.calls.some((call) => call.command === "herdr"), false);
+  });
+});
+
+test("delegates when prerequisites are all done or the field is missing", async () => {
+  for (const prerequisites of [[{ id: "NLO-0011", status: "done" }], undefined]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      if (prerequisites === undefined) delete runner.change.prerequisites;
+      else runner.change.prerequisites = prerequisites;
+
+      const result = await delegate(options(), dependencies(fixture, runner));
+
+      assert.equal(result.ok, true, result.message);
+      assert.equal(herdrCalls(runner, "worktree", "create"), 1);
+    });
+  }
 });
 
 test("uses the change ID and Logbook repository for lookups and the Herdr name", async () => {
@@ -1502,6 +1572,7 @@ test("delegates an unrecorded change without calling the Logbook", async () => {
   await withFixture(async (fixture) => {
     await seedUnrecorded(fixture);
     const { runner, deps, logbook } = unrecordedSetup(fixture);
+    runner.change.prerequisites = [{ id: "NLO-0011", status: "approved" }];
     const result = await delegate(unrecordedOptions(), deps);
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "delegated");
