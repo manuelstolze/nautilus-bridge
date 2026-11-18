@@ -12,7 +12,7 @@ The Bridge owns the process. The documents and their format belong to `nautilus-
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
-The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, the change owner marks a recorded change done, usually with [`bridge merge-request`](#merge-request).
+The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, [`bridge watch`](#watch) marks a recorded change done and cleans up its worktree. [`bridge merge-request`](#merge-request) is the one-shot fallback when no watcher runs.
 
 ## Layout
 
@@ -37,7 +37,10 @@ nautilus-bridge/
 │       │   ├── delegate-prompt.md
 │       │   └── helm.ts
 │       ├── radio/
-│       │   └── merge-request.ts
+│       │   ├── cleanup.ts
+│       │   ├── merge-request.ts
+│       │   ├── refresh.ts
+│       │   └── watch.ts
 │       └── viewer/
 │           └── view.ts
 ├── scripts/
@@ -51,7 +54,11 @@ nautilus-bridge/
 │       ├── helm/
 │       │   ├── bridge.test.ts
 │       │   └── start-agent.test.ts
-│       ├── radio/merge-request.test.ts
+│       ├── radio/
+│       │   ├── cli.test.ts
+│       │   ├── merge-request.test.ts
+│       │   ├── refresh.test.ts
+│       │   └── watch.test.ts
 │       └── viewer/view.test.ts
 ├── GLOSSARY.md
 └── package.json
@@ -66,10 +73,10 @@ The tooling follows the setup of the other modules: TypeScript, Node 26 or later
 | Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` |
 | Helm | `src/stations/helm/` | `delegate` | `bridge-delegate` |
 | Watch | No code folder yet | Not built | None yet |
-| Radio | `src/stations/radio/` | `merge-request` | None |
+| Radio | `src/stations/radio/` | `watch`, `merge-request` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. A station can import shared code and Node modules, but it does not import another station. `scripts/bridge.ts` passes each command to its station. The watcher will go in the watch station when it is built.
+Code used by more than one station lives in `src/shared/`. A station can import shared code and Node modules, but it does not import another station. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station, because so far it only tracks merge requests. Queued delegation will go in the watch station when it is built.
 
 ## Other modules
 
@@ -235,11 +242,11 @@ The end of the prompt depends on the implementation agent. The template keeps it
 
 Both sections end with the next step for the change owner, which `delegate` fills in:
 
-- A recorded change with a recorded branch: after the merge, run `npm run bridge -- merge-request <change-id>`.
+- A recorded change with a recorded branch: after the merge, run `npm run bridge -- merge-request <change-id>`. When a [watcher](#watch) runs, it has already done this, so the step matters only without one.
 - A recorded change without a recorded branch, because the repository has no `origin` or one the Logbook cannot record: after the merge, mark the change done with the Logbook's `logbook-status` skill.
 - An unrecorded change: it is not in the Logbook, so there is nothing to mark done.
 
-The prompt ends with the merge request step. The template keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills in the one that matches the target repository. With an `origin` remote, the agent pushes its branch and opens a draft merge request into the base when every check passes and no code review finding is open, and adds its link to the report. `delegate` fills in its title, `<change-id>: <specification title>`, or the specification title alone for an unrecorded change. Without an `origin` remote, the agent pushes nothing and says so in the report; delegation still runs.
+The prompt ends with the merge request step. The template keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills in the one that matches the target repository. With an `origin` remote, the agent pushes its branch and opens a draft merge request into the base when every check passes and no code review finding is open, and adds its link to the report. A new merge request gets the label `nautilus`, so agent merge requests can be told apart on the host. The agent first makes sure the label exists: `gh label create nautilus --description "Opened by a Nautilus agent" --force` on `github.com`, and on every other host `glab label create --name nautilus` when `glab label list` does not show it. A failure to create the label or open the merge request stops the agent. A resumed agent that finds an existing merge request only pushes. `delegate` fills in its title, `<change-id>: <specification title>`, or the specification title alone for an unrecorded change. Without an `origin` remote, the agent pushes nothing and says so in the report; delegation still runs.
 
 The resume prompt starts: “Continue `tasks.md`, and check `git log` for the tasks already started. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on.” For Claude, it runs the code review when all tasks are committed and the review has not run.
 
@@ -249,7 +256,7 @@ The resume prompt starts: “Continue `tasks.md`, and check `git log` for the ta
 npm run -s bridge -- merge-request [<change-id>] [--json]
 ```
 
-`bridge merge-request` refreshes the merge request of one recorded change, or, without a change ID, of every change whose `spec.md` is `approved` and records a `branch`. Running it is the change owner's confirmation that a merged change is `done`; it asks no further question. Nothing runs it automatically. See [ADR 0005](adr/0005-the-agent-opens-the-merge-request.md).
+`bridge merge-request` is the one-shot fallback for when no [watcher](#watch) runs. It refreshes the merge request of one recorded change, or, without a change ID, of every change whose `spec.md` is `approved` and records a `branch`. It shares the refresh with `bridge watch`, but cleans up no worktree and takes no lock. It asks no further question before it marks a merged change `done`. See [ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md).
 
 For each change, it:
 
@@ -257,10 +264,47 @@ For each change, it:
 2. Lists merge requests from the recorded branch on the host of the recorded remote: `gh pr list --repo <host>/<owner>/<repo> --head <branch> --state all --json url,state,isDraft,createdAt,isCrossRepository` for `github.com`, and `glab mr list --repo https://<host>/<path> --source-branch <branch> --all --output json` for every other host. It ignores merge requests from a fork's branch of the same name. A failing, missing, or silent `gh` or `glab`, after 60 seconds, or output without a needed field, skips the change.
 3. Takes the newest merge request by creation time. Without one, it changes nothing and prints `no merge request`.
 4. Maps its state to `draft`, `open`, `merged`, or `closed`. GitLab's `locked` counts as `closed`.
-5. When the link or status changes, records them with `logbook record <change-id> --merge-request <url> --merge-request-status <status>`. When a merged merge request has an approved specification, plan, and task list, it then runs `logbook done <change-id>`. It runs `done` even when the recorded link and status are unchanged. If `done` fails after `record` succeeds, it reports an error. The next run tries `done` again.
+5. When the link or status changes, records them with `logbook record <change-id> --merge-request <url> --merge-request-status <status>`. When a merged merge request has an approved specification, plan, and task list, it then runs `logbook done <change-id>`. It runs `done` even when the recorded link and status are unchanged. Before `done`, it reads the change again with `logbook show` and counts a change that is already `done`, for example marked by a watcher, as unchanged, because `logbook done` refuses it. If `done` fails after `record` succeeds, it reports an error. The next run tries `done` again.
 6. Keeps the same output lines and exit codes. It prints one line per change, `<change-id>: <status> <link>`, `<change-id>: no merge request`, or `<change-id>: skipped: <reason>`, or with `--json` one record per change with its ID, outcome, status, and link. It continues after a skipped or failed change and then exits with code 1. A change ID that is not in the Logbook, or a missing Logbook, is an error.
 
 A change delegated before the Bridge recorded its branch has no branch. Delegate it again so the Bridge can record the branch with `logbook record`.
+
+## Watch
+
+```bash
+npm run -s bridge -- watch [--interval <seconds>]
+```
+
+`bridge watch` is the watcher's merge request part ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). The change owner runs it in a Herdr pane on each machine. It runs in the foreground until it is interrupted or stops on an error. It polls once at start and then every interval: 300 seconds by default, at least 60. Another option, a value that is not a whole number, or one below 60 is a usage error with exit code 2. It neither delegates nor claims a change.
+
+### Start checks
+
+Before the first poll, it checks, in this order: the Logbook is available; `gh auth status` and `glab auth status` succeed, and the message names the tool that fails; `herdr workspace list` answers; the state directory `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/` can be created and `watch.log` opened for appending; and the lock can be taken. On the first failure, it prints the reason, writes nothing to the Logbook, removes nothing, and exits with code 1.
+
+### Lock
+
+One watcher runs per machine. The lock is `watch.lock` in the state directory and holds the watcher's process ID. When it names a live process, a second watcher exits with code 1 and names that process ID. When that process no longer runs, the new watcher takes the lock over and logs it. The watcher removes its lock on every exit it controls.
+
+### Poll
+
+Each poll reads `logbook list --json`. For every change whose `spec.md` is `approved` and records a branch, it runs the refresh that it shares with [`bridge merge-request`](#merge-request), in `src/stations/radio/refresh.ts`: it records a new or changed link and status, and marks the change `done` when the merge request is merged and the plan and task list are approved. Every machine's watcher refreshes every such change, not only changes with a worktree on its own machine. A closed merge request is recorded and logged; the change keeps its status, and nothing is cleaned up.
+
+### Cleanup
+
+Then, for every change that is `done`, records a branch, and records the merge request status `merged`, including changes done before the watcher started or marked done on another machine, it looks for the change's worktree on its own machine:
+
+1. **Repository.** It runs `charts show <repository> --json` and uses `local_path` when `local_path_status` is `ok`. Otherwise it uses an open Herdr workspace whose linked worktree is on the recorded branch. When neither finds the worktree, the change is not on this machine; nothing happens and nothing is logged.
+2. **Worktree.** It takes the entry of `herdr worktree list --cwd <repository>` on the recorded branch. When the branch is checked out in the source checkout, it logs that once and leaves it. The source checkout is never removed.
+3. **Keep checks.** It keeps the worktree, the workspace, and the branch, and logs the reason once, when `git status --porcelain --untracked-files=all` shows uncommitted changes or untracked files, or when `git rev-list --count <head>..HEAD` counts local commits that the merge request's head commit does not contain. It asks the host for that head commit (`headRefOid` from `gh`, `sha` from `glab`) and fetches it with `git fetch origin <sha>` when the worktree lacks it. When the fetch fails, it keeps the worktree.
+4. **Remove.** Otherwise it opens the worktree's Herdr workspace when none is open, runs `herdr worktree remove --workspace <id>` without `--force`, deletes the local branch with `git branch -D`, and logs `cleaned up <path>`. `-D` is safe here, because the keep check proved that the merge request's head contains every commit, and a squash merge would make `-d` refuse.
+
+### Errors
+
+The watcher stops on any failure of `gh`, `glab`, a Logbook command, Charts, `herdr`, or `git` while it runs, including a timeout and a lost login: it logs the error, removes its lock, and exits with code 1. It logs a Logbook sync warning and goes on. It logs a change whose recorded remote has an unknown form once, and skips that change until its remote changes. SIGINT or SIGTERM ends the current step or abandons the rest of the poll, logs `stopped`, removes the lock, and exits with code 0.
+
+### Log
+
+Each event is one line, `<UTC time, ISO 8601, seconds> <change ID or "watch"> <text>`, for example `2026-11-17T10:05:00Z NBR-0023 merged https://github.com/o/r/pull/7, marked done`. The watcher prints the line in its pane and appends it to `watch.log` in the state directory. The events are the start with the interval, a lock takeover, a new or changed merge request link or status, done, closed, cleaned up, kept with the reason, skipped, warning, error, and stopped. An unchanged change logs nothing, and a kept or skipped reason is logged again only after it changes. The log is not rotated.
 
 ## View
 
@@ -302,7 +346,8 @@ The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-
 - Merging, approving, or marking a merge request ready. The change owner does this on the host.
 - GitHub Enterprise and hosts other than GitHub and GitLab.
 - Setting a change to `abandoned` when its merge request is closed.
-- Refreshing merge requests automatically, for example from the viewer or a schedule.
+- Refreshing merge requests from the viewer.
+- Starting the watcher automatically, running it outside Herdr, or rotating `watch.log`.
 - Tracking the merge request of an unrecorded change. Its agent still opens one and reports its link.
 
 ## Open points

@@ -60,7 +60,7 @@ flowchart LR
     Temp[Unrecorded change<br/>temporary folder]
 
     Owner -->|requests and approves| Bridge
-    Owner -->|refreshes merge requests| Bridge
+    Owner -->|runs bridge watch| Bridge
     Bridge -.->|writes and reads documents| Logbook
     Bridge -.->|writes unrecorded documents| Temp
     Bridge -.->|finds and adds catalog entries| Charts
@@ -69,7 +69,7 @@ flowchart LR
     Agent -.->|reads approved documents| Logbook
     Agent -.->|reads approved documents| Temp
     Agent -.->|pushes and opens a draft merge request| Host[Code host<br/>GitHub or GitLab]
-    Bridge -.->|finds merge requests| Host
+    Bridge -.->|finds merge requests,<br/>marks merged changes done| Host
     Sonar -.->|stores spike results| Library
     Sonar -.->|looks up repositories| Charts
 ```
@@ -147,7 +147,7 @@ flowchart TD
     Open --> Report[Agent reports changed files, checks,<br/>review results, and the link]
     Report --> Review[Owner reviews the merge request<br/>and merges it on the host]
     Review --> Recorded{Recorded<br/>change?}
-    Recorded -->|yes| Done([bridge merge-request<br/>marks it done])
+    Recorded -->|yes| Done([bridge watch marks it done<br/>and cleans up its worktree])
     Recorded -->|no| Nothing([Nothing to mark done])
 ```
 
@@ -157,7 +157,7 @@ flowchart TD
 2. **Tasks.** The Bridge drafts `tasks.md`, and the change owner approves it; see [Tasks](structure.md#tasks).
 3. **Delegate.** On the change owner's explicit request, `bridge delegate` creates a Herdr worktree of the target repository and starts the implementation agent there. The agent implements the tasks in order and commits on its branch, without editing the change documents. See [Delegate](structure.md#delegate).
 
-The change is finished outside the Bridge. A Claude implementation agent reviews its own branch before it reports, and a Pi implementation agent warns that review is still manual; then the agent can push its branch and open a draft merge request. The change owner reviews and merges it on the host, then marks a recorded change `done`, usually with `bridge merge-request`; see [Merge request](structure.md#merge-request).
+The change is finished outside the Bridge. A Claude implementation agent reviews its own branch before it reports, and a Pi implementation agent warns that review is still manual; then the agent can push its branch and open a draft merge request. The change owner reviews and merges it on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](structure.md#watch). When no watcher runs, `bridge merge-request` does the marking once; see [Merge request](structure.md#merge-request).
 
 At the end of specifying, the Bridge offers to hand knowledge found along the way to the Library as drafts, which wait in the Library's review queue.
 
@@ -217,7 +217,7 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 
 ## Target workflow
 
-This is where the workflow is going. It is decided but not designed in detail. The prerequisite gate is built; the watcher and the claim are not built yet. Everything runs on the change owner's machines, one watcher on each, and the Bridge stays the workflow module that drives each change. The watcher is the normal way to delegate; delegating by hand with `bridge delegate` stays only as a fallback.
+This is where the workflow is going. It is decided but not designed in detail. The prerequisite gate and the watcher's merge request tracking (`NBR-0024`) are built; queued delegation and the claim are not built yet. Everything runs on the change owner's machines, one watcher on each, and the Bridge stays the workflow module that drives each change. The watcher is the normal way to delegate; delegating by hand with `bridge delegate` stays only as a fallback.
 
 1. **Specify and plan.** As today. The specification also names the change's prerequisites: other changes, in any target repository, that must be done before this one may be delegated. A prerequisite is recorded only on the change it blocks.
 2. **Tasks.** As today.
@@ -225,7 +225,7 @@ This is where the workflow is going. It is decided but not designed in detail. T
 4. **Delegate.** The watcher, `bridge watch` in a Herdr pane, delegates a queued change once every prerequisite is `done` and, when it records a merge request, that merge request is merged. The watcher reads only the Logbook; keeping local checkouts up to date is the change owner's job. The Bridge shows a change as blocked while any prerequisite is not `done`. The owner revises or abandons a change whose prerequisite is abandoned. The watcher takes the branch type from the specification, the base from Charts or `origin/HEAD`, and the agent from a configured default, and asks nothing. Before it starts an agent, it claims the change: it records the machine's name with the branch through the Logbook and pushes `changes/`. It starts the agent only after the push succeeds; when another machine's claim wins or the remote cannot be reached, it starts nothing and logs why ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). Only the change owner releases a claim, and the watcher logs claims that stay without a merge request for long.
 5. **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to fit the target repository's constitution within the plan deviation limits and reports that as a plan deviation; when the change cannot fit, it stops and asks. Herdr notifies the change owner when an agent waits. When the gate passes, it pushes and opens a draft merge request (`NBR-0013`) with the label `nautilus`, which it creates in the repository when it is missing. Its code review is decided separately.
 6. **Merge.** The change owner reviews the merge request, marks it ready, and merges it on the host.
-7. **Done.** On each poll, the watcher refreshes the merge request status of claimed changes, found by their recorded branch, as `bridge merge-request` does. A merged merge request with an approved plan and task list sets the change to `done`, which unblocks the changes that name it as a prerequisite. The change owner no longer runs `bridge merge-request` ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md), proposed). The machine that claimed the change then removes its worktree, its Herdr workspace, and its local branch; when the worktree has uncommitted or unpushed work, it keeps all three and logs why. A closed merge request is only recorded and logged; the worktree stays and the change owner decides.
+7. **Done.** On each poll, the watcher refreshes the merge request status of claimed changes, found by their recorded branch, as `bridge merge-request` does. A merged merge request with an approved plan and task list sets the change to `done`, which unblocks the changes that name it as a prerequisite. The change owner no longer runs `bridge merge-request` ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). `NBR-0024` built this part: until claims exist, every watcher refreshes every approved change with a branch, and the machine that holds a done change's worktree cleans it up. The machine that claimed the change then removes its worktree, its Herdr workspace, and its local branch; when the worktree has uncommitted or unpushed work, it keeps all three and logs why. A closed merge request is only recorded and logged; the worktree stays and the change owner decides.
 8. **Log.** The watcher writes one line per event, such as a claim, a delegation, a status change, or a cleanup, to its pane and to a log file on its machine.
 
 The change owner keeps writing and approving every document and merging every change. Rule I stays.
@@ -243,7 +243,7 @@ Follow-up changes:
 - A Logbook change that adds the prerequisite and queue fields to `spec.md`, with their checks (`NLO-0011`).
 - A Bridge change that blocks delegation on unfinished prerequisites and shows blocked changes (`NBR-0023`). It shipped with a minor amendment of rule II: "…and every prerequisite is done". The watcher reuses the same check.
 - A Logbook change that adds the claim fields to `spec.md`, with their checks, and a way for the change owner to release a claim.
-- A first Bridge change that adds `bridge watch` for merge requests: the automatic refresh that `NBR-0013` leaves out, `done` on merge, worktree cleanup, the `nautilus` label in the delegation prompt, and the log. It cleans up only worktrees on its own machine, so it needs no claim. It ships with an amendment of rule IV, because `done` no longer waits for the change owner to run a command.
+- A first Bridge change, `NBR-0024`, that adds `bridge watch` for merge requests: the automatic refresh that `NBR-0013` leaves out, `done` on merge, worktree cleanup, the `nautilus` label in the delegation prompt, and the log. It cleans up only worktrees on its own machine, so it needs no claim. It ships with an amendment of rule IV, because `done` no longer waits for the change owner to run a command.
 - A second Bridge change that adds queued delegation and the claim to the watcher, and moves `bridge delegate` to the same claim. It needs the Logbook claim change and ships with the amendment of rules II and V.
 - Together, the two remaining constitution amendments are a major version that the owner must approve.
 
@@ -256,5 +256,6 @@ Still open: who approves documents if the change owner ever stops doing it, and 
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
 - **No shared command.** Each module has its own npm script and there is no `nautilus` command yet; see [Not in version 1](structure.md#not-in-version-1).
-- **Not autonomous yet.** The Bridge delegates only when the change owner asks, stops on every conflict with a target repository's constitution, and marks a change done only when the change owner runs `bridge merge-request`, as rules II, IV, and V of the [Bridge constitution](../CONSTITUTION.md) require. See [Target workflow](#target-workflow).
+- **Not autonomous yet.** The Bridge delegates only when the change owner asks and stops on every conflict with a target repository's constitution, as rules II and V of the [Bridge constitution](../CONSTITUTION.md) require. `bridge watch` marks merged changes done, but it does not delegate yet. See [Target workflow](#target-workflow).
+- **The watcher stops on errors.** A host outage, a lost login, or any failing command stops `bridge watch`, and nothing is refreshed until the change owner starts it again; see [Watch](structure.md#watch).
 - **Sonar is not designed.** Spike results are not yet moved to the Library automatically.
