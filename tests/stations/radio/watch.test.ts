@@ -415,6 +415,75 @@ test("refreshes only approved changes with a branch", async () => {
   });
 });
 
+// One missing host tool
+
+const GITLAB = "git@gitlab.example:group/demo.git";
+const URL_GITLAB = "https://gitlab.example/group/demo/-/merge_requests/3";
+
+function glab(state: string): Record<string, unknown> {
+  return {
+    web_url: URL_GITLAB, state, draft: false, created_at: "2026-11-12T10:00:00Z",
+    source_project_id: 1, target_project_id: 1, sha: SHA,
+  };
+}
+
+// Fails the start check of `tool` and answers glab mr list with a merged
+// merge request.
+function withoutTool(fixture: Fixture, tool: "gh" | "glab"): void {
+  fixture.runner.override = (command, args) => {
+    if (command === tool && args[0] === "auth") return failed(`spawnSync ${tool} ENOENT`);
+    if (command === "glab" && args[0] === "mr") return ok(JSON.stringify([glab("merged")]));
+    return undefined;
+  };
+}
+
+function logbookCallsFor(fixture: Fixture, id: string): string[] {
+  return fixture.logbook.calls.filter((call) => JSON.stringify(call).includes(id)).map(({ operation }) => operation);
+}
+
+test("with glab missing, a github.com change is served and a GitLab change is left untouched", async () => {
+  const github = change();
+  const gitlab = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", remote: GITLAB });
+  await withFixture([github, gitlab], async (fixture) => {
+    withoutTool(fixture, "glab");
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[1], / watch warning: glab is not available: spawnSync glab ENOENT\. /);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0006")?.documents.spec, "done");
+    assert.deepEqual(changeLines(run, "NBR-0007"), []);
+    assert.deepEqual(logbookCallsFor(fixture, "NBR-0007"), []);
+    assert.deepEqual(fixture.runner.commands("glab").filter((args) => args[0] !== "auth"), []);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0007")?.documents.spec, "approved");
+  });
+});
+
+test("with gh missing, a GitLab change is served and a github.com change is left untouched", async () => {
+  const github = change();
+  const gitlab = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", remote: GITLAB });
+  await withFixture([github, gitlab], async (fixture) => {
+    withoutTool(fixture, "gh");
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[1], / watch warning: gh is not available: spawnSync gh ENOENT\. Changes on github\.com are skipped /);
+    assert.deepEqual(changeLines(run, "NBR-0007"), [`merged ${URL_GITLAB}, marked done`]);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0007")?.documents.spec, "done");
+    assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    assert.deepEqual(logbookCallsFor(fixture, "NBR-0006"), []);
+    assert.deepEqual(fixture.runner.commands("gh").filter((args) => args[0] !== "auth"), []);
+  });
+});
+
+test("a remote of unknown form is still noted when a tool is missing", async () => {
+  await withFixture([change({ remote: "not a remote" })], async (fixture) => {
+    withoutTool(fixture, "glab");
+    const run = await watch(fixture, [], 2);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: the recorded remote has an unknown form: not a remote"]);
+  });
+});
+
 // Errors
 
 test("a failing gh call logs the error, removes the lock, and exits with code 1", async () => {

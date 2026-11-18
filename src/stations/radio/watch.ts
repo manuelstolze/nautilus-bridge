@@ -1,10 +1,10 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createLogbook, npmTransport, type Logbook } from "../../shared/logbook.ts";
+import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
-import { refreshChange, type HostTool, type RefreshResult } from "./refresh.ts";
+import { hostTool, refreshChange, type HostTool, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -251,7 +251,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   );
   let stopping = false;
   const chartsPath = modules.charts.available ? modules.charts.path : undefined;
-  const context: PollContext = { runner, logbook, chartsPath, log, note, stopping: () => stopping };
+  const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
+  const context: PollContext = { runner, logbook, chartsPath, available, log, note, stopping: () => stopping };
   const sleeper = new AbortController();
   const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
     stopping = true;
@@ -301,6 +302,8 @@ type PollContext = {
   runner: Runner;
   logbook: Logbook;
   chartsPath?: string;
+  // The host tools that passed the start check.
+  available: ReadonlySet<HostTool>;
   log(subject: string, text: string): void;
   note(subject: string, text: string): void;
   stopping(): boolean;
@@ -327,10 +330,18 @@ function logRefresh(context: PollContext, result: RefreshResult): void {
   }
 }
 
+// A change is unreachable when its host needs a tool that failed the start
+// check. A remote of unknown form stays reachable, so its refresh notes it.
+function reachable(context: PollContext, change: Change): boolean {
+  const tool = hostTool(change.remote ?? "");
+  return tool === undefined || context.available.has(tool);
+}
+
 async function poll(context: PollContext): Promise<void> {
   const listed = await context.logbook.list();
   if (!listed.ok) throw new WatchStop(WATCH, listed.error);
-  const tracked = listed.value.filter((change) => typeof change.branch === "string");
+  // Changes on the host of a missing tool are skipped without a line.
+  const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
   for (const change of tracked.filter((item) => item.documents.spec === "approved")) {
     await yieldToEvents();
