@@ -228,12 +228,12 @@ alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
 
 ## Workflow
 
-Everything runs on the change owner's machines, one watcher on each, and the Bridge drives each change through the stages of [the life of a change](#the-life-of-a-change). The watcher is the normal way to delegate; delegating by hand with `bridge delegate` stays as a fallback. The details live with each command: [Queue and delegate](delegate.md), [Merge requests and the watcher](watch.md), and [The viewer](view.md).
+Everything runs on the change owner's machines, one watcher on each, and the Bridge drives each change through the stages of [the life of a change](#the-life-of-a-change). The watcher is the normal way to delegate; delegating by hand with `bridge delegate` stays as a fallback. The details live with each command: [Queue and delegate](delegate.md), [The watcher](watch.md), and [The viewer](view.md).
 
 - **Prerequisites.** The specification names the change's prerequisites: other changes, in any target repository, that must be done before this one may be delegated. A prerequisite is recorded only on the change it blocks. The Bridge shows a change as blocked while any prerequisite is not `done`, and the change owner revises or abandons a change whose prerequisite is abandoned.
-- **Queue and claim.** The watcher delegates a queued change when it is ready, with the branch and harness type the change owner recorded when queuing it, and asks nothing. Before it starts an agent, it claims the change for its machine through the Logbook, so no two machines start the same change ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). Only the change owner releases a claim. See [Delegation](watch.md#delegation).
+- **Queue and claim.** The watcher delegates a queued change once it is ready, after claiming it for its machine through the Logbook ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)); see [Delegation](watch.md#delegation).
 - **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to the target repository's constitution within the plan deviation limits, or stops and asks, and opens a draft merge request with the label `nautilus`. See [Delegation prompt](delegate.md#delegation-prompt).
-- **Merge and done.** The change owner reviews the merge request, marks it ready, and merges it on the host. The watcher then marks the change `done`, which unblocks the changes that name it as a prerequisite, and cleans up its worktree on the machine that holds it ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). See [Watch](watch.md#watch).
+- **Merge and done.** The change owner merges the merge request on the host, and the watcher then marks the change `done` and cleans up its worktree ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)); see [Watch](watch.md#watch).
 
 The change owner keeps writing and approving every document and merging every change. Rule I stays. Every part of this workflow that has been decided is built.
 
