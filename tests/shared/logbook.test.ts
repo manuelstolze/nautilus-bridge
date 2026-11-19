@@ -300,6 +300,33 @@ test("a claim tells a refusal apart from a hard error, with the Logbook's messag
   assert.deepEqual(await claim(), { ok: true, value: { id: "NBR-0001" }, warnings: ["remote slow"] });
 });
 
+test("claim refusal uses typed codes before checking legacy wording", async () => {
+  const message = "cannot claim NBR-0001: it is claimed by laptop-2";
+  const codes = ["claim-held", "claim-raced", "push-rejected", "remote-unreachable"];
+  const results: CommandResult[] = [
+    ...codes.map((code) => ({
+      code: 1,
+      stdout: JSON.stringify({ error: { code, message } }),
+      stderr: "",
+    })),
+    {
+      code: 1,
+      stdout: JSON.stringify({ error: { code: "change-not-found", message } }),
+      stderr: "",
+    },
+  ];
+  const logbook = createLogbook(logbookPath, async () => results.shift()!);
+
+  for (const code of codes) {
+    assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
+      ok: false, error: message, refused: true, warnings: [],
+    }, `${code} should be refused`);
+  }
+  assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
+    ok: false, error: message, refused: false, warnings: [],
+  });
+});
+
 test("unqueue passes the Logbook's refusal through", async () => {
   const logbook = createLogbook(logbookPath, async () => ({
     code: 1, stdout: JSON.stringify({ error: "cannot unqueue NBR-0001: it is claimed by laptop-2" }), stderr: "",

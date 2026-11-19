@@ -65,14 +65,21 @@ export type Logbook = {
   unqueue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
 };
 
-// The Logbook's messages for a claim that was not made. They come from
-// `logbook claim` and are checked against its output (NBR-0025, T01).
+// Older Logbook errors have no code. Keep these wording rules until the
+// transport change in ADR 0017 removes them.
 const CLAIM_REFUSALS = [
   /^cannot claim \S+: it is claimed by /,
   /^cannot claim \S+: \S+ claimed it with /,
   /^cannot claim \S+: the remote changed its claim/,
   /^no claim was made: /,
   /^cannot reach the remote of /,
+];
+
+const CLAIM_REFUSAL_CODES = [
+  "claim-held",
+  "claim-raced",
+  "push-rejected",
+  "remote-unreachable",
 ];
 
 export function isClaimRefusal(message: string): boolean {
@@ -229,19 +236,32 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       : result;
   };
   // A write whose failure message is the Logbook's own message.
-  const plainWrite = async (args: string[], label: string): Promise<LogbookResult<LogbookWriteResult>> => {
-    let result: CommandResult;
+  const plainWrite = async (
+    args: string[],
+    label: string,
+  ): Promise<{ result: LogbookResult<LogbookWriteResult>; code?: string }> => {
+    let commandResult: CommandResult;
     try {
-      result = await transport(path, args);
+      commandResult = await transport(path, args);
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+      return {
+        result: { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] },
+      };
     }
-    if (result.code !== 0) return { ok: false, error: logbookFailure(result, label).message, warnings: [] };
+    if (commandResult.code !== 0) {
+      const failure = logbookFailure(commandResult, label);
+      return {
+        result: { ok: false, error: failure.message, warnings: [] },
+        code: failure.code,
+      };
+    }
     try {
-      const parsed = parseWrite(parseJson(result.stdout.trim(), label), label);
-      return { ok: true, value: parsed.value, warnings: parsed.warnings };
+      const parsed = parseWrite(parseJson(commandResult.stdout.trim(), label), label);
+      return { result: { ok: true, value: parsed.value, warnings: parsed.warnings } };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+      return {
+        result: { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] },
+      };
     }
   };
   return {
@@ -272,11 +292,16 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       const args = ["claim", changeId, "--machine", fields.machine];
       if (fields.remote !== undefined) args.push("--remote", fields.remote);
       if (fields.branch !== undefined) args.push("--branch", fields.branch);
-      const result = await plainWrite(args, "Logbook claim");
-      return result.ok ? result : { ...result, refused: isClaimRefusal(result.error) };
+      const outcome = await plainWrite(args, "Logbook claim");
+      const result = outcome.result;
+      if (result.ok) return result;
+      const refused = outcome.code === undefined
+        ? isClaimRefusal(result.error)
+        : CLAIM_REFUSAL_CODES.some((code) => code === outcome.code);
+      return { ...result, refused };
     },
-    queue: (changeId) => plainWrite(["queue", changeId], "Logbook queue"),
-    unqueue: (changeId) => plainWrite(["unqueue", changeId], "Logbook unqueue"),
+    queue: async (changeId) => (await plainWrite(["queue", changeId], "Logbook queue")).result,
+    unqueue: async (changeId) => (await plainWrite(["unqueue", changeId], "Logbook unqueue")).result,
   };
 }
 
