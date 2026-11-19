@@ -1,4 +1,4 @@
-import { parseJson, record, requireObject, successful } from "./json.ts";
+import { parseJson, record, requireObject } from "./json.ts";
 import type { CommandResult, JsonRecord } from "./types.ts";
 
 export type LogbookResult<T> =
@@ -65,14 +65,21 @@ export type Logbook = {
   unqueue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
 };
 
-// The Logbook's messages for a claim that was not made. They come from
-// `logbook claim` and are checked against its output (NBR-0025, T01).
+// Older Logbook errors have no code. Keep these wording rules until the
+// transport change in ADR 0017 removes them.
 const CLAIM_REFUSALS = [
   /^cannot claim \S+: it is claimed by /,
   /^cannot claim \S+: \S+ claimed it with /,
   /^cannot claim \S+: the remote changed its claim/,
   /^no claim was made: /,
   /^cannot reach the remote of /,
+];
+
+const CLAIM_REFUSAL_CODES = [
+  "claim-held",
+  "claim-raced",
+  "push-rejected",
+  "remote-unreachable",
 ];
 
 export function isClaimRefusal(message: string): boolean {
@@ -182,17 +189,25 @@ function parseWrite(value: unknown, label: string): { value: LogbookWriteResult;
   };
 }
 
-// The message of a failed write: the `error` of the Logbook's JSON output when
-// there is one, so the caller can show the Logbook's own words.
-function writeError(result: CommandResult, label: string): string {
+function logbookFailure(result: CommandResult, label: string): { message: string; code?: string } {
+  let error: unknown;
   try {
-    const error = record(JSON.parse(result.stdout))?.error;
-    if (typeof error === "string" && error.trim()) return error.trim();
+    error = record(JSON.parse(result.stdout))?.error;
   } catch {
     // Not JSON; fall back to the command output.
   }
+
+  if (typeof error === "string" && error.trim()) return { message: error.trim() };
+
+  const failure = record(error);
+  const code = typeof failure?.code === "string" ? failure.code : undefined;
+  if (typeof failure?.message === "string" && failure.message.trim()) {
+    return { message: failure.message.trim(), code };
+  }
+
   const detail = (result.stderr || result.stdout).trim();
-  return detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
+  const message = detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
+  return { message, code };
 }
 
 async function callLogbook<T>(
@@ -203,8 +218,11 @@ async function callLogbook<T>(
   parse: (value: unknown) => T,
 ): Promise<LogbookResult<T>> {
   try {
-    const output = successful(await transport(path, args), label);
-    return { ok: true, value: parse(parseJson(output, label)), warnings: [] };
+    const result = await transport(path, args);
+    if (result.code !== 0) {
+      return { ok: false, error: logbookFailure(result, label).message, warnings: [] };
+    }
+    return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings: [] };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
   }
@@ -218,19 +236,32 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       : result;
   };
   // A write whose failure message is the Logbook's own message.
-  const plainWrite = async (args: string[], label: string): Promise<LogbookResult<LogbookWriteResult>> => {
-    let result: CommandResult;
+  const plainWrite = async (
+    args: string[],
+    label: string,
+  ): Promise<{ result: LogbookResult<LogbookWriteResult>; code?: string }> => {
+    let commandResult: CommandResult;
     try {
-      result = await transport(path, args);
+      commandResult = await transport(path, args);
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+      return {
+        result: { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] },
+      };
     }
-    if (result.code !== 0) return { ok: false, error: writeError(result, label), warnings: [] };
+    if (commandResult.code !== 0) {
+      const failure = logbookFailure(commandResult, label);
+      return {
+        result: { ok: false, error: failure.message, warnings: [] },
+        code: failure.code,
+      };
+    }
     try {
-      const parsed = parseWrite(parseJson(result.stdout.trim(), label), label);
-      return { ok: true, value: parsed.value, warnings: parsed.warnings };
+      const parsed = parseWrite(parseJson(commandResult.stdout.trim(), label), label);
+      return { result: { ok: true, value: parsed.value, warnings: parsed.warnings } };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+      return {
+        result: { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] },
+      };
     }
   };
   return {
@@ -261,11 +292,16 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       const args = ["claim", changeId, "--machine", fields.machine];
       if (fields.remote !== undefined) args.push("--remote", fields.remote);
       if (fields.branch !== undefined) args.push("--branch", fields.branch);
-      const result = await plainWrite(args, "Logbook claim");
-      return result.ok ? result : { ...result, refused: isClaimRefusal(result.error) };
+      const outcome = await plainWrite(args, "Logbook claim");
+      const result = outcome.result;
+      if (result.ok) return result;
+      const refused = outcome.code === undefined
+        ? isClaimRefusal(result.error)
+        : CLAIM_REFUSAL_CODES.some((code) => code === outcome.code);
+      return { ...result, refused };
     },
-    queue: (changeId) => plainWrite(["queue", changeId], "Logbook queue"),
-    unqueue: (changeId) => plainWrite(["unqueue", changeId], "Logbook unqueue"),
+    queue: async (changeId) => (await plainWrite(["queue", changeId], "Logbook queue")).result,
+    unqueue: async (changeId) => (await plainWrite(["unqueue", changeId], "Logbook unqueue")).result,
   };
 }
 

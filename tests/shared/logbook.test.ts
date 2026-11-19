@@ -194,6 +194,51 @@ test("Logbook operations keep command and parse errors", async () => {
   });
 });
 
+test("failed Logbook calls return messages from error objects and strings", async () => {
+  type FailedOperation = (logbook: ReturnType<typeof createLogbook>) =>
+    Promise<{ ok: boolean; error?: string }>;
+  const operations: Array<[string, FailedOperation]> = [
+    ["show", (logbook) => logbook.show("NBR-0001")],
+    ["list", (logbook) => logbook.list()],
+    ["check", (logbook) => logbook.check()],
+    ["record", (logbook) => logbook.record("NBR-0001", {})],
+    ["done", (logbook) => logbook.done("NBR-0001")],
+    ["claim", (logbook) => logbook.claim("NBR-0001", { machine: "laptop-1" })],
+    ["queue", (logbook) => logbook.queue("NBR-0001")],
+    ["unqueue", (logbook) => logbook.unqueue("NBR-0001")],
+  ];
+  const errors = [
+    { value: { code: "change-invalid", message: "the Logbook message" }, expected: "the Logbook message" },
+    { value: "the Logbook message", expected: "the Logbook message" },
+  ];
+
+  for (const [operationName, operation] of operations) {
+    for (const error of errors) {
+      const logbook = createLogbook(logbookPath, async () => ({
+        code: 1, stdout: JSON.stringify({ error: error.value }), stderr: "",
+      }));
+      const result = await operation(logbook);
+      assert.equal(result.ok, false, `${operationName} should fail`);
+      assert.equal(result.error, error.expected, `${operationName} should use the Logbook message`);
+    }
+  }
+});
+
+test("failed Logbook calls fall back to command output", async () => {
+  const results: CommandResult[] = [
+    { code: 1, stdout: "not JSON", stderr: "" },
+    { code: 1, stdout: "", stderr: "" },
+  ];
+  const logbook = createLogbook(logbookPath, async () => results.shift()!);
+
+  assert.deepEqual(await logbook.show("NBR-0001"), {
+    ok: false, error: "Logbook show failed: not JSON", warnings: [],
+  });
+  assert.deepEqual(await logbook.show("NBR-0001"), {
+    ok: false, error: "Logbook show failed with exit code 1", warnings: [],
+  });
+});
+
 test("the npm transport contract covers claim, queue, unqueue, and the harness type", async () => {
   const written = (id: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ id, sync: { warnings: [] } }), stderr: "" });
   const results: CommandResult[] = [
@@ -253,6 +298,33 @@ test("a claim tells a refusal apart from a hard error, with the Logbook's messag
     ok: false, error: "Logbook claim failed: npm ERR! missing script: logbook", refused: false, warnings: [],
   });
   assert.deepEqual(await claim(), { ok: true, value: { id: "NBR-0001" }, warnings: ["remote slow"] });
+});
+
+test("claim refusal uses typed codes before checking legacy wording", async () => {
+  const message = "cannot claim NBR-0001: it is claimed by laptop-2";
+  const codes = ["claim-held", "claim-raced", "push-rejected", "remote-unreachable"];
+  const results: CommandResult[] = [
+    ...codes.map((code) => ({
+      code: 1,
+      stdout: JSON.stringify({ error: { code, message } }),
+      stderr: "",
+    })),
+    {
+      code: 1,
+      stdout: JSON.stringify({ error: { code: "change-not-found", message } }),
+      stderr: "",
+    },
+  ];
+  const logbook = createLogbook(logbookPath, async () => results.shift()!);
+
+  for (const code of codes) {
+    assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
+      ok: false, error: message, refused: true, warnings: [],
+    }, `${code} should be refused`);
+  }
+  assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
+    ok: false, error: message, refused: false, warnings: [],
+  });
 });
 
 test("unqueue passes the Logbook's refusal through", async () => {
