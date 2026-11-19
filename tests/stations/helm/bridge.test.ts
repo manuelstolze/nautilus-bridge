@@ -1888,3 +1888,57 @@ test("stops on a template without a constitution section before any Herdr call",
     assert.equal(preparedPane(runner), false);
   });
 });
+
+// The full sent prompt for every combination, with the fixture root as <root>,
+// pinned to the text in tests/fixtures/delegate-prompts.json.
+const PINNED_PROMPTS = JSON.parse(readFileSync(new URL("../../fixtures/delegate-prompts.json", import.meta.url), "utf8")) as Record<string, string>;
+
+test("every rendered prompt matches its pinned text", async () => {
+  const names: string[] = [];
+  for (const resume of [false, true]) {
+    for (const agent of ["pi", "claude"] as const) {
+      for (const recorded of [true, false]) {
+        for (const withOrigin of [true, false]) {
+          for (const withConstitution of [true, false]) {
+            const name = [
+              resume ? "resume" : "delegate",
+              agent,
+              recorded ? "recorded" : "unrecorded",
+              withOrigin ? "origin" : "no-origin",
+              withConstitution ? "constitution" : "no-constitution",
+            ].join(" ");
+            names.push(name);
+            await withFixture(async (fixture) => {
+              const modeOptions = resume ? { resume } : { harnessType: agent, harnessTypeGiven: true };
+              let runner: FakeRunner;
+              let result;
+              if (recorded) {
+                runner = new FakeRunner(fixture);
+                if (withOrigin) {
+                  runner.origin = "https://github.com/example/demo.git";
+                  runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+                }
+                if (withConstitution) await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
+                if (resume) resumeExisting(runner, agent);
+                result = await delegate(options(modeOptions), dependencies(fixture, runner));
+              } else {
+                const folder = await seedUnrecorded(fixture);
+                await writeSpec(join(folder, "spec.md"));
+                const setup = unrecordedSetup(fixture);
+                runner = setup.runner;
+                if (withOrigin) runner.origin = "git@gitlab.example:group/demo.git";
+                if (withConstitution) await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
+                if (resume) resumeExisting(runner, agent);
+                result = await delegate(unrecordedOptions(modeOptions), setup.deps);
+              }
+              assert.equal(result.ok, true, `${name}: ${result.message}`);
+              const prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>");
+              assert.equal(prompt, PINNED_PROMPTS[name], name);
+            });
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(Object.keys(PINNED_PROMPTS).sort(), names.sort());
+});
