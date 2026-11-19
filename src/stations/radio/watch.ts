@@ -1,9 +1,9 @@
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules } from "../../shared/modules.ts";
-import { expiredLogFiles, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
+import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
@@ -23,6 +23,7 @@ export type WatchDependencies = {
   processId?: number;
   isAlive?: (processId: number) => boolean;
   deleteFile?: (path: string) => void;
+  renameFile?: (from: string, to: string) => void;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   // The host name for the machine name; the system's by default.
@@ -232,14 +233,32 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
   const startLogPath = join(directory, logFileName(now()));
+  let startLogExisted = false;
   try {
     mkdirSync(directory, { recursive: true });
+    startLogExisted = existsSync(startLogPath);
     closeSync(openSync(startLogPath, "a"));
   } catch (error) {
     return refuse(`cannot open the log ${startLogPath}: ${errorMessage(error)}`);
   }
   const lock = takeLock(watcherLockPath(directory), dependencies.processId ?? process.pid, dependencies.isAlive ?? processIsAlive);
   if (typeof lock === "string") return refuse(lock);
+
+  const startupWarnings: string[] = [];
+  const legacyPath = join(directory, "watch.log");
+  if (existsSync(legacyPath)) {
+    try {
+      const date = legacyLogDate(readFileSync(legacyPath, "utf8"), statSync(legacyPath).mtime);
+      const dailyPath = join(directory, `watch-${date}.log`);
+      if (existsSync(dailyPath)) {
+        if (dailyPath === startLogPath && !startLogExisted) rmSync(dailyPath);
+        else throw new Error(`target already exists: ${dailyPath}`);
+      }
+      (dependencies.renameFile ?? renameSync)(legacyPath, dailyPath);
+    } catch (error) {
+      startupWarnings.push(`cannot rename watch.log: ${errorMessage(error)}`);
+    }
+  }
 
   const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
   let lastLogDate: string | undefined;
@@ -324,6 +343,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     try {
       log(WATCH, `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
         `max agents ${parsed.maxAgents}, process ID ${lock.processId}`);
+      for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
       if (lock.takenOver !== undefined) {
         log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
       }

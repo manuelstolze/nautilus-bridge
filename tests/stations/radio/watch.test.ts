@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -423,6 +423,92 @@ test("a failed daily-log deletion is logged as a warning and polling continues",
     assert.equal(run.lines.filter((line) => line.includes("warning: cannot delete expired log watch-2026-11-01.log")).length, 1);
     assert.equal(fixture.runner.commands("gh", "pr").length, 2);
     assert.equal(existsSync(expired), true);
+  });
+});
+
+test("watch.log is renamed once using its last timestamped line", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const legacy = join(fixture.state, "watch.log");
+    writeFileSync(legacy, [
+      "2026-11-09T23:59:59Z watch started",
+      "plain warning without a timestamp",
+      "2026-11-10T00:00:00Z NBR-0001 update",
+      "trailing text",
+      "",
+    ].join("\n"));
+
+    const first = await watch(fixture);
+
+    assert.equal(first.code, 0, first.stderr);
+    assert.equal(existsSync(legacy), false);
+    assert.match(readFileSync(dailyLogPath(fixture, "2026-11-10"), "utf8"), /2026-11-10T00:00:00Z NBR-0001 update/);
+    const second = await watch(fixture);
+    assert.equal(second.code, 0, second.stderr);
+    assert.equal(second.lines.some((line) => line.includes("cannot rename watch.log")), false);
+  });
+});
+
+test("an empty watch.log uses its modification date", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const legacy = join(fixture.state, "watch.log");
+    writeFileSync(legacy, "");
+    const modified = new Date("2026-11-10T02:00:00Z");
+    utimesSync(legacy, modified.getTime() / 1000, modified.getTime() / 1000);
+
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(existsSync(legacy), false);
+    assert.equal(existsSync(dailyLogPath(fixture, "2026-11-10")), true);
+  });
+});
+
+test("a taken legacy-log name leaves watch.log and records a warning", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const legacy = join(fixture.state, "watch.log");
+    const target = dailyLogPath(fixture, "2026-11-10");
+    writeFileSync(legacy, "2026-11-10T00:00:00Z watch started\n");
+    writeFileSync(target, "keep existing log\n");
+
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(readFileSync(legacy, "utf8"), "2026-11-10T00:00:00Z watch started\n");
+    assert.equal(readFileSync(target, "utf8"), "keep existing log\n");
+    assert.ok(run.lines.some((line) => line.includes("warning: cannot rename watch.log") && line.includes("watch-2026-11-10.log")));
+  });
+});
+
+test("a failed legacy-log rename is a warning and does not stop the watcher", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const legacy = join(fixture.state, "watch.log");
+    writeFileSync(legacy, "2026-11-10T00:00:00Z watch started\n");
+
+    const run = await watch(fixture, [], 1, {
+      renameFile: () => { throw new Error("permission denied"); },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(existsSync(legacy), true);
+    assert.ok(run.lines.some((line) => line.includes("warning: cannot rename watch.log") && line.includes("permission denied")));
+  });
+});
+
+test("a renamed legacy log older than 14 days is removed during start cleanup", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const legacy = join(fixture.state, "watch.log");
+    writeFileSync(legacy, "2026-10-01T00:00:00Z watch started\n");
+
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(existsSync(legacy), false);
+    assert.equal(existsSync(dailyLogPath(fixture, "2026-10-01")), false);
   });
 });
 
