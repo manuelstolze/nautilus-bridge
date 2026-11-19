@@ -20,3 +20,27 @@ export function hostTool(remote: string): HostTool | undefined {
 export function toolForHost(host: string): HostTool {
   return host === "github.com" ? "gh" : "glab";
 }
+
+// The host and path of a remote for the web: an https:// remote may carry a
+// user, which the web address leaves out.
+function webLocation(remote: string): { host: string; path: string } | undefined {
+  const location = remoteLocation(remote.replace(/^https:\/\/[^/@]+@/, "https://"));
+  return location?.path ? location : undefined;
+}
+
+// The web address of a remote's repository, https://<host>/<path>, without the
+// user, the port, or `.git`; undefined for a remote of unknown form.
+export function webBase(remote: string): string | undefined {
+  const location = webLocation(remote);
+  return location && `https://${location.host}/${location.path}`;
+}
+
+// A permalink to a file at a commit: /blob/ on github.com and /-/blob/ on any
+// other host, which is taken to be GitLab (ADR 0010).
+export function documentLink(remote: string, commit: string, path: string): string | undefined {
+  const location = webLocation(remote);
+  if (!location) return undefined;
+  const blob = toolForHost(location.host) === "gh" ? "blob" : "-/blob";
+  const file = path.split("/").map(encodeURIComponent).join("/");
+  return `https://${location.host}/${location.path}/${blob}/${encodeURIComponent(commit)}/${file}`;
+}
