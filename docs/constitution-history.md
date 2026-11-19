@@ -2,7 +2,7 @@
 
 This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITUTION.md), newest first. The constitution keeps only its newest report. The `update-constitution` skill moves the previous report here when it adds a new one.
 
-Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A later change that resolves an open follow-up marks it closed.
+Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
 6.1.0 (2026-11-19)
@@ -24,7 +24,7 @@ Each open follow-up ends with `(open)`, or with `(closed: <change or document>)`
 - Affected guidance: .agents/skills/bridge-tasks/SKILL.md,
   .agents/skills/bridge-delegate/SKILL.md, src/stations/helm/delegate-prompt.md,
   docs/structure.md, docs/overview.md, and README.md.
-- Open follow-up: none. (closed: no follow-up)
+- Open follow-up: none.
 
 5.0.0 (2026-11-18)
 - Version: 4.1.0 → 5.0.0
@@ -44,7 +44,7 @@ Each open follow-up ends with `(open)`, or with `(closed: <change or document>)`
 - Changed rules: II. Delegation and resume also require every prerequisite to be done.
 - Affected guidance: .agents/skills/bridge-delegate/SKILL.md,
   docs/structure.md, and docs/overview.md.
-- Open follow-up: none. (closed: no follow-up)
+- Open follow-up: none.
 
 4.0.0 (2026-11-18)
 - Version: 3.1.0 → 4.0.0
@@ -104,7 +104,7 @@ Each open follow-up ends with `(open)`, or with `(closed: <change or document>)`
   (ADR 0005, NBR-0013).
 - Affected guidance: docs/structure.md, docs/overview.md,
   .agents/skills/bridge-delegate/SKILL.md, templates/delegate-prompt.md, README.md.
-- Open follow-up: none new. (closed: no follow-up)
+- Open follow-up: none new.
 
 1.0.1 (2026-11-12)
 - Version: 1.0.0 → 1.0.1
@@ -112,7 +112,7 @@ Each open follow-up ends with `(open)`, or with `(closed: <change or document>)`
 - Correction: the 1.0.0 follow-up said autonomy will relax rules I, II, and V.
   The change owner keeps approving, so it relaxes rules II and V only. See docs/overview.md.
 - Affected guidance: none.
-- Open follow-up: none. (closed: no follow-up)
+- Open follow-up: none.
 
 1.0.0 (2026-11-12)
 - Version: unversioned → 1.0.0
@@ -124,5 +124,5 @@ Each open follow-up ends with `(open)`, or with `(closed: <change or document>)`
 - Open follow-up: docs/adr/README.md, which the update-constitution skill names, does not exist. (closed: docs/adr/README.md)
   Charts, the Logbook, the Library, and Sonar have no constitution yet. (closed: each module's CONSTITUTION.md)
   The goal is an autonomous workflow, which will relax rules I, II, and V. See the limitations
-  in docs/overview.md. (closed: version 6.0.0, NBR-0025, relaxed rules II and V; see 1.0.1)
+  in docs/overview.md. (open: rule I stays; 6.0.0 relaxed rules II and V in NBR-0025)
 ```
