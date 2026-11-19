@@ -274,6 +274,28 @@ test("l opens the log from list and reader, and Esc or l returns to the origin",
   assert.equal(editing.screen, "list");
 });
 
+test("w toggles the watcher only on the log screen", () => {
+  const log = handleKey(state({ screen: "log" }), "w");
+  assert.equal(log.state.screen, "log");
+  assert.deepEqual(log.effect, { type: "toggle-watcher" });
+
+  for (const width of [80, 120]) {
+    for (const screen of ["list", "reader"] as const) {
+      const current = state({ screen, width });
+      const result = handleKey(current, "w");
+      assert.equal(result.state.screen, screen);
+      assert.equal(result.effect, undefined, `${screen} at ${width}`);
+    }
+  }
+
+  for (const width of [80, 120]) {
+    const current = state({ screen: "list", width, filter: "abc", filterEditing: true });
+    const result = handleKey(current, "w");
+    assert.equal(result.state.filter, "abcw");
+    assert.equal(result.effect, undefined);
+  }
+});
+
 test("log scrolling follows new lines at the end and clamps when the log gets shorter", () => {
   const lines = Array.from({ length: 10 }, (_, index) => `line ${index}`);
   const current = state({
@@ -312,6 +334,25 @@ test("log rendering shows the day, wrapped lines, a missing-file message, and wa
   assert.match(missing, /No watcher log for 2026-11-17 yet\./);
   const failed = renderLog({ ...current, watcher: { status: "error", reason: "no login" } }).map(plain).join("\n");
   assert.match(failed, /Watcher stopped on error: no login/);
+});
+
+test("the log help shows the watcher toggle at width 100", () => {
+  const help = plain(renderLog(state({ screen: "log", width: 100 })).at(-1) ?? "");
+  assert.match(help, /w watcher on\/off/);
+});
+
+test("the foreign watcher notice is rendered and clears on the next key or exit", () => {
+  const notice = "The watcher runs elsewhere; the viewer does not stop it.";
+  const current = state({ screen: "log", logNotice: notice, width: 80 });
+  assert.match(renderLog(current).map(plain).join("\n"), /The watcher runs elsewhere/);
+
+  const next = handleKey(current, "down");
+  assert.equal(next.state.logNotice, undefined);
+  assert.doesNotMatch(renderLog(next.state).map(plain).join("\n"), /The watcher runs elsewhere/);
+
+  const closed = handleKey(current, "escape");
+  assert.equal(closed.state.screen, "list");
+  assert.equal(closed.state.logNotice, undefined);
 });
 
 test("log keys scroll within the log and return to the saved screen", () => {
