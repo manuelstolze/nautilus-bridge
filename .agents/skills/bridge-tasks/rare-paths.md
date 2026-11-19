@@ -8,7 +8,7 @@ For an unrecorded change `<repository-id>/<slug>`, use the folder `${TMPDIR:-/tm
 
 ## Draft the task list
 
-For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections `Task list` and `Verification`. They match the Logbook template. Give each task a `Covers:` line with the requirement and acceptance criterion IDs it covers, and a `Plan:` line with the plan section or affected area it follows. Put both lines before `Check:`.
+For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections `Task list` and `Verification`. They match the Logbook template. Give each task a `Covers:` line with the requirement and acceptance criterion IDs it covers, a `Plan:` line with the plan section or affected area it follows, and a `Check:` line. Put them in that order.
 
 ## Record approval
 
