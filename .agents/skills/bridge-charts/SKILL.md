@@ -23,7 +23,7 @@ Use this skill only for repository entries. If the change owner asks for a syste
 ## Gather and check details
 
 1. Get an explicit lowercase kebab-case repository ID and a description from the change owner. Ask for either value when it is missing. Do not make up an ID or repository key, or derive either from a name or path. For a `bridge-specify` handoff, reuse the values that the change owner confirmed there. An ID suggested from the last path folder counts as explicit after the change owner confirms it.
-2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, and `depends-on` (each dependency has an `id` and optional `via`). A local path is optional and is passed as `--local-path`, not in the JSON data.
+2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, `depends-on` (each dependency has an `id` and optional `via`), and `ticket-key`. Include `ticket-key` only when the change owner provides or confirms it. A local path is optional and is passed as `--local-path`, not in the JSON data.
 3. If a repository key is included, check it against Charts and the Logbook before adding:
 
    ```sh
