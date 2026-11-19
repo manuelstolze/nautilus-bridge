@@ -27,7 +27,6 @@ For a recorded change:
 2. Stop unless `spec.md` and `plan.md` are both `approved`. Ask the owner if the change ID is unclear.
 3. Read the approved specification and plan with `logbook show <change-id> --document spec --json` and `logbook show <change-id> --document plan --json`. Do not read their file paths.
 
-
 ## Draft and review tasks
 
 For a recorded change:
@@ -68,8 +67,8 @@ This step is only for a recorded change. After the task list is approved, propos
    npm --prefix "$CHARTS" run -s charts -- show <repository-id> --json
    ```
 
-   When `local_path_status` is `ok`, read the target repository's instructions for its branch rules. If Charts or a usable local path is not available, use the default branch pattern below.
-2. If the Logbook already records a branch, use it for the first proposal. Otherwise, choose the type from the approved specification: `docs` for a documentation-only change, `fix` for a defect, or `feat` for new behaviour. Follow the target repository's branch rules; when it has none, use `<type>/<change-id>-<slug>`. If the specification does not make the type clear, ask the owner for the type before showing the confirm line.
+   When `local_path_status` is `ok`, read the target repository's instructions for its branch rules. If Charts has no usable path but the owner gave a path for this change, read the rules there. If neither gives a usable path, use the default branch pattern below; do not ask for a path.
+2. Choose the type from the approved specification: `docs` for a documentation-only change, `fix` for a defect, or `feat` for new behaviour. If the specification does not make the type clear, ask the owner for the type before showing the confirm line. If the Logbook already records a branch, use it for the first proposal. Otherwise, follow the target repository's branch rules; if it has no rules or they cannot be read, use `<type>/<change-id>-<slug>`.
 3. Use the `harness_type` in the opening Logbook result when it is set. Otherwise preselect Pi.
 4. Show one line: `Queue <change-id> on <branch> with <harness-type>? (yes / change / no)`. On `change`, let the owner provide an edited branch and/or harness type, then show the line again. On `no` or no answer, queue nothing. Do not split this into separate confirmation questions.
 5. Only after the owner answers `yes`, run the queue step from the Bridge repository root:
