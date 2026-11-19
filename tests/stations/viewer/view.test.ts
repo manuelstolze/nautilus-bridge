@@ -9,6 +9,7 @@ import {
   applyLog,
   applySyncRefresh,
   cachedDocumentLines,
+  frameOutput,
   parseViewArguments,
   detailLines,
   applyLoad,
@@ -1779,6 +1780,23 @@ test("a forced sync runs once without blocking keys", async () => {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
   }
+});
+
+test("a frame is written over the previous one inside a synchronized update", () => {
+  const output = frameOutput(["ab", "c"]);
+  assert.equal(output, "\u001b[?2026h\u001b[H" + "ab\u001b[K\r\nc\u001b[K" + "\u001b[J\u001b[?2026l");
+  assert.doesNotMatch(output, /\u001b\[2J/);
+});
+
+test("a shorter frame erases what an earlier, longer frame left behind", () => {
+  frameOutput(["first long line", "second long line", "third long line"]);
+  const shorter = frameOutput(["x"]);
+  assert.equal(shorter, "\u001b[?2026h\u001b[Hx\u001b[K\u001b[J\u001b[?2026l");
+  assert.ok(shorter.endsWith("\u001b[J\u001b[?2026l"));
+});
+
+test("an empty frame line is still followed by erase-to-end-of-line", () => {
+  assert.equal(frameOutput(["a", "", "b"]), "\u001b[?2026h\u001b[Ha\u001b[K\r\n\u001b[K\r\nb\u001b[K\u001b[J\u001b[?2026l");
 });
 
 test("a stale document load is dropped after the selected document changes", () => {

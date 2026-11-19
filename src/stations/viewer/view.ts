@@ -108,6 +108,11 @@ const ALT_SCREEN_ON = "\u001b[?1049h";
 const ALT_SCREEN_OFF = "\u001b[?1049l";
 const CURSOR_HIDE = "\u001b[?25l";
 const CURSOR_SHOW = "\u001b[?25h";
+const SYNC_UPDATE_ON = "\u001b[?2026h";
+const SYNC_UPDATE_OFF = "\u001b[?2026l";
+const CURSOR_HOME = "\u001b[H";
+const ERASE_LINE_END = "\u001b[K";
+const ERASE_BELOW = "\u001b[J";
 const DIM = "\u001b[2m";
 const BOLD = "\u001b[1m";
 const SECTION_STYLE = "\u001b[1;2m";
@@ -1205,6 +1210,13 @@ export async function startupProblem(
   return noVolume ? "The Logbook has no volume. Create one with `logbook init <name>`." : undefined;
 }
 
+// Draws a frame over the previous one without clearing the screen first,
+// so the terminal never shows a blank between frames.
+export function frameOutput(lines: string[]): string {
+  const body = lines.map((line) => `${line}${ERASE_LINE_END}`).join("\r\n");
+  return `${SYNC_UPDATE_ON}${CURSOR_HOME}${body}${ERASE_BELOW}${SYNC_UPDATE_OFF}`;
+}
+
 export async function runViewer(options: ViewerOptions): Promise<number> {
   if (!process.stdin.isTTY || !process.stdout.isTTY || typeof process.stdin.setRawMode !== "function") {
     process.stderr.write("view needs an interactive terminal\n");
@@ -1316,10 +1328,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       // A load that ends after quitting must not draw on the restored terminal.
       if (finished) return;
       viewState = { ...viewState, watcher: watcher?.state() ?? { status: "off" } };
-      const frame = render(viewState).join("\r\n");
+      const lines = render(viewState);
+      const frame = lines.join("\r\n");
       if (frame === lastFrame) return;
       lastFrame = frame;
-      output.write(`\u001b[H\u001b[2J${frame}`);
+      output.write(frameOutput(lines));
     };
 
     const requestStop = async (code: number, error?: unknown): Promise<void> => {
