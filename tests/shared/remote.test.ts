@@ -22,6 +22,8 @@ test("webBase drops the user, the port, and .git from every known form", () => {
   assert.equal(webBase("https://gitlab.example:8443/group/sub/b.git"), "https://gitlab.example/group/sub/b");
   assert.equal(webBase("ssh://git@GitHub.com:22/a/b.git"), "https://github.com/a/b");
   assert.equal(webBase("git@gitlab.example:group/b.git"), "https://gitlab.example/group/b");
+  assert.equal(webBase("https://github.com/a/b.git/"), "https://github.com/a/b");
+  assert.equal(webBase("git@gitlab.example:group/b/"), "https://gitlab.example/group/b");
   assert.equal(documentLink("https://user@github.com/a/b.git", COMMIT, "x/plan.md"), `https://github.com/a/b/blob/${COMMIT}/x/plan.md`);
 });
 

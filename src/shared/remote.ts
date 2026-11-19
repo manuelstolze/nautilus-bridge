@@ -22,9 +22,9 @@ export function toolForHost(host: string): HostTool {
 }
 
 // The host and path of a remote for the web: an https:// remote may carry a
-// user, which the web address leaves out.
+// user, which the web address leaves out, and any remote a trailing slash.
 function webLocation(remote: string): { host: string; path: string } | undefined {
-  const location = remoteLocation(remote.replace(/^https:\/\/[^/@]+@/, "https://"));
+  const location = remoteLocation(remote.replace(/^https:\/\/[^/@]+@/, "https://").replace(/\/+$/, ""));
   return location?.path ? location : undefined;
 }
 
