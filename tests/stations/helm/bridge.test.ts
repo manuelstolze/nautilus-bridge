@@ -1374,13 +1374,13 @@ function assertMergeRequestPrompt(prompt: string, branch: string, base: string, 
   assert.ok(prompt.includes("and otherwise your report"));
   assert.ok(prompt.includes(`Title it "${title}".`));
   assert.ok(prompt.includes("read your username from the `username` field that `glab api user` prints."));
-  assert.ok(prompt.includes(`If a merge request for \`${branch}\` already exists, for example on a resume, push, then add yourself as assignee without removing others: \`gh pr edit ${branch} --add-assignee @me\` on \`github.com\`, and \`glab mr update ${branch} --assignee +<username>\` on every other host.`));
+  assert.ok(prompt.includes(`If a merge request for \`${branch}\` already exists, for example on a resume, push, then add the account that \`gh\` or \`glab\` is logged in as, the change owner, as assignee without removing others: \`gh pr edit ${branch} --add-assignee @me\` on \`github.com\`, and \`glab mr update ${branch} --assignee +<username>\` on every other host; when the username lookup failed, skip \`glab mr update\`.`));
   assert.doesNotMatch(prompt, /only push/);
-  assert.ok(prompt.includes("with the label `nautilus`, assigned to you."));
+  assert.ok(prompt.includes("with the label `nautilus`, assigned to that account."));
   assert.ok(prompt.includes(`\`gh pr create --draft --base ${base} --head ${branch} --label nautilus --assignee @me\``));
   assert.ok(prompt.includes(`\`glab mr create --draft --target-branch ${base} --source-branch ${branch} --label nautilus --assignee <username>\`; when the username lookup failed, leave out \`--assignee\`.`));
   assert.ok(prompt.includes("If the push, the label creation, or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry."));
-  assert.ok(prompt.includes(`When \`gh pr create\` fails, first check whether the merge request for \`${branch}\` exists; if it does, treat the failure as a failed assignment.`));
+  assert.ok(prompt.includes(`When \`gh pr create\` fails, first check with \`gh pr view ${branch}\` whether the merge request exists; if it does, treat the failure as a failed assignment.`));
   assert.ok(prompt.includes("If the username lookup or the assignment fails, keep the merge request, note the failure in your report, and finish normally."));
   const step = prompt.slice(prompt.indexOf("Before you write the report, open the merge request."));
   assert.ok(step.includes("--draft"));
@@ -1425,7 +1425,7 @@ test("the merge request section names the label nautilus and how to create it fo
         const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
         const prompt = sentPrompts(runner)[0];
-        assert.ok(prompt.includes("open a draft merge request from `feat/NBR-0006-sample` into `main` with the label `nautilus`, assigned to you."));
+        assert.ok(prompt.includes("open a draft merge request from `feat/NBR-0006-sample` into `main` with the label `nautilus`, assigned to that account."));
         assert.ok(prompt.includes('`gh label create nautilus --description "Opened by a Nautilus agent" --force`'));
         assert.ok(prompt.includes("`gh pr create --draft --base main --head feat/NBR-0006-sample --label nautilus --assignee @me`"));
         assert.ok(prompt.includes("first run `glab label list`, create the label with `glab label create --name nautilus` when the list does not show it"));
