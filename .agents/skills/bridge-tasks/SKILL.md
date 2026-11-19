@@ -29,6 +29,8 @@ For a recorded change:
 
 ## Draft and review tasks
 
+Every task has a `Covers:` line with the requirement and acceptance criterion IDs it covers, and a `Plan:` line with the plan section or affected area it follows. Put both lines before `Check:`. This applies to recorded and unrecorded task lists.
+
 For a recorded change:
 
 1. Run `logbook check --json` through the Logbook npm script before drafting. Show its warnings. If a Logbook command fails, show its error and stop:
