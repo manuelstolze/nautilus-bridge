@@ -1,3 +1,7 @@
+---
+status: superseded by ADR 0010
+---
+
 Superseded by ADR 0010
 
 # The agent opens the merge request, and the Bridge tracks it

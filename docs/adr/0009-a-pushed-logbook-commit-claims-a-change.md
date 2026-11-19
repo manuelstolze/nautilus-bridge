@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # A pushed Logbook commit claims a change
 
 The change owner runs a watcher on each of their machines, and every watcher can delegate the same queued change. Before a watcher starts an implementation agent, it claims the change: it records its machine's name and the branch in `spec.md` through the Logbook's commands, and pushes `changes/`. It starts the agent only when that push succeeds. When the push is rejected because another machine's claim got there first, or when the remote cannot be reached, it starts nothing and logs why. The Logbook's remote is the one place every machine already shares, so it decides which machine gets the change, and no new service or host feature is needed. `bridge delegate`, the fallback for delegating by hand, claims a change the same way.

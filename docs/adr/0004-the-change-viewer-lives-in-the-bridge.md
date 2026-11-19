@@ -1,3 +1,7 @@
+---
+status: partly superseded by ADR 0006
+---
+
 # The change viewer lives in the Bridge
 
 There is one change viewer: `npm run bridge -- view`, in the Bridge. The Logbook is storage only: it gives other modules its data through `list`, `show`, `next`, and `check`, and has no viewer. The viewer lives in the Bridge because it shows unrecorded changes and will later start work, such as a specification or a delegation; ADR 0002 says only a workflow module may do this.

@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # Modules reach each other only through their commands
 
 Every Nautilus module reaches another module's data only through that module's commands, with text in and out: arguments, standard input, and `--json`. No path into a module's store crosses between modules. A workflow module never reads or writes another module's files and makes no commits in its repositories; a record module's output carries content, never a path into its own store. Paths to the change owner's repositories, such as the local paths Charts resolves, are data and may cross. Today the commands run as npm scripts; the transport may change, the contract does not. The reason is that modules may later run in their own containers, where no filesystem is shared.
