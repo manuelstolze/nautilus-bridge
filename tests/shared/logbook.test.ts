@@ -63,6 +63,7 @@ test("the npm transport contract covers every operation and the prompt command",
   assert.equal(listed.length, 1);
   assert.deepEqual(listed[0], {
     id: "NBR-0001",
+    volume: null,
     repository: "nautilus-bridge",
     slug: "sample",
     ticket: "NBR-42",
@@ -122,6 +123,44 @@ test("the npm transport contract covers every operation and the prompt command",
       `npm --prefix "${logbookPath}" run -s logbook -- show NBR-0001 --document ${name} --json`,
     );
   }
+});
+
+test("the client reads the volume from list and show, and null without it", async () => {
+  const results: CommandResult[] = [
+    { code: 0, stdout: JSON.stringify({ ...record, volume: "work" }), stderr: "" },
+    { code: 0, stdout: JSON.stringify([{ ...record, volume: "work" }, { ...record, id: "NBR-0003", volume: "private" }]), stderr: "" },
+    { code: 0, stdout: JSON.stringify(record), stderr: "" },
+  ];
+  const logbook = createLogbook(logbookPath, async () => results.shift()!);
+
+  assert.equal(ok(await logbook.show("NBR-0001")).volume, "work");
+  assert.deepEqual(ok(await logbook.list()).map((change) => change.volume), ["work", "private"]);
+  assert.equal(ok(await logbook.show("NBR-0001")).volume, null);
+});
+
+test("volumes returns the names of the registered volumes", async () => {
+  const volume = (name: string) => ({ name, repositories: 1, changes: 2, is_git_repository: true, has_upstream: false });
+  const results: CommandResult[] = [
+    { code: 0, stdout: "[]", stderr: "" },
+    { code: 0, stdout: JSON.stringify([volume("work")]), stderr: "" },
+    { code: 0, stdout: JSON.stringify([volume("work"), volume("private")]), stderr: "" },
+    { code: 0, stdout: "{}", stderr: "" },
+  ];
+  const calls: string[][] = [];
+  const logbook = createLogbook(logbookPath, npmTransport(async (_command, args) => {
+    calls.push(args);
+    return results.shift()!;
+  }));
+
+  assert.deepEqual(ok(await logbook.volumes()), []);
+  assert.deepEqual(ok(await logbook.volumes()), ["work"]);
+  assert.deepEqual(ok(await logbook.volumes()), ["work", "private"]);
+  assert.deepEqual(await logbook.volumes(), {
+    ok: false,
+    error: "Logbook volumes returned no volume list",
+    warnings: [],
+  });
+  assert.deepEqual(calls[0], ["--prefix", logbookPath, "run", "-s", "logbook", "--", "volumes", "--json"]);
 });
 
 test("Logbook operations keep command and parse errors", async () => {

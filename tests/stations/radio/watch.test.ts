@@ -106,6 +106,7 @@ class FakeRunner implements Runner {
 function change(overrides: Partial<Change> = {}): Change {
   return {
     id: "NBR-0006",
+    volume: null,
     repository: "demo",
     slug: "sample",
     ticket: null,

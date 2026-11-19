@@ -24,6 +24,9 @@ export type LogbookDocumentName = "spec" | "plan" | "tasks";
 export type LogbookPrerequisite = { id: string; status: string | null };
 export type ChangeSummary = {
   id: string;
+  // The Logbook volume that holds the change, null from a Logbook without
+  // volumes.
+  volume: string | null;
   repository: string;
   slug: string;
   ticket: string | null;
@@ -53,6 +56,7 @@ export type Logbook = {
   show(changeId: string): Promise<LogbookResult<Change>>;
   list(): Promise<LogbookResult<ChangeSummary[]>>;
   check(): Promise<LogbookResult<LogbookCheck>>;
+  volumes(): Promise<LogbookResult<string[]>>;
   document(changeId: string, name: LogbookDocumentName): Promise<LogbookResult<LogbookDocument>>;
   record(changeId: string, fields: RecordedFields): Promise<LogbookResult<LogbookWriteResult>>;
   done(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
@@ -121,6 +125,7 @@ function parseSummary(value: unknown): ChangeSummary | undefined {
     typeof item.slug !== "string" || !record(item.documents)) return undefined;
   return {
     id: item.id,
+    volume: stringValue(item.volume),
     repository: item.repository,
     slug: item.slug,
     ticket: stringValue(item.ticket),
@@ -154,6 +159,16 @@ function parseCheck(value: unknown): LogbookCheck {
     errors: Array.isArray(item.errors) ? item.errors.filter((entry): entry is string => typeof entry === "string") : [],
     warnings: Array.isArray(item.warnings) ? item.warnings.filter((entry): entry is string => typeof entry === "string") : [],
   };
+}
+
+// `logbook volumes --json` prints an array of volumes; only their names are
+// read.
+function parseVolumes(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new Error("Logbook volumes returned no volume list");
+  return value.flatMap((item) => {
+    const name = record(item)?.name;
+    return typeof name === "string" ? [name] : [];
+  });
 }
 
 function parseWrite(value: unknown, label: string): { value: LogbookWriteResult; warnings: string[] } {
@@ -228,6 +243,7 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       });
     }),
     check: () => callLogbook(transport, path, ["check"], "Logbook check", parseCheck),
+    volumes: () => callLogbook(transport, path, ["volumes"], "Logbook volumes", parseVolumes),
     document: (changeId, name) => callLogbook(
       transport, path, ["show", changeId, "--document", name], "Logbook show --document", parseDocument,
     ),

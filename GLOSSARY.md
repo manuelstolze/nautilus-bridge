@@ -142,6 +142,10 @@ _Avoid_: Root README, Nautilus README
 **Logbook**:
 The module that records the specification, plan, and task list of a change, with their statuses and approvals. Without it, a change is an unrecorded change.
 
+**Volume**:
+An independent set of recorded changes with its own history, named by the change owner, for example `work`. All changes of one target repository live in the same volume.
+_Avoid_: Shelf, store, space
+
 **Charts**:
 The module that catalogs systems, repositories, externals, and their dependencies, and resolves local paths.
 _Avoid_: Catalog (unqualified)

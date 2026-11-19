@@ -32,6 +32,8 @@ export type ChangeRow = {
   slug: string;
   ticket: string | null;
   statuses: Record<DocumentKind, string>;
+  // A recorded change's Logbook volume. Unrecorded changes have none.
+  volume?: string | null;
   // A recorded change's merge request status, merge request link, branch,
   // and remote from `logbook list`. Unrecorded changes have none.
   mergeRequestStatus?: string | null;
@@ -108,13 +110,14 @@ export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filt
     .filter((record) => state.showAll || !["done", "abandoned"].includes(record.statuses.spec))
     .filter((record) => {
       if (!filter) return true;
-      return [record.id, record.slug, record.repository, record.ticket ?? ""].some((value) =>
+      return [record.id, record.slug, record.repository, record.ticket ?? "", record.volume ?? ""].some((value) =>
         value.toLocaleLowerCase().includes(filter),
       );
     })
     .sort((left, right) =>
       Number(isUnrecorded(left)) - Number(isUnrecorded(right)) ||
       left.repository.localeCompare(right.repository) ||
+      (left.volume ?? "").localeCompare(right.volume ?? "") ||
       (isUnrecorded(left) ? left.slug.localeCompare(right.slug) : left.id.localeCompare(right.id)));
 }
 
@@ -425,6 +428,7 @@ export function detailLines(record: ChangeRow | undefined, width: number): strin
     ["Change", record.id],
     ["Slug", record.slug],
     ["Repository", record.repository],
+    ["Volume", isUnrecorded(record) ? null : record.volume],
     ["Ticket", record.ticket],
     ["Spec", record.statuses.spec],
     ["Plan", record.statuses.plan],
@@ -483,6 +487,12 @@ function shortRow(record: ChangeRow, color: boolean): string {
   return `${record.id}  ${markersText(record, color)}`;
 }
 
+// The section heading of a recorded change's repository, with its volume when
+// the Logbook gives one.
+function repositoryHeading(record: ChangeRow): string {
+  return record.volume ? `${record.repository} · ${record.volume}` : record.repository;
+}
+
 // The changes panel's rows. The row rules follow ruleWidth: below 40
 // columns no rows, from 40 to 59 the ID and markers, and from 60 all fields.
 // A row wider than fitWidth drops its name in the compact form of the split
@@ -491,7 +501,7 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
   if (ruleWidth < 40) return [{ text: "Pane too narrow" }];
   const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
   const body: DisplayLine[] = [];
-  let repository = "";
+  let heading = "";
   let unrecorded = false;
   for (const record of rows) {
     if (isUnrecorded(record)) {
@@ -499,9 +509,9 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
         unrecorded = true;
         body.push({ text: section("Unrecorded") });
       }
-    } else if (record.repository !== repository) {
-      repository = record.repository;
-      body.push({ text: section(repository) });
+    } else if (repositoryHeading(record) !== heading) {
+      heading = repositoryHeading(record);
+      body.push({ text: section(heading) });
     }
     const pointer = record.id === state.selectedId ? "> " : "  ";
     if (ruleWidth < 60) {
@@ -835,6 +845,7 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
     slug: item.slug,
     ticket: item.ticket,
     statuses,
+    volume: item.volume,
     mergeRequestStatus: item.mergeRequestStatus,
     mergeRequest: item.mergeRequest,
     branch: item.branch,
@@ -1046,9 +1057,10 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
   return { noWatch, ...(interval === undefined ? {} : { interval }), ...(maxAgents === undefined ? {} : { maxAgents }) };
 }
 
-// The viewer needs the Logbook's data store to be set up. Other warnings and
+// The viewer needs at least one registered Logbook volume. Other warnings and
 // errors in the Logbook's content do not stop it. If check cannot run, refresh
-// shows the list errors.
+// shows the list errors. The warning text comes from `logbook check` and is
+// checked against its output (NBR-0036, T01).
 export async function startupProblem(
   location: ModuleLocation,
   logbook: Logbook,
@@ -1056,8 +1068,8 @@ export async function startupProblem(
   if (!location.available) return `The Logbook was not found at ${location.path}.`;
   const result = await logbook.check();
   if (!result.ok) return undefined;
-  const noChanges = result.value.warnings.some((warning) => warning.startsWith("changes/ not found"));
-  return noChanges ? "The Logbook has no changes folder." : undefined;
+  const noVolume = result.value.warnings.some((warning) => warning.startsWith("no volumes are registered"));
+  return noVolume ? "The Logbook has no volume. Create one with `logbook init <name>`." : undefined;
 }
 
 export async function runViewer(options: ViewerOptions): Promise<number> {

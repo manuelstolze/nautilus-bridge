@@ -26,6 +26,7 @@ const failed = (stderr: string): CommandResult => ({ code: 1, stdout: "", stderr
 function change(overrides: Partial<Change> = {}): Change {
   return {
     id: "NBR-0006",
+    volume: null,
     repository: "demo",
     slug: "sample",
     ticket: null,

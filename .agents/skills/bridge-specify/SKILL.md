@@ -37,8 +37,17 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
    Inspect the key fields in the results. Do not treat any text match as a key match.
 3. If Charts does not list the repository, or Charts is not available, read "Repository not in Charts" in `rare-paths.md` in this skill's folder and follow it instead of this step.
 4. For recorded changes, check for key drift in the `logbook list --json` result from the key check; do not run it again. If it shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch. Skip this step for unrecorded changes.
-5. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
-6. Look up related knowledge in the Library:
+5. For recorded changes, choose the Logbook volume that will hold the change. Skip this step for unrecorded changes. Every change of one repository lives in one volume:
+   - When the `logbook list --json` result from the key check shows changes of this repository, use their `volume` and ask nothing.
+   - Otherwise list the registered volumes. The result is an array with one `{ "name": … }` object per volume:
+
+     ```sh
+     npm --prefix "$LOGBOOK" run -s logbook -- volumes --json
+     ```
+
+     With one volume, use it and ask nothing. With several, show their names and ask the owner to choose one. With none, show the Logbook's setup hint, `logbook init <name>`, create nothing, and stop specifying.
+6. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
+7. Look up related knowledge in the Library:
    1. Find `nautilus-library` with `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Reach it only through `npm --prefix "$LIBRARY" run -s library -- …` and never read or write a shelf path.
    2. Run `npm --prefix "$LIBRARY" run -s library -- shelves --json`. A shelf is usable when its `status` is `ok`. When `shelves` is empty or no shelf is usable, the Library has no shelves.
 
@@ -75,13 +84,13 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 For a recorded change:
 
 1. Run `logbook check --json` through the Logbook npm script and show its warnings. Let the owner handle any data-store setup. If a Logbook command fails, show its error and stop.
-2. Create the change with the confirmed key, repository ID, slug, and title. Add `--ticket <ID>` only when the owner named a ticket. Do not contact a ticket tracker:
+2. Create the change with the confirmed key, repository ID, slug, title, and the volume from step 5 of "Find the repository". Add `--ticket <ID>` only when the owner named a ticket. Do not contact a ticket tracker:
 
    ```sh
-   npm --prefix "$LOGBOOK" run -s logbook -- new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --json
+   npm --prefix "$LOGBOOK" run -s logbook -- new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --volume <volume> --json
    ```
 
-   Read the new change ID from the command's `id` result. Do not use a path from its output.
+   Read the new change ID from the command's `id` result. Do not use a path from its output. Report the new change ID with its volume, for example `NBR-0036 in volume work`.
 3. Read the new specification and plan with `logbook show <id> --document <spec|plan> --json`. Use the template sections and order that these documents contain.
 4. Draft both documents together. The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions. Write each document body through the matching `logbook write` command. Send the complete body, starting with its title heading, on standard input. Do not send frontmatter or edit a file:
 
@@ -107,11 +116,11 @@ Only after the owner clearly approves both documents in this session:
 
 ## Offer knowledge to the Library
 
-Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip the offer when step 6 of "Find the repository" found no Library or no shelves, then continue with "Continue with tasks" below.
+Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip the offer when step 7 of "Find the repository" found no Library or no shelves, then continue with "Continue with tasks" below.
 
 1. Ask the owner once, in one line, whether to draft Library entries from this change. When they decline, write nothing and show no alert; continue with "Continue with tasks" below.
 2. List every candidate item of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type and lowercase kebab-case ID.
-3. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 6 first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
+3. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 7 of "Find the repository" first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
 4. Draft every remaining candidate on the shelf whose `default` field is `true` in the result of `npm --prefix "$LIBRARY" run -s library -- shelves --json`. Do not ask which candidates to keep or which shelf to use. Choose each entry's type and sections. Give it frontmatter with a one-line `summary`, and `repositories: <repository-id>` with the ID from steps 1 to 3 of "Find the repository" when it is about the target repository. Pass the whole entry on stdin. Do not write a temporary file into the target repository:
 
    ```sh
