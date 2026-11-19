@@ -235,6 +235,27 @@ test("list navigation stops at both ends and Enter and q return effects", () => 
   assert.deepEqual(handleKey(current, "q").effect, { type: "quit" });
 });
 
+test("s requests one sync outside filters and leaves other keys available", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+  ];
+  const list = state({ records, selectedId: "NBR-0001" });
+  const syncing = handleKey(list, "s");
+  assert.equal(syncing.state.syncing, true);
+  assert.deepEqual(syncing.effect, { type: "force-sync" });
+  assert.deepEqual(handleKey(syncing.state, "s"), { state: syncing.state });
+  assert.equal(handleKey(syncing.state, "j").state.selectedId, "NBR-0002");
+
+  const editing = handleKey(state({ filterEditing: true }), "s");
+  assert.equal(editing.state.filter, "s");
+  assert.equal(editing.effect, undefined);
+
+  const reader = handleKey(state({ screen: "reader", syncing: false }), "s");
+  assert.equal(reader.state.syncing, true);
+  assert.deepEqual(reader.effect, { type: "force-sync" });
+});
+
 test("reader keys switch documents, scroll, and return to the same selection", () => {
   const current = state({
     screen: "reader",
@@ -524,15 +545,20 @@ test("the warning line is clipped and takes one panel row", () => {
   assert.match(noColor, /^warning: sync warning/);
 });
 
-test("reader help names pan and raw keys at full and compact widths", () => {
+test("both panel help lines list sync, and reader help keeps pan and raw keys", () => {
+  const compactList = plain(renderList(state({ width: 40 })).at(-1) ?? "");
+  assert.match(compactList, /s sync/);
   for (const width of [50, 120]) {
     const help = plain(renderReader(state({ screen: "reader", width })).at(-1) ?? "");
+    assert.match(help, /s sync/);
     assert.match(help, /←\/→ pan/);
     assert.match(help, /r raw/);
   }
-  const splitHelp = plain(renderSplit(state({ screen: "reader", width: 120 })).at(-1) ?? "");
-  assert.match(splitHelp, /←\/→ pan/);
-  assert.match(splitHelp, /r raw/);
+  const splitList = plain(renderSplit(state({ screen: "list", width: 120 })).at(-1) ?? "");
+  const splitReader = plain(renderSplit(state({ screen: "reader", width: 120 })).at(-1) ?? "");
+  for (const help of [splitList, splitReader]) assert.match(help, /s sync/);
+  assert.match(splitReader, /←\/→ pan/);
+  assert.match(splitReader, /r raw/);
 });
 
 test("the rendered document cache uses text, width, color, and raw mode", () => {
@@ -1696,6 +1722,61 @@ test("each viewer refresh reads volumes and shows Logbook read warnings", async 
     "check", "list", "volumes", "list", "volumes",
   ]);
   assert.match(result.stdout, /(?:⚠ |warning: )list sync warning; volume sync warning/);
+});
+
+test("a forced sync runs once without blocking keys", async () => {
+  const logbookApi = createInMemoryLogbook({
+    changes: [listed("NBR-0001", "demo", "first"), listed("NBR-0002", "demo", "second")],
+  });
+  const originalList = logbookApi.list.bind(logbookApi);
+  let releaseList!: () => void;
+  let signalStarted!: () => void;
+  const pendingList = new Promise<void>((resolve) => { releaseList = resolve; });
+  const syncStarted = new Promise<void>((resolve) => { signalStarted = resolve; });
+  logbookApi.list = async (options) => {
+    if (options?.syncNow) {
+      signalStarted();
+      await pendingList;
+    }
+    return originalList(options);
+  };
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
+  let forced = false;
+  const resultPromise = runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi,
+  }, () => {
+    setTimeout(() => process.stdin.emit("keypress", "s", { name: "s" }), 0);
+    void syncStarted.then(() => {
+      forced = true;
+      process.stdin.emit("keypress", "j", { name: "j" });
+      process.stdin.emit("keypress", "s", { name: "s" });
+      setTimeout(() => {
+        releaseList();
+        setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+      }, 20);
+    });
+    setTimeout(() => {
+      if (!forced) {
+        releaseList();
+        process.stdin.emit("keypress", "q", { name: "q" });
+      }
+    }, 1_000);
+  });
+
+  try {
+    const result = await resultPromise;
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /syncing…/);
+    assert.match(result.stdout, /> NBR-0002/);
+    assert.equal(logbookApi.calls.filter(({ operation, syncNow }) => operation === "list" && syncNow).length, 1);
+    assert.equal(logbookApi.calls.some(({ operation }) => ["record", "done", "claim", "queue", "unqueue"].includes(operation)), false);
+  } finally {
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+  }
 });
 
 test("a stale document load is dropped after the selected document changes", () => {

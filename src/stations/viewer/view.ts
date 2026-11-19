@@ -55,7 +55,7 @@ export type RecordedRows = { records: ChangeRow[]; warnings: string[]; error?: s
 
 export type ViewSource = {
   recorded(): Promise<ChangeRow[]>;
-  recordedWithWarnings?(): Promise<RecordedRows>;
+  recordedWithWarnings?(options?: { syncNow?: true }): Promise<RecordedRows>;
   unrecorded(): Promise<ChangeRow[]>;
   readDocument(row: ChangeRow, documentKind: DocumentKind): Promise<DocumentResult>;
 };
@@ -97,7 +97,8 @@ export type ViewEffect =
   | { type: "quit" }
   | { type: "load-document"; changeId: string; documentKind: DocumentKind }
   | { type: "load-log" }
-  | { type: "toggle-watcher" };
+  | { type: "toggle-watcher" }
+  | { type: "force-sync" };
 
 type KeyResult = { state: ViewState; effect?: ViewEffect };
 type DisplayLine = { text: string; id?: string };
@@ -263,6 +264,10 @@ function listKey(state: ViewState, key: string): KeyResult {
     const next = { ...state, filter: "" };
     return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
   }
+  if (lower === "s") {
+    if (state.syncing) return { state };
+    return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
+  }
   if (key === "/") return { state: { ...state, filterEditing: true } };
   if (lower === "l") return openLog(state);
   if (lower === "a") {
@@ -299,6 +304,10 @@ function openLog(state: ViewState): KeyResult {
 
 function readerKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
+  if (lower === "s") {
+    if (state.syncing) return { state };
+    return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
+  }
   if (lower === "l") return openLog(state);
   const back = lower === "escape" || key === "\u001b" || lower === "q" ||
     (state.layout === "split" && (lower === "shift-tab" || lower === "h"));
@@ -591,12 +600,13 @@ function reverse(text: string): string {
   return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
-const LIST_HELP = "↑/↓ or j/k move · Enter open · a all/open · / filter · q quit";
-const LIST_HELP_COMPACT = "j/k ↑↓ Enter / a q";
-const READER_HELP = "1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
-const READER_HELP_COMPACT = "←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
-const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · q quit";
-const SPLIT_READER_HELP = "↑/↓ j/k · ←/→ pan · r raw · PgUp/Dn · g/G · 1-3 [ ] docs · Shift-Tab/h/Esc/q changes";
+const LIST_HELP = "↑/↓ or j/k move · s sync · Enter open · a all/open · / filter · q quit";
+const LIST_HELP_COMPACT = "j/k Enter a q s sync";
+const LIST_HELP_MEDIUM = "j/k Enter open a q s sync";
+const READER_HELP = "s sync · 1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
+const READER_HELP_COMPACT = "s sync · ←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
+const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · s sync · q quit";
+const SPLIT_READER_HELP = "↑/↓ j/k · ←/→ pan · r raw · PgUp/Dn · g/G · 1-3 [ ] docs · s sync · Shift-Tab/h/Esc/q changes";
 
 function watcherLabel(watcher: WatcherState): string {
   switch (watcher.status) {
@@ -615,14 +625,16 @@ function helpLine(
   options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean } = { color: true },
 ): string {
   const label = watcherLabel(watcher);
-  const suffix = watcher.status === "error" ? `${action} ${label}` : `${action} · ${label}`;
+  const suffix = watcher.status === "error" || width < 60 ? `${action} ${label}` : `${action} · ${label}`;
   if (width < visibleWidth(suffix)) {
     const required = watcher.status === "error" && action === "l log" ? `${action} ${label}` : label;
     return fitText(required, width);
   }
   const room = width - visibleWidth(suffix) - 3;
   if (room <= 0) return suffix;
-  const compact = width < 40 ? (base.startsWith("j/k") ? "j/k q" : "↑↓ j/k") : base;
+  const compact = width < 40
+    ? (base.startsWith("j/k") || base.startsWith("s sync") ? "s sync q" : "↑↓ j/k")
+    : base;
   const prefix = fitText(compact, room).trimEnd();
   const keyHelp = prefix ? `${prefix} · ${suffix}` : suffix;
   const syncRoom = width - visibleWidth(keyHelp) - 3;
@@ -689,7 +701,7 @@ export function renderList(state: ViewState): string[] {
   const rect = fullPanel(state);
   const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
   const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
-  const base = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
+  const base = state.width < 60 ? LIST_HELP_COMPACT : state.width < 100 ? LIST_HELP_MEDIUM : LIST_HELP;
   return compose(
     state.width,
     Math.max(1, state.height),
@@ -775,7 +787,7 @@ export function renderReader(state: ViewState): string[] {
   const lines = documentContent(state, documentArea(state));
   const title = `${name} · ${documentTitle(state.documentKind)}`;
   const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
-  const base = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
+  const base = state.width < 100 ? READER_HELP_COMPACT : READER_HELP;
   return compose(
     state.width,
     Math.max(1, state.height),
@@ -931,8 +943,8 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
 }
 
 // Records without all three document statuses are dropped from the list.
-async function loadRecordedWithWarnings(logbook: Logbook): Promise<RecordedRows> {
-  const result = await logbook.list();
+async function loadRecordedWithWarnings(logbook: Logbook, options?: { syncNow?: true }): Promise<RecordedRows> {
+  const result = await logbook.list(options);
   return result.ok
     ? { records: result.value.flatMap((item) => recordedRow(item) ?? []), warnings: result.warnings }
     : { records: [], warnings: result.warnings, error: result.error };
@@ -992,7 +1004,7 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
   const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
   return {
     recorded: () => loadRecorded(logbook),
-    recordedWithWarnings: () => loadRecordedWithWarnings(logbook),
+    recordedWithWarnings: (options) => loadRecordedWithWarnings(logbook, options),
     unrecorded: () => loadUnrecorded(temporaryDirectory),
     async readDocument(row, documentKind) {
       if (row.source.type === "recorded") {
@@ -1026,9 +1038,13 @@ function errorMessage(error: unknown): string {
 
 // Loads recorded and unrecorded changes. A source that fails keeps its last
 // rows and reports its error, so the other source is still shown.
-export async function loadRows(source: ViewSource, previous: ChangeRow[]): Promise<LoadedRows> {
+export async function loadRows(
+  source: ViewSource,
+  previous: ChangeRow[],
+  options?: { syncNow?: true },
+): Promise<LoadedRows> {
   const recorded: Promise<RecordedRows> = source.recordedWithWarnings
-    ? source.recordedWithWarnings()
+    ? source.recordedWithWarnings(options)
     : source.recorded().then((records) => ({ records, warnings: [] }));
   const [recordedResult, unrecordedResult] = await Promise.allSettled([recorded, source.unrecorded()]);
   const errors: string[] = [];
@@ -1258,6 +1274,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     let lastFrame = "";
     let documentLoad = 0;
     let polling = false;
+    let forceSyncPending = false;
     let interval: NodeJS.Timeout;
 
     const restore = () => {
@@ -1349,12 +1366,14 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
 
     const refresh = async () => {
       if (polling || finished || stopping) return;
+      const syncNow = forceSyncPending;
+      forceSyncPending = false;
       polling = true;
       try {
         // Each result is applied to the state as it is then, so keys pressed
         // while a load runs are kept.
         const [loaded, loadedVolumes] = await Promise.all([
-          loadRows(source, viewState.records),
+          loadRows(source, viewState.records, syncNow ? { syncNow: true } : undefined),
           loadVolumes(logbook, viewState.syncVolumes ?? []),
         ]);
         viewState = applyLoad(viewState, loaded);
@@ -1376,8 +1395,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
       } finally {
+        if (syncNow) viewState = { ...viewState, syncing: false };
         polling = false;
         draw();
+        if (forceSyncPending) void refresh();
       }
     };
 
@@ -1404,6 +1425,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         return;
       }
       draw();
+      if (result.effect?.type === "force-sync") {
+        forceSyncPending = true;
+        void refresh();
+      }
       if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
       if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
     };
