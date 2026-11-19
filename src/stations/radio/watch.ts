@@ -396,7 +396,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   };
   const steps: PollSteps = parsed.once
     ? { delegate: false, cleanup: herdrProblem === undefined, cleanupLock }
-    : { delegate: true, cleanup: true };
+    : { delegate: true, cleanup: true, ownClaimsOnly: true };
   try {
     try {
       log(WATCH, parsed.once
@@ -498,7 +498,11 @@ type CleanupLock = { take(): boolean; release(): void };
 
 // The steps of a poll after the refresh. A once run turns delegation off, and
 // cleanup without Herdr; it holds the lock only while it cleans up.
-type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock };
+type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock; ownClaimsOnly?: boolean };
+
+function refreshesHere(change: Change, machine: string): boolean {
+  return change.claimedBy === null || change.claimedBy === machine;
+}
 
 async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
