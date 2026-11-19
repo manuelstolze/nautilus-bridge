@@ -1459,6 +1459,7 @@ function assertMergeRequestPrompt(prompt: string, branch: string, base: string, 
   assert.ok(prompt.includes("read your username from the `username` field that `glab api user` prints."));
   assert.ok(prompt.includes(`If a merge request for \`${branch}\` already exists, for example on a resume, push, then add the account that \`gh\` or \`glab\` is logged in as, the change owner, as assignee without removing others: \`gh pr edit ${branch} --add-assignee @me\` on \`github.com\`, and \`glab mr update ${branch} --assignee +<username>\` on every other host; when the username lookup failed, skip \`glab mr update\`.`));
   assert.doesNotMatch(prompt, /only push/);
+  assert.ok(prompt.includes(`skip \`glab mr update\`. Leave the body of an existing merge request unchanged. Otherwise open`));
   assert.ok(prompt.includes("with the label `nautilus`, assigned to that account."));
   assert.ok(prompt.includes(`\`gh pr create --draft --base ${base} --head ${branch} --label nautilus --assignee @me\``));
   assert.ok(prompt.includes(`\`glab mr create --draft --target-branch ${base} --source-branch ${branch} --label nautilus --assignee <username>\`; when the username lookup failed, leave out \`--assignee\`.`));
@@ -1492,6 +1493,23 @@ test("the recorded prompts push and open a draft merge request for both agents",
         assert.ok(prompt.indexOf(review) < prompt.indexOf("git push -u origin"), `${agent}: review before the merge request step`);
       });
     }
+  }
+});
+
+test("the resume prompt leaves an existing merge request's body unchanged", async () => {
+  for (const agent of ["claude", "pi"] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      resumeExisting(runner, agent);
+      const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+      assert.equal(result.outcome, "resumed", result.message);
+      const prompt = sentPrompts(runner)[0];
+      const existing = prompt.slice(prompt.indexOf("If a merge request for"), prompt.indexOf("Otherwise open a draft merge request"));
+      assert.ok(existing.includes("Leave the body of an existing merge request unchanged."), existing);
+      assert.doesNotMatch(existing, /--body|--description|edit (?:the|its) body|update (?:the|its) body/);
+    });
   }
 });
 

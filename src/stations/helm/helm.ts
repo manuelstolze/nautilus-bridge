@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { discoverModules, isDirectory } from "../../shared/modules.ts";
-import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
+import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook, type LogbookDocumentName } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
@@ -175,6 +175,7 @@ const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
 const CONSTITUTION_HEADING = "# Constitution";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
+const DOCUMENT_LINKS_HEADING = "# Merge request: document links";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
 
 const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
@@ -237,6 +238,14 @@ function mergeRequestSection(template: string, hasRemote: boolean): string {
     return content;
   });
   return hasRemote ? sections[0] : sections[1];
+}
+
+// The `## Nautilus` section that links the approved documents at the end of
+// the merge request body. The section must exist whether or not it is used.
+function documentLinksSection(template: string, changeId: string, links: Record<LogbookDocumentName, string>): string {
+  const content = templateSection(template, DOCUMENT_LINKS_HEADING);
+  if (!content) throw new Error(`prompt template has no content for '${DOCUMENT_LINKS_HEADING}'`);
+  return fillTemplate(content, { change_id: changeId, spec_link: links.spec, plan_link: links.plan, tasks_link: links.tasks });
 }
 
 // The constitution instruction applies only when the target repository has a
@@ -438,6 +447,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
+    documentLinksSection(template, options.changeId, { spec: "<link>", plan: "<link>", tasks: "<link>" });
+    promptValues.document_links = "";
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
     promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, resolvedBase.ref));
     // Check every prompt before Herdr is asked about the worktree: the mode and
