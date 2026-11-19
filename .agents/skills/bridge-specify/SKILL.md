@@ -26,8 +26,8 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
    npm --prefix "$CHARTS" run -s charts -- show <repository-id> --json
    ```
 
-   Use the ID in the Charts entry. Use `local_path` only when `local_path_status` is `ok`. Ask the change owner to choose when the result is unclear. If the path is missing or unusable, name the path and offer to set it through `bridge-charts`. Ask for the absolute local path for this change. On agreement, hand the path to `bridge-charts` without asking for another general confirmation. Continue with `local_path` only after `charts show <repository-id> --json` reports `local_path_status` `ok`. If the change owner declines or the update fails, use the given absolute path for this session only. The Logbook does not store it. When the change owner later asks to delegate, ask them to provide the path again with `--repo-path`.
-2. For an unrecorded change, no repository key is needed. Skip key collection and key checks, even when the Charts entry has no key. For a recorded change, if Charts lists the repository with a key, use it. If the entry has no key, tell the change owner the key is missing and offer to add the key they provide through `bridge-charts`. On agreement, hand over the repository ID and key without asking for another general confirmation. Continue only after `charts show <repository-id> --json` lists that key. If the change owner declines or the handoff fails, stop specifying as today. Do not use a key the change owner gives you unless Charts lists it. The key must follow ADR 0003 and must not belong to another repository in Charts or the Logbook. Check it with:
+   Keep `resolved_ticket_key` from the Charts result for ticket checks. Use the ID in the Charts entry. Use `local_path` only when `local_path_status` is `ok`. Ask the change owner to choose when the result is unclear. If the path is missing or unusable, name the path and offer to set it through `bridge-charts`. Ask for the absolute local path for this change. On agreement, hand the path to `bridge-charts` without asking for another general confirmation. Continue with `local_path` only after `charts show <repository-id> --json` reports `local_path_status` `ok`. If the change owner declines or the update fails, use the given absolute path for this session only. The Logbook does not store it. When the change owner later asks to delegate, ask them to provide the path again with `--repo-path`.
+2. For an unrecorded change, no repository key is needed. Skip key collection and key checks, even when the Charts entry has no key. For a recorded change, if Charts lists the repository with a `key`, use it. If the entry has no `key`, tell the change owner the key is missing and offer to add the key they provide through `bridge-charts`. On agreement, hand over the repository ID and key without asking for another general confirmation. Continue only after `charts show <repository-id> --json` lists that key. If the change owner declines or the handoff fails, stop specifying as today. Do not use a key the change owner gives you unless Charts lists it. The repository key must follow ADR 0003 and must not belong to another repository in Charts or the Logbook. Check the repository key with:
 
    ```sh
    npm --prefix "$CHARTS" run -s charts -- find <key> --json
@@ -36,9 +36,9 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
    Inspect the key fields in the results. Do not treat any text match as a key match.
 3. If Charts does not list the repository, or Charts is not available, read "Repository not in Charts" in `rare-paths.md` in this skill's folder and follow it instead of this step.
-4. For recorded changes, check for key drift in the `logbook list --json` result from the key check; do not run it again. If it shows changes for this repository under a different key, show both keys, create nothing, and ask the change owner to resolve the mismatch. Skip this step for unrecorded changes.
+4. For recorded changes, check for key drift in the `logbook list --json` result from the repository-key check; do not run it again. If it shows changes for this repository under a different key, show both keys, create nothing, and ask the change owner to resolve the mismatch. Skip this step for unrecorded changes.
 5. For recorded changes, choose the Logbook volume that will hold the change. Skip this step for unrecorded changes. Every change of one repository lives in one volume:
-   - When the `logbook list --json` result from the key check shows changes of this repository, use their `volume` and ask nothing.
+   - When the `logbook list --json` result from the repository-key check shows changes of this repository, use their `volume` and ask nothing.
    - Otherwise list the registered volumes. The result is an array with one `{ "name": … }` object per volume:
 
      ```sh
@@ -77,14 +77,14 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 2. Continue until the problem, outcome, scope, requirements, acceptance criteria, constraints, and non-goals are clear. Keep open questions that do not block approval in the documents.
 3. Check the change against the target repository's constitution. When it conflicts, show the conflicting rule, stop drafting, and ask the change owner to resolve the conflict. Do not change that constitution as a side effect of this change.
 4. Confirm the repository ID and a short lowercase kebab-case change slug. For an unrecorded change, the slug must not be four digits only.
-5. For a recorded change, ask once whether it has a ticket, such as `TKT-123`. Do not contact a ticket tracker.
+5. For a recorded change, ask once whether it has a ticket. Use the `resolved_ticket_key` kept from Charts when it is a non-empty string. When it is missing or null, no ticket key applies and the ticket stays optional. When a ticket key applies, accept only `<ticket key>-<number>` and use `<ticket key>-0` when the change owner names no ticket. If a named ticket does not match, show `ticket <ticket> does not match ticket key <key>; expected <key>-<number>` and stop before creating the Logbook record. For how a ticket sets branch and commit scope, see [Ticket scope](../../../docs/delegate.md#ticket-scope). Do not contact a ticket tracker.
 
 ## Draft the documents
 
 For a recorded change:
 
 1. Run `logbook check --json` through the Logbook npm script and show its warnings. Let the change owner handle any data-store setup. If a Logbook command fails, show its error and stop.
-2. Create the change with the confirmed key, repository ID, slug, title, and the volume from step 5 of "Find the repository". Add `--ticket <ID>` only when the change owner named a ticket. Do not contact a ticket tracker:
+2. Create the change with the confirmed key, repository ID, slug, title, and the volume from step 5 of "Find the repository". Add `--ticket <ID>` for a named ticket, or `--ticket <ticket key>-0` when a key applies and no ticket was named. Without a key and a named ticket, omit `--ticket`. Do not contact a ticket tracker:
 
    ```sh
    npm --prefix "$LOGBOOK" run -s logbook -- new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --volume <volume> --json
