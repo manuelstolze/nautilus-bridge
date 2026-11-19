@@ -11,6 +11,7 @@ import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from
 import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import { documentLink } from "../../shared/remote.ts";
 import { findRepository, originRemote, recordableRemote, resolveBase } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
@@ -248,6 +249,31 @@ function documentLinksSection(template: string, changeId: string, links: Record<
   return fillTemplate(content, { change_id: changeId, spec_link: links.spec, plan_link: links.plan, tasks_link: links.tasks });
 }
 
+const NO_DOCUMENT_LINKS = "so the merge request has no document links";
+
+// Reads the change again after its claim, so the links pin the volume commit
+// that holds the claim (ADR 0009). An unrecorded change, a volume without a
+// remote, and a Logbook without `remote_location` give no section and no
+// warning; a remote of unknown form or a failed read gives a warning.
+async function documentLinks(
+  logbook: Logbook,
+  changeId: string,
+  template: string,
+): Promise<{ section: string; warning?: string }> {
+  const shown = await logbook.show(changeId);
+  if (!shown.ok) return { section: "", warning: `${shown.error.replace(/\.$/, "")}, ${NO_DOCUMENT_LINKS}.` };
+  const location = shown.value.remoteLocation;
+  if (!location) return { section: "" };
+  const link = (name: LogbookDocumentName) => documentLink(location.remote, location.commit, location.paths[name]);
+  const spec = link("spec");
+  const plan = link("plan");
+  const tasks = link("tasks");
+  if (!spec || !plan || !tasks) {
+    return { section: "", warning: `The Logbook volume remote ${location.remote} has a form the Bridge cannot read, ${NO_DOCUMENT_LINKS}.` };
+  }
+  return { section: documentLinksSection(template, changeId, { spec, plan, tasks }) };
+}
+
 // The constitution instruction applies only when the target repository has a
 // CONSTITUTION.md, in its checkout or at the base. The section must exist
 // either way.
@@ -447,8 +473,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
-    documentLinksSection(template, options.changeId, { spec: "<link>", plan: "<link>", tasks: "<link>" });
-    promptValues.document_links = "";
+    // The links need the volume commit after the claim, so the check uses
+    // placeholders and the links are filled after the claim.
+    const placeholder = documentLinksSection(template, options.changeId, { spec: "<link>", plan: "<link>", tasks: "<link>" });
+    promptValues.document_links = options.unrecorded ? "" : placeholder;
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
     promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, resolvedBase.ref));
     // Check every prompt before Herdr is asked about the worktree: the mode and
@@ -497,6 +525,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       });
       if (!recorded.ok) return stop(recorded.error, baseDetails);
       warnings.push(...recorded.warnings);
+    }
+    // Without an origin remote, the agent opens no merge request to link from.
+    if (origin !== undefined) {
+      const links = await documentLinks(dependencies.logbook, options.changeId, template);
+      if (links.warning) warnings.push(links.warning);
+      promptValues.document_links = links.section;
+      promptValues.merge_request = fillTemplate(mergeRequestSection(template, true), promptValues);
     }
     if (warnings.length) baseDetails.warnings = warnings;
   }

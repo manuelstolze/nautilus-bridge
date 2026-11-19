@@ -2058,3 +2058,122 @@ test("every rendered prompt matches its pinned text", async () => {
   }
   assert.deepEqual(Object.keys(PINNED_PROMPTS).sort(), names.sort());
 });
+
+const VOLUME_PATHS = {
+  spec: "demo/NBR-0006-sample/spec.md",
+  plan: "demo/NBR-0006-sample/plan.md",
+  tasks: "demo/NBR-0006-sample/tasks.md",
+};
+
+// A recorded change on a target repository with an origin remote, whose
+// Logbook volume has the given remote_location.
+function linkedRunner(fixture: Fixture, remoteLocation: Change["remoteLocation"]): FakeRunner {
+  const runner = new FakeRunner(fixture);
+  runner.origin = "https://github.com/example/demo.git";
+  const change = logbookFor(runner).changes[0];
+  if (remoteLocation !== undefined) change.remoteLocation = structuredClone(remoteLocation);
+  return runner;
+}
+
+test("the merge request step links the documents at the volume commit after the claim", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "before", paths: VOLUME_PATHS });
+    const logbook = logbookFor(runner);
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.warnings, undefined);
+    assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["show", "document", "claim", "show"]);
+    const prompt = sentPrompts(runner)[0];
+    const commit = logbook.changes[0].remoteLocation?.commit;
+    assert.notEqual(commit, "before");
+    const base = `https://github.com/owner/volume/blob/${commit}`;
+    assert.ok(prompt.includes(
+      "End the body with a section that links the approved documents, also after a template. " +
+      "Copy its heading, change ID, and links exactly as given here, without building or changing them, and put each item on its own line: " +
+      "the heading `## Nautilus`, then `Change: NBR-0006`, then " +
+      `\`- [Specification](${base}/${VOLUME_PATHS.spec})\`, \`- [Plan](${base}/${VOLUME_PATHS.plan})\`, and \`- [Task list](${base}/${VOLUME_PATHS.tasks})\`.`,
+    ), prompt);
+    assert.equal(prompt.includes("/blob/before/"), false);
+    assert.ok(prompt.indexOf("and otherwise your report.") < prompt.indexOf("## Nautilus"));
+    assert.ok(prompt.indexOf("## Nautilus") < prompt.indexOf("If the push, the label creation"));
+  });
+});
+
+test("the document links use /-/blob/ for a volume on any host other than github.com", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, {
+      remote: "ssh://git@gitlab.example.com:2222/group/nautilus-logbook-volume.git",
+      commit: "abc",
+      paths: VOLUME_PATHS,
+    });
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.ok(sentPrompts(runner)[0].includes(
+      `\`- [Specification](https://gitlab.example.com/group/nautilus-logbook-volume/-/blob/abc-claimed/${VOLUME_PATHS.spec})\``,
+    ));
+  });
+});
+
+test("no document links and no warning without a volume remote or remote_location, or for an unrecorded change", async () => {
+  for (const remoteLocation of [null, undefined]) {
+    await withFixture(async (fixture) => {
+      const runner = linkedRunner(fixture, remoteLocation);
+      const result = await delegate(options(), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      assert.equal(result.warnings, undefined);
+      const prompt = sentPrompts(runner)[0];
+      assert.equal(prompt.includes("## Nautilus"), false);
+      assert.ok(prompt.includes("and otherwise your report. If the push, the label creation"));
+    });
+  }
+  await withFixture(async (fixture) => {
+    const folder = await seedUnrecorded(fixture);
+    await writeSpec(join(folder, "spec.md"));
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.origin = "git@gitlab.example:group/demo.git";
+    const result = await delegate(unrecordedOptions(), deps);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.warnings, undefined);
+    assert.equal(sentPrompts(runner)[0].includes("## Nautilus"), false);
+  });
+});
+
+test("a volume remote of unknown form gives no document links and a warning", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, { remote: "/srv/git/volume.git", commit: "abc", paths: VOLUME_PATHS });
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(result.warnings, [
+      "The Logbook volume remote /srv/git/volume.git has a form the Bridge cannot read, so the merge request has no document links.",
+    ]);
+    assert.equal(sentPrompts(runner)[0].includes("## Nautilus"), false);
+  });
+});
+
+test("a failed read after the claim delegates without document links and warns", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "abc", paths: VOLUME_PATHS });
+    const logbook = logbookFor(runner);
+    const claim = logbook.claim.bind(logbook);
+    logbook.claim = async (...args) => {
+      logbook.failures.show = "Logbook show failed: timeout.";
+      return claim(...args);
+    };
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(result.warnings, ["Logbook show failed: timeout, so the merge request has no document links."]);
+    assert.equal(sentPrompts(runner)[0].includes("## Nautilus"), false);
+  });
+});
+
+test("a failed claim reads the change only once", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "abc", paths: VOLUME_PATHS });
+    const logbook = logbookFor(runner);
+    logbook.failures.claim = "cannot claim NBR-0006: it is claimed by desktop-2";
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, false);
+    assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["show", "document", "claim"]);
+    assert.equal(preparedPane(runner), false);
+  });
+});
