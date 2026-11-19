@@ -48,7 +48,8 @@ nautilus-bridge/
 │   │   ├── 0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md
 │   │   ├── 0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md
 │   │   ├── 0012-the-viewer-starts-and-stops-the-watcher.md
-│   │   └── 0013-the-radio-owns-the-watcher.md
+│   │   ├── 0013-the-radio-owns-the-watcher.md
+│   │   └── 0014-the-bridge-applies-the-shared-style-at-its-boundaries.md
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr and harness picker setup
 │   ├── overview.md              # all Nautilus modules
