@@ -92,7 +92,7 @@ For a recorded change:
 
    Read the new change ID from the command's `id` result. Do not use a path from its output. Report the new change ID with its volume, for example `NBR-0036 in volume work`.
 3. Read the new specification and plan with `logbook show <id> --document <spec|plan> --json`. Use the template sections and order that these documents contain.
-4. Draft both documents together. The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions. Write each document body through the matching `logbook write` command. Send the complete body, starting with its title heading, on standard input. Do not send frontmatter or edit a file:
+4. Draft both documents together. Give each requirement an `**R<n>** —` ID. Give each acceptance criterion an `**AC<n>** —` ID and list the requirement IDs it shows in parentheses. Keep IDs after approval; when an item is removed, leave a gap rather than renumbering later IDs. The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions. Write each document body through the matching `logbook write` command. Send the complete body, starting with its title heading, on standard input. Do not send frontmatter or edit a file:
 
    ```sh
    npm --prefix "$LOGBOOK" run -s logbook -- write <id> spec --json
