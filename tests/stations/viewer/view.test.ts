@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   applyDocumentLoad,
+  applyLog,
   cachedDocumentLines,
   parseViewArguments,
   detailLines,
@@ -19,6 +20,7 @@ import {
   runViewer,
   startupProblem,
   renderList,
+  renderLog,
   renderReader,
   renderSplit,
   statusMarker,
@@ -33,6 +35,7 @@ import {
 } from "../../../src/stations/viewer/view.ts";
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
+import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
 
@@ -88,6 +91,11 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
   return {
     screen: "list",
     watcher: { status: "off" },
+    logLines: [],
+    logDate: "2026-11-17",
+    logExists: false,
+    logReturn: "list",
+    logScroll: 0,
     records,
     showAll: false,
     filter: "",
@@ -250,6 +258,76 @@ test("reader keys switch documents, scroll, and return to the same selection", (
     assert.equal(result.state.screen, "list");
     assert.equal(result.state.selectedId, "NBR-0001");
   }
+});
+
+test("l opens the log from list and reader, and Esc or l returns to the origin", () => {
+  for (const screen of ["list", "reader"] as const) {
+    const current = state({ screen, logDate: "2026-11-17" });
+    const opened = handleKey(current, "l");
+    assert.equal(opened.state.screen, "log");
+    assert.equal(opened.state.logReturn, screen);
+    assert.deepEqual(opened.effect, { type: "load-log" });
+    for (const key of ["escape", "l"]) assert.equal(handleKey(opened.state, key).state.screen, screen);
+  }
+  const editing = handleKey(state({ filterEditing: true }), "l").state;
+  assert.equal(editing.filter, "l");
+  assert.equal(editing.screen, "list");
+});
+
+test("log scrolling follows new lines at the end and clamps when the log gets shorter", () => {
+  const lines = Array.from({ length: 10 }, (_, index) => `line ${index}`);
+  const current = state({
+    screen: "log",
+    width: 40,
+    height: 8,
+    logDate: "2026-11-17",
+    logExists: true,
+    logLines: lines,
+    logScroll: 5,
+  });
+  const atEnd = applyLog(current, "2026-11-17", [...lines, "line 10", "line 11"].join("\n"));
+  assert.equal(atEnd.logScroll, 7);
+  const scrolled = applyLog({ ...current, logScroll: 2 }, "2026-11-17", [...lines, "line 10"].join("\n"));
+  assert.equal(scrolled.logScroll, 2);
+  const shorter = applyLog({ ...current, logScroll: 5 }, "2026-11-18", "one line");
+  assert.equal(shorter.logScroll, 0);
+  assert.equal(shorter.logDate, "2026-11-18");
+});
+
+test("log rendering shows the day, wrapped lines, a missing-file message, and watcher errors", () => {
+  const long = "a".repeat(120);
+  const current = state({
+    screen: "log",
+    width: 80,
+    height: 12,
+    logDate: "2026-11-17",
+    logExists: true,
+    logLines: [long],
+  });
+  const rendered = renderLog(current).map(plain).join("\n");
+  assert.match(rendered, /Watcher log 2026-11-17/);
+  assert.equal(rendered.split("a".repeat(76)).length > 1, true);
+
+  const missing = renderLog({ ...current, logExists: false, logLines: [] }).map(plain).join("\n");
+  assert.match(missing, /No watcher log for 2026-11-17 yet\./);
+  const failed = renderLog({ ...current, watcher: { status: "error", reason: "no login" } }).map(plain).join("\n");
+  assert.match(failed, /Watcher stopped on error: no login/);
+});
+
+test("log keys scroll within the log and return to the saved screen", () => {
+  const current = state({
+    screen: "log",
+    logReturn: "reader",
+    width: 40,
+    height: 8,
+    logExists: true,
+    logLines: Array.from({ length: 20 }, (_, index) => `line ${index}`),
+  });
+  assert.equal(handleKey(current, "down").state.logScroll, 1);
+  assert.equal(handleKey(current, "pagedown").state.logScroll > 1, true);
+  assert.equal(handleKey(current, "g").state.logScroll, 0);
+  assert.equal(handleKey(current, "G").state.logScroll > 0, true);
+  assert.equal(handleKey(current, "escape").state.screen, "reader");
 });
 
 test("horizontal arrows pan code in both layouts and leave prose wrapped", () => {
@@ -434,12 +512,15 @@ test("in the split layout moving the selection loads the new change's current do
 
 test("in the split layout focus moves between the changes and document panels", () => {
   const current = state({ records: splitRecords(), width: 120, height: 30, documentFor: "NBR-0001", documentText: "spec" });
-  for (const key of ["tab", "l", "enter"]) {
+  for (const key of ["tab", "enter"]) {
     const result = handleKey(current, key);
     assert.equal(result.state.screen, "reader", key);
     assert.equal(result.effect, undefined, `${key} keeps the loaded document`);
     assert.equal(result.state.documentText, "spec");
   }
+  const log = handleKey(current, "l");
+  assert.equal(log.state.screen, "log");
+  assert.equal(log.state.logReturn, "list");
   const reader = { ...current, screen: "reader" as const };
   for (const key of ["shift-tab", "h", "escape", "q"]) {
     const result = handleKey(reader, key);
@@ -487,13 +568,14 @@ test("while the filter is edited in the split layout the keys type into the filt
   assert.equal(handleKey(current, "enter").state.screen, "list");
 });
 
-test("in the single layout tab, l, h, and the document keys in the list do nothing", () => {
+test("in the single layout tab and h and document keys in the list do nothing", () => {
   const current = state({ records: splitRecords(), width: 99 });
-  for (const key of ["tab", "shift-tab", "l", "h", "1", "[", "]"]) {
+  for (const key of ["tab", "shift-tab", "h", "1", "[", "]"]) {
     const result = handleKey(current, key);
     assert.deepEqual(result.state, current, key);
     assert.equal(result.effect, undefined);
   }
+  assert.equal(handleKey(current, "l").state.screen, "log");
   assert.equal(handleKey(current, "j").effect, undefined, "the list does not load documents");
   const reader = { ...current, screen: "reader" as const };
   assert.equal(handleKey(reader, "h").state.screen, "reader");
@@ -1396,7 +1478,7 @@ test("the reader uses the Logbook document operation and reports its error", asy
 
 // Runs the viewer as if in a terminal, recording what it writes. Raw mode
 // would only be set once the screen is drawn.
-async function runInTerminal(options: ViewerOptions): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
+async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
   const saved = {
     inputTTY: process.stdin.isTTY,
     outputTTY: process.stdout.isTTY,
@@ -1413,6 +1495,7 @@ async function runInTerminal(options: ViewerOptions): Promise<{ code: number; st
   process.stdin.setRawMode = ((mode: boolean) => {
     raw = mode;
     process.stdin.isRaw = mode;
+    if (mode) onRawMode?.();
     return process.stdin;
   }) as typeof process.stdin.setRawMode;
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -1595,6 +1678,39 @@ test("quitting waits for the watcher and ignores another quit key and SIGHUP", a
   assert.match(result.stdout, /stopping watcher…/);
   assert.equal(kills, 1);
   assert.equal(result.raw, false);
+});
+
+test("the log screen reads the new UTC day's file after midnight with --no-watch", async () => {
+  let currentDate = new Date("2026-11-20T23:59:59Z");
+  const requested: string[] = [];
+  const resultPromise = runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi: createInMemoryLogbook(),
+    now: () => currentDate,
+    startWatcher: {
+      command: "node",
+      args: ["bridge.ts", "watch"],
+      directory: "/state",
+      enabled: false,
+      watcherRunning: () => false,
+      spawn: () => { assert.fail("--no-watch must not spawn a watcher"); },
+    },
+    readWatcherLog: async (date) => {
+      const day = date.toISOString().slice(0, 10);
+      requested.push(day);
+      if (requested.length === 1) currentDate = new Date("2026-11-21T00:00:01Z");
+      else setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 0);
+      return `${day} log line\n`;
+    },
+  }, () => queueMicrotask(() => process.stdin.emit("keypress", "l", { name: "l" })));
+
+  const result = await resultPromise;
+
+  assert.equal(result.code, 0);
+  assert.deepEqual(requested, ["2026-11-20", "2026-11-21"]);
+  assert.match(result.stdout, /Watcher log 2026-11-20/);
+  assert.match(result.stdout, /Watcher log 2026-11-21/);
 });
 
 test("a failed startup check returns before the viewer starts its watcher", async () => {

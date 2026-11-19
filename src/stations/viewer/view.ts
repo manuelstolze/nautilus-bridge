@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
+import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
 import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type LogbookRunner } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
@@ -15,7 +17,7 @@ export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
 // layout both are shown, and the screen names the focused panel: "list" the
 // changes panel and "reader" the document panel.
-export type ViewScreen = "list" | "reader";
+export type ViewScreen = "list" | "reader" | "log";
 export type ViewLayout = "split" | "single";
 
 // A recorded change is read by its ID through the Logbook. An unrecorded
@@ -72,12 +74,19 @@ export type ViewState = {
   height: number;
   color: boolean;
   watcher: WatcherState;
+  logLines: string[];
+  logDate: string;
+  logExists: boolean;
+  logReturn: "list" | "reader";
+  logScroll: number;
+  logError?: string;
   error?: string;
 };
 
 export type ViewEffect =
   | { type: "quit" }
-  | { type: "load-document"; changeId: string; documentKind: DocumentKind };
+  | { type: "load-document"; changeId: string; documentKind: DocumentKind }
+  | { type: "load-log" };
 
 type KeyResult = { state: ViewState; effect?: ViewEffect };
 type DisplayLine = { text: string; id?: string };
@@ -179,7 +188,7 @@ export function withLayout(state: ViewState): ViewState {
 // Whether the screen shows a document: always in the split layout, and in
 // the reader of the single layout.
 export function showsDocument(state: ViewState): boolean {
-  return layoutFor(state.width) === "split" || state.screen === "reader";
+  return state.screen !== "log" && (layoutFor(state.width) === "split" || state.screen === "reader");
 }
 
 // 1, 2, and 3 pick a document; [ and ] cycle through them.
@@ -202,6 +211,7 @@ function switchDocument(state: ViewState, documentKind: DocumentKind): KeyResult
 export function handleKey(input: ViewState, key: string): KeyResult {
   const state = withLayout(input);
   if (key === "ctrl-c") return { state, effect: { type: "quit" } };
+  if (state.screen === "log") return logKey(state, key);
   if (state.screen === "list") {
     const result = listKey(state, key);
     return state.layout === "split" ? followSelection(state, result) : result;
@@ -242,6 +252,7 @@ function listKey(state: ViewState, key: string): KeyResult {
     return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
   }
   if (key === "/") return { state: { ...state, filterEditing: true } };
+  if (lower === "l") return openLog(state);
   if (lower === "a") {
     const next = { ...state, showAll: !state.showAll };
     return { state: keepVisibleSelection(state, next) };
@@ -267,8 +278,16 @@ function listKey(state: ViewState, key: string): KeyResult {
   return { state };
 }
 
+function openLog(state: ViewState): KeyResult {
+  return {
+    state: { ...state, screen: "log", logReturn: state.screen as "list" | "reader" },
+    effect: { type: "load-log" },
+  };
+}
+
 function readerKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
+  if (lower === "l") return openLog(state);
   const back = lower === "escape" || key === "\u001b" || lower === "q" ||
     (state.layout === "split" && (lower === "shift-tab" || lower === "h"));
   if (back) return { state: { ...state, screen: "list" } };
@@ -305,6 +324,51 @@ function readerKey(state: ViewState, key: string): KeyResult {
     const pan = key === "right" ? Math.min(maxPan, currentPan + step) : Math.max(0, currentPan - step);
     return { state: { ...state, pan } };
   }
+  return { state };
+}
+
+function logContent(state: ViewState, width: number): string[] {
+  const source = state.logExists ? state.logLines : [`No watcher log for ${state.logDate} yet.`];
+  return source.flatMap((line) => wrapLine(line, width));
+}
+
+function logHeaders(state: ViewState): string[] {
+  const headers: string[] = [];
+  if (state.watcher.status === "error") headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(state.watcher.reason)}`, Math.max(1, state.width - 2)));
+  if (state.logError) headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, Math.max(1, state.width - 2)));
+  return headers;
+}
+
+function maxLogScroll(state: ViewState): number {
+  const width = Math.max(1, state.width - 2);
+  const contentHeight = Math.max(0, fullPanel(state).height - 2 - logHeaders(state).length);
+  return Math.max(0, logContent(state, width).length - contentHeight);
+}
+
+export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
+  const wasAtEnd = state.logScroll >= maxLogScroll(state);
+  const lines = text === undefined ? [] : printable(text).replace(/\r?\n$/, "").split(/\r?\n/);
+  const next = { ...state, logDate: date, logExists: text !== undefined, logLines: lines, logError: error };
+  const maxScroll = maxLogScroll(next);
+  return { ...next, logScroll: wasAtEnd ? maxScroll : Math.min(state.logScroll, maxScroll) };
+}
+
+function logKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (lower === "escape" || key === "\u001b" || lower === "l") {
+    return { state: { ...state, screen: state.logReturn } };
+  }
+  if (lower === "q") return { state, effect: { type: "quit" } };
+  if (lower === "up" || lower === "k") return { state: { ...state, logScroll: Math.max(0, state.logScroll - 1) } };
+  if (lower === "down" || lower === "j") return { state: { ...state, logScroll: Math.min(maxLogScroll(state), state.logScroll + 1) } };
+  if (lower === "pageup" || lower === "pgup") {
+    return { state: { ...state, logScroll: Math.max(0, state.logScroll - Math.max(1, fullPanel(state).height - 2)) } };
+  }
+  if (lower === "pagedown" || lower === "pgdn") {
+    return { state: { ...state, logScroll: Math.min(maxLogScroll(state), state.logScroll + Math.max(1, fullPanel(state).height - 2)) } };
+  }
+  if (key === "g") return { state: { ...state, logScroll: 0 } };
+  if (key === "G") return { state: { ...state, logScroll: maxLogScroll(state) } };
   return { state };
 }
 
@@ -517,11 +581,13 @@ function watcherLabel(watcher: WatcherState): string {
   }
 }
 
-function helpLine(base: string, watcher: WatcherState, width: number): string {
+function helpLine(base: string, watcher: WatcherState, width: number, action = "l log"): string {
   const label = watcherLabel(watcher);
-  const required = watcher.status === "error" ? `l log ${label}` : `l log · ${label}`;
-  if (width < visibleWidth(`l log · ${label}`)) return fitText(required, width);
-  const suffix = `l log · ${label}`;
+  const suffix = watcher.status === "error" ? `${action} ${label}` : `${action} · ${label}`;
+  if (width < visibleWidth(suffix)) {
+    const required = watcher.status === "error" && action === "l log" ? `${action} ${label}` : label;
+    return fitText(required, width);
+  }
   const room = width - visibleWidth(suffix) - 3;
   if (room <= 0) return suffix;
   const compact = width < 40 ? (base.startsWith("j/k") ? "j/k q" : "↑↓ j/k") : base;
@@ -652,6 +718,26 @@ export function renderReader(state: ViewState): string[] {
   return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
 }
 
+const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · q quit";
+
+export function renderLog(state: ViewState): string[] {
+  const rect = fullPanel(state);
+  const width = Math.max(0, rect.width - 2);
+  const headers = logHeaders(state);
+  const content = logContent(state, Math.max(1, width));
+  const contentHeight = Math.max(0, rect.height - 2 - headers.length);
+  const start = Math.min(state.logScroll, Math.max(0, content.length - contentHeight));
+  const lines = [...headers, ...content.slice(start, start + contentHeight)];
+  const rows = drawPanel({
+    rect,
+    title: `Watcher log ${state.logDate}`,
+    lines,
+    focused: true,
+    color: state.color,
+  });
+  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(LOG_HELP, state.watcher, state.width, "Esc/l back"));
+}
+
 // The split layout: the changes panel top left, the details panel bottom
 // left, the document panel on the right, and the help line last.
 export function renderSplit(state: ViewState): string[] {
@@ -692,6 +778,7 @@ export function renderSplit(state: ViewState): string[] {
 
 // Draws the screen for the layout that fits the width.
 export function render(state: ViewState): string[] {
+  if (state.screen === "log") return renderLog(state);
   if (layoutFor(state.width) === "split") return renderSplit(state);
   return state.screen === "list" ? renderList(state) : renderReader(state);
 }
@@ -896,6 +983,8 @@ export type ViewerOptions = {
   logbookApi?: Logbook;
   run?: LogbookRunner;
   startWatcher?: WatcherControllerOptions;
+  now?: () => Date;
+  readWatcherLog?: (date: Date) => Promise<string | undefined>;
 };
 
 export type ParsedViewArguments = {
@@ -985,7 +1074,19 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
 
   const source = viewSource(logbook, options.temporaryDirectory);
   const loaded = await loadRows(source, []);
-  const watcher = options.startWatcher ? createWatcherController(options.startWatcher) : undefined;
+  const now = options.now ?? (() => new Date());
+  const watcher = options.startWatcher
+    ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
+    : undefined;
+  const logDirectory = options.startWatcher?.directory ?? stateDirectory(process.env, homedir());
+  const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
+    try {
+      return await readFile(join(logDirectory, logFileName(date)), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+  });
   const input = process.stdin;
   const output = process.stdout;
   let viewState: ViewState = {
@@ -1006,6 +1107,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     height: output.rows || 24,
     color: !Object.hasOwn(process.env, "NO_COLOR"),
     watcher: watcher?.state() ?? { status: "off" },
+    logLines: [],
+    logDate: now().toISOString().slice(0, 10),
+    logExists: false,
+    logReturn: "list",
+    logScroll: 0,
   };
   viewState = applyLoad(viewState, loaded);
 
@@ -1083,6 +1189,18 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       finish(code, error);
     };
 
+    const refreshWatcherLog = async (): Promise<void> => {
+      if (viewState.screen !== "log") return;
+      const date = now();
+      const name = date.toISOString().slice(0, 10);
+      try {
+        const text = await readWatcherLog(date);
+        if (viewState.screen === "log") viewState = applyLog(viewState, name, text);
+      } catch (error) {
+        if (viewState.screen === "log") viewState = applyLog(viewState, name, undefined, errorMessage(error));
+      }
+    };
+
     const loadCurrentDocument = async () => {
       if (!showsDocument(viewState) || !viewState.selectedId) return;
       const loadId = ++documentLoad;
@@ -1111,6 +1229,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
             error: errors.join("; ") || undefined,
           });
         }
+        if (viewState.screen === "log") await refreshWatcherLog();
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
       } finally {
@@ -1130,6 +1249,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       }
       draw();
       if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
+      if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
     };
 
     // The split layout shows the selected change's document, so it is read
