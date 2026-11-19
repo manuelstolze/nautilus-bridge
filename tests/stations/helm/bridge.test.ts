@@ -2088,7 +2088,7 @@ test("the merge request step links the documents at the volume commit after the 
     assert.notEqual(commit, "before");
     const base = `https://github.com/owner/volume/blob/${commit}`;
     assert.ok(prompt.includes(
-      "End the body with a section that links the approved documents, also after a template. " +
+      "End the body of a new merge request with a section that links the approved documents, also after a template. " +
       "Copy its heading, change ID, and links exactly as given here, without building or changing them, and put each item on its own line: " +
       "the heading `## Nautilus`, then `Change: NBR-0006`, then " +
       `\`- [Specification](${base}/${VOLUME_PATHS.spec})\`, \`- [Plan](${base}/${VOLUME_PATHS.plan})\`, and \`- [Task list](${base}/${VOLUME_PATHS.tasks})\`.`,

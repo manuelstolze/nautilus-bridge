@@ -71,7 +71,7 @@ If the push, the label creation, or the merge request creation fails, for exampl
 
 # Merge request: document links
 
-End the body with a section that links the approved documents, also after a template. Copy its heading, change ID, and links exactly as given here, without building or changing them, and put each item on its own line: the heading `## Nautilus`, then `Change: {{change_id}}`, then `- [Specification]({{spec_link}})`, `- [Plan]({{plan_link}})`, and `- [Task list]({{tasks_link}})`.
+End the body of a new merge request with a section that links the approved documents, also after a template. Copy its heading, change ID, and links exactly as given here, without building or changing them, and put each item on its own line: the heading `## Nautilus`, then `Change: {{change_id}}`, then `- [Specification]({{spec_link}})`, `- [Plan]({{plan_link}})`, and `- [Task list]({{tasks_link}})`.
 
 # Merge request: no remote
 
