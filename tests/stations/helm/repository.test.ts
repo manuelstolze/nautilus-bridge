@@ -9,7 +9,11 @@ type Call = { command: string; args: string[]; options?: RunOptions };
 class FakeRunner implements Runner {
   readonly calls: Call[] = [];
 
-  constructor(private readonly results: CommandResult[]) {}
+  private readonly results: CommandResult[];
+
+  constructor(results: CommandResult[]) {
+    this.results = results;
+  }
 
   run(command: string, args: string[], options?: RunOptions): CommandResult {
     this.calls.push({ command, args, ...(options ? { options } : {}) });

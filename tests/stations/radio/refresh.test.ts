@@ -13,7 +13,10 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 
 class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
-  constructor(private readonly respond: (command: string, args: string[]) => CommandResult) {}
+  private readonly respond: (command: string, args: string[]) => CommandResult;
+  constructor(respond: (command: string, args: string[]) => CommandResult) {
+    this.respond = respond;
+  }
 
   run(command: string, args: string[]): CommandResult {
     this.calls.push({ command, args });

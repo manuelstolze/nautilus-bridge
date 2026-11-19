@@ -151,7 +151,11 @@ class FakeAgentPane implements AgentPane {
   prepareFailure?: PaneFailure;
   sendResult: SendResult = { ok: true, status: "working", workspace: "workspace-new" };
 
-  constructor(private readonly worktreePath: string) {}
+  private readonly worktreePath: string;
+
+  constructor(worktreePath: string) {
+    this.worktreePath = worktreePath;
+  }
 
   async prepare(options: PrepareOptions): ReturnType<AgentPane["prepare"]> {
     this.prepared.push(options);
