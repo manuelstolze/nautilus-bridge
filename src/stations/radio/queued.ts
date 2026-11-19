@@ -4,6 +4,7 @@ import { showChart, type ChartLookup } from "../../shared/charts.ts";
 import { record } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
 import { blockingPrerequisites } from "../../shared/prerequisites.ts";
+import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 
@@ -55,7 +56,7 @@ export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
     blockingPrerequisites(change.prerequisites).length === 0);
 }
 
-type Repository = { path: string; base: string };
+type Repository = { path: string; base: string; ticketKey: string | null };
 type RepositoryLookup =
   | { kind: "not-listed" }
   | { kind: "no-path" }
@@ -80,13 +81,14 @@ function repository(context: DelegationContext, change: ChangeSummary): Reposito
     return { kind: "no-path" };
   }
   const path = entry.local_path;
+  const ticketKey = ticketKeyOf(entry);
   const charted = entry.default_branch ?? entry["default-branch"];
   if (typeof charted === "string" && charted.trim()) {
-    return { kind: "found", repository: { path, base: charted.trim() } };
+    return { kind: "found", repository: { path, base: charted.trim(), ticketKey } };
   }
   const head = context.runner.run("git", ["-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
   const branch = head.code === 0 ? head.stdout.trim().replace(/^origin\//, "") : "";
-  return { kind: "found", repository: { path, base: branch || "main" } };
+  return { kind: "found", repository: { path, base: branch || "main", ticketKey } };
 }
 
 // Whether the harness type's command, which scripts/start-agent.sh runs, is
@@ -150,6 +152,11 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     if (target.kind === "no-path") {
       context.note(id, `skipped: the repository ${change.repository} has no local path on this machine`, key);
+      continue;
+    }
+    const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: target.repository.ticketKey });
+    if (mismatch) {
+      context.note(id, `skipped: ${mismatch}`, key);
       continue;
     }
     if (!harnessInstalled(context.runner, harnessType)) {
