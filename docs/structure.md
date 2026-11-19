@@ -51,7 +51,8 @@ nautilus-bridge/
 │   │   ├── 0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md
 │   │   ├── 0012-the-viewer-starts-and-stops-the-watcher.md
 │   │   ├── 0013-the-radio-owns-the-watcher.md
-│   │   └── 0014-the-bridge-applies-the-shared-style-at-its-boundaries.md
+│   │   ├── 0014-the-bridge-applies-the-shared-style-at-its-boundaries.md
+│   │   └── 0015-the-change-owner-turns-the-watcher-on-and-off.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr and harness picker setup
@@ -232,7 +233,7 @@ The command references live in their own documents:
 
 - [docs/delegate.md](delegate.md): `queue`, `unqueue`, `delegate`, and the delegation prompt.
 - [docs/watch.md](watch.md): `watch` and `watch --once`.
-- [docs/view.md](view.md): `view`.
+- [docs/view.md](view.md): `view`, including the `w` key on the watcher log screen.
 
 ## Not in version 1
 

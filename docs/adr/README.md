@@ -31,6 +31,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0009: A pushed Logbook commit claims a change](0009-a-pushed-logbook-commit-claims-a-change.md) (accepted)
 - [ADR 0010: The watcher tracks merge requests and marks changes done](0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md) (partly superseded by ADR 0012)
 - [ADR 0011: The viewer renders Markdown and Mermaid with two dependencies](0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md) (accepted)
-- [ADR 0012: The viewer starts and stops the watcher](0012-the-viewer-starts-and-stops-the-watcher.md) (accepted)
+- [ADR 0012: The viewer starts and stops the watcher](0012-the-viewer-starts-and-stops-the-watcher.md) (partly superseded by ADR 0015)
 - [ADR 0013: The radio owns the watcher](0013-the-radio-owns-the-watcher.md) (accepted)
 - [ADR 0014: The Bridge applies the shared style at its boundaries](0014-the-bridge-applies-the-shared-style-at-its-boundaries.md) (accepted)
+- [ADR 0015: The change owner turns the watcher on and off](0015-the-change-owner-turns-the-watcher-on-and-off.md) (accepted)

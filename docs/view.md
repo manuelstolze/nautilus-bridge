@@ -17,7 +17,7 @@ The viewer needs the Logbook and at least one volume. Before it draws the screen
 - Without the Logbook, found as in [Finding them](structure.md#finding-them), it prints `The Logbook was not found at <logbook>.` and exits with code 1.
 - It runs `logbook check --json` once. When a warning says no volume is registered, it prints ``The Logbook has no volume. Create one with `logbook init <name>`.`` and exits with code 1.
 
-Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. After these startup checks pass, the viewer starts `bridge watch` as a silent, detached child unless `--no-watch` is set or a live `watch.lock` already exists. The detached child does not receive the viewer terminal's SIGHUP. The viewer itself writes nothing to the Logbook, Charts, or a target repository. It does not stop a watcher that it did not start. If the watcher it starts cannot start or stops with an error, the viewer stays open and shows the reason on the log screen. The viewer does not restart a failed watcher.
+Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. After these startup checks pass, the viewer starts `bridge watch` as a silent, detached child unless `--no-watch` is set or a live `watch.lock` already exists. The detached child does not receive the viewer terminal's SIGHUP. The viewer itself writes nothing to the Logbook, Charts, or a target repository. It does not stop a watcher that it did not start. If the watcher it starts cannot start or stops with an error, the viewer stays open and shows the reason on the log screen. The viewer does not restart a failed watcher by itself; press `w` on the log screen to start one again.
 
 ### Panels and layouts
 
@@ -64,7 +64,7 @@ In the split layout, the document follows the selection: moving the selection re
 
 ### Watcher log screen
 
-Press `l` outside filter editing in the list or reader to open this machine's log for the current UTC day. The screen reads `watch-YYYY-MM-DD.log` from the state directory, whether the viewer started the watcher or `--no-watch` is set. It uses the reader's panel, colors, help line, wrapping, and scroll keys. It shows `No watcher log for <date> yet.` when the file is absent. If the viewer's watcher stops on an error, the screen shows the reason above the log lines. While the view is at the end, refresh keeps it at the end when new lines arrive. When it is scrolled up, refresh keeps that position and clamps it if the file gets shorter. The screen switches to the new day's file after UTC midnight. Press `Esc` or `l` to return to the screen that opened the log.
+Press `l` outside filter editing in the list or reader to open this machine's log for the current UTC day. The screen reads `watch-YYYY-MM-DD.log` from the state directory, whether the viewer started the watcher or `--no-watch` is set. It uses the reader's panel, colors, help line, wrapping, and scroll keys. It shows `No watcher log for <date> yet.` when the file is absent. If the viewer's watcher stops on an error, the screen shows the reason above the log lines. Press `w` to stop a watcher that this viewer started and that is still running, or to start a watcher when none runs. A new watcher uses the viewer's interval and agent limit, or their defaults when none were given; this also works with `--no-watch`. If another process holds the live lock, `w` leaves that watcher running and shows a notice. The notice clears on the next key press or when the screen closes. While the viewer's watcher is stopping, `w` does nothing. The help line says `w watcher on/off`. While the view is at the end, refresh keeps it at the end when new lines arrive. When it is scrolled up, refresh keeps that position and clamps it if the file gets shorter. The screen switches to the new day's file after UTC midnight. Press `Esc` or `l` to return to the screen that opened the log. This key partly replaces [ADR 0012](adr/0012-the-viewer-starts-and-stops-the-watcher.md), as [ADR 0015](adr/0015-the-change-owner-turns-the-watcher-on-and-off.md) records.
 
 ### Focus and keys
 
@@ -81,6 +81,7 @@ In the split layout, the changes panel has focus when the viewer starts. The foc
 | `Esc`, `q` | Single layout, reader | Return to the list |
 | `Esc`, `l` | Watcher log | Return to the screen that opened the log |
 | `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Watcher log | Scroll the log |
+| `w` | Watcher log | Stop this viewer's watcher or start one; leave another process's watcher running |
 | `q` | Watcher log | Quit the viewer |
 | `q` | Changes panel, list | Quit |
 | `1`, `2`, `3` | Both panels in the split layout; the reader | Show `spec.md`, `plan.md`, or `tasks.md` |
