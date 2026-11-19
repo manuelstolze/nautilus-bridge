@@ -20,8 +20,14 @@ export type WatcherState =
   | { status: "off" | "stopping" }
   | { status: "error"; reason: string };
 
+export type WatcherToggle = {
+  result: "started" | "stopping" | "elsewhere";
+  settled: Promise<void>;
+};
+
 export type WatcherController = {
   start(): void;
+  toggle(): WatcherToggle;
   state(): WatcherState;
   stop(): Promise<void>;
 };
@@ -87,8 +93,9 @@ export function createWatcherController(options: WatcherControllerOptions): Watc
   const live = (): boolean => hasLiveWatcher(options.directory, isAlive);
   const errorReason = (): string => errorOutput.trim() ||
     readLastLine(options.directory, now()) || "watcher exited without a log message";
-  const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
-    if (exited) return;
+
+  const finish = (currentChild: WatcherChild, code: number | null, signal: NodeJS.Signals | null): void => {
+    if (child !== currentChild || exited) return;
     exited = true;
     if (refusalNamesAnotherWatcher(errorOutput) && live()) {
       reused = true;
@@ -101,32 +108,79 @@ export function createWatcherController(options: WatcherControllerOptions): Watc
     resolveStop = undefined;
   };
 
+  const launch = (): boolean => {
+    if (live()) {
+      reused = true;
+      return false;
+    }
+    reused = false;
+    child = undefined;
+    exited = false;
+    stopping = false;
+    errorOutput = "";
+    exitState = undefined;
+    stopPromise = undefined;
+    resolveStop = undefined;
+    let nextChild: WatcherChild;
+    try {
+      nextChild = spawn(options.command, options.args, {
+        stdio: ["ignore", "ignore", "pipe"],
+        detached: true,
+      });
+    } catch (error) {
+      exited = true;
+      exitState = { status: "error", reason: error instanceof Error ? error.message : String(error) };
+      return false;
+    }
+    child = nextChild;
+    nextChild.stderr?.on("data", (chunk) => {
+      if (child !== nextChild) return;
+      errorOutput = `${errorOutput}${String(chunk)}`.slice(-MAX_ERROR_OUTPUT);
+    });
+    nextChild.once("exit", (code, signal) => finish(nextChild, code, signal));
+    nextChild.once("error", (error) => {
+      if (child !== nextChild) return;
+      errorOutput = `${errorOutput}${error.message}`.slice(-MAX_ERROR_OUTPUT);
+      finish(nextChild, null, null);
+    });
+    return true;
+  };
+
+  const stop = (): Promise<void> => {
+    if (stopPromise) return stopPromise;
+    if (!child || exited || reused) return Promise.resolve();
+    const currentChild = child;
+    stopping = true;
+    stopPromise = new Promise<void>((resolve) => {
+      resolveStop = resolve;
+    });
+    try {
+      kill(currentChild, "SIGTERM");
+    } catch (error) {
+      errorOutput = `${errorOutput}${error instanceof Error ? error.message : String(error)}`.slice(-MAX_ERROR_OUTPUT);
+    }
+    return stopPromise;
+  };
+
   return {
     start() {
       if (started || !enabled) return;
       started = true;
+      launch();
+    },
+    toggle() {
+      if (stopping && !exited) {
+        return { result: "stopping", settled: stopPromise ?? Promise.resolve() };
+      }
+      if (child && !exited && !reused) {
+        return { result: "stopping", settled: stop() };
+      }
       if (live()) {
         reused = true;
-        return;
+        return { result: "elsewhere", settled: Promise.resolve() };
       }
-      try {
-        child = spawn(options.command, options.args, {
-          stdio: ["ignore", "ignore", "pipe"],
-          detached: true,
-        });
-      } catch (error) {
-        exited = true;
-        exitState = { status: "error", reason: error instanceof Error ? error.message : String(error) };
-        return;
-      }
-      child.stderr?.on("data", (chunk) => {
-        errorOutput = `${errorOutput}${String(chunk)}`.slice(-MAX_ERROR_OUTPUT);
-      });
-      child.once("exit", finish);
-      child.once("error", (error) => {
-        errorOutput = `${errorOutput}${error.message}`.slice(-MAX_ERROR_OUTPUT);
-        finish(null, null);
-      });
+      launch();
+      return { result: reused ? "elsewhere" : "started", settled: Promise.resolve() };
     },
     state() {
       if (stopping && !exited) return { status: "stopping" };
@@ -136,19 +190,6 @@ export function createWatcherController(options: WatcherControllerOptions): Watc
       if (exitState) return exitState;
       return { status: live() ? "on" : "off" };
     },
-    stop() {
-      if (stopPromise) return stopPromise;
-      if (!child || exited || reused) return Promise.resolve();
-      stopping = true;
-      stopPromise = new Promise<void>((resolve) => {
-        resolveStop = resolve;
-      });
-      try {
-        kill(child, "SIGTERM");
-      } catch (error) {
-        errorOutput = `${errorOutput}${error instanceof Error ? error.message : String(error)}`.slice(-MAX_ERROR_OUTPUT);
-      }
-      return stopPromise;
-    },
+    stop,
   };
 }

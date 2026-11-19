@@ -211,3 +211,161 @@ test("stop without a watcher started by this viewer resolves at once", async () 
 
   assert.equal(kills, 0);
 });
+
+test("toggle stops its running child and waits until it exits", async () => {
+  const process = child();
+  const kills: Array<{ child: WatcherChild; signal: "SIGTERM" }> = [];
+  const controller = createWatcherController({
+    command: "node",
+    args: [],
+    directory: "/state",
+    watcherRunning: () => false,
+    spawn: () => asChild(process),
+    kill: (watcher, signal) => kills.push({ child: watcher, signal }),
+  });
+  controller.start();
+
+  const toggled = controller.toggle();
+  assert.equal(toggled.result, "stopping");
+  assert.deepEqual(kills, [{ child: asChild(process), signal: "SIGTERM" }]);
+  assertState(controller.state(), "stopping");
+  let resolved = false;
+  void toggled.settled.then(() => { resolved = true; });
+  await Promise.resolve();
+  assert.equal(resolved, false);
+
+  process.exit(0);
+  await toggled.settled;
+  assert.equal(resolved, true);
+  assertState(controller.state(), "off");
+});
+
+test("toggle can start again after a stop or error and ignores the launch setting", async () => {
+  const children = [child(), child(), child()];
+  const calls: Array<{ command: string; args: string[] }> = [];
+  let index = 0;
+  const controller = createWatcherController({
+    command: "/node",
+    args: ["/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
+    directory: "/state",
+    enabled: false,
+    watcherRunning: () => false,
+    spawn: (command, args) => {
+      calls.push({ command, args });
+      return asChild(children[index++]);
+    },
+  });
+
+  controller.start();
+  assert.equal(calls.length, 0);
+  assert.equal(controller.toggle().result, "started");
+  assertState(controller.state(), "on");
+  const stopped = controller.toggle();
+  assert.equal(stopped.result, "stopping");
+  children[0].exit(0);
+  await stopped.settled;
+
+  assert.equal(controller.toggle().result, "started");
+  assertState(controller.state(), "on");
+  children[1].stderr.emit("data", "earlier watcher error\n");
+  children[1].exit(1);
+  assert.deepEqual(controller.state(), { status: "error", reason: "earlier watcher error" });
+
+  assert.equal(controller.toggle().result, "started");
+  assert.deepEqual(controller.state(), { status: "on" });
+  assert.deepEqual(calls, Array.from({ length: 3 }, () => ({
+    command: "/node",
+    args: ["/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
+  })));
+});
+
+test("toggle leaves a foreign live watcher alone and reports elsewhere", () => {
+  let live = true;
+  let spawns = 0;
+  let kills = 0;
+  const controller = createWatcherController({
+    command: "node",
+    args: [],
+    directory: "/state",
+    enabled: false,
+    watcherRunning: () => live,
+    spawn: () => { spawns += 1; return asChild(child()); },
+    kill: () => { kills += 1; },
+  });
+
+  const toggled = controller.toggle();
+  assert.equal(toggled.result, "elsewhere");
+  assertState(controller.state(), "on");
+  assert.equal(spawns, 0);
+  assert.equal(kills, 0);
+  live = false;
+  assertState(controller.state(), "off");
+});
+
+test("toggle while stopping shares the stop promise without another kill or spawn", () => {
+  const process = child();
+  let spawns = 0;
+  let kills = 0;
+  const controller = createWatcherController({
+    command: "node",
+    args: [],
+    directory: "/state",
+    watcherRunning: () => false,
+    spawn: () => { spawns += 1; return asChild(process); },
+    kill: () => { kills += 1; },
+  });
+  controller.start();
+
+  const first = controller.toggle();
+  const second = controller.toggle();
+  assert.equal(first.result, "stopping");
+  assert.equal(second.result, "stopping");
+  assert.strictEqual(second.settled, first.settled);
+  assert.equal(kills, 1);
+  assert.equal(spawns, 1);
+  process.exit(0);
+});
+
+test("late events from an earlier child do not change the new child's state", () => {
+  const children = [child(), child()];
+  let index = 0;
+  const controller = createWatcherController({
+    command: "node",
+    args: [],
+    directory: "/state",
+    watcherRunning: () => false,
+    spawn: () => asChild(children[index++]),
+  });
+
+  controller.start();
+  children[0].stderr.emit("data", "first watcher failed\n");
+  children[0].exit(1);
+  assert.equal(controller.toggle().result, "started");
+
+  children[0].stderr.emit("data", "late earlier error\n");
+  children[0].emit("error", new Error("late earlier process error"));
+  children[0].emit("exit", 1, null);
+  assert.deepEqual(controller.state(), { status: "on" });
+});
+
+test("stop after a toggle start sends SIGTERM to the new child and waits for exit", async () => {
+  const process = child();
+  let killed: WatcherChild | undefined;
+  const controller = createWatcherController({
+    command: "node",
+    args: [],
+    directory: "/state",
+    enabled: false,
+    watcherRunning: () => false,
+    spawn: () => asChild(process),
+    kill: (watcher) => { killed = watcher; },
+  });
+
+  controller.toggle();
+  const stopped = controller.stop();
+  assert.strictEqual(killed, asChild(process));
+  assertState(controller.state(), "stopping");
+  process.exit(0);
+  await stopped;
+  assertState(controller.state(), "off");
+});

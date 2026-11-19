@@ -1769,6 +1769,7 @@ test("view help exits zero and shows its options", async () => {
   assert.match(output, /Usage: bridge view \[--no-watch\]/);
   assert.match(output, /--interval <seconds>/);
   assert.match(output, /--max-agents <n>/);
+  assert.match(output, /press w on the log screen to start or stop it/);
 });
 
 test("the watcher launch ends with watch and the requested watcher options", () => {
@@ -1787,6 +1788,7 @@ test("usage output lists the view command", async () => {
   assert.equal(code, 0);
   assert.match(output, /Usage: bridge view \[--no-watch\]/);
   assert.match(output, /view shows recorded and unrecorded changes/);
+  assert.match(output, /press w on the log screen to start or stop it/);
 });
 
 // The Herdr agent name that delegate() gives the agent pane for a change.

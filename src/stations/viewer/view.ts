@@ -81,6 +81,7 @@ export type ViewState = {
   logExists: boolean;
   logReturn: "list" | "reader";
   logScroll: number;
+  logNotice?: string;
   logError?: string;
   error?: string;
 };
@@ -88,7 +89,8 @@ export type ViewState = {
 export type ViewEffect =
   | { type: "quit" }
   | { type: "load-document"; changeId: string; documentKind: DocumentKind }
-  | { type: "load-log" };
+  | { type: "load-log" }
+  | { type: "toggle-watcher" };
 
 type KeyResult = { state: ViewState; effect?: ViewEffect };
 type DisplayLine = { text: string; id?: string };
@@ -337,11 +339,13 @@ function logContent(state: ViewState, width: number): string[] {
 
 function logHeaders(state: ViewState): string[] {
   const headers: string[] = [];
+  const width = Math.max(1, state.width - 2);
+  if (state.logNotice) headers.push(...wrapLine(state.logNotice, width));
   const watcherReason = "reason" in state.watcher ? state.watcher.reason : undefined;
   if (state.watcher.status === "error" || watcherReason) {
-    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, Math.max(1, state.width - 2)));
+    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, width));
   }
-  if (state.logError) headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, Math.max(1, state.width - 2)));
+  if (state.logError) headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, width));
   return headers;
 }
 
@@ -360,22 +364,24 @@ export function applyLog(state: ViewState, date: string, text: string | undefine
 }
 
 function logKey(state: ViewState, key: string): KeyResult {
+  const next = state.logNotice ? { ...state, logNotice: undefined } : state;
   const lower = key.toLocaleLowerCase();
   if (lower === "escape" || key === "\u001b" || lower === "l") {
-    return { state: { ...state, screen: state.logReturn } };
+    return { state: { ...next, screen: next.logReturn } };
   }
-  if (lower === "q") return { state, effect: { type: "quit" } };
-  if (lower === "up" || lower === "k") return { state: { ...state, logScroll: Math.max(0, state.logScroll - 1) } };
-  if (lower === "down" || lower === "j") return { state: { ...state, logScroll: Math.min(maxLogScroll(state), state.logScroll + 1) } };
+  if (lower === "q") return { state: next, effect: { type: "quit" } };
+  if (lower === "w") return { state: next, effect: { type: "toggle-watcher" } };
+  if (lower === "up" || lower === "k") return { state: { ...next, logScroll: Math.max(0, next.logScroll - 1) } };
+  if (lower === "down" || lower === "j") return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + 1) } };
   if (lower === "pageup" || lower === "pgup") {
-    return { state: { ...state, logScroll: Math.max(0, state.logScroll - Math.max(1, fullPanel(state).height - 2)) } };
+    return { state: { ...next, logScroll: Math.max(0, next.logScroll - Math.max(1, fullPanel(next).height - 2)) } };
   }
   if (lower === "pagedown" || lower === "pgdn") {
-    return { state: { ...state, logScroll: Math.min(maxLogScroll(state), state.logScroll + Math.max(1, fullPanel(state).height - 2)) } };
+    return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + Math.max(1, fullPanel(next).height - 2)) } };
   }
-  if (key === "g") return { state: { ...state, logScroll: 0 } };
-  if (key === "G") return { state: { ...state, logScroll: maxLogScroll(state) } };
-  return { state };
+  if (key === "g") return { state: { ...next, logScroll: 0 } };
+  if (key === "G") return { state: { ...next, logScroll: maxLogScroll(next) } };
+  return { state: next };
 }
 
 export function applyRefresh(state: ViewState, records: ChangeRow[], documentText?: string | null): ViewState {
@@ -731,7 +737,7 @@ export function renderReader(state: ViewState): string[] {
   return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
 }
 
-const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · q quit";
+const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
 
 export function renderLog(state: ViewState): string[] {
   const rect = fullPanel(state);
@@ -1016,7 +1022,7 @@ export function viewUsage(): string {
     "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
     "",
     "Shows recorded and unrecorded changes in a read-only terminal viewer.",
-    "It starts and stops the watcher unless --no-watch is set.",
+    "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
     "",
     "Options:",
     "  --no-watch            Do not start the watcher.",
@@ -1260,6 +1266,19 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       viewState = result.state;
       if (result.effect?.type === "quit") {
         void requestStop(pressed === "ctrl-c" ? 130 : 0);
+        return;
+      }
+      if (result.effect?.type === "toggle-watcher") {
+        try {
+          const toggled = watcher?.toggle();
+          if (toggled?.result === "elsewhere") {
+            viewState = { ...viewState, logNotice: "The watcher runs elsewhere; the viewer does not stop it." };
+          }
+          draw();
+          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(1, error); });
+        } catch (error) {
+          void requestStop(1, error);
+        }
         return;
       }
       draw();
