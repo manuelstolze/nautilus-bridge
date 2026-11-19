@@ -1,0 +1,128 @@
+# Queue and delegate
+
+This document describes the `queue`, `unqueue`, and `delegate` commands and the delegation prompt. The Bridge's design is in [docs/structure.md](structure.md).
+
+## Queue
+
+```bash
+npm run -s bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] [--json]
+npm run -s bridge -- unqueue <change-id> [--json]
+```
+
+`bridge-tasks` proposes queuing by default after task approval, in one confirmation line with the change ID, branch, and harness type. Only the change owner's `yes` runs `bridge queue`. `change` lets the change owner edit the branch or harness and shows the line again. `no` or no answer queues nothing. The change owner may ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never queued.
+
+`bridge queue` makes a recorded change a queued change, which a [watcher](watch.md#watch) delegates once it is ready. Queuing is the change owner's request to delegate ([rule II](../CONSTITUTION.md#ii-delegate-only-on-direct-request)). The command refuses with exit code 1, and writes nothing, when the change is not in the Logbook; when `spec.md`, `plan.md`, or `tasks.md` is not approved; when the change is `done` or `abandoned`; when it is claimed; when the branch is not a valid Git branch name (`git check-ref-format --branch`); or when the change already records a different branch. An unknown harness type is a usage error with exit code 2.
+
+Otherwise it finds the target repository as `delegate` does, through Charts, else `--repo-path`, and reads its `origin` remote without credentials. It records the branch, the harness type, and the remote, when there is a recordable one and none is recorded yet, with `logbook record`, then runs `logbook queue`. It writes only the values that differ: queuing a queued change again with the same values changes nothing, and with another harness type records only that.
+
+`bridge unqueue` runs `logbook unqueue`. The Logbook refuses a claimed change; the command then prints the Logbook's message and exits with code 1. Only the change owner releases a claim, with the Logbook's `logbook-status` skill.
+
+## Delegate
+
+The `bridge-delegate` skill agrees the branch, base, and harness type with the change owner, then runs:
+
+```bash
+npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+```
+
+A watcher delegates a queued change the same way, with the recorded branch and harness type; see [Watch](watch.md#watch). `bridge delegate` stays the fallback, and delegating a queued change by hand is allowed: its claim makes the watcher skip the change.
+
+A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecorded` reads an unrecorded change from its temporary folder instead of the Logbook. Without it, `delegate` accepts only a change ID.
+
+### Branch and base
+
+- **Branch**: follows the target repository's branch rules when it has them. Otherwise `<type>/<change-id>-<slug>`, for example `feat/NBR-0012-commit-symbolic-links`, or `<type>/<slug>` for an unrecorded change. The agent proposes the type and the change owner confirms it.
+- **Base**: the repository's `default-branch` from Charts. Without Charts, the repository's `origin/HEAD`, else `main`. The skill shows it to the change owner before running the command. This base as given stays the merge request target.
+- **Harness type**: `--harness-type pi` or `--harness-type claude`, with Pi as the default. The skill asks the change owner and shows it with the branch and base. On a resume, it is left out unless the change owner names one. Any other value, or `--agent`, is a usage error before anything is created.
+
+### What `delegate` does
+
+```mermaid
+flowchart TD
+    Start([bridge delegate]) --> Herdr{Inside Herdr?}
+    Herdr -->|no| Stop([Stop and report])
+    Herdr -->|yes| Flag{--unrecorded?}
+    Flag -->|no| Logbook{Logbook found?}
+    Logbook -->|no| Stop
+    Logbook -->|yes| Show[Read change with logbook show]
+    Flag -->|yes| Folder[Read temporary documents]
+    Show --> Approved{All three documents<br/>approved?}
+    Approved -->|no| Stop
+    Folder -->|missing or unsafe| Stop
+    Folder -->|approved| Path[Resolve target repository<br/>Charts or --repo-path]
+    Approved -->|yes| Prerequisites{Every prerequisite<br/>done?}
+    Prerequisites -->|no| Stop
+    Prerequisites -->|yes| Machine{Valid machine<br/>name?}
+    Machine -->|no| Stop
+    Machine -->|yes| Path
+    Path --> Resolve[Fetch remote base when available]
+    Resolve --> Origin{Recorded change?}
+    Origin -->|no| Worktree{Worktree for<br/>the branch?}
+    Origin -->|yes| Recorded{remote and branch<br/>match?}
+    Recorded -->|different| Stop
+    Recorded -->|match or missing| Claim[logbook claim --machine]
+    Claim -->|another machine or error| Stop
+    Claim -->|success or warning| Worktree
+    Worktree -->|none| Create[Create worktree, prepare agent,<br/>send delegation prompt]
+    Worktree -->|agent working or blocked| Stop
+    Worktree -->|agent idle, done, or missing| Resume{--resume?}
+    Resume -->|no| Stop
+    Resume -->|yes| Same{--harness-type names a<br/>different agent?}
+    Same -->|yes| Stop
+    Same -->|no| Continue[Keep or prepare the agent,<br/>send resume prompt]
+    Create --> Print([Print workspace, worktree,<br/>branch, agent, and status])
+    Continue --> Print
+```
+
+1. Checks that it runs inside Herdr (`HERDR_ENV=1`).
+2. For a recorded change, reads statuses and prerequisites with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. It then applies the shared prerequisite rule. If any prerequisite is not `done`, it stops before reading the specification, claiming, rendering a prompt, or calling Herdr. The message names every blocking prerequisite and its reason in the recorded order. For example: `NBR-0023 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.` With `--json`, the report adds `blocked_by`, a list of IDs and reasons. A missing or empty prerequisite list does not block. Without the Logbook, it stops and points to `--unrecorded`. It then computes the machine name: `NAUTILUS_MACHINE` when it is set, else the lowercased host name. The name must match the Logbook's rule: lowercase letters, digits, dots, and hyphens, starting with a letter or digit, with at most 63 characters. Otherwise it stops with exit code 1 and a message that names the value and `NAUTILUS_MACHINE`, before any Logbook write.
+3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It does not check prerequisites. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
+4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store a path that the change owner gives, so they give it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
+5. When `origin` exists, it checks for the exact remote branch with `git ls-remote --exit-code --heads origin refs/heads/<base>`. When the branch exists, it fetches only that branch into `origin/<base>`, then uses that ref for the constitution check and for a new worktree. When the branch does not exist, or there is no `origin`, it uses the base as given without a warning. A different lookup or fetch failure, including a timeout, stops before the claim and any Herdr call. The error names the repository, base, and Git error. The base as given stays the report's base and the merge request target.
+6. For a recorded change, it claims the change for this machine with `logbook claim <change-id> --machine <name>` before any Herdr call ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). With a recordable `origin` remote, the claim also records `--remote` and `--branch`; it removes credentials from the remote first. If a recorded remote or branch differs, it stops before the claim and names both values. When this machine already holds the claim without a remote, for example from the watcher for a change queued without one, it claims again without new fields and records the remote after it. A resume on the claiming machine claims again, which changes nothing. When another machine holds the claim, it stops with exit code 1 and the Logbook's message, which names that machine, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` Nothing is created. Any other claim failure also stops before Herdr and shows the Logbook error. A sync warning is shown, and delegation continues. A later stop keeps the claim. A repository without `origin`, or an origin the Logbook cannot record, claims with the machine name only; delegation continues with a warning when the origin cannot be recorded. An unrecorded change runs no claim.
+7. Prepares the agent pane, which looks for an existing Herdr worktree for the branch:
+   - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
+   - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
+   - **Exists, agent idle, done, or missing**: stops unless `--resume` is given. The skill asks the change owner before adding it. With `--resume`, it keeps the agent already in the worktree and sends the resume prompt. It stops if `--harness-type` names a different agent, or if Herdr does not name the worktree's agent as one it knows and `--harness-type` is not given. A worktree without an agent is reopened and prepared like a new one.
+8. Renders the prompt for the agent pane's mode and harness type, and sends it through the agent pane.
+9. Prints the workspace, worktree, branch, agent, and agent status.
+
+Inside the helm, the agent pane (`src/stations/helm/agent-pane.ts`) holds the Herdr side of a delegation behind two steps. `prepare` finds or creates the worktree and its pane, applies the resume rules, and gets the agent ready. `send` sends the prompt and reads the final status. Each returns a failure with its message and report details instead of stopping, and `delegate` turns it into the report. It is the only helm file that runs `herdr`. Its tests run against an in-memory Herdr, and the `delegate` tests use a fake agent pane.
+
+To prepare the agent in a new pane, the agent pane polls the pane and answers what it shows, as [The harness picker](herdr-setup.md#the-harness-picker) in the Herdr setup lists.
+
+The started agent's name always meets Herdr's rule (a lowercase letter first, then lowercase letters, digits, `-`, or `_`, 1 to 32 characters). A recorded change's agent is named after its change ID in lowercase. An unrecorded change's agent joins the repository ID and the slug with `_`, gets the prefix `u_` when that starts with a digit, and when it is longer than 32 characters keeps its first 25 characters followed by `_` and the first 6 hexadecimal characters of the SHA-256 hash of the change ID. In rare cases a cut name equals the name of another change; Herdr then refuses the second start, and `delegate` reports its error. Here, `blocked` means that a prerequisite is not done. It is not the Herdr agent status `blocked`.
+
+### Prompt sending
+
+A blocked agent, such as Claude asking whether to trust the new folder, stops the command before the prompt is sent. [docs/herdr-setup.md](herdr-setup.md) explains the Herdr setups and how to add an agent.
+
+If no agent becomes ready within the timeout, `delegate` stops and reports the workspace so the change owner can check it.
+
+Before each send attempt, the agent pane checks that the expected agent is in the pane's foreground. Herdr can refuse a prompt before queuing it if it exceeds the terminal's 1,024-byte line-input limit. In that case, the agent pane waits and retries within the existing timeout while the same agent stays idle and in the foreground. It stops on other send failures. It never resends a prompt Herdr accepted.
+
+The worktree and the agent's state in Herdr are the run record. The Bridge stores no run data.
+
+### Delegation prompt
+
+[`src/stations/helm/delegate-prompt.md`](../src/stations/helm/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. They share one `# Prompt` section; the `# Opening: delegate` and `# Opening: resume` sections hold the opening lines that differ, and `delegate` fills in the opening for the mode and "the tasks" or "the remaining tasks". `delegate` also fills in the worktree, branch, base, and the recorded change ID. For recorded changes, the prompts tell the agent to read the specification, plan, and task list with `logbook show <change-id> --document <kind> --json`. Unrecorded prompts still name their temporary file paths.
+
+The recorded prompt tells the agent to stop and ask the change owner if any document status is not `approved`. It tells the agent never to change the documents. The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, and commit without merging. When the target repository has a `CONSTITUTION.md`, in its checkout or at the base, `delegate` fills in the `# Constitution` section: follow it; when the change conflicts with it, adapt the change within the plan deviation limits and report the adaptation as a plan deviation; when it cannot fit, stop and wait for the change owner, push nothing, and open no merge request ([rule V](../CONSTITUTION.md#v-the-target-repositorys-constitution-comes-first)). Without one, the prompt says nothing about a constitution. It sets the **Plan deviation** limits and when to stop and ask the change owner, and asks for a final report with a "Deviations from the plan" section.
+
+For a recorded change, the prompt follows the target repository's commit rules when it has them. Otherwise, it uses `<emoji> <type>(<change-id>): <subject>`, followed by an empty line, a body of one to three lines that says what changed, and why when the header does not make it clear (each body line is 72 characters or fewer), another empty line, and the `Task:` trailers. Code review fixes and plan deviations use the same layout, and a fix commit's body says which finding it fixes. Every commit names at least one task and ends with one `Task: <task-id>` trailer for each task it touches. A code review fix names the task whose code it fixes, and a plan deviation names the task it belongs to. Unrecorded changes remain unchanged: their prompt says to follow the target repository's commit rules.
+
+The end of the prompt depends on the implementation agent. The template keeps it in a `# Review: <agent>` section for each agent, and `delegate` fills in the section for the agent that gets the prompt. A resume uses the worktree's agent.
+
+- **Claude**: a code review after the last task, with `/code-review` and a sub-agent that checks the branch against the approved specification and plan. For a recorded change, the review reads them with the same `logbook show --document` commands. The prompt states this in plain text, without a reference to the Bridge, so an agent without the Bridge can follow it.
+- **Pi**: no code review yet. The prompt warns that code review is not automated. It names the specification file for an unrecorded change and gives the `logbook show` command for a recorded change.
+
+Both sections end with the next step for the change owner, which `delegate` fills in:
+
+- A recorded change with a recorded branch: “After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.” See [Watch](watch.md#watch) and [Once](watch.md#once).
+- A recorded change without a recorded branch, because the repository has no `origin` or one the Logbook cannot record: after the merge, mark the change done with the Logbook's `logbook-status` skill.
+- An unrecorded change: it is not in the Logbook, so there is nothing to mark done.
+
+The prompt ends with the merge request step. The template keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills in the one that matches the target repository. With an `origin` remote, the agent pushes its branch and opens a draft merge request into the base when every check passes and no code review finding is open, and adds its link to the report. A new merge request gets the label `nautilus`, so agent merge requests can be told apart on the host. The agent first makes sure the label exists: `gh label create nautilus --description "Opened by a Nautilus agent" --force` on `github.com`, and on every other host `glab label create --name nautilus` when `glab label list` does not show it. A failure to create the label or open the merge request stops the agent. A resumed agent that finds an existing merge request only pushes. `delegate` fills in its title, `<change-id>: <specification title>`, or the specification title alone for an unrecorded change. Without an `origin` remote, the agent pushes nothing and says so in the report; delegation still runs.
+
+The resume prompt starts: “Continue `tasks.md`, and check `git log` for the tasks already started. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on.” For Claude, it runs the code review when all tasks are committed and the review has not run.

@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # Nautilus modules stay in separate repositories
 
 Each Nautilus module (the Bridge, Charts, the Library, the Logbook, and Sonar) keeps its own Git repository. The repositories Nautilus is used on at work spread one feature over several repositories. Keeping Nautilus split means its own work hits the same problems: one idea becomes several changes, and several repositories must be set up and kept in sync. Those problems are requirements for Nautilus, and a monorepo would hide them. The split also keeps the module boundary of ADR 0006 physical, and it lets each module be shared or deployed on its own later.

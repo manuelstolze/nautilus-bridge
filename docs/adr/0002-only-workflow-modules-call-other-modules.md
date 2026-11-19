@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # Only workflow modules call other modules
 
 Record modules (Charts, the Logbook, and the Library) keep only their own data and know no other module. Only workflow modules (the Bridge, and later Sonar) call other modules. The Logbook and the Library therefore stop reading Charts to check IDs. Their `check` commands validate an ID's form only, and the Bridge resolves IDs through Charts when it writes them.

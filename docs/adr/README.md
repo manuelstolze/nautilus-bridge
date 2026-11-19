@@ -12,6 +12,25 @@ Follow [the ADR format](../../.agents/skills/engineering/domain-modeling/ADR-FOR
 
 ## Changing a decision
 
-Do not rewrite an accepted ADR. Record a changed decision in a new ADR that names the one it replaces, and add `Superseded by ADR NNNN` at the top of the old one. Fixing typos and broken links is allowed.
+Do not rewrite an accepted ADR. Record a changed decision in a new ADR that names the one it replaces. In the same change, set the old ADR's `status:` to `superseded by ADR NNNN`, or to `partly superseded by ADR NNNN` when the new ADR replaces only part of it, and update its status in [Records](#records). The status is metadata, so it may change in an accepted ADR. Fixing typos and broken links is allowed.
 
 When a changed decision affects a constitution rule, change the rule through the `update-constitution` skill and update its ADR reference in the same change.
+
+## Records
+
+Each ADR with its status, as its frontmatter holds it:
+
+- [ADR 0001: Unrecorded changes live in $TMPDIR behind an explicit flag](0001-unrecorded-changes-in-tmpdir.md) (accepted)
+- [ADR 0002: Only workflow modules call other modules](0002-only-workflow-modules-call-other-modules.md) (accepted)
+- [ADR 0003: Change IDs use a repository key, not a ticket number](0003-change-ids-use-a-repository-key.md) (accepted)
+- [ADR 0004: The change viewer lives in the Bridge](0004-the-change-viewer-lives-in-the-bridge.md) (partly superseded by ADR 0006)
+- [ADR 0005: The agent opens the merge request, and the Bridge tracks it](0005-the-agent-opens-the-merge-request.md) (superseded by ADR 0010)
+- [ADR 0006: Modules reach each other only through their commands](0006-modules-reach-each-other-only-through-their-commands.md) (accepted)
+- [ADR 0007: Nautilus modules stay in separate repositories](0007-modules-stay-in-separate-repositories.md) (accepted)
+- [ADR 0008: The Bridge is organized in stations](0008-the-bridge-is-organized-in-stations.md) (partly superseded by ADR 0013)
+- [ADR 0009: A pushed Logbook commit claims a change](0009-a-pushed-logbook-commit-claims-a-change.md) (accepted)
+- [ADR 0010: The watcher tracks merge requests and marks changes done](0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md) (partly superseded by ADR 0012)
+- [ADR 0011: The viewer renders Markdown and Mermaid with two dependencies](0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md) (accepted)
+- [ADR 0012: The viewer starts and stops the watcher](0012-the-viewer-starts-and-stops-the-watcher.md) (accepted)
+- [ADR 0013: The radio owns the watcher](0013-the-radio-owns-the-watcher.md) (accepted)
+- [ADR 0014: The Bridge applies the shared style at its boundaries](0014-the-bridge-applies-the-shared-style-at-its-boundaries.md) (accepted)

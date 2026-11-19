@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # Unrecorded changes live in $TMPDIR behind an explicit flag
 
 The Bridge must work without `nautilus-logbook`. In that case the documents of an unrecorded change are written to `$TMPDIR/nautilus-bridge/<repository-id>/<slug>/` and last only until the computer restarts. They are not committed, and approval is the `status: approved` frontmatter. Every stage and `bridge delegate` must be given `--unrecorded` to take this path. Without the flag, the Logbook flow does not change. The change owner can choose an unrecorded change even when the Logbook is available. When the Logbook is missing, the Bridge says so and asks the change owner to confirm.

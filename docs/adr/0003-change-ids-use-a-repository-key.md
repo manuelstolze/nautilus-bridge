@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # Change IDs use a repository key, not a ticket number
 
 A recorded change is identified by a change ID such as `NBR-0001`: a repository key followed by a number that the Logbook counts per repository. The ID is unique across the Logbook, so it can stand alone in chat, commits, and branches. The change folder carries it as `<repository-id>/<change-id>-<slug>/`, so the Logbook resolves a change ID from its own data without asking Charts (ADR 0002). Charts records each repository's key; without Charts, the change owner chooses it. The Nautilus modules use `NBR` (Bridge), `NCH` (Charts), `NLO` (Logbook), `NLI` (Library), and `NSO` (Sonar). A ticket ID is only an optional reference on the change.

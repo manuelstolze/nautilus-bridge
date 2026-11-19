@@ -1,3 +1,7 @@
+---
+status: partly superseded by ADR 0013
+---
+
 # The Bridge is organized in stations
 
 Partly superseded: `bridge merge-request` is replaced by `bridge watch --once` (NBR-0042).

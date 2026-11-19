@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # The viewer renders Markdown and Mermaid with two dependencies
 
 The change viewer must display Markdown and Mermaid diagrams in a terminal while staying read-only. It uses `marked`'s lexer with the Bridge's own ANSI renderer, and `beautiful-mermaid` for box art; these two runtime dependencies are the smallest set that meets the requirements while keeping the rendering code local and reviewable.
