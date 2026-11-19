@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { main } from "../../../scripts/bridge.ts";
+import { main, watcherLaunch } from "../../../scripts/bridge.ts";
 import {
   HARNESS_TYPES,
   delegate,
@@ -1744,16 +1744,35 @@ test("view without an interactive terminal exits with code 2", async () => {
   }
 });
 
-test("view rejects arguments with exit code 2", async () => {
-  const { code, output } = await captureStderr(() => main(["view", "extra"]));
+test("view rejects unknown options with exit code 2 and its usage", async () => {
+  const { code, output } = await captureStderr(() => main(["view", "--bogus"]));
   assert.equal(code, 2);
-  assert.match(output, /^view takes no arguments\n/);
+  assert.match(output, /^unknown option: --bogus\nUsage: bridge view \[--no-watch\]/);
+});
+
+test("view help exits zero and shows its options", async () => {
+  const { code, output } = await captureStdout(() => main(["view", "--help"]));
+  assert.equal(code, 0);
+  assert.match(output, /Usage: bridge view \[--no-watch\]/);
+  assert.match(output, /--interval <seconds>/);
+  assert.match(output, /--max-agents <n>/);
+});
+
+test("the watcher launch ends with watch and the requested watcher options", () => {
+  const launch = watcherLaunch(120, 2);
+  assert.equal(launch.command, process.execPath);
+  assert.deepEqual(launch.args.slice(-6), [
+    resolve(BRIDGE_ROOT, "scripts/bridge.ts"),
+    "watch",
+    "--interval", "120",
+    "--max-agents", "2",
+  ]);
 });
 
 test("usage output lists the view command", async () => {
   const { code, output } = await captureStdout(() => main(["--help"]));
   assert.equal(code, 0);
-  assert.match(output, /Usage: bridge view\n/);
+  assert.match(output, /Usage: bridge view \[--no-watch\]/);
   assert.match(output, /view shows recorded and unrecorded changes/);
 });
 

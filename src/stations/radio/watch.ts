@@ -1,8 +1,9 @@
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules } from "../../shared/modules.ts";
+import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
@@ -21,6 +22,8 @@ export type WatchDependencies = {
   stateDirectory?: string;
   processId?: number;
   isAlive?: (processId: number) => boolean;
+  deleteFile?: (path: string) => void;
+  renameFile?: (from: string, to: string) => void;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   // The host name for the machine name; the system's by default.
@@ -52,8 +55,8 @@ function usage(): string {
     "The machine name is NAUTILUS_MACHINE, else the lowercased host name.",
     "It needs the Logbook, herdr, and at least one of gh and glab logged in; it skips changes",
     "on the host of a missing one. One watcher runs per machine.",
-    "Each event is one line in the pane and in watch.log under",
-    "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/.",
+    "Each event is one line in the pane and in a daily watch-YYYY-MM-DD.log file under",
+    "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/; it keeps 14 UTC days.",
     "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
@@ -86,11 +89,6 @@ function parseArguments(args: string[]): WatchArguments | { help: true } | { err
     interval = Number(value);
   }
   return { interval, maxAgents };
-}
-
-export function stateDirectory(environment: Environment, homeDirectory: string): string {
-  const base = environment.XDG_STATE_HOME?.trim() || join(homeDirectory, ".local", "state");
-  return join(base, "nautilus-bridge");
 }
 
 function processIsAlive(processId: number): boolean {
@@ -232,28 +230,69 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     return refuse(`herdr does not answer: ${(herdr.stderr || herdr.stdout).trim() || `exit code ${herdr.code}`}`);
   }
 
+  const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
-  const logPath = join(directory, "watch.log");
+  const startLogPath = join(directory, logFileName(now()));
+  let startLogExisted = false;
   try {
     mkdirSync(directory, { recursive: true });
-    closeSync(openSync(logPath, "a"));
+    startLogExisted = existsSync(startLogPath);
+    closeSync(openSync(startLogPath, "a"));
   } catch (error) {
-    return refuse(`cannot open the log ${logPath}: ${errorMessage(error)}`);
+    return refuse(`cannot open the log ${startLogPath}: ${errorMessage(error)}`);
   }
-  const lock = takeLock(join(directory, "watch.lock"), dependencies.processId ?? process.pid, dependencies.isAlive ?? processIsAlive);
+  const lock = takeLock(watcherLockPath(directory), dependencies.processId ?? process.pid, dependencies.isAlive ?? processIsAlive);
   if (typeof lock === "string") return refuse(lock);
 
-  const now = dependencies.now ?? (() => new Date());
-  // A failed write to watch.log stops the watcher like a failing command.
-  const log = (subject: string, text: string): void => {
-    const time = now().toISOString().replace(/\.\d{3}Z$/, "Z");
+  const startupWarnings: string[] = [];
+  const legacyPath = join(directory, "watch.log");
+  if (existsSync(legacyPath)) {
+    try {
+      const date = legacyLogDate(readFileSync(legacyPath, "utf8"), statSync(legacyPath).mtime);
+      const dailyPath = join(directory, `watch-${date}.log`);
+      if (existsSync(dailyPath)) {
+        if (dailyPath === startLogPath && !startLogExisted) rmSync(dailyPath);
+        else throw new Error(`target already exists: ${dailyPath}`);
+      }
+      (dependencies.renameFile ?? renameSync)(legacyPath, dailyPath);
+    } catch (error) {
+      startupWarnings.push(`cannot rename watch.log: ${errorMessage(error)}`);
+    }
+  }
+
+  const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
+  let lastLogDate: string | undefined;
+  const writeLine = (path: string, time: string, subject: string, text: string): void => {
     const line = `${time} ${subject} ${text.replace(/\s*\r?\n\s*/g, " ")}\n`;
     stdout(line);
     try {
-      appendFileSync(logPath, line);
+      appendFileSync(path, line);
     } catch (error) {
-      throw new WatchStop(WATCH, `cannot write the log ${logPath}: ${errorMessage(error)}`);
+      throw new WatchStop(WATCH, `cannot write the log ${path}: ${errorMessage(error)}`);
     }
+  };
+  const log = (subject: string, text: string): void => {
+    const date = now();
+    const day = date.toISOString().slice(0, 10);
+    const time = date.toISOString().replace(/\.\d{3}Z$/, "Z");
+    const path = join(directory, logFileName(date));
+    const warnings: string[] = [];
+    if (day !== lastLogDate) {
+      lastLogDate = day;
+      try {
+        for (const name of expiredLogFiles(readdirSync(directory), date)) {
+          try {
+            deleteFile(join(directory, name));
+          } catch (error) {
+            warnings.push(`cannot delete expired log ${name}: ${errorMessage(error)}`);
+          }
+        }
+      } catch (error) {
+        warnings.push(`cannot list expired logs: ${errorMessage(error)}`);
+      }
+    }
+    writeLine(path, time, subject, text);
+    for (const warning of warnings) writeLine(path, time, WATCH, `warning: ${warning}`);
   };
   // On the way out, a log failure must not hide the exit code.
   const finalLog = (subject: string, text: string): void => {
@@ -304,6 +343,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     try {
       log(WATCH, `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
         `max agents ${parsed.maxAgents}, process ID ${lock.processId}`);
+      for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
       if (lock.takenOver !== undefined) {
         log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
       }
