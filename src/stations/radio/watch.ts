@@ -3,11 +3,12 @@ import { join } from "node:path";
 import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules } from "../../shared/modules.ts";
+import { hostTool, type HostTool } from "../../shared/remote.ts";
 import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
-import { hostTool, refreshChange, type HostTool, type RefreshResult } from "./refresh.ts";
+import { refreshChange, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
   runner: Runner;
