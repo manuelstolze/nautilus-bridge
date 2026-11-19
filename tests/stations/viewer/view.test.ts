@@ -1862,10 +1862,13 @@ test("a frame is written over the previous one inside a synchronized update", ()
 });
 
 test("a shorter frame erases what an earlier, longer frame left behind", () => {
-  frameOutput(["first long line", "second long line", "third long line"]);
+  const longer = frameOutput(["first long line", "second long line", "third long line"]);
   const shorter = frameOutput(["x"]);
+  // The shorter frame starts at the same home position as the longer one,
+  // erases the rest of its only row, and erases the two rows below it.
+  assert.ok(longer.startsWith("\u001b[?2026h\u001b[H") && shorter.startsWith("\u001b[?2026h\u001b[H"));
+  assert.equal(longer.split("\r\n").length, 3);
   assert.equal(shorter, "\u001b[?2026h\u001b[Hx\u001b[K\u001b[J\u001b[?2026l");
-  assert.ok(shorter.endsWith("\u001b[J\u001b[?2026l"));
 });
 
 test("an empty frame line is still followed by erase-to-end-of-line", () => {
