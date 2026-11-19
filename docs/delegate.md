@@ -32,9 +32,17 @@ A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecor
 
 ### Branch and base
 
-- **Branch**: follows the target repository's branch rules when it has them. Otherwise `<type>/<change-id>-<slug>`, for example `feat/NBR-0012-commit-symbolic-links`, or `<type>/<slug>` for an unrecorded change. The agent proposes the type and the change owner confirms it.
+- **Branch**: follows the target repository's branch rules when it has them. Otherwise, a recorded change uses `<type>/<scope>-<slug>`; an unrecorded change uses `<type>/<slug>`. See [Ticket scope](#ticket-scope). The agent proposes the type and the change owner confirms it.
 - **Base**: the repository's `default-branch` from Charts. Without Charts, the repository's `origin/HEAD`, else `main`. The skill shows it to the change owner before running the command. This base as given stays the merge request target.
 - **Harness type**: `--harness-type pi` or `--harness-type claude`, with Pi as the default. The skill asks the change owner and shows it with the branch and base. On a resume, it is left out unless the change owner names one. Any other value, or `--agent`, is a usage error before anything is created.
+
+### Ticket scope
+
+For a recorded change, its scope is its ticket when set. Otherwise, when Charts returns a `resolved_ticket_key`, its scope is `<ticket key>-0`; without a ticket key, its scope is the change ID. Charts is the only source of the ticket key. Without Charts, or when Charts does not list the repository, no ticket key applies.
+
+When a ticket key applies, the ticket must match `<ticket key>-<number>`. `bridge queue` and `bridge delegate` refuse a mismatch with `ticket <ticket> does not match ticket key <key>; expected <key>-<number>`. Queue refuses before it writes to the Logbook. Delegate refuses before it claims the change or calls Herdr. `bridge-specify` uses `<ticket key>-0` when no ticket is named, and refuses a mismatch before it creates the Logbook record. Without a ticket key, a ticket stays optional.
+
+The default commit header is `<emoji> <type>(<scope>): <subject>`. When the scope differs from the change ID, every commit must end with `Change: <change-id>` after its `Task:` trailers, including when the target repository has its own commit rules. The target repository's commit and branch rules take precedence over these defaults.
 
 ### What `delegate` does
 
@@ -110,7 +118,7 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
 
 The recorded prompt tells the agent to stop and ask the change owner if any document status is not `approved`. It tells the agent never to change the documents. The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, and commit without merging. When the target repository has a `CONSTITUTION.md`, in its checkout or at the base, `delegate` fills in the `# Constitution` section: follow it; when the change conflicts with it, adapt the change within the plan deviation limits and report the adaptation as a plan deviation; when it cannot fit, stop and wait for the change owner, push nothing, and open no merge request ([rule V](../CONSTITUTION.md#v-the-target-repositorys-constitution-comes-first)). Without one, the prompt says nothing about a constitution. It sets the **Plan deviation** limits and when to stop and ask the change owner, and asks for a final report with a "Deviations from the plan" section.
 
-For a recorded change, the prompt follows the target repository's commit rules when it has them. Otherwise, it uses `<emoji> <type>(<change-id>): <subject>`, followed by an empty line, a body of one to three lines that says what changed, and why when the header does not make it clear (each body line is 72 characters or fewer), another empty line, and the `Task:` trailers. Code review fixes and plan deviations use the same layout, and a fix commit's body says which finding it fixes. Every commit names at least one task and ends with one `Task: <task-id>` trailer for each task it touches. A code review fix names the task whose code it fixes, and a plan deviation names the task it belongs to. Unrecorded changes remain unchanged: their prompt says to follow the target repository's commit rules.
+For a recorded change, the prompt follows the target repository's commit rules when it has them. Its default header scope and any `Change:` trailer follow [Ticket scope](#ticket-scope). The prompt then gives an empty line, a body of one to three lines that says what changed, and why when the header does not make it clear (each body line is 72 characters or fewer), another empty line, and the `Task:` trailers. Code review fixes and plan deviations use the same layout, and a fix commit's body says which finding it fixes. Every commit names at least one task and ends with one `Task: <task-id>` trailer for each task it touches. A code review fix names the task whose code it fixes, and a plan deviation names the task it belongs to. Unrecorded changes remain unchanged: their prompt says to follow the target repository's commit rules.
 
 The end of the prompt depends on the implementation agent. The template keeps it in a `# Review: <agent>` section for each agent, and `delegate` fills in the section for the agent that gets the prompt. A resume uses the worktree's agent.
 

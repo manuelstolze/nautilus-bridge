@@ -100,6 +100,7 @@ To delegate, install Herdr and start your agent session inside it, as described 
 
 - [docs/structure.md](docs/structure.md): stages, approval, and the Bridge's design.
 - [docs/delegate.md](docs/delegate.md): the `queue`, `unqueue`, and `delegate` commands and the delegation prompt.
+- [Ticket scope](docs/delegate.md#ticket-scope): the branch and commit scope rule.
 - [docs/watch.md](docs/watch.md): the `watch` command and `watch --once`.
 - [docs/view.md](docs/view.md): the `view` command.
 - [CONSTITUTION.md](CONSTITUTION.md): the mandatory rules.
