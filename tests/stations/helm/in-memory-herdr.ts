@@ -80,12 +80,17 @@ export class InMemoryHerdr implements Runner {
   // The root pane of the next created or opened worktree.
   newPane: NewPane = { content: "agent", agent: "pi" };
   private nextId = 1;
+  private readonly now: () => number;
+  // Where `worktree create` puts a new worktree.
+  private readonly worktreePath: (branch: string) => string;
 
   constructor(
-    private readonly now: () => number,
-    // Where `worktree create` puts a new worktree.
-    private readonly worktreePath: (branch: string) => string = (branch) => `/worktrees/${branch.replaceAll("/", "-")}`,
-  ) {}
+    now: () => number,
+    worktreePath: (branch: string) => string = (branch) => `/worktrees/${branch.replaceAll("/", "-")}`,
+  ) {
+    this.now = now;
+    this.worktreePath = worktreePath;
+  }
 
   addWorktree(branch: string, path: string, workspaceId?: string): HerdrWorktree {
     const worktree = { branch, path, workspaceId };

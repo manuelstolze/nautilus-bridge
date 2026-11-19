@@ -15,7 +15,10 @@ class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
   origin?: string = ORIGIN;
   ticketKey: string | null = null;
-  constructor(private readonly repository: string) {}
+  private readonly repository: string;
+  constructor(repository: string) {
+    this.repository = repository;
+  }
 
   run(command: string, args: string[]): CommandResult {
     this.calls.push({ command, args });
