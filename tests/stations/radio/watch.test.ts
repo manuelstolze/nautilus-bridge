@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -210,6 +210,10 @@ function lockPath(fixture: Fixture): string {
   return join(fixture.state, "watch.lock");
 }
 
+function dailyLogPath(fixture: Fixture, date = "2026-11-17"): string {
+  return join(fixture.state, `watch-${date}.log`);
+}
+
 function changeLines(run: Run, id: string): string[] {
   return run.lines.filter((line) => line.split(" ")[1] === id).map((line) => line.split(" ").slice(2).join(" "));
 }
@@ -284,7 +288,7 @@ test("starts with one tool missing and logs one warning after the started line",
       assert.match(run.lines[0], / watch started, /);
       assert.equal(run.lines[1].split(" ").slice(1).join(" "), warning);
       assert.equal(run.lines.filter((line) => line.includes(" warning: ")).length, 1);
-      assert.deepEqual(readFileSync(join(fixture.state, "watch.log"), "utf8").split("\n").filter(Boolean), run.lines);
+      assert.deepEqual(readFileSync(dailyLogPath(fixture), "utf8").split("\n").filter(Boolean), run.lines);
     });
   }
 });
@@ -315,7 +319,7 @@ test("refuses to start when herdr does not answer", async () => {
 
 test("refuses to start when the log cannot be opened", async () => {
   await withFixture([change()], async (fixture) => {
-    mkdirSync(join(fixture.state, "watch.log"), { recursive: true });
+    mkdirSync(dailyLogPath(fixture), { recursive: true });
     await assertRefused(fixture, /cannot open the log/);
   });
 });
@@ -351,7 +355,74 @@ test("every line has the log format, and the log file holds the pane's lines", a
     assert.ok(run.lines.length >= 3);
     for (const line of run.lines) assert.match(line, LINE);
     assert.equal(run.lines[1], `2026-11-17T10:05:00Z NBR-0006 open ${URL_ONE}`);
-    assert.equal(readFileSync(join(fixture.state, "watch.log"), "utf8"), run.stdout);
+    assert.equal(readFileSync(dailyLogPath(fixture), "utf8"), run.stdout);
+  });
+});
+
+test("start cleanup keeps the 14 newest daily logs and leaves unrelated files", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const names = Array.from({ length: 20 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 10, 17 - index)).toISOString().slice(0, 10);
+      return `watch-${date}.log`;
+    });
+    for (const name of names) writeFileSync(join(fixture.state, name), "old log\n");
+    writeFileSync(join(fixture.state, "notes.txt"), "keep\n");
+
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    const remaining = readdirSync(fixture.state).filter((name) => /^watch-\d{4}-\d{2}-\d{2}\.log$/.test(name)).sort();
+    assert.deepEqual(remaining, names.slice(0, 14).sort());
+    assert.equal(readFileSync(join(fixture.state, "notes.txt"), "utf8"), "keep\n");
+  });
+});
+
+test("the watcher switches daily logs at UTC midnight and deletes the newly expired file", async () => {
+  const first = change();
+  const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([first, second], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(dailyLogPath(fixture, "2026-11-07"), "old\n");
+    writeFileSync(join(fixture.state, "notes.txt"), "keep\n");
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+    const times = [
+      "2026-11-20T23:59:57Z",
+      "2026-11-20T23:59:58Z",
+      "2026-11-20T23:59:59Z",
+      "2026-11-21T00:00:00Z",
+      "2026-11-21T00:00:01Z",
+    ].map((value) => new Date(value));
+    let index = 0;
+
+    const run = await watch(fixture, [], 1, { now: () => times[Math.min(index++, times.length - 1)] });
+
+    assert.equal(run.code, 0, run.stderr);
+    const yesterday = readFileSync(dailyLogPath(fixture, "2026-11-20"), "utf8");
+    const today = readFileSync(dailyLogPath(fixture, "2026-11-21"), "utf8");
+    assert.match(yesterday, /2026-11-20T23:59:58Z watch started/);
+    assert.match(yesterday, /2026-11-20T23:59:59Z NBR-0006 open/);
+    assert.match(today, /2026-11-21T00:00:00Z NBR-0007 open/);
+    assert.match(today, /2026-11-21T00:00:01Z watch stopped/);
+    assert.equal(existsSync(dailyLogPath(fixture, "2026-11-07")), false);
+    assert.equal(readFileSync(join(fixture.state, "notes.txt"), "utf8"), "keep\n");
+  });
+});
+
+test("a failed daily-log deletion is logged as a warning and polling continues", async () => {
+  await withFixture([change()], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const expired = dailyLogPath(fixture, "2026-11-01");
+    writeFileSync(expired, "old\n");
+    const run = await watch(fixture, [], 2, {
+      deleteFile: () => { throw new Error("permission denied"); },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(run.lines.filter((line) => line.includes("warning: cannot delete expired log watch-2026-11-01.log")).length, 1);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 2);
+    assert.equal(existsSync(expired), true);
   });
 });
 
@@ -971,7 +1042,7 @@ test("a lock that changes while it is replaced makes the watcher refuse", async 
   });
 });
 
-test("a failing write to watch.log stops the watcher with code 1 and removes the lock", async () => {
+test("a failing write to the daily log stops the watcher with code 1 and removes the lock", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
     let lines = 0;
@@ -979,8 +1050,8 @@ test("a failing write to watch.log stops the watcher with code 1 and removes the
       stdout: () => {
         lines += 1;
         // The start line was written; break the log before the next one.
-        if (lines === 1) rmSync(join(fixture.state, "watch.log"));
-        if (lines === 1) mkdirSync(join(fixture.state, "watch.log"));
+        if (lines === 1) rmSync(dailyLogPath(fixture));
+        if (lines === 1) mkdirSync(dailyLogPath(fixture));
       },
     });
     assert.equal(run.code, 1);
@@ -1000,6 +1071,7 @@ async function runWatchWith(
     environment: { NAUTILUS_LOGBOOK: fixture.logbookPath, NAUTILUS_HOME: fixture.root, XDG_STATE_HOME: join(fixture.root, "state") },
     homeDirectory: fixture.root,
     logbook: fixture.logbook,
+    now: () => new Date("2026-11-17T10:05:00.123Z"),
     sleep: async () => handler?.("SIGINT"),
     onSignal: (listener) => {
       handler = listener;
