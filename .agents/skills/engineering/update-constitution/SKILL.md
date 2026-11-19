@@ -20,8 +20,12 @@ Repository paths below are relative to the repository root.
    Explain how the change affects existing work. Obtain explicit owner approval before
    editing the constitution or dependent guidance. If the owner declines, leave them unchanged.
 3. Apply only the approved change. Preserve the constitution's heading structure. Set its
-   version using the rules below. Prepend a Sync Impact Report with the old and new versions,
-   changed rules, affected guidance, and any open follow-up work. Keep earlier reports.
+   version using the rules below. Move the previous Sync Impact Report unchanged to the top
+   of `docs/constitution-history.md`, creating the file when it is missing, so the history
+   stays newest first. Put a new Sync Impact Report at the top of the constitution with the
+   old and new versions, changed rules, affected guidance, and any open follow-up work. In
+   `docs/constitution-history.md`, mark each open follow-up that this change resolves as
+   `(closed: <change or document>)`.
 4. Update affected guidance that exists. Add a new document only when the approved change
    needs it. Keep the constitution as the source of mandatory rules; use references instead
    of copying those rules into dependent skills.

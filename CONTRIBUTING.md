@@ -71,6 +71,16 @@ Include exactly one matching emoji and type. Use the change ID as the scope for 
 
 Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [docs/delegate.md](./docs/delegate.md) for the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When a Logbook template changes, update the section lists for unrecorded changes in the skills to match it.
 
+## Skills
+
+`.agents/skills/engineering/` in the Bridge is the source of the engineering skills that Charts, the Library, and the Logbook copy. Change them in the Bridge first, then copy the folder unchanged into each module, in a change to that module:
+
+```bash
+rsync -a --delete .agents/skills/engineering/ "$NAUTILUS_HOME/nautilus-<module>/.agents/skills/engineering/"
+```
+
+`grill-me` and `grill-with-docs` are shortcuts for the change owner: `grill-me` calls `grilling`, and `grill-with-docs` calls `grilling` with `domain-modeling`. Agents cannot invoke them.
+
 ## Documentation
 
 Each fact has one home. Other documents link to the home instead of copying it, in at most one sentence without conditions. Rules live in [CONSTITUTION.md](./CONSTITUTION.md), such as calling other modules in rule III and the ticket in rule IV, and the reasons for decisions in the [ADRs](./docs/adr/).
@@ -78,13 +88,19 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | Document | Purpose and audience | Home of |
 | --- | --- | --- |
 | [README.md](./README.md) | Getting started with the Bridge, for a new user | How to ask for each stage and run each command, what the Bridge needs, and the Bridge's own setup |
-| [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, setup of all modules, the target workflow, and the limitations of Nautilus |
-| [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout and stages; the `queue`, `unqueue`, `delegate`, `watch`, and `view` commands (repository path option, the machine name and the claim, recording `remote` and `branch`, marking done, the watcher's lock, cleanup, `watch --once`, queued delegation, stale claims, and log; without a recorded branch, the Logbook's `logbook-status` skill as the prompt names it); unrecorded changes; approval mechanics; the checks around a Logbook write; what the delegation prompt contains; the Bridge's limitations and open points |
+| [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
+| [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
+| [docs/delegate.md](./docs/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what the delegation prompt contains (without a recorded branch, the Logbook's `logbook-status` skill as the prompt names it) |
+| [docs/watch.md](./docs/watch.md) | The `watch` command, for contributors | Marking done, the watcher's start checks and lock, the refresh, cleanup, queued delegation, `watch --once`, stale claims, errors, and log |
+| [docs/view.md](./docs/view.md) | The `view` command, for contributors | The viewer's startup checks, panels, keys, refresh, and how it starts the watcher |
+| [docs/adr/README.md](./docs/adr/README.md) | Architecture decisions, for contributors | When to write an ADR, how to change a decision, and the list of records with their statuses |
+| [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
 | [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the Charts lookup and handoff and the ticket question in `bridge-specify`, adding a repository entry in `bridge-charts`, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
 | [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: plan deviation limits, the report, the code review, and the merge request step with its `nautilus` label |
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr and the harness picker, for the change owner | Harness picker outcomes |
-| CONTRIBUTING.md | Conventions, for contributors | Branches, commits, checks, and this map |
+| [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
+| CONTRIBUTING.md | Conventions, for contributors | Branches, commits, checks, shared skills, and this map |
 
 Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills and finding a module in four.
 
