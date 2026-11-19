@@ -11,8 +11,8 @@ Create an ordered task list that covers the approved plan. Do not implement the 
 
 1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
 2. For an unrecorded change the owner asks for, read "Check the change" in `rare-paths.md` in this skill's folder, even when the Logbook is available.
-3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
-4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.
+3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. If they confirm, read "Check the change" in `rare-paths.md`; otherwise stop.
+4. When the Logbook is available and the owner did not ask for an unrecorded change, take the recorded path. Never decide the path from the form of a change ID.
 
 ## Check the change
 
