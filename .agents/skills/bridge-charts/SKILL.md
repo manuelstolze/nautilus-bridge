@@ -23,7 +23,7 @@ Use this skill only for repository entries. If the change owner asks for a syste
 ## Gather and check details
 
 1. Get an explicit lowercase kebab-case repository ID and a description from the change owner. Ask for either value when it is missing. Do not make up an ID or repository key, or derive either from a name or path. For a `bridge-specify` handoff, reuse the values that the change owner confirmed there. An ID suggested from the last path folder counts as explicit after the change owner confirms it.
-2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, and `depends-on` (each dependency has an `id` and optional `via`). A local path is optional and is passed as `--local-path`, not in the JSON data.
+2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, `depends-on` (each dependency has an `id` and optional `via`), and `ticket-key`. Include `ticket-key` only when the change owner provides or confirms it. A local path is optional and is passed as `--local-path`, not in the JSON data.
 3. If a repository key is included, check it against Charts and the Logbook before adding:
 
    ```sh
@@ -32,6 +32,9 @@ Use this skill only for repository entries. If the change owner asks for a syste
    ```
 
    Find Logbook using the same module path rules as `bridge-specify`. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the change owner for a different key. If Logbook is unavailable, do not add the key; ask the change owner to omit it or stop.
+
+   `ticket-key` names the tracker project key; include it only when the change owner provides or confirms it, skip uniqueness checks against Charts and the Logbook because keys may be shared, and let `charts add` check its form; report any rejection as a failure.
+
 4. A repository's local path is optional. Before `charts add`, expand a leading `~` to the change owner's home folder and resolve a relative path against the directory they mean, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
 5. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Include tags only when the change owner provides or confirms them. Do not keep a fixed tag list in this skill. `charts add` validates tags; if it rejects a tag, report failure and stop. Do not add a dependency unless the change owner confirms the dependency and its ID. Do not add a repository key unless the change owner provides or confirms it.
 6. Search for the ID and the intended name before adding:
@@ -60,4 +63,4 @@ Use this skill only for repository entries. If the change owner asks for a syste
      --data '{"description":"Purpose of this repository."}' \
      --local-path "$LOCAL_PATH" --json
    ```
-3. Check the `charts add` exit status and result. If it fails, report the error as a failure and stop. After success, run `charts check --json` through the Charts npm script. If the check fails, report the add result and check errors, then stop without claiming overall success. If it passes, run `charts show <id> --json`. If `show` fails or does not return the added ID and type, report failure and stop. On success, report the registered repository ID, key if present, catalog file path returned by `charts add`, and its validation result. If `--local-path` was passed, report that absolute local path separately. If no local path was passed, say that no local path was set. Do not edit catalog files to repair a failed command.
+3. Check the `charts add` exit status and result. If it fails, report the error as a failure and stop. After success, run `charts check --json` through the Charts npm script. If the check fails, report the add result and check errors, then stop without claiming overall success. If it passes, run `charts show <id> --json`. If `show` fails or does not return the added ID and type, report failure and stop. On success, report the registered repository ID, key if present, catalog file path returned by `charts add`, and its validation result. If `resolved_ticket_key` from `charts show --json` is not `null`, also report `ticket key <resolved_ticket_key> (from <ticket_key_source>)`, for example `ticket key ABC (from system)`. If `--local-path` was passed, report that absolute local path separately. If no local path was passed, say that no local path was set. Do not edit catalog files to repair a failed command.
