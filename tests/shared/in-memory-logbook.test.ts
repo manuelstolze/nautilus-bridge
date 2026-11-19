@@ -64,7 +64,10 @@ function scriptedLogbook() {
     { code: 0, stdout: JSON.stringify({ frontmatter: document.frontmatter, body: document.body }), stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["record warning"] } }), stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["done warning"] } }), stderr: "" },
-    { code: 0, stdout: JSON.stringify([{ name: "work", repositories: 1, changes: 1, is_git_repository: true, has_upstream: true }]), stderr: "" },
+    { code: 0, stdout: JSON.stringify([{
+      name: "work",
+      sync: { state: "synced", ahead: 0, behind: 0, last_fetch_seconds_ago: 12 },
+    }]), stderr: "" },
   ];
   return createLogbook("/logbook", npmTransport(async () => responses.shift()!));
 }
@@ -74,12 +77,17 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
     changes: [change],
     documents: { [change.id]: { spec: document } },
     syncWarnings: { record: ["record warning"], done: ["done warning"] },
-    volumeNames: ["work"],
+    volumeRecords: [{
+      name: "work",
+      sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
+    }],
   });
   const npm = scriptedLogbook();
 
   assert.deepEqual(await memory.show(change.id), await npm.show(change.id));
   assert.deepEqual(await memory.list(), await npm.list());
+  assert.equal((await memory.list({ syncNow: true })).ok, true);
+  assert.equal(memory.calls.filter(({ operation }) => operation === "list").at(-1)?.syncNow, true);
   assert.deepEqual(await memory.document(change.id, "spec"), await npm.document(change.id, "spec"));
   assert.deepEqual(await memory.record(change.id, fields), await npm.record(change.id, fields));
   assert.deepEqual(await memory.done(change.id), await npm.done(change.id));

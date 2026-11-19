@@ -41,6 +41,14 @@ export type ChangeSummary = {
   harnessType: string | null;
 };
 export type Change = ChangeSummary;
+export type VolumeSyncState = "none" | "synced" | "ahead" | "behind" | "diverged" | "off";
+export type VolumeSync = {
+  state: VolumeSyncState;
+  ahead?: number;
+  behind?: number;
+  lastFetchSecondsAgo?: number;
+};
+export type LogbookVolume = { name: string; sync?: VolumeSync };
 export type LogbookCheck = { ok?: boolean; errors: string[]; warnings: string[] };
 export type LogbookWriteResult = { id?: string };
 // A claim the Logbook refused: another machine holds the change, or no claim
@@ -54,9 +62,9 @@ export type LogbookTransport = (path: string, args: string[], env?: NodeJS.Proce
 export type LogbookRunner = (command: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
 export type Logbook = {
   show(changeId: string): Promise<LogbookResult<Change>>;
-  list(): Promise<LogbookResult<ChangeSummary[]>>;
+  list(options?: { syncNow?: true }): Promise<LogbookResult<ChangeSummary[]>>;
   check(): Promise<LogbookResult<LogbookCheck>>;
-  volumes(): Promise<LogbookResult<string[]>>;
+  volumes(): Promise<LogbookResult<LogbookVolume[]>>;
   document(changeId: string, name: LogbookDocumentName): Promise<LogbookResult<LogbookDocument>>;
   record(changeId: string, fields: RecordedFields): Promise<LogbookResult<LogbookWriteResult>>;
   done(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
@@ -168,13 +176,32 @@ function parseCheck(value: unknown): LogbookCheck {
   };
 }
 
-// `logbook volumes --json` prints an array of volumes; only their names are
-// read.
-function parseVolumes(value: unknown): string[] {
+const VOLUME_SYNC_STATES = new Set<VolumeSyncState>(["none", "synced", "ahead", "behind", "diverged", "off"]);
+
+function parseVolumeSync(value: unknown): VolumeSync | undefined {
+  const item = record(value);
+  if (!item || typeof item.state !== "string" || !VOLUME_SYNC_STATES.has(item.state as VolumeSyncState)) {
+    return undefined;
+  }
+  const number = (key: string): number | undefined =>
+    typeof item[key] === "number" && Number.isFinite(item[key]) ? item[key] : undefined;
+  return {
+    state: item.state as VolumeSyncState,
+    ahead: number("ahead"),
+    behind: number("behind"),
+    lastFetchSecondsAgo: number("last_fetch_seconds_ago"),
+  };
+}
+
+// Older Logbooks do not include sync data, so keep the volume name and omit
+// sync when it is missing or has an unknown state.
+function parseVolumes(value: unknown): LogbookVolume[] {
   if (!Array.isArray(value)) throw new Error("Logbook volumes returned no volume list");
   return value.flatMap((item) => {
-    const name = record(item)?.name;
-    return typeof name === "string" ? [name] : [];
+    const volume = record(item);
+    if (typeof volume?.name !== "string") return [];
+    const sync = parseVolumeSync(volume.sync);
+    return [{ name: volume.name, ...(sync ? { sync } : {}) }];
   });
 }
 
@@ -275,13 +302,20 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
   };
   return {
     show: (changeId) => callLogbook(transport, path, ["show", changeId], "Logbook show", parseChange),
-    list: () => callLogbook(transport, path, ["list"], "Logbook list", (value) => {
-      if (!Array.isArray(value)) throw new Error("Logbook list returned no change list");
-      return value.flatMap((item) => {
-        const summary = parseSummary(item);
-        return summary ? [summary] : [];
-      });
-    }),
+    list: (options) => callLogbook(
+      transport,
+      path,
+      ["list"],
+      "Logbook list",
+      (value) => {
+        if (!Array.isArray(value)) throw new Error("Logbook list returned no change list");
+        return value.flatMap((item) => {
+          const summary = parseSummary(item);
+          return summary ? [summary] : [];
+        });
+      },
+      options?.syncNow ? { env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" } } : {},
+    ),
     check: () => callLogbook(transport, path, ["check"], "Logbook check", parseCheck),
     volumes: () => callLogbook(transport, path, ["volumes"], "Logbook volumes", parseVolumes),
     document: (changeId, name) => callLogbook(

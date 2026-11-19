@@ -11,6 +11,7 @@ import type {
   LogbookDocument,
   LogbookDocumentName,
   LogbookResult,
+  LogbookVolume,
   LogbookWriteResult,
   RecordedFields,
 } from "../../src/shared/logbook.ts";
@@ -20,6 +21,7 @@ type InMemoryCall = {
   operation: Operation;
   changeId?: string;
   document?: LogbookDocumentName;
+  syncNow?: true;
   fields?: RecordedFields;
   claim?: ClaimFields;
 };
@@ -29,7 +31,7 @@ type Options = {
   failures?: Partial<Record<Operation, string>>;
   syncWarnings?: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult?: LogbookCheck;
-  volumeNames?: string[];
+  volumeRecords?: LogbookVolume[];
 };
 
 export type InMemoryLogbook = Logbook & {
@@ -38,7 +40,7 @@ export type InMemoryLogbook = Logbook & {
   failures: Partial<Record<Operation, string>>;
   syncWarnings: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult: LogbookCheck;
-  volumeNames: string[];
+  volumeRecords: LogbookVolume[];
   calls: InMemoryCall[];
 };
 
@@ -85,7 +87,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     failures: { ...options.failures },
     syncWarnings: copy(options.syncWarnings ?? {}),
     checkResult: copy(options.checkResult ?? { ok: true, errors: [], warnings: [] }),
-    volumeNames: copy(options.volumeNames ?? []),
+    volumeRecords: copy(options.volumeRecords ?? []),
     calls: [],
     async show(changeId) {
       state.calls.push({ operation: "show", changeId });
@@ -95,8 +97,8 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
         ? result(copy(change))
         : failure(`Logbook show failed: Change not found: ${changeId}`);
     },
-    async list() {
-      state.calls.push({ operation: "list" });
+    async list(options) {
+      state.calls.push({ operation: "list", ...(options?.syncNow ? { syncNow: true } : {}) });
       if (state.failures.list) return failure(state.failures.list);
       return result(state.changes.map(summary));
     },
@@ -108,7 +110,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     async volumes() {
       state.calls.push({ operation: "volumes" });
       if (state.failures.volumes) return failure(state.failures.volumes);
-      return result(copy(state.volumeNames));
+      return result(copy(state.volumeRecords));
     },
     async document(changeId, name) {
       state.calls.push({ operation: "document", changeId, document: name });
