@@ -365,7 +365,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const sleep = dependencies.sleep ?? defaultSleep;
   // The running watcher, or a Herdr that does not answer, keeps a once run from
   // cleaning up.
-  const cleanupSkipped = !lock && "refused" in taken
+  const cleanupSkipped = "refused" in taken
     ? `the running watcher with process ID ${taken.owner} does the cleanup`
     : herdrProblem;
   const steps: PollSteps = parsed.once ? { delegate: false, cleanup: cleanupSkipped === undefined } : { delegate: true, cleanup: true };
@@ -381,7 +381,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       }
       for (const [tool, detail] of missing) {
         const hosts = tool === "gh" ? "github.com" : "hosts other than github.com";
-        log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped until the watcher restarts.`);
+        const until = parsed.once ? "" : " until the watcher restarts";
+        log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped${until}.`);
       }
       if (parsed.once && cleanupSkipped !== undefined) log(WATCH, `cleanup skipped: ${cleanupSkipped}`);
     } catch (error) {

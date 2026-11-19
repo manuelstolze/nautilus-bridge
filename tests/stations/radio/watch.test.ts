@@ -1933,3 +1933,15 @@ test("--once exits 1 when a Logbook record fails", async () => {
     assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
   });
 });
+
+test("--once warns about a missing tool without promising a restart", async () => {
+  await withFixture([], async (fixture) => {
+    fixture.runner.override = (command, args) => (command === "glab" && args[0] === "auth" ? failed("spawnSync glab ENOENT") : undefined);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(
+      run.lines[1].split(" ").slice(1).join(" "),
+      "watch warning: glab is not available: spawnSync glab ENOENT. Changes on hosts other than github.com are skipped.",
+    );
+  });
+});
