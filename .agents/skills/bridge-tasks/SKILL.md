@@ -33,13 +33,16 @@ For an unrecorded change `<repository-id>/<slug>`, use the folder `${TMPDIR:-/tm
 
 For a recorded change:
 
-1. Run `logbook check --json` through the Logbook npm script. Show its warnings. If a Logbook command fails, show its error and stop.
-2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task a clear outcome and an observable check. Include important failure and boundary cases.
-3. Write the task list with `logbook write <change-id> tasks --json`. Send the body on standard input, starting with `# Tasks: <title>` and using the `Task list` and `Verification` sections. Do not copy a template or add frontmatter; the Logbook creates and manages it.
-4. Run `logbook check --json`, resolve errors that relate to this change, and show any warnings.
-5. Read the full draft with `logbook show <change-id> --document tasks --json`. Show it to the owner and ask for approval. Do not approve it yourself.
+1. Run `logbook check --json` through the Logbook npm script before drafting. Show its warnings. If a Logbook command fails, show its error and stop:
 
-For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections Task list and Verification. They match the Logbook template.
+   ```sh
+   npm --prefix "$LOGBOOK" run -s logbook -- check --json
+   ```
+2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task a clear outcome and an observable check. Include important failure and boundary cases.
+3. Write the task list with `logbook write <change-id> tasks --json`. Send the body on standard input, starting with `# Tasks: <title>` and using the `Task list` and `Verification` sections. Do not copy a template or add frontmatter; the Logbook creates and manages it. The `write` command checks the change and refuses a body that adds errors.
+4. Do not run `logbook check` or read the task list back after `write`. Show the body written in step 3 to the owner and ask for approval. Do not approve it yourself.
+
+For an unrecorded change, read "Draft the task list" in `rare-paths.md` in this skill's folder instead.
 
 ## Record approval
 
@@ -50,8 +53,7 @@ Only after the owner clearly approves `tasks.md` in this session:
    ```sh
    npm --prefix "$LOGBOOK" run -s logbook -- approve <change-id> tasks --json
    ```
-2. Run `logbook check --json`, confirm it has no errors, and show any warnings. The Logbook commits and syncs the approval.
-3. Read the approved task list with `logbook show <change-id> --document tasks --json` and report the result.
+2. Report the statuses and any sync warnings from the `approve` result. Do not run `logbook check` or read the task list back.
 
 For an unrecorded change, keep the existing step: set `tasks.md` to `status: approved` and add the current `approved: YYYY-MM-DD` date in its frontmatter. Do not run `logbook check` or commit.
 
@@ -75,6 +77,6 @@ This step is optional and only for a recorded change. After the task list is app
 
 ## Changes after approval
 
-For a recorded task list, use `logbook write <change-id> tasks --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and task list to `draft`. Read the documents with `logbook show --document` and show them to the owner. Return to `bridge-specify` to get approval for the specification and plan. Then show the task list and ask the owner to approve it. Only then run `logbook approve <change-id> tasks`.
+For a recorded task list, use `logbook write <change-id> tasks --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, draft the new task list, then write that body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and task list to `draft`. Read the reset specification and plan with `logbook show --document`, show them to the owner, and ask for approval again. Return to `bridge-specify` to get approval for the specification and plan. After they are approved, show the task list body already in hand and ask the owner to approve it. Only then run `logbook approve <change-id> tasks`.
 
 If an approved unrecorded `tasks.md` needs a change that changes its meaning, stop and ask the owner before editing it. Then set it back to `status: draft`, remove its `approved` date, and ask the owner to approve it again.
