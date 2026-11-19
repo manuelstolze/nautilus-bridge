@@ -5,12 +5,13 @@ import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
-import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type LogbookRunner } from "../../shared/logbook.ts";
+import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
+import { syncItems } from "./sync-status.ts";
 import { createWatcherController, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
@@ -75,6 +76,9 @@ export type ViewState = {
   width: number;
   height: number;
   color: boolean;
+  syncVolumes?: LogbookVolume[];
+  syncing?: boolean;
+  warning?: string;
   watcher: WatcherState;
   logLines: string[];
   logDate: string;
@@ -600,7 +604,13 @@ function watcherLabel(watcher: WatcherState): string {
   }
 }
 
-function helpLine(base: string, watcher: WatcherState, width: number, action = "l log"): string {
+function helpLine(
+  base: string,
+  watcher: WatcherState,
+  width: number,
+  action = "l log",
+  options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean } = { color: true },
+): string {
   const label = watcherLabel(watcher);
   const suffix = watcher.status === "error" ? `${action} ${label}` : `${action} · ${label}`;
   if (width < visibleWidth(suffix)) {
@@ -611,18 +621,41 @@ function helpLine(base: string, watcher: WatcherState, width: number, action = "
   if (room <= 0) return suffix;
   const compact = width < 40 ? (base.startsWith("j/k") ? "j/k q" : "↑↓ j/k") : base;
   const prefix = fitText(compact, room).trimEnd();
-  return prefix ? `${prefix} · ${suffix}` : suffix;
+  const keyHelp = prefix ? `${prefix} · ${suffix}` : suffix;
+  const syncRoom = width - visibleWidth(keyHelp) - 3;
+  const items = syncItems(options.volumes ?? [], {
+    color: options.color,
+    width: syncRoom,
+    syncing: options.syncing,
+  });
+  return items ? `${keyHelp} · ${items}` : keyHelp;
+}
+
+function warningLine(state: ViewState): string | undefined {
+  if (!state.warning) return undefined;
+  const prefix = state.color ? "⚠ " : "warning: ";
+  return fitText(`${prefix}${printable(errorMessage(state.warning))}`, state.width).trimEnd();
+}
+
+function stateHelpLine(state: ViewState, base: string, action = "l log"): string {
+  return helpLine(base, state.watcher, state.width, action, {
+    color: state.color,
+    volumes: state.syncVolumes,
+    syncing: state.syncing,
+  });
 }
 
 function fullPanel(state: ViewState): Rect {
-  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - 1) };
+  const footerRows = state.warning ? 2 : 1;
+  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows) };
 }
 
 // The split layout, with the details panel sized to the selected change.
 function splitGeometry(state: ViewState): { layout: SplitLayout; details: string[] } {
-  const left = splitLayout(state.width, state.height, 0).changes.width;
+  const warningRows = state.warning ? 1 : 0;
+  const left = splitLayout(state.width, state.height, 0, warningRows).changes.width;
   const details = detailLines(selectedRecord(state), left - 2);
-  return { layout: splitLayout(state.width, state.height, details.length), details };
+  return { layout: splitLayout(state.width, state.height, details.length, warningRows), details };
 }
 
 // Where the document goes. headers stay in place; prefix scrolls with the
@@ -654,7 +687,13 @@ export function renderList(state: ViewState): string[] {
   const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
   const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
   const base = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    [{ rect, rows }],
+    stateHelpLine(state, base),
+    warningLine(state),
+  );
 }
 
 function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
@@ -734,7 +773,13 @@ export function renderReader(state: ViewState): string[] {
   const title = `${name} · ${documentTitle(state.documentKind)}`;
   const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
   const base = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    [{ rect, rows }],
+    stateHelpLine(state, base),
+    warningLine(state),
+  );
 }
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
@@ -754,7 +799,13 @@ export function renderLog(state: ViewState): string[] {
     focused: true,
     color: state.color,
   });
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(LOG_HELP, state.watcher, state.width, "Esc/l back"));
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    [{ rect, rows }],
+    stateHelpLine(state, LOG_HELP, "Esc/l back"),
+    warningLine(state),
+  );
 }
 
 // The split layout: the changes panel top left, the details panel bottom
@@ -792,7 +843,13 @@ export function renderSplit(state: ViewState): string[] {
     },
   ];
   const base = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
-  return compose(state.width, Math.max(1, state.height), panels, helpLine(base, state.watcher, state.width));
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    panels,
+    stateHelpLine(state, base),
+    warningLine(state),
+  );
 }
 
 // Draws the screen for the layout that fits the width.

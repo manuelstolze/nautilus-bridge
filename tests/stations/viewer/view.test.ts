@@ -491,6 +491,37 @@ test("all watcher states appear in list and reader help at narrow and wide width
   }
 });
 
+test("sync items use only help-line space that remains after the keys", () => {
+  const syncVolumes = [
+    { name: "private", sync: { state: "synced" as const, ahead: 0, behind: 0, lastFetchSecondsAgo: 12 } },
+    { name: "work", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } },
+  ];
+  for (const width of [40, 60]) {
+    const help = plain(renderList(state({ width, color: true, syncVolumes })).at(-1) ?? "");
+    assert.match(help, /j\/k|↑\/↓/);
+    assert.ok(Array.from(help).length <= width, `${width}: ${help}`);
+  }
+  const wide = plain(renderList(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
+  assert.match(wide, /private ✓ 12s · work ↑1$/);
+});
+
+test("the warning line is clipped and takes one panel row", () => {
+  const base = state({ width: 40, height: 12, color: true });
+  const clear = renderList(base);
+  const warned = renderList({ ...base, warning: "sync warning that is longer than the screen width" });
+  const line = plain(warned.at(-2) ?? "").trimEnd();
+
+  assert.match(line, /^⚠ sync warning/);
+  assert.ok(Array.from(line).length <= 40);
+  assert.ok(line.endsWith("…"));
+  assert.match(plain(clear.at(-2) ?? ""), /╰/);
+  assert.match(plain(warned.at(-3) ?? ""), /╰/);
+  assert.match(plain(warned.at(-1) ?? ""), /j\/k .* a q/);
+
+  const noColor = plain(renderList({ ...base, color: false, warning: "sync warning" }).at(-2) ?? "");
+  assert.match(noColor, /^warning: sync warning/);
+});
+
 test("reader help names pan and raw keys at full and compact widths", () => {
   for (const width of [50, 120]) {
     const help = plain(renderReader(state({ screen: "reader", width })).at(-1) ?? "");

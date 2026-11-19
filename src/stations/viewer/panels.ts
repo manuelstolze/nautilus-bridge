@@ -31,9 +31,9 @@ const CHANGES_MIN_CONTENT = 3;
 // Splits the screen into the changes, details, and document panels and the
 // help line. The details panel fits its content and shrinks first when the
 // screen is short; the changes panel keeps at least three content rows.
-export function splitLayout(width: number, height: number, detailsHeight: number): SplitLayout {
+export function splitLayout(width: number, height: number, detailsHeight: number, reservedRows = 0): SplitLayout {
   const screenWidth = Math.max(0, width);
-  const area = Math.max(0, height - 1);
+  const area = Math.max(0, height - 1 - Math.max(0, reservedRows));
   const left = Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3)));
   const room = area - (CHANGES_MIN_CONTENT + 2);
   let details = Math.min(Math.max(0, detailsHeight) + 2, room);
@@ -43,7 +43,7 @@ export function splitLayout(width: number, height: number, detailsHeight: number
     changes: { x: 0, y: 0, width: left, height: changes },
     details: { x: 0, y: changes, width: left, height: details },
     document: { x: left, y: 0, width: screenWidth - left, height: area },
-    help: { x: 0, y: area, width: screenWidth, height: Math.min(1, Math.max(0, height)) },
+    help: { x: 0, y: area + Math.max(0, reservedRows), width: screenWidth, height: Math.min(1, Math.max(0, height)) },
   };
 }
 
@@ -144,10 +144,11 @@ export function drawPanel({ rect, title, lines, focused, color }: PanelOptions):
 
 // Places panel rows side by side into full screen lines, with the help line
 // last. Every line is exactly the screen width.
-export function compose(width: number, height: number, panels: PlacedPanel[], help: string): string[] {
+export function compose(width: number, height: number, panels: PlacedPanel[], help: string, warning?: string): string[] {
   const screenWidth = Math.max(0, width);
   const lines: string[] = [];
-  for (let y = 0; y < Math.max(0, height - 1); y += 1) {
+  const footerRows = warning === undefined ? 1 : 2;
+  for (let y = 0; y < Math.max(0, height - footerRows); y += 1) {
     let line = "";
     let column = 0;
     const covering = panels
@@ -161,6 +162,7 @@ export function compose(width: number, height: number, panels: PlacedPanel[], he
     }
     lines.push(line + " ".repeat(Math.max(0, screenWidth - column)));
   }
+  if (warning !== undefined && height >= 2) lines.push(fitText(warning, screenWidth));
   if (height >= 1) lines.push(fitText(help, screenWidth));
   return lines;
 }
