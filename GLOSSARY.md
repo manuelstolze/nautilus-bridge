@@ -84,7 +84,7 @@ Checking a change's committed result against its specification and for correctne
 _Avoid_: Review (unqualified), verification
 
 **Merge request**:
-A request on the target repository's host to merge a change's branch into its base, such as a GitLab merge request or a GitHub pull request. A merged merge request makes a recorded change done.
+A request on the target repository's host to merge a change's branch into its base, such as a GitLab merge request or a GitHub pull request. The implementation agent opens it as a draft assigned to the change owner. A merged merge request makes a recorded change done.
 _Avoid_: Pull request, PR, MR (in prose)
 
 **Plan deviation**:

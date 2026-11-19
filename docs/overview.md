@@ -68,7 +68,7 @@ flowchart LR
     Bridge -->|delegates approved changes| Agent
     Agent -.->|reads approved documents| Logbook
     Agent -.->|reads approved documents| Temp
-    Agent -.->|pushes and opens a draft merge request| Host[Code host<br/>GitHub or GitLab]
+    Agent -.->|pushes and opens a draft merge request<br/>assigned to the change owner| Host[Code host<br/>GitHub or GitLab]
     Bridge -.->|finds merge requests,<br/>marks merged changes done| Host
     Sonar -.->|stores spike results| Library
     Sonar -.->|looks up repositories| Charts
@@ -143,7 +143,7 @@ flowchart TD
     Implement -.->|spec or plan does not fit| Owner([Agent stops and asks the change owner])
     Implement --> Which{Implementation<br/>agent?}
     Which -->|Claude| CodeReview[Agent reviews the branch<br/>and fixes small findings]
-    CodeReview -->|no open findings| Open[Agent pushes and opens<br/>a draft merge request]
+    CodeReview -->|no open findings| Open[Agent pushes and opens a draft<br/>merge request assigned to the change owner]
     CodeReview -.->|open findings| Decide[Change owner decides on<br/>open findings]
     Decide -.-> Open
     Which -->|Pi| Open
@@ -232,7 +232,7 @@ Everything runs on the change owner's machines, one watcher on each, and the Bri
 
 - **Prerequisites.** The specification names the change's prerequisites: other changes, in any target repository, that must be done before this one may be delegated. A prerequisite is recorded only on the change it blocks. The Bridge shows a change as blocked while any prerequisite is not `done`, and the change owner revises or abandons a change whose prerequisite is abandoned.
 - **Queue and claim.** The watcher delegates a queued change once it is ready, after claiming it for its machine through the Logbook ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)); see [Delegation](watch.md#delegation).
-- **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to the target repository's constitution within the plan deviation limits, or stops and asks, and opens a draft merge request with the label `nautilus`. See [Delegation prompt](delegate.md#delegation-prompt).
+- **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to the target repository's constitution within the plan deviation limits, or stops and asks, and opens a draft merge request with the label `nautilus`, assigned to the change owner. See [Delegation prompt](delegate.md#delegation-prompt).
 - **Merge and done.** The change owner merges the merge request on the host, and the watcher then marks the change `done` and cleans up its worktree ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)); see [Watch](watch.md#watch).
 
 The change owner keeps writing and approving every document and merging every change. Rule I stays. Every part of this workflow that has been decided is built.
