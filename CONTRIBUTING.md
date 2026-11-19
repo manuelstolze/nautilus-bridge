@@ -97,7 +97,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
 | [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the Charts lookup and handoff and the ticket question in `bridge-specify`, adding a repository entry in `bridge-charts`, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
-| [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: plan deviation limits, the report, the code review, and the merge request step with its `nautilus` label |
+| [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: plan deviation limits, the report, the code review, and the merge request step with its `nautilus` label and the assignment to the change owner |
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr and the harness picker, for the change owner | Harness picker outcomes |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
 | CONTRIBUTING.md | Conventions, for contributors | Branches, commits, checks, shared skills, and this map |
