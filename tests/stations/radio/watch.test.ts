@@ -1684,6 +1684,20 @@ async function once(fixture: Fixture, extra: Partial<WatchDependencies> = {}): P
   });
 }
 
+test("--once refreshes a change claimed by another machine", async () => {
+  const claimed = change({ claimedBy: "laptop-2" });
+  await withFixture([claimed], async (fixture) => {
+    fixture.runner.host.set(claimed.branch!, [gh("OPEN")]);
+
+    const run = await once(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record"]);
+    assert.deepEqual(changeLines(run, claimed.id), [`open ${URL_ONE}`]);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+  });
+});
+
 test("--once marks a merged change done in one poll and delegates nothing", async () => {
   const changes = [
     change(),
