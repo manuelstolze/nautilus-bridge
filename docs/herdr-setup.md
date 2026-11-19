@@ -26,7 +26,7 @@ Nautilus harness type? [p] pi  [c] claude  (Enter = pi)
 | An agent started directly by a layout | Continues if it is the requested agent. Otherwise it stops, sends nothing, and points to this guide. |
 | Neither, only a shell prompt, after 10 seconds | Starts the requested agent in that pane with `herdr agent start`. |
 
-[What `delegate` does](structure.md#what-delegate-does) describes the rest of the delegation.
+[What `delegate` does](delegate.md#what-delegate-does) describes the rest of the delegation.
 
 ## Plain Herdr
 

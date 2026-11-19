@@ -55,6 +55,6 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
    - If the saved `remote` or `branch` differs, it stops and names both values. Show them to the owner and ask how to continue.
    - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the owner to that guide.
    - If the command reports `blocked_by`, show every prerequisite ID and reason from its output, in order. Stop and ask nothing else for that change. Do not ask for a branch, base, or harness type.
-4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/structure.md#prompt-sending). Do not retry the prompt yourself.
+4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
 
 The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.

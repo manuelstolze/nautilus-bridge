@@ -65,11 +65,11 @@ Use this type and emoji mapping:
 | 🔒️ | `security` | Security fixes |
 | 🚀 | `deploy` | Deployment-related changes |
 
-Include exactly one matching emoji and type. Use the change ID as the scope for a commit made for a recorded change. Otherwise, use `bridge` or a narrower scope, such as `skill` or `docs`. A commit made without delegation needs no `Task:` trailer. See [docs/structure.md](docs/structure.md#delegation-prompt) for delegated commit rules. Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope. Keep body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why the change is needed in the body when the subject does not make it clear.
+Include exactly one matching emoji and type. Use the change ID as the scope for a commit made for a recorded change. Otherwise, use `bridge` or a narrower scope, such as `skill` or `docs`. A commit made without delegation needs no `Task:` trailer. See [docs/delegate.md](docs/delegate.md#delegation-prompt) for delegated commit rules. Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope. Keep body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why the change is needed in the body when the subject does not make it clear.
 
 ## Workflow
 
-Read [docs/structure.md](./docs/structure.md) for the stages, skills, and the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When a Logbook template changes, update the section lists for unrecorded changes in the skills to match it.
+Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [docs/delegate.md](./docs/delegate.md) for the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When a Logbook template changes, update the section lists for unrecorded changes in the skills to match it.
 
 ## Documentation
 

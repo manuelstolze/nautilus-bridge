@@ -1,0 +1,98 @@
+# The viewer
+
+This document describes the `view` command. The Bridge's design is in [docs/structure.md](structure.md).
+
+## View
+
+```bash
+npm run bridge -- view [--no-watch] [--interval <seconds>] [--max-agents <n>]
+```
+
+`bridge view` opens a read-only viewer of the changes. It needs an interactive terminal and exits with code 2 otherwise. The options `--interval` and `--max-agents` use the same value rules as [`bridge watch`](watch.md#watch). `--no-watch` cannot be used with either option. Unknown options and invalid values are usage errors with exit code 2. `-h` and `--help` show the view options.
+
+### Startup checks
+
+The viewer needs the Logbook and at least one volume. Before it draws the screen:
+
+- Without the Logbook, found as in [Finding them](structure.md#finding-them), it prints `The Logbook was not found at <logbook>.` and exits with code 1.
+- It runs `logbook check --json` once. When a warning says no volume is registered, it prints ``The Logbook has no volume. Create one with `logbook init <name>`.`` and exits with code 1.
+
+Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. After these startup checks pass, the viewer starts `bridge watch` as a silent, detached child unless `--no-watch` is set or a live `watch.lock` already exists. The detached child does not receive the viewer terminal's SIGHUP. The viewer itself writes nothing to the Logbook, Charts, or a target repository. It does not stop a watcher that it did not start. If the watcher it starts cannot start or stops with an error, the viewer stays open and shows the reason on the log screen. The viewer does not restart a failed watcher.
+
+### Panels and layouts
+
+The viewer draws its screen in bordered panels. A panel has a rounded border, a title in its top border, content clipped to its inside, and a focused state. The panel layer in `src/stations/viewer/panels.ts` knows nothing about changes, so later changes can add panels and bind actions to them. The viewer itself stays read-only.
+
+- **Split layout**, at 100 columns or more, laid out like lazygit:
+  - the **changes panel**, top left;
+  - the **details panel**, bottom left, which shows the selected change;
+  - the **document panel**, on the right, which shows the selected change's document.
+
+  The left column is a third of the width, rounded down, and at least 44 columns. The details panel fits its content. When the terminal is too short, the details panel shrinks first, and the changes panel keeps at least three rows. The last screen line is the help line.
+- **Single layout**, below 100 columns: the list, reader, and watcher log are full-width screens. `Enter` opens the reader. `l` opens today's watcher log. `Esc` or `q` returns from the reader to the list. The log screen returns to the screen that opened it with `Esc` or `l`. From 40 to 59 columns, a list row shows only the change ID and its markers. Below 40 columns, the list shows `Pane too narrow` until the terminal is resized.
+
+The layout follows the width on every resize and keeps the selection.
+
+### The changes panel
+
+The changes panel shows the recorded changes from `logbook list --json`, grouped by repository and sorted by change ID. A repository header reads `<repository> · <volume>` when the Logbook gives the volume, with one header for each volume that holds the repository's changes. Below them, a section `Unrecorded` lists the [unrecorded changes](structure.md#unrecorded-changes) in `<temporary folder>/nautilus-bridge/`, sorted by repository ID and slug. An unrecorded row shows `<repository-id>/<slug>`, and its statuses come from the frontmatter of `spec.md`, `plan.md`, and `tasks.md`, or `missing` for an absent document. Like `delegate`, the viewer hides a whole unrecorded change when its folders or documents are unsafe: links, or entries of another user. Repository and `Unrecorded` headers are bold and dimmed, and the selected row is in reverse video.
+
+A row shows one marker each for `spec`, `plan`, and `tasks`, in that order: `○` draft, `●` approved, `✓` done, `✗` abandoned, `·` missing, and `?` for any other status. With colour, draft is yellow, approved green, done blue, and abandoned and missing are dimmed.
+
+The row rules follow the screen width. From 60 columns, a row shows the change ID, slug, ticket, and markers. A recorded row ends with `mr=<status>`, the merge request status from `logbook list --json`, or `mr=-` without one; unrecorded rows have no such badge. A recorded open change with blocking prerequisites shows `blocked` before `mr=<status>`. After `blocked`, a queued, unclaimed open change shows `queued`, and a claimed open change shows `@<machine>`. Done and abandoned changes and unrecorded changes have none of these badges. A row that does not fit the changes panel of the split layout leaves out its slug and ticket and keeps its markers and badges. In the single layout, a row that does not fit puts its markers and badges on lines of their own. From 40 to 59 columns, a row shows only the change ID and its markers.
+
+The panel shows open changes by default: changes whose `spec.md` is not `done` or `abandoned`. Press `a` to show all changes. Press `/` to filter by change ID, slug, repository, ticket, or volume; for an unrecorded change, the filter matches its repository ID and slug. The filter ignores letter case. Press `Enter` to keep the filter or `Esc` to clear it. While the filter is edited, keys type into it. The title shows the mode and the number of visible changes, for example `Changes (open, 12)`, followed by ` /<filter>` while a filter is set.
+
+### The details panel
+
+The details panel shows the selected change, one fact per line, and leaves out facts that are not set:
+
+- the change ID, or `<repository-id>/<slug>` for an unrecorded change, and the slug;
+- the repository, the volume for a recorded change, and the ticket;
+- the status of `spec`, `plan`, and `tasks` in words;
+- for a recorded change, the merge request status, the merge request link, the branch, and the remote, from `merge_request_status`, `merge_request`, `branch`, and `remote` in `logbook list --json`;
+- one `Blocked by <id> (<reason>)` line for each blocking prerequisite of an open recorded change, in order. The lines disappear after a refresh when no prerequisites block.
+- below them, for an open recorded change, `Queued: branch <branch>, harness type <harness-type>` when it is queued and unclaimed, or `Claimed by <machine>, branch <branch>` when it is claimed.
+
+Lines wrap to the panel width. With no selected change, the panel shows `No change selected`. In the single layout, the reader shows these lines above the document, inside its panel.
+
+### The document panel
+
+The document panel shows `spec.md`, `plan.md`, or `tasks.md` of the selected change. It renders Markdown headings, emphasis, inline code, code blocks, lists, task boxes, tables, blockquotes, rules, and links. Frontmatter stays raw and dimmed. A Mermaid fence is drawn as Unicode box art. A legend names nodes assigned to `classDef` classes; `new`, `changed`, and `removed` are colored when color is available. If a diagram type is unsupported, the source does not parse, or the renderer fails, the panel shows a short reason and the source as code. Other code blocks stay code. For a recorded change, it reads text with `logbook show <change-id> --document <kind> --json`; a failed read appears as an error in the panel. For an unrecorded change, it reads the document from the temporary folder; a missing file shows `<document>.md does not exist yet`. Prose and tables wrap to the panel width; code and diagrams do not. In the split layout, all code and diagrams share one pan offset. The title names the three documents and marks the current one, for example `[spec] plan tasks`. In the single layout, the reader's title starts with the change, for example `demo/NBR-0001-first · [spec] plan tasks`.
+
+In the split layout, the document follows the selection: moving the selection reads the newly selected change's document of the same kind, scrolled to the top. Reads are not cancelled, but only the latest selection's document is shown; a read that finishes after the selection has moved on is dropped. In the single layout, `Enter` opens `spec.md` first.
+
+### Watcher log screen
+
+Press `l` outside filter editing in the list or reader to open this machine's log for the current UTC day. The screen reads `watch-YYYY-MM-DD.log` from the state directory, whether the viewer started the watcher or `--no-watch` is set. It uses the reader's panel, colors, help line, wrapping, and scroll keys. It shows `No watcher log for <date> yet.` when the file is absent. If the viewer's watcher stops on an error, the screen shows the reason above the log lines. While the view is at the end, refresh keeps it at the end when new lines arrive. When it is scrolled up, refresh keeps that position and clamps it if the file gets shorter. The screen switches to the new day's file after UTC midnight. Press `Esc` or `l` to return to the screen that opened the log.
+
+### Focus and keys
+
+In the split layout, the changes panel has focus when the viewer starts. The focused panel's border is green and bold, and the help line shows the keys for the focused panel.
+
+| Keys | Where | Action |
+| --- | --- | --- |
+| `↑`/`↓`, `k`/`j` | Changes panel, list | Move the selection, also across the `Unrecorded` section |
+| `a`, `/` | Changes panel, list | Toggle open and all changes; edit the filter |
+| `Tab`, `Enter` | Split layout, changes panel | Focus the document panel |
+| `l` | List or reader, outside filter editing | Open today's watcher log |
+| `Enter` | Single layout, list | Open the reader |
+| `Shift-Tab`, `h`, `Esc`, `q` | Split layout, document panel | Focus the changes panel |
+| `Esc`, `q` | Single layout, reader | Return to the list |
+| `Esc`, `l` | Watcher log | Return to the screen that opened the log |
+| `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Watcher log | Scroll the log |
+| `q` | Watcher log | Quit the viewer |
+| `q` | Changes panel, list | Quit |
+| `1`, `2`, `3` | Both panels in the split layout; the reader | Show `spec.md`, `plan.md`, or `tasks.md` |
+| `[`, `]` | Both panels in the split layout; the reader | Cycle through spec, plan, and tasks |
+| `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Document panel, reader | Scroll |
+| `←`, `→` | Document panel, reader | Pan code blocks and diagrams by about half the panel width |
+| `r` | Document panel, reader | Switch between the rendered view and the raw Markdown view |
+
+### Refresh and colour
+
+The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID, re-reads the shown document, and keeps the document's scroll position and pan offset when its text does not change. The help line always shows the watcher state: `watcher on` means a live watcher runs on this machine; `watcher off` means none runs; `watcher stopped on error` means the viewer's watcher failed or stopped unexpectedly; and `stopping watcher…` means the viewer waits for its watcher to exit. On `q`, Ctrl-C, SIGTERM, or SIGHUP, the viewer sends SIGTERM only to a watcher it started, shows `stopping watcher…`, and waits for that child to exit before it restores the terminal. It ignores more quit keys and signals while it waits. The pan offset resets when the viewer switches to another document or change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
+
+`NO_COLOR` disables colours and text styles. The rendered view still shows its indents, bullets, task boxes, tables, diagrams, blockquote bars, and class legend. Borders and markers stay, and the focused panel shows `*` before its title. The raw/rendered view choice stays set across documents and changes until `r` is pressed again. The viewer itself writes no files; the watcher writes its daily log. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
+
+The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
