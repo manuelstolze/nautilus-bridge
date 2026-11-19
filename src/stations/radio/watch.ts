@@ -211,7 +211,8 @@ function hostCheck(runner: Runner, tool: HostTool): string | undefined {
 
 // Runs `bridge watch` and returns its exit code: 0 after an interrupt, 1 when a
 // start check fails or a command fails while it runs, 2 for a usage error.
-// With --once, it runs one poll and returns 0 when the poll succeeds.
+// With --once, it runs one poll and returns 0 when the poll succeeds, and 1
+// when it is interrupted before the poll ends.
 export async function runWatch(args: string[], dependencies: WatchDependencies): Promise<number> {
   const { runner, environment, homeDirectory } = dependencies;
   const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
@@ -389,9 +390,13 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       stderr(`bridge watch: ${errorMessage(error)}\n`);
       return 1;
     }
+    // A once run that is interrupted before its poll ends has not refreshed
+    // every change.
+    let polled = false;
     while (!stopping) {
       try {
         await poll(context, steps);
+        polled = !stopping;
       } catch (error) {
         // An interrupt can make the current command fail; that is a stop, not an error.
         await yieldToEvents();
@@ -405,6 +410,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       notedThisPoll = new Map();
       if (stopping || parsed.once) break;
       await sleep(parsed.interval * 1000, sleeper.signal);
+    }
+    if (parsed.once && !polled) {
+      finalLog(WATCH, "stopped before the poll ended");
+      return 1;
     }
     finalLog(WATCH, "stopped");
     return 0;

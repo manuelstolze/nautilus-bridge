@@ -1934,6 +1934,28 @@ test("--once exits 1 when a Logbook record fails", async () => {
   });
 });
 
+test("--once interrupted before its poll ends logs it and exits 1", async () => {
+  const first = change();
+  const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([first, second], async (fixture) => {
+    let handler: ((signal: string) => void) | undefined;
+    fixture.runner.override = (command, args) => {
+      if (command === "gh" && args[0] === "pr") handler?.("SIGINT");
+      return undefined;
+    };
+    const run = await once(fixture, {
+      onSignal: (listener) => {
+        handler = listener;
+        return () => undefined;
+      },
+    });
+    assert.equal(run.code, 1);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+    assert.match(run.lines.at(-1)!, / watch stopped before the poll ended$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
 test("--once warns about a missing tool without promising a restart", async () => {
   await withFixture([], async (fixture) => {
     fixture.runner.override = (command, args) => (command === "glab" && args[0] === "auth" ? failed("spawnSync glab ENOENT") : undefined);
