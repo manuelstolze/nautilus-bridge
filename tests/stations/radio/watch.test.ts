@@ -249,6 +249,8 @@ test("--help prints the usage with the interval", async () => {
     assert.equal(run.code, 0);
     assert.match(run.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
     assert.match(run.stdout, /at least one of gh and glab logged in; it skips changes\non the host of a missing one\./);
+    assert.match(run.stdout, /refreshes approved changes claimed by this machine or with no claim/);
+    assert.doesNotMatch(run.stdout, /refreshes the merge request of every approved change/);
     assert.equal(fixture.runner.calls.length, 0);
   });
 });

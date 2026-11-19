@@ -21,7 +21,7 @@ One watcher runs per machine. The lock is `watch.lock` in the state directory an
 
 ### Poll
 
-Each poll reads `logbook list --json`. For every change whose `spec.md` is `approved` and records a branch, it runs the refresh in `src/stations/radio/refresh.ts`: it records a new or changed link and status, and marks the change `done` when the merge request is merged and the plan and task list are approved. Every machine's watcher refreshes every such change, not only changes with a worktree on its own machine. A closed merge request is recorded and logged; the change keeps its status, and nothing is cleaned up. It asks no further question before it marks a merged change `done`.
+Each poll reads `logbook list --json`. The long-running watcher refreshes an approved change that records a branch only when this machine holds its claim or the change has no claim. It skips a change claimed by another machine without a log line or a host or Logbook write. Use `bridge watch --once` to refresh every such change, regardless of its claim, when the claiming machine is off. If a machine name changes, its old claims no longer match; release or reclaim them in the Logbook, or use `--once`. The refresh in `src/stations/radio/refresh.ts` records a new or changed link and status, and marks the change `done` when the merge request is merged and the plan and task list are approved. A closed merge request is recorded and logged; the change keeps its status, and nothing is cleaned up. It asks no further question before it marks a merged change `done`.
 
 For each change, the refresh:
 
@@ -59,7 +59,7 @@ A delegation waits for its agent, up to 120 seconds, so a poll that delegates se
 
 ### Once
 
-`bridge watch --once` runs the refresh of one poll and stops. It repairs a stale status at once, for example for a merge request merged while no watcher ran, or while the watcher had stopped on an error. It never claims or delegates a change and does not check stale claims. `--once` with `--interval` or `--max-agents` is a usage error with exit code 2.
+`bridge watch --once` runs the refresh of one poll and stops. It refreshes every approved change that records a branch, regardless of its claim. It repairs a stale status at once, for example for a merge request merged while no watcher ran, or while the watcher had stopped on an error. It never claims or delegates a change and does not check stale claims. `--once` with `--interval` or `--max-agents` is a usage error with exit code 2.
 
 It runs the [start checks](#start-checks), but does not need Herdr: when `herdr workspace list` does not answer, it still runs. It refreshes without the [lock](#lock), so that the viewer and a new watcher do not take it for a running watcher, and it leaves `watch.log` to the watcher. It cleans up this machine's done changes, as [Cleanup](#cleanup) describes, only when Herdr answers; otherwise it logs `cleanup skipped: herdr does not answer: <reason>`. When there are done changes to clean up, it tries to take the lock right before the cleanup and removes it right after. When a live watcher holds the lock, it leaves the lock file as it is and logs `cleanup skipped: the running watcher with process ID <process ID> does the cleanup`; any other lock failure stops it as an [error](#errors).
 
