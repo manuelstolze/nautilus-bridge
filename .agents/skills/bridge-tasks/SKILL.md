@@ -10,7 +10,7 @@ Create an ordered task list that covers the approved plan. Do not implement the 
 ## Choose the path
 
 1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
-2. Take the unrecorded path when the owner asks for an unrecorded change, even when the Logbook is available.
+2. For an unrecorded change the owner asks for, read "Check the change" in `rare-paths.md` in this skill's folder, even when the Logbook is available.
 3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
 4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.
 
@@ -27,7 +27,6 @@ For a recorded change:
 2. Stop unless `spec.md` and `plan.md` are both `approved`. Ask the owner if the change ID is unclear.
 3. Read the approved specification and plan with `logbook show <change-id> --document spec --json` and `logbook show <change-id> --document plan --json`. Do not read their file paths.
 
-For an unrecorded change `<repository-id>/<slug>`, use the folder `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/` instead. Stop if it is missing; unrecorded changes do not survive a restart. Read `status` from the frontmatter of `spec.md` and `plan.md` there, and stop unless both are `approved`.
 
 ## Draft and review tasks
 
@@ -55,7 +54,7 @@ Only after the owner clearly approves `tasks.md` in this session:
    ```
 2. Report the statuses and any sync warnings from the `approve` result. Do not run `logbook check` or read the task list back.
 
-For an unrecorded change, keep the existing step: set `tasks.md` to `status: approved` and add the current `approved: YYYY-MM-DD` date in its frontmatter. Do not run `logbook check` or commit.
+For an unrecorded change, read "Record approval" in `rare-paths.md` in this skill's folder instead.
 
 If the approved specification or plan does not support a required task, stop and ask the owner. Do not change approved documents as part of this stage.
 
@@ -79,4 +78,4 @@ This step is optional and only for a recorded change. After the task list is app
 
 For a recorded task list, use `logbook write <change-id> tasks --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, draft the new task list, then write that body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and task list to `draft`. Read the reset specification and plan with `logbook show --document`, show them to the owner, and ask for approval again. Return to `bridge-specify` to get approval for the specification and plan. After they are approved, show the task list body already in hand and ask the owner to approve it. Only then run `logbook approve <change-id> tasks`.
 
-If an approved unrecorded `tasks.md` needs a change that changes its meaning, stop and ask the owner before editing it. Then set it back to `status: draft`, remove its `approved` date, and ask the owner to approve it again.
+For an unrecorded change, read "Changes after approval" in `rare-paths.md` in this skill's folder instead.
