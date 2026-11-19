@@ -526,6 +526,8 @@ test("sync items use only help-line space that remains after the keys", () => {
   }
   const wide = plain(renderList(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
   assert.match(wide, /private ✓ 12s · work ↑1$/);
+  const split = plain(renderSplit(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
+  assert.match(split, /private ✓ 12s · work ↑1$/);
 });
 
 test("the warning line is clipped and takes one panel row", () => {
@@ -758,7 +760,7 @@ test("at 120 by 40 the split layout shows three titled panels in place and the h
     "Blocked by NLO-0011 (approved)",
   ]);
   assert.match(lines[38], /^╰─+╯╰─+╯$/);
-  assert.match(lines[39], /^↑\/↓ or j\/k move · Tab\/Enter\/l document/);
+  assert.match(lines[39], /^↑↓ j\/k · Tab\/Enter doc/);
   assert.doesNotMatch(lines.slice(1, 8).join("\n"), /Blocked by/, "the document panel has no blocked line");
   // An unrecorded change has no merge request, branch, or remote details.
   const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain).join("\n");
@@ -784,7 +786,7 @@ test("focus moves the green border and changes the help line", () => {
   assert.doesNotMatch(list[details], /^\u001b\[1;32m/);
   assert.doesNotMatch(reader[details], /^\u001b\[1;32m/);
   assert.notEqual(plain(list.at(-1) ?? ""), plain(reader.at(-1) ?? ""));
-  assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q changes/);
+  assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q/);
   // Without colour, the star marks the focused panel.
   const plainReader = render(splitState({ screen: "reader" }));
   assert.match(plainReader[0], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);

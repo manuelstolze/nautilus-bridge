@@ -605,8 +605,8 @@ const LIST_HELP_COMPACT = "j/k Enter a q s sync";
 const LIST_HELP_MEDIUM = "j/k Enter open a q s sync";
 const READER_HELP = "s sync · 1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
 const READER_HELP_COMPACT = "s sync · ←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
-const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · s sync · q quit";
-const SPLIT_READER_HELP = "↑/↓ j/k · ←/→ pan · r raw · PgUp/Dn · g/G · 1-3 [ ] docs · s sync · Shift-Tab/h/Esc/q changes";
+const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · s sync · l log · q";
+const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
 
 function watcherLabel(watcher: WatcherState): string {
   switch (watcher.status) {
