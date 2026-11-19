@@ -194,6 +194,51 @@ test("Logbook operations keep command and parse errors", async () => {
   });
 });
 
+test("failed Logbook calls return messages from error objects and strings", async () => {
+  type FailedOperation = (logbook: ReturnType<typeof createLogbook>) =>
+    Promise<{ ok: boolean; error?: string }>;
+  const operations: Array<[string, FailedOperation]> = [
+    ["show", (logbook) => logbook.show("NBR-0001")],
+    ["list", (logbook) => logbook.list()],
+    ["check", (logbook) => logbook.check()],
+    ["record", (logbook) => logbook.record("NBR-0001", {})],
+    ["done", (logbook) => logbook.done("NBR-0001")],
+    ["claim", (logbook) => logbook.claim("NBR-0001", { machine: "laptop-1" })],
+    ["queue", (logbook) => logbook.queue("NBR-0001")],
+    ["unqueue", (logbook) => logbook.unqueue("NBR-0001")],
+  ];
+  const errors = [
+    { value: { code: "change-invalid", message: "the Logbook message" }, expected: "the Logbook message" },
+    { value: "the Logbook message", expected: "the Logbook message" },
+  ];
+
+  for (const [operationName, operation] of operations) {
+    for (const error of errors) {
+      const logbook = createLogbook(logbookPath, async () => ({
+        code: 1, stdout: JSON.stringify({ error: error.value }), stderr: "",
+      }));
+      const result = await operation(logbook);
+      assert.equal(result.ok, false, `${operationName} should fail`);
+      assert.equal(result.error, error.expected, `${operationName} should use the Logbook message`);
+    }
+  }
+});
+
+test("failed Logbook calls fall back to command output", async () => {
+  const results: CommandResult[] = [
+    { code: 1, stdout: "not JSON", stderr: "" },
+    { code: 1, stdout: "", stderr: "" },
+  ];
+  const logbook = createLogbook(logbookPath, async () => results.shift()!);
+
+  assert.deepEqual(await logbook.show("NBR-0001"), {
+    ok: false, error: "Logbook show failed: not JSON", warnings: [],
+  });
+  assert.deepEqual(await logbook.show("NBR-0001"), {
+    ok: false, error: "Logbook show failed with exit code 1", warnings: [],
+  });
+});
+
 test("the npm transport contract covers claim, queue, unqueue, and the harness type", async () => {
   const written = (id: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ id, sync: { warnings: [] } }), stderr: "" });
   const results: CommandResult[] = [

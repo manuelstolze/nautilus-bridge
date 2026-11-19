@@ -1,4 +1,4 @@
-import { parseJson, record, requireObject, successful } from "./json.ts";
+import { parseJson, record, requireObject } from "./json.ts";
 import type { CommandResult, JsonRecord } from "./types.ts";
 
 export type LogbookResult<T> =
@@ -182,17 +182,25 @@ function parseWrite(value: unknown, label: string): { value: LogbookWriteResult;
   };
 }
 
-// The message of a failed write: the `error` of the Logbook's JSON output when
-// there is one, so the caller can show the Logbook's own words.
-function writeError(result: CommandResult, label: string): string {
+function logbookFailure(result: CommandResult, label: string): { message: string; code?: string } {
+  let error: unknown;
   try {
-    const error = record(JSON.parse(result.stdout))?.error;
-    if (typeof error === "string" && error.trim()) return error.trim();
+    error = record(JSON.parse(result.stdout))?.error;
   } catch {
     // Not JSON; fall back to the command output.
   }
+
+  if (typeof error === "string" && error.trim()) return { message: error.trim() };
+
+  const failure = record(error);
+  const code = typeof failure?.code === "string" ? failure.code : undefined;
+  if (typeof failure?.message === "string" && failure.message.trim()) {
+    return { message: failure.message.trim(), code };
+  }
+
   const detail = (result.stderr || result.stdout).trim();
-  return detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
+  const message = detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
+  return { message, code };
 }
 
 async function callLogbook<T>(
@@ -203,8 +211,11 @@ async function callLogbook<T>(
   parse: (value: unknown) => T,
 ): Promise<LogbookResult<T>> {
   try {
-    const output = successful(await transport(path, args), label);
-    return { ok: true, value: parse(parseJson(output, label)), warnings: [] };
+    const result = await transport(path, args);
+    if (result.code !== 0) {
+      return { ok: false, error: logbookFailure(result, label).message, warnings: [] };
+    }
+    return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings: [] };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
   }
@@ -225,7 +236,7 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
     }
-    if (result.code !== 0) return { ok: false, error: writeError(result, label), warnings: [] };
+    if (result.code !== 0) return { ok: false, error: logbookFailure(result, label).message, warnings: [] };
     try {
       const parsed = parseWrite(parseJson(result.stdout.trim(), label), label);
       return { ok: true, value: parsed.value, warnings: parsed.warnings };
