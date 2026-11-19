@@ -103,3 +103,19 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
     warnings: [],
   });
 });
+
+test("a claim in the in-memory Logbook moves the volume commit that show returns", async () => {
+  const location = {
+    remote: "git@github.com:owner/volume.git",
+    commit: "before",
+    paths: { spec: "repo/spec.md", plan: "repo/plan.md", tasks: "repo/tasks.md" },
+  };
+  const logbook = createInMemoryLogbook({ changes: [{ ...change, claimedBy: null, remoteLocation: location }] });
+  const before = await logbook.show(change.id);
+  assert.ok(before.ok);
+  assert.equal(await logbook.claim(change.id, { machine: "laptop-1" }).then((claim) => claim.ok), true);
+  const after = await logbook.show(change.id);
+  assert.ok(after.ok);
+  assert.equal(before.value.remoteLocation?.commit, "before");
+  assert.notEqual(after.value.remoteLocation?.commit, before.value.remoteLocation?.commit);
+});

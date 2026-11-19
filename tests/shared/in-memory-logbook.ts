@@ -164,6 +164,8 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       change.claimedBy = fields.machine;
       if (fields.remote !== undefined) change.remote = fields.remote;
       if (fields.branch !== undefined) change.branch = fields.branch;
+      // A claim is a new volume commit.
+      if (change.remoteLocation) change.remoteLocation.commit = `${change.remoteLocation.commit}-claimed`;
       return { ok: true, value: { id: changeId }, warnings: copy(state.syncWarnings.claim ?? []) };
     },
     async queue(changeId) {

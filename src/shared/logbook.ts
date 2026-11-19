@@ -40,7 +40,18 @@ export type ChangeSummary = {
   claimedBy: string | null;
   harnessType: string | null;
 };
-export type Change = ChangeSummary;
+// Where the change's documents live on its volume's remote, at the volume
+// commit that `logbook show` read.
+export type RemoteLocation = {
+  remote: string;
+  commit: string;
+  paths: Record<LogbookDocumentName, string>;
+};
+export type Change = ChangeSummary & {
+  // undefined from a Logbook without the field or with a malformed value, and
+  // null when the volume has no remote.
+  remoteLocation?: RemoteLocation | null;
+};
 export type VolumeSyncState = "none" | "synced" | "ahead" | "behind" | "diverged" | "off";
 export type VolumeSync = {
   state: VolumeSyncState;
@@ -156,6 +167,16 @@ function parseSummary(value: unknown): ChangeSummary | undefined {
   };
 }
 
+function parseRemoteLocation(value: unknown): RemoteLocation | null | undefined {
+  if (value === null) return null;
+  const item = record(value);
+  const paths = record(item?.paths);
+  if (!item || !paths || typeof item.remote !== "string" || typeof item.commit !== "string") return undefined;
+  const { spec, plan, tasks } = paths;
+  if (typeof spec !== "string" || typeof plan !== "string" || typeof tasks !== "string") return undefined;
+  return { remote: item.remote, commit: item.commit, paths: { spec, plan, tasks } };
+}
+
 function parseChange(value: unknown): Change {
   const item = requireObject(value, "Logbook show returned an invalid record");
   if (typeof item.repository !== "string" || !item.repository.trim()) {
@@ -164,7 +185,8 @@ function parseChange(value: unknown): Change {
   if (!record(item.documents)) throw new Error("Logbook show returned no documents");
   const summary = parseSummary(item);
   if (!summary) throw new Error("Logbook show returned an invalid record");
-  return summary;
+  const remoteLocation = parseRemoteLocation(item.remote_location);
+  return remoteLocation === undefined ? summary : { ...summary, remoteLocation };
 }
 
 function parseCheck(value: unknown): LogbookCheck {
