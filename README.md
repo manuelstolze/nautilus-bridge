@@ -14,7 +14,7 @@
   </picture>
 </p>
 
-The Bridge is where work is ordered. It drafts the specification and plan for a change to one target repository with the change owner. After the owner approves them, `bridge-specify` continues with the task list in the same session. The owner approves the task list separately. `bridge-tasks` can also start alone. On explicit request, the Bridge delegates the approved change to one implementation agent in a separate Herdr worktree.
+The Bridge is where work is ordered. It drafts the specification and plan for a change to one target repository with the change owner. After the change owner approves them, `bridge-specify` continues with the task list in the same session. The change owner approves the task list separately. `bridge-tasks` can also start alone. On explicit request, the Bridge delegates the approved change to one implementation agent in a separate Herdr worktree.
 
 The Bridge also keeps [the overview of all Nautilus modules](docs/overview.md).
 
@@ -38,7 +38,7 @@ Solid lines are required. Dashed lines are optional: the Bridge works without `n
 
 ## Stages
 
-A change passes through three stages: specify and plan, tasks, and delegate. `bridge-specify` continues into `bridge-tasks` after the owner approves the specification and plan. The task list still needs its own approval. See [docs/structure.md](docs/structure.md#stages). Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](docs/delegate.md#delegation-prompt) sets out.
+A change passes through three stages: specify and plan, tasks, and delegate. `bridge-specify` continues into `bridge-tasks` after the change owner approves the specification and plan. The task list still needs its own approval. See [docs/structure.md](docs/structure.md#stages). Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](docs/delegate.md#delegation-prompt) sets out.
 
 ## Use
 
@@ -52,7 +52,7 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 
 Run `npm run bridge -- view [--no-watch] [--interval <seconds>] [--max-agents <n>]` in a terminal to see the changes in a read-only viewer. It needs the Logbook with at least one volume. Unless you set `--no-watch`, the viewer starts and stops the watcher on this machine. The watcher writes daily `watch-YYYY-MM-DD.log` files and keeps the last 14 UTC days. On its first start, it renames an old `watch.log` to the daily file for its last timestamped line, or for its modification date when no line has a timestamp. If the daily name is already in use, it keeps `watch.log` and logs a warning. See [View](docs/view.md#view) and [Watch](docs/watch.md#watch).
 
-After task approval, `bridge-tasks` proposes queuing in one line with the branch and harness type. Only `yes` queues the change. `change` lets the owner edit those values and confirm again; `no` or no answer queues nothing. The owner can ask for `bridge-delegate` later as a fallback. The queue command is `npm run bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude>`. `npm run bridge -- unqueue <change-id>` removes it until it is claimed; see [Queue](docs/delegate.md#queue).
+After task approval, `bridge-tasks` proposes queuing in one line with the branch and harness type. Only `yes` queues the change. `change` lets the change owner edit those values and confirm again; `no` or no answer queues nothing. The change owner can ask for `bridge-delegate` later as a fallback. The queue command is `npm run bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude>`. `npm run bridge -- unqueue <change-id>` removes it until it is claimed; see [Queue](docs/delegate.md#queue).
 
 Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it. When Charts does not list a change's repository, the watcher skips cleanup and delegation and logs the skip once. During delegation, it makes no claim; any other Charts failure stops it. It also claims ready queued changes for its machine and delegates them, up to `--max-agents` changes per machine, 3 by default; see [Watch](docs/watch.md#watch). It skips a queued change whose harness is not installed on its machine, makes no claim, and logs the skip once. It needs at least one of `gh` and `glab` installed and logged in, and skips changes on the host of a missing one. When no watcher runs, `npm run bridge -- watch --once` runs one poll without delegation: it records merge requests and marks merged changes done at once; see [Once](docs/watch.md#once).
 
@@ -66,7 +66,7 @@ A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, othe
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
 | [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and the watcher cannot find one, on GitHub or GitLab. `bridge watch` needs at least one, logged in, refuses to start without either, and skips changes on the host of a missing one. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
-| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds repository entries only; use Charts' own `charts` skill for systems and external services. Without Charts, `bridge-specify` asks the owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
+| [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds repository entries only; use Charts' own `charts` skill for systems and external services. Without Charts, `bridge-specify` asks the change owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup and drafting. |
 
 The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes.

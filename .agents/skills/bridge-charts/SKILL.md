@@ -1,11 +1,11 @@
 ---
 name: bridge-charts
-description: Add repository entries to the Nautilus Charts catalog. Use when the owner asks to register a repository or bridge-specify hands off an agreed missing repository.
+description: Add repository entries to the Nautilus Charts catalog. Use when the change owner asks to register a repository or bridge-specify hands off an agreed missing repository.
 ---
 
 # Add a repository entry
 
-Use this skill only for repository entries. If the owner asks for a system or external service, stop and tell them to use Charts' own `charts` skill in the Charts repository. Make no changes and do not run `charts add`. For a direct repository request or an agreed handoff from `bridge-specify`, the request is approval to add the entry. Do not ask for a second general confirmation. Ask only for missing details, a possible name match, or confirmation of a repository remote.
+Use this skill only for repository entries. If the change owner asks for a system or external service, stop and tell them to use Charts' own `charts` skill in the Charts repository. Make no changes and do not run `charts add`. For a direct repository request or an agreed handoff from `bridge-specify`, the request is approval to add the entry. Do not ask for a second general confirmation. Ask only for missing details, a possible name match, or confirmation of a repository remote.
 
 ## Find Charts
 
@@ -22,8 +22,8 @@ Use this skill only for repository entries. If the owner asks for a system or ex
 
 ## Gather and check details
 
-1. Get an explicit lowercase kebab-case repository ID and a description from the owner. Ask for either value when it is missing. Do not make up an ID or repository key, or derive either from a name or path. For a `bridge-specify` handoff, reuse the values that the owner confirmed there. An ID suggested from the last path folder counts as explicit after the owner confirms it.
-2. Gather only fields that the owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, and `depends-on` (each dependency has an `id` and optional `via`). A local path is optional and is passed as `--local-path`, not in the JSON data.
+1. Get an explicit lowercase kebab-case repository ID and a description from the change owner. Ask for either value when it is missing. Do not make up an ID or repository key, or derive either from a name or path. For a `bridge-specify` handoff, reuse the values that the change owner confirmed there. An ID suggested from the last path folder counts as explicit after the change owner confirms it.
+2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, and `depends-on` (each dependency has an `id` and optional `via`). A local path is optional and is passed as `--local-path`, not in the JSON data.
 3. If a repository key is included, check it against Charts and the Logbook before adding:
 
    ```sh
@@ -31,9 +31,9 @@ Use this skill only for repository entries. If the owner asks for a system or ex
    npm --prefix "$LOGBOOK" run -s logbook -- list --json
    ```
 
-   Find Logbook using the same module path rules as `bridge-specify`. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the owner for a different key. If Logbook is unavailable, do not add the key; ask the owner to omit it or stop.
-4. A repository's local path is optional. Before `charts add`, expand a leading `~` to the owner's home folder and resolve a relative path against the directory the owner means, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
-5. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Include tags only when the owner provides or confirms them. Do not keep a fixed tag list in this skill. `charts add` validates tags; if it rejects a tag, report failure and stop. Do not add a dependency unless the owner confirms the dependency and its ID. Do not add a repository key unless the owner provides or confirms it.
+   Find Logbook using the same module path rules as `bridge-specify`. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the change owner for a different key. If Logbook is unavailable, do not add the key; ask the change owner to omit it or stop.
+4. A repository's local path is optional. Before `charts add`, expand a leading `~` to the change owner's home folder and resolve a relative path against the directory they mean, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
+5. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Include tags only when the change owner provides or confirms them. Do not keep a fixed tag list in this skill. `charts add` validates tags; if it rejects a tag, report failure and stop. Do not add a dependency unless the change owner confirms the dependency and its ID. Do not add a repository key unless the change owner provides or confirms it.
 6. Search for the ID and the intended name before adding:
 
    ```sh
@@ -41,19 +41,19 @@ Use this skill only for repository entries. If the owner asks for a system or ex
    npm --prefix "$CHARTS" run -s charts -- find "$NAME" --json
    ```
 
-   If `name` is not supplied, search the ID as the name. Check returned records by their ID and name. If any entry has the same ID, show its type and name, then ask the owner for a different ID. Charts IDs are unique across all entry types. If an entry may already be the requested repository, show its type, ID, and name, then ask the owner whether to stop or continue with a distinct ID. Wait for that answer before adding.
+   If `name` is not supplied, search the ID as the name. Check returned records by their ID and name. If any entry has the same ID, show its type and name, then ask the change owner for a different ID. Charts IDs are unique across all entry types. If an entry may already be the requested repository, show its type, ID, and name, then ask the change owner whether to stop or continue with a distinct ID. Wait for that answer before adding.
 7. Before adding a repository remote, inspect its local Git remotes when the repository is available:
 
    ```sh
    git -C "$LOCAL_PATH" remote -v
    ```
 
-   Never show raw command output or credential text. When a local repository is available, record only a credential-free URL that exactly matches a local Git remote. Show that exact URL and ask the owner to confirm it before adding it. If the matching local remote contains a password or token, do not show or record it; tell the owner that the remote contains credentials and ask them to replace it with a credential-free remote or omit the remote field. When no local repository is available, ask the owner to provide and confirm a remote. Record it if it contains no credentials; a local match is not required in this case. If the owner-provided URL contains credentials, do not show or record it, and tell the owner why. Never guess a remote, connect to it, clone, or fetch.
+   Never show raw command output or credential text. When a local repository is available, record only a credential-free URL that exactly matches a local Git remote. Show that exact URL and ask the change owner to confirm it before adding it. If the matching local remote contains a password or token, do not show or record it; tell the change owner that the remote contains credentials and ask them to replace it with a credential-free remote or omit the remote field. When no local repository is available, ask the change owner to provide and confirm a remote. Record it if it contains no credentials; a local match is not required in this case. If the URL the change owner provided contains credentials, do not show or record it, and tell them why. Never guess a remote, connect to it, clone, or fetch.
 
 ## Add and report
 
 1. For a handoff from `bridge-specify`, use the already confirmed repository ID, key, and local path. Do not ask for the same general approval again. For a direct request, once the required details and any needed remote confirmation are complete, add the entry without another general confirmation.
-2. Build the JSON object only from supported fields and owner-provided or owner-confirmed values. Pass a repository's local path with `--local-path` only when the owner provides or confirms it. Example:
+2. Build the JSON object only from supported fields and values the change owner provides or confirms. Pass a repository's local path with `--local-path` only when the change owner provides or confirms it. Example:
 
    ```sh
    npm --prefix "$CHARTS" run -s charts -- add repository "$ID" \

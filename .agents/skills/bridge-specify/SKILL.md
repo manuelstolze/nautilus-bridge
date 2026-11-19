@@ -1,18 +1,18 @@
 ---
 name: bridge-specify
-description: Use when the owner wants to define and plan a change to a repository, in the Nautilus Logbook or as an unrecorded change.
+description: Use when the change owner wants to define and plan a change to a repository, in the Nautilus Logbook or as an unrecorded change.
 model: sonnet
 ---
 
 # Specify and plan a change
 
-Draft an approved specification and plan with the owner. Do not start implementation.
+Draft an approved specification and plan with the change owner. Do not start implementation.
 
 ## Choose the path
 
 1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
-2. Take the unrecorded path when the owner asks for an unrecorded change, even when the Logbook is available.
-3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
+2. Take the unrecorded path when the change owner asks for an unrecorded change, even when the Logbook is available.
+3. When the Logbook is missing, tell the change owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
 4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.
 
 An unrecorded change is not recorded in the Logbook. It is identified as `<repository-id>/<slug>`, and its documents live in `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/`. They last only until the computer restarts and cannot be moved into the Logbook later.
@@ -26,8 +26,8 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
    npm --prefix "$CHARTS" run -s charts -- show <repository-id> --json
    ```
 
-   Use the ID in the Charts entry. Use `local_path` only when `local_path_status` is `ok`. Ask the owner to choose when the result is unclear. If the path is missing or unusable, name the missing path and ask the owner to add it with the Charts module's own `charts` skill in the Charts repository. Also ask for the absolute local path to use for this change. Do not change the Charts entry, read Charts files, or call `bridge-charts`. Continue with the owner-given path for this specifying session. The Logbook does not store it. When the owner later asks to delegate, ask them to provide the path again with `--repo-path`.
-2. For an unrecorded change, no repository key is needed. Skip key collection and key checks, even when the Charts entry has no key. For a recorded change, if Charts lists the repository with a key, use it. If the entry has no key, tell the owner that the key is missing and ask them to add it with the Charts module's own `charts` skill in the Charts repository. Stop specifying until `charts show <repository-id> --json` lists a key. Do not use a key the owner gives you unless Charts lists it. Do not change the entry, read Charts files, or call `bridge-charts` for this case. The key must follow ADR 0003 and must not belong to another repository in Charts or the Logbook. Check it with:
+   Use the ID in the Charts entry. Use `local_path` only when `local_path_status` is `ok`. Ask the change owner to choose when the result is unclear. If the path is missing or unusable, name the missing path and ask the change owner to add it with the Charts module's own `charts` skill in the Charts repository. Also ask for the absolute local path to use for this change. Do not change the Charts entry, read Charts files, or call `bridge-charts`. Continue with the change owner-given path for this specifying session. The Logbook does not store it. When the change owner later asks to delegate, ask them to provide the path again with `--repo-path`.
+2. For an unrecorded change, no repository key is needed. Skip key collection and key checks, even when the Charts entry has no key. For a recorded change, if Charts lists the repository with a key, use it. If the entry has no key, tell the change owner that the key is missing and ask them to add it with the Charts module's own `charts` skill in the Charts repository. Stop specifying until `charts show <repository-id> --json` lists a key. Do not use a key the change owner gives you unless Charts lists it. Do not change the entry, read Charts files, or call `bridge-charts` for this case. The key must follow ADR 0003 and must not belong to another repository in Charts or the Logbook. Check it with:
 
    ```sh
    npm --prefix "$CHARTS" run -s charts -- find <key> --json
@@ -36,7 +36,7 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
    Inspect the key fields in the results. Do not treat any text match as a key match.
 3. If Charts does not list the repository, or Charts is not available, read "Repository not in Charts" in `rare-paths.md` in this skill's folder and follow it instead of this step.
-4. For recorded changes, check for key drift in the `logbook list --json` result from the key check; do not run it again. If it shows changes for this repository under a different key, show both keys, create nothing, and ask the owner to resolve the mismatch. Skip this step for unrecorded changes.
+4. For recorded changes, check for key drift in the `logbook list --json` result from the key check; do not run it again. If it shows changes for this repository under a different key, show both keys, create nothing, and ask the change owner to resolve the mismatch. Skip this step for unrecorded changes.
 5. For recorded changes, choose the Logbook volume that will hold the change. Skip this step for unrecorded changes. Every change of one repository lives in one volume:
    - When the `logbook list --json` result from the key check shows changes of this repository, use their `volume` and ask nothing.
    - Otherwise list the registered volumes. The result is an array with one `{ "name": … }` object per volume:
@@ -45,7 +45,7 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
      npm --prefix "$LOGBOOK" run -s logbook -- volumes --json
      ```
 
-     With one volume, use it and ask nothing. With several, show their names and ask the owner to choose one. With none, show the Logbook's setup hint, `logbook init <name>`, create nothing, and stop specifying.
+     With one volume, use it and ask nothing. With several, show their names and ask the change owner to choose one. With none, show the Logbook's setup hint, `logbook init <name>`, create nothing, and stop specifying.
 6. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
 7. Look up related knowledge in the Library:
    1. Find `nautilus-library` with `NAUTILUS_LIBRARY`, else `$NAUTILUS_HOME/nautilus-library`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Reach it only through `npm --prefix "$LIBRARY" run -s library -- …` and never read or write a shelf path.
@@ -59,13 +59,13 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
       npm --prefix "$LIBRARY" run -s library -- find --repo <repository-id> --json
       ```
 
-   4. From the results, read only the sections you need, with `shelf` and `id` from the search result. Never read a whole entry unless the owner asks. An entry with `status: draft` is not reviewed yet; when you rely on one, tell the owner it is a draft:
+   4. From the results, read only the sections you need, with `shelf` and `id` from the search result. Never read a whole entry unless the change owner asks. An entry with `status: draft` is not reviewed yet; when you rely on one, tell the change owner it is a draft:
 
       ```sh
       npm --prefix "$LIBRARY" run -s library -- show <shelf>/<id> --section <section-name> --json
       ```
 
-   5. Show the owner one info alert about the lookup:
+   5. Show the change owner one info alert about the lookup:
       - With matches: `> ℹ️ **Library lookup:** searched all shelves for <topic and filters>; <n> matches; read <shelf/id (section)>, …`
       - Without matches: `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
       - When the Library folder is missing or its commands fail: `> ℹ️ **Library not available.** Looked at <paths>; continuing without knowledge lookup.`
@@ -73,9 +73,9 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
 ## Clarify the change
 
-1. Load and follow `.agents/skills/engineering/grilling/SKILL.md`. Ask the owner about any decision that affects scope, acceptance, or risk.
+1. Load and follow `.agents/skills/engineering/grilling/SKILL.md`. Ask the change owner about any decision that affects scope, acceptance, or risk.
 2. Continue until the problem, outcome, scope, requirements, acceptance criteria, constraints, and non-goals are clear. Keep open questions that do not block approval in the documents.
-3. Check the change against the target repository's constitution. When it conflicts, show the conflicting rule, stop drafting, and ask the owner to resolve the conflict. Do not change that constitution as a side effect of this change.
+3. Check the change against the target repository's constitution. When it conflicts, show the conflicting rule, stop drafting, and ask the change owner to resolve the conflict. Do not change that constitution as a side effect of this change.
 4. Confirm the repository ID and a short lowercase kebab-case change slug. For an unrecorded change, the slug must not be four digits only.
 5. For a recorded change, ask once whether it has a ticket, such as `TKT-123`. Do not contact a ticket tracker.
 
@@ -83,8 +83,8 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
 For a recorded change:
 
-1. Run `logbook check --json` through the Logbook npm script and show its warnings. Let the owner handle any data-store setup. If a Logbook command fails, show its error and stop.
-2. Create the change with the confirmed key, repository ID, slug, title, and the volume from step 5 of "Find the repository". Add `--ticket <ID>` only when the owner named a ticket. Do not contact a ticket tracker:
+1. Run `logbook check --json` through the Logbook npm script and show its warnings. Let the change owner handle any data-store setup. If a Logbook command fails, show its error and stop.
+2. Create the change with the confirmed key, repository ID, slug, title, and the volume from step 5 of "Find the repository". Add `--ticket <ID>` only when the change owner named a ticket. Do not contact a ticket tracker:
 
    ```sh
    npm --prefix "$LOGBOOK" run -s logbook -- new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --volume <volume> --json
@@ -99,13 +99,13 @@ For a recorded change:
    npm --prefix "$LOGBOOK" run -s logbook -- write <id> plan --json
    ```
 5. Keep both documents at `status: draft`. The Logbook creates and manages their frontmatter.
-6. `write` runs the Logbook check itself and refuses a body that adds errors; fix the body and write it again. Do not run `logbook check` or read the documents back. Show the owner the bodies you wrote and ask for approval. Do not approve them yourself.
+6. `write` runs the Logbook check itself and refuses a body that adds errors; fix the body and write it again. Do not run `logbook check` or read the documents back. Show the change owner the bodies you wrote and ask for approval. Do not approve them yourself.
 
 For an unrecorded change, read "Unrecorded change" in `rare-paths.md` and follow it instead of the recorded steps above and in "Record approval" and "Changes after approval" below.
 
 ## Record approval
 
-Only after the owner clearly approves both documents in this session:
+Only after the change owner clearly approves both documents in this session:
 
 1. Record the approval through the Logbook command:
 
@@ -116,10 +116,10 @@ Only after the owner clearly approves both documents in this session:
 
 ## Offer knowledge to the Library
 
-Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip the offer when step 7 of "Find the repository" found no Library or no shelves, then continue with "Continue with tasks" below.
+Run this only after the change owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip the offer when step 7 of "Find the repository" found no Library or no shelves, then continue with "Continue with tasks" below.
 
-1. Ask the owner once, in one line, whether to draft Library entries from this change. When they decline, write nothing and show no alert; continue with "Continue with tasks" below.
-2. List every candidate item of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type and lowercase kebab-case ID.
+1. Ask the change owner once, in one line, whether to draft Library entries from this change. When they decline, write nothing and show no alert; continue with "Continue with tasks" below.
+2. List every candidate item of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the change owner. Give each a proposed type and lowercase kebab-case ID.
 3. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 7 of "Find the repository" first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
 4. Draft every remaining candidate on the shelf whose `default` field is `true` in the result of `npm --prefix "$LIBRARY" run -s library -- shelves --json`. Do not ask which candidates to keep or which shelf to use. Choose each entry's type and sections. Give it frontmatter with a one-line `summary`, and `repositories: <repository-id>` with the ID from steps 1 to 3 of "Find the repository" when it is about the target repository. Pass the whole entry on stdin. Do not write a temporary file into the target repository:
 
@@ -129,8 +129,8 @@ Run this only after the owner has approved the specification and plan and `logbo
    EOF
    ```
 
-   When `library add` refuses the entry because a section is missing or unknown for its type, fix the sections as its error names them and run it once more. When it still exits non-zero, show its error to the owner, skip that item, and continue with the rest. When the error says the entry was written but not committed, tell the owner that the draft is on the shelf without a commit and leave the fix to them.
-5. Show the owner the drafts that succeeded, and no alert when none did:
+   When `library add` refuses the entry because a section is missing or unknown for its type, fix the sections as its error names them and run it once more. When it still exits non-zero, show its error to the change owner, skip that item, and continue with the rest. When the error says the entry was written but not committed, tell the change owner that the draft is on the shelf without a commit and leave the fix to them.
+5. Show the change owner the drafts that succeeded, and no alert when none did:
 
    `> ℹ️ **Drafted for the Library:** <shelf/id>, … — waiting in the Library's review queue.`
 
@@ -138,8 +138,8 @@ Never approve an entry. Only the owner approves it, in the Library's review.
 
 ## Continue with tasks
 
-After the Library offer is done or skipped, load and follow `.agents/skills/bridge-tasks/SKILL.md` for the same recorded change ID or unrecorded change. Skip its "Choose the path" section because the path is already known. Do not ask the owner to start another skill. The task list needs its own approval from the owner in this session. For an unrecorded change, follow the unrecorded steps named in `bridge-tasks/SKILL.md`.
+After the Library offer is done or skipped, load and follow `.agents/skills/bridge-tasks/SKILL.md` for the same recorded change ID or unrecorded change. Skip its "Choose the path" section because the path is already known. Do not ask the change owner to start another skill. The task list needs its own approval from the change owner in this session. For an unrecorded change, follow the unrecorded steps named in `bridge-tasks/SKILL.md`.
 
 ## Changes after approval
 
-For a recorded change, use `logbook write <change-id> <spec|plan> --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and any task list to `draft`. Read the documents with `logbook show --document`, show them to the owner, and ask for approval again. Then run `logbook approve <change-id> spec plan`. After the owner approves the new documents, load and follow `.agents/skills/bridge-tasks/SKILL.md` for the same change; skip "Choose the path" because the path is already known. For an unrecorded change, read "Changes after approval" in `rare-paths.md` in this skill's folder instead.
+For a recorded change, use `logbook write <change-id> <spec|plan> --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the change owner. After the change owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and any task list to `draft`. Read the documents with `logbook show --document`, show them to the change owner, and ask for approval again. Then run `logbook approve <change-id> spec plan`. After the change owner approves the new documents, load and follow `.agents/skills/bridge-tasks/SKILL.md` for the same change; skip "Choose the path" because the path is already known. For an unrecorded change, read "Changes after approval" in `rare-paths.md` in this skill's folder instead.

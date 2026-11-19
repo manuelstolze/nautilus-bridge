@@ -1,6 +1,6 @@
 ---
 name: bridge-delegate
-description: Use only when the owner directly asks to delegate or resume an approved change.
+description: Use only when the change owner directly asks to delegate or resume an approved change.
 ---
 
 # Delegate an approved change
@@ -12,8 +12,8 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
 ## Choose the path
 
 1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
-2. Take the unrecorded path when the owner asks for an unrecorded change, even when the Logbook is available.
-3. When the Logbook is missing, tell the owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
+2. Take the unrecorded path when the change owner asks for an unrecorded change, even when the Logbook is available.
+3. When the Logbook is missing, tell the change owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
 4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.
 
 ## Check approval and repository details
@@ -26,18 +26,18 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
 
    Stop unless `spec.md`, `plan.md`, and `tasks.md` are all approved. Before asking for a branch, base, or harness type, check `prerequisites` from this result. A missing or empty list does not block. Any prerequisite status other than `done` blocks; show its ID and status as the reason, except `null`, which has the reason `not in the Logbook`. Keep the recorded order. If any prerequisite blocks, show all blockers and stop without asking for a branch, base, or harness type. The `delegate` command checks again before it claims or creates anything.
 
-   If `claimed_by` names another machine, tell the owner that machine holds the change and stop. Only the owner releases a claim, with the Logbook's `logbook-status` skill.
+   If `claimed_by` names another machine, tell the change owner that machine holds the change and stop. Only the change owner releases a claim, with the Logbook's `logbook-status` skill.
 
    For an unrecorded change `<repository-id>/<slug>`, skip `logbook show`. The command reads `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/` and checks approval itself. Unrecorded changes have no prerequisites.
-2. Find the target repository path through Charts when available. Run `charts show <repository-id> --json` through its npm script and use `local_path` only when `local_path_status` is `ok`. If Charts is missing or has no usable local path, ask the owner for the path and pass it with `--repo-path`.
-3. Read the target repository's branch rules. Propose a branch that follows those rules. If there are no rules, use `<type>/<change-id>-<slug>` for a recorded change, such as `feat/NBR-0012-commit-symbolic-links`. For an unrecorded change, use `<type>/<slug>`. Ask the owner to confirm the type.
+2. Find the target repository path through Charts when available. Run `charts show <repository-id> --json` through its npm script and use `local_path` only when `local_path_status` is `ok`. If Charts is missing or has no usable local path, ask the change owner for the path and pass it with `--repo-path`.
+3. Read the target repository's branch rules. Propose a branch that follows those rules. If there are no rules, use `<type>/<change-id>-<slug>` for a recorded change, such as `feat/NBR-0012-commit-symbolic-links`. For an unrecorded change, use `<type>/<slug>`. Ask the change owner to confirm the type.
 4. With Charts, use its `default-branch`; use `main` when that field is absent. Without Charts, use the repository's `origin/HEAD`, then `main` if it is not set.
-5. Ask the owner for the harness type that runs the implementation agent: Pi (preselected) or Claude. When the change records `harness_type`, preselect it instead. For a resume, the worktree keeps its agent; leave out `--harness-type` unless the owner names one.
-6. Show the owner the change ID, branch, base, repository path, and harness type. For an unrecorded change, also show that it is unrecorded. Ask the owner to confirm them before running the command.
+5. Ask the change owner for the harness type that runs the implementation agent: Pi (preselected) or Claude. When the change records `harness_type`, preselect it instead. For a resume, the worktree keeps its agent; leave out `--harness-type` unless the change owner names one.
+6. Show the change owner the change ID, branch, base, repository path, and harness type. For an unrecorded change, also show that it is unrecorded. Ask the change owner to confirm them before running the command.
 
 ## Run the delegation
 
-1. Confirm that the owner directly asked for delegation. For a resume, ask the owner to confirm `--resume` in this session. Do not infer this approval from an earlier request.
+1. Confirm that the change owner directly asked for delegation. For a resume, ask the change owner to confirm `--resume` in this session. Do not infer this approval from an earlier request.
 2. Run inside Herdr from the Bridge repository root:
 
    ```sh
@@ -50,11 +50,11 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
 
    - With `--unrecorded`, it reads approval from document frontmatter, does not check for uncommitted edits, and stops if the folder is missing because unrecorded changes do not survive a restart.
    - For a recorded change, it computes the machine name and claims the change with `logbook claim --machine <name>`, with `--remote` and `--branch` when the target repository has an `origin` remote, after the approval and prerequisite checks and before any Herdr call. It reports sync warnings and continues. A resume on the claiming machine claims again, which changes nothing.
-   - If the machine name is not valid, it stops and names the value and `NAUTILUS_MACHINE`. Ask the owner to set `NAUTILUS_MACHINE` to a valid name.
+   - If the machine name is not valid, it stops and names the value and `NAUTILUS_MACHINE`. Ask the change owner to set `NAUTILUS_MACHINE` to a valid name.
    - If another machine holds the claim, it stops with the Logbook's message, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` Show the message and stop; do not retry. If the claim fails for another reason, show the Logbook error and stop.
-   - If the saved `remote` or `branch` differs, it stops and names both values. Show them to the owner and ask how to continue.
-   - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the owner to that guide.
+   - If the saved `remote` or `branch` differs, it stops and names both values. Show them to the change owner and ask how to continue.
+   - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the change owner to that guide.
    - If the command reports `blocked_by`, show every prerequisite ID and reason from its output, in order. Stop and ask nothing else for that change. Do not ask for a branch, base, or harness type.
-4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
+4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the change owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
 
 The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.

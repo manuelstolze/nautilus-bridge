@@ -10,7 +10,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 - Check changes with commands or examples suited to the files changed.
 - Do not commit credentials, secrets, personal settings, or machine-specific paths.
 
-## Branches and pull requests
+## Branches and merge requests
 
 Use a branch for changes that will be shared for review. Use this branch format:
 
@@ -28,7 +28,7 @@ fix/5-check-approved-plan
 docs/explain-handoff
 ```
 
-When using a shared remote, open a pull request before merging. Keep it focused and explain why the change is needed. List the checks you ran and any known limitations.
+When using a shared remote, open a merge request (a GitHub pull request) before merging. Keep it focused and explain why the change is needed. List the checks you ran and any known limitations.
 
 ## Commit messages
 
@@ -81,7 +81,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, setup of all modules, the target workflow, and the limitations of Nautilus |
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout and stages; the `queue`, `unqueue`, `delegate`, `watch`, and `view` commands (repository path option, the machine name and the claim, recording `remote` and `branch`, marking done, the watcher's lock, cleanup, `watch --once`, queued delegation, stale claims, and log; without a recorded branch, the Logbook's `logbook-status` skill as the prompt names it); unrecorded changes; approval mechanics; the checks around a Logbook write; what the delegation prompt contains; the Bridge's limitations and open points |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
-| [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the Charts lookup and handoff and the ticket question in `bridge-specify`, adding a repository entry in `bridge-charts`, and the owner-given repository path in `bridge-specify` and `bridge-delegate` |
+| [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the Charts lookup and handoff and the ticket question in `bridge-specify`, adding a repository entry in `bridge-charts`, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
 | [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: plan deviation limits, the report, the code review, and the merge request step with its `nautilus` label |
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr and the harness picker, for the change owner | Harness picker outcomes |
 | CONTRIBUTING.md | Conventions, for contributors | Branches, commits, checks, and this map |
@@ -100,7 +100,7 @@ git diff --check
 
 For skill, template, or documentation changes, check links and examples and exercise the changed instructions when practical. Record the checks and results when requesting review. Explain any unrelated failures.
 
-## Pull request checklist
+## Merge request checklist
 
 Before requesting review, confirm that:
 
@@ -108,4 +108,4 @@ Before requesting review, confirm that:
 - [ ] Relevant instructions, templates, and documentation are up to date.
 - [ ] Checks suited to the change have been run, or missing checks are explained.
 - [ ] No credentials, personal settings, or machine-specific paths are included.
-- [ ] The pull request lists checks, results, and known limitations.
+- [ ] The merge request lists checks, results, and known limitations.

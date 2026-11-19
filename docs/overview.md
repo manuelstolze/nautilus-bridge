@@ -28,7 +28,7 @@
   </picture>
 </p>
 
-Nautilus is a personal workspace for preparing, delegating, and remembering AI-assisted work. It helps the owner decide what to change in a repository, writes that down as approved documents, delegates the change to a coding agent, and keeps what was learned along the way.
+Nautilus is a personal workspace for preparing, delegating, and remembering AI-assisted work. It helps the change owner decide what to change in a repository, writes that down as approved documents, delegates the change to a coding agent, and keeps what was learned along the way.
 
 It is built from scratch as a set of small, independent modules. Any coding agent can use it, for example Pi or Claude.
 
@@ -50,7 +50,7 @@ Each module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION
 
 ```mermaid
 flowchart LR
-    Owner((Owner))
+    Owner((Change owner))
     Bridge[Bridge<br/>workflow]
     Logbook[Logbook<br/>specs, plans, tasks]
     Charts[Charts<br/>system catalog]
@@ -127,28 +127,28 @@ A change passes through the Bridge's three stages. Each stage ends with the chan
 
 ```mermaid
 flowchart TD
-    Ask([Owner asks for a change]) --> Specify[Specify and plan<br/>bridge-specify]
-    Specify --> SpecOk{Owner approves<br/>spec and plan?}
+    Ask([Change owner asks for a change]) --> Specify[Specify and plan<br/>bridge-specify]
+    Specify --> SpecOk{Change owner approves<br/>spec and plan?}
     SpecOk -->|no, revise| Specify
     SpecOk -->|yes| Tasks[Draft tasks<br/>bridge-tasks]
-    Tasks --> TasksOk{Owner approves<br/>tasks?}
+    Tasks --> TasksOk{Change owner approves<br/>tasks?}
     TasksOk -->|no, revise| Tasks
     TasksOk -->|yes| Queue[Queue proposal<br/>one confirmation line]
     Queue -->|change| Queue
     Queue -->|yes| Queued[bridge queue<br/>waiting for watcher]
     Queue -->|no / no answer| Waiting([Approved, not queued])
-    Waiting -->|owner later asks by hand| Run[bridge delegate<br/>Herdr worktree and agent]
+    Waiting -->|change owner later asks by hand| Run[bridge delegate<br/>Herdr worktree and agent]
     Queued -->|watcher delegates when ready| Implement[Agent implements tasks<br/>and commits on its branch]
     Run --> Implement
-    Implement -.->|spec or plan does not fit| Owner([Agent stops and asks the owner])
+    Implement -.->|spec or plan does not fit| Owner([Agent stops and asks the change owner])
     Implement --> Which{Implementation<br/>agent?}
     Which -->|Claude| CodeReview[Agent reviews the branch<br/>and fixes small findings]
     CodeReview -->|no open findings| Open[Agent pushes and opens<br/>a draft merge request]
-    CodeReview -.->|open findings| Decide[Owner decides on<br/>open findings]
+    CodeReview -.->|open findings| Decide[Change owner decides on<br/>open findings]
     Decide -.-> Open
     Which -->|Pi| Open
     Open --> Report[Agent reports changed files, checks,<br/>review results, and the link]
-    Report --> Review[Owner reviews the merge request<br/>and merges it on the host]
+    Report --> Review[Change owner reviews the merge request<br/>and merges it on the host]
     Review --> Recorded{Recorded<br/>change?}
     Recorded -->|yes| Done([bridge watch marks it done<br/>and cleans up its worktree])
     Recorded -->|no| Nothing([Nothing to mark done])
@@ -156,10 +156,10 @@ flowchart TD
 
 [Approval](structure.md#approval) describes how each approval is recorded.
 
-1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge finds the repository in Charts, reads its instructions, looks up related knowledge in the Library, and clarifies the change. It drafts the specification and plan in the Logbook, under a change ID such as `NBR-0006` that combines the repository key with a number the Logbook assigns. The owner approves both. If the Library is available and the owner says yes to drafts, the skill drafts every candidate that passes its filters on the default shelf. It does not ask which candidates to keep or which shelf to use. It then continues to tasks in the same session; see [Specify and plan](structure.md#specify-and-plan).
-2. **Tasks.** `bridge-specify` starts `bridge-tasks` after specification and plan approval. The task list needs its own approval. The owner can also start `bridge-tasks` alone; see [Tasks](structure.md#tasks).
-3. **Queue.** After task approval, `bridge-tasks` proposes queuing the change in one confirmation line. The owner can ask for `bridge-delegate` later as a fallback; see [Queue](delegate.md#queue).
-4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the owner can directly ask for `bridge-delegate`, which creates a Herdr worktree of the target repository and starts the implementation agent there. The agent implements the tasks in order and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
+1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge finds the repository in Charts, reads its instructions, looks up related knowledge in the Library, and clarifies the change. It drafts the specification and plan in the Logbook, under a change ID such as `NBR-0006` that combines the repository key with a number the Logbook assigns. The change owner approves both. If the Library is available and the change owner says yes to drafts, the skill drafts every candidate that passes its filters on the default shelf. It does not ask which candidates to keep or which shelf to use. It then continues to tasks in the same session; see [Specify and plan](structure.md#specify-and-plan).
+2. **Tasks.** `bridge-specify` starts `bridge-tasks` after specification and plan approval. The task list needs its own approval. The change owner can also start `bridge-tasks` alone; see [Tasks](structure.md#tasks).
+3. **Queue.** After task approval, `bridge-tasks` proposes queuing the change in one confirmation line. The change owner can ask for `bridge-delegate` later as a fallback; see [Queue](delegate.md#queue).
+4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the change owner can directly ask for `bridge-delegate`, which creates a Herdr worktree of the target repository and starts the implementation agent there. The agent implements the tasks in order and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
 
 The change is finished outside the Bridge. A Claude implementation agent reviews its own branch before it reports, and a Pi implementation agent warns that review is still manual; then the agent can push its branch and open a draft merge request. The change owner reviews and merges it on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
 
@@ -167,7 +167,7 @@ At the end of specifying, the Bridge offers to hand knowledge found along the wa
 
 ## Principles
 
-- **The owner approves.** Only the change owner approves documents, and each approval is committed with a fixed message, as [rule I of the Bridge constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
+- **The change owner approves.** Only the change owner approves documents, and each approval is committed with a fixed message, as [rule I of the Bridge constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
 - **Git is the record.** Documents and entries are plain files in Git. History replaces fingerprints, copies, and run records.
 - **Save tokens.** One small file per entry, a one-line summary for every Library entry, compact one-line script output, `--json` for scripts, and `show --section` to read only what is needed.
 - **Fixed vocabularies.** IDs are lowercase kebab-case and equal to the file name. Tags and statuses come from fixed lists that the checks enforce.
@@ -250,7 +250,7 @@ Still open: who approves documents if the change owner ever stops doing it, and 
 ## Current limitations
 
 - **Code review for Claude only.** A Pi implementation agent has no code review yet, so the change owner reviews its branch; see [Not in version 1](structure.md#not-in-version-1) and [Open points](structure.md#open-points).
-- **No progress tracking.** There are no run records and no Beads, so the owner follows the agent in its Herdr pane; see [Not in version 1](structure.md#not-in-version-1).
+- **No progress tracking.** There are no run records and no Beads, so the change owner follows the agent in its Herdr pane; see [Not in version 1](structure.md#not-in-version-1).
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
 - **No shared command.** Each module has its own npm script and there is no `nautilus` command yet; see [Not in version 1](structure.md#not-in-version-1).

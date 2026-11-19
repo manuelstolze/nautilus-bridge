@@ -12,8 +12,8 @@ For an unrecorded change, do not copy a template or run `logbook check`. Write `
 
 ## Record approval
 
-Only after the owner clearly approves `tasks.md` in this session, set its status to `approved` and add the current `approved: YYYY-MM-DD` date in its frontmatter. Do not run `logbook check` or commit.
+Only after the change owner clearly approves `tasks.md` in this session, set its status to `approved` and add the current `approved: YYYY-MM-DD` date in its frontmatter. Do not run `logbook check` or commit.
 
 ## Changes after approval
 
-If an approved unrecorded `tasks.md` needs a change that changes its meaning, stop and ask the owner before editing it. Then set it back to `status: draft`, remove its `approved` date, and ask the owner to approve it again.
+If an approved unrecorded `tasks.md` needs a change that changes its meaning, stop and ask the change owner before editing it. Then set it back to `status: draft`, remove its `approved` date, and ask the change owner to approve it again.
