@@ -25,7 +25,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0003: Change IDs use a repository key, not a ticket number](0003-change-ids-use-a-repository-key.md) (accepted)
 - [ADR 0004: The change viewer lives in the Bridge](0004-the-change-viewer-lives-in-the-bridge.md) (partly superseded by ADR 0006)
 - [ADR 0005: The agent opens the merge request, and the Bridge tracks it](0005-the-agent-opens-the-merge-request.md) (superseded by ADR 0010)
-- [ADR 0006: Modules reach each other only through their commands](0006-modules-reach-each-other-only-through-their-commands.md) (accepted)
+- [ADR 0006: Modules reach each other only through their commands](0006-modules-reach-each-other-only-through-their-commands.md) (partly superseded by ADR 0017)
 - [ADR 0007: Nautilus modules stay in separate repositories](0007-modules-stay-in-separate-repositories.md) (accepted)
 - [ADR 0008: The Bridge is organized in stations](0008-the-bridge-is-organized-in-stations.md) (partly superseded by ADR 0013)
 - [ADR 0009: A pushed Logbook commit claims a change](0009-a-pushed-logbook-commit-claims-a-change.md) (accepted)
@@ -36,3 +36,4 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0014: The Bridge applies the shared style at its boundaries](0014-the-bridge-applies-the-shared-style-at-its-boundaries.md) (accepted)
 - [ADR 0015: The change owner turns the watcher on and off](0015-the-change-owner-turns-the-watcher-on-and-off.md) (accepted)
 - [ADR 0016: Commits and branches use the ticket as their scope](0016-commits-and-branches-use-the-ticket-as-their-scope.md) (accepted)
+- [ADR 0017: Module commands are versioned commands on PATH](0017-module-commands-are-versioned-commands-on-path.md) (accepted)

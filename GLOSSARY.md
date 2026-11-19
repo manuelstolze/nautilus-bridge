@@ -56,6 +56,10 @@ _Avoid_: Watch log, radio log
 The record that one machine has taken a change for delegation. A change has at most one claim, which counts only once every other machine can see it. Claims never expire; only the change owner releases one.
 _Avoid_: Lock, lease, reservation
 
+**Module command**:
+The command a Nautilus module offers on the change owner's machine, named after the module. It is the only way another module or an agent reaches the module's data.
+_Avoid_: npm script, module script
+
 **Target repository**:
 The repository a change modifies, identified by its repository ID.
 _Avoid_: Project, repo
