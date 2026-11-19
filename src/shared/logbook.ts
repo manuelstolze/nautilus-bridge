@@ -3,7 +3,7 @@ import type { CommandResult, JsonRecord } from "./types.ts";
 
 export type LogbookResult<T> =
   | { ok: true; value: T; warnings: string[] }
-  | { ok: false; error: string; warnings: [] };
+  | { ok: false; error: string; warnings: string[] };
 
 export type LogbookDocument = {
   text: string;
@@ -50,8 +50,8 @@ export type ClaimResult =
   | { ok: true; value: LogbookWriteResult; warnings: string[] }
   | { ok: false; error: string; refused: boolean; warnings: [] };
 export type ClaimFields = { machine: string; remote?: string; branch?: string };
-export type LogbookTransport = (path: string, args: string[]) => Promise<CommandResult>;
-export type LogbookRunner = (command: string, args: string[]) => Promise<CommandResult>;
+export type LogbookTransport = (path: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
+export type LogbookRunner = (command: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
 export type Logbook = {
   show(changeId: string): Promise<LogbookResult<Change>>;
   list(): Promise<LogbookResult<ChangeSummary[]>>;
@@ -87,7 +87,7 @@ export function isClaimRefusal(message: string): boolean {
 }
 
 export function npmTransport(run: LogbookRunner): LogbookTransport {
-  return (path, args) => run("npm", ["--prefix", path, "run", "-s", "logbook", "--", ...args, "--json"]);
+  return (path, args, env) => run("npm", ["--prefix", path, "run", "-s", "logbook", "--", ...args, "--json"], env);
 }
 
 function shellArgument(value: string): string {
@@ -216,21 +216,30 @@ async function callLogbook<T>(
   args: string[],
   label: string,
   parse: (value: unknown) => T,
+  options: { env?: NodeJS.ProcessEnv; collectStderrWarnings?: boolean } = {},
 ): Promise<LogbookResult<T>> {
+  let warnings: string[] = [];
   try {
-    const result = await transport(path, args);
-    if (result.code !== 0) {
-      return { ok: false, error: logbookFailure(result, label).message, warnings: [] };
+    const result = await transport(path, args, options.env);
+    if (options.collectStderrWarnings !== false) {
+      warnings = result.stderr.split(/\r?\n/)
+        .filter((line) => line.startsWith("WARNING: "))
+        .map((line) => line.slice("WARNING: ".length).trim());
     }
-    return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings: [] };
+    if (result.code !== 0) {
+      return { ok: false, error: logbookFailure(result, label).message, warnings };
+    }
+    return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+    return { ok: false, error: error instanceof Error ? error.message : String(error), warnings };
   }
 }
 
 export function createLogbook(path: string, transport: LogbookTransport): Logbook {
   const write = async (args: string[], label: string): Promise<LogbookResult<LogbookWriteResult>> => {
-    const result = await callLogbook(transport, path, args, label, (value) => parseWrite(value, label));
+    const result = await callLogbook(
+      transport, path, args, label, (value) => parseWrite(value, label), { collectStderrWarnings: false },
+    );
     return result.ok
       ? { ok: true, value: result.value.value, warnings: result.value.warnings }
       : result;
@@ -298,7 +307,7 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       const refused = outcome.code === undefined
         ? isClaimRefusal(result.error)
         : CLAIM_REFUSAL_CODES.some((code) => code === outcome.code);
-      return { ...result, refused };
+      return { ok: false, error: result.error, refused, warnings: [] };
     },
     queue: async (changeId) => (await plainWrite(["queue", changeId], "Logbook queue")).result,
     unqueue: async (changeId) => (await plainWrite(["unqueue", changeId], "Logbook unqueue")).result,

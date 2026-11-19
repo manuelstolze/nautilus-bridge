@@ -828,9 +828,15 @@ const COMMAND_TIMEOUT_MS = 30_000;
 // The signal stops a running command when the viewer quits; the timeout ends
 // a hanging one, so later refreshes run again.
 function commandRunner(signal?: AbortSignal): LogbookRunner {
-  return (command, args) =>
+  return (command, args, env) =>
     new Promise((resolveResult) => {
-      const options = { encoding: "utf8" as const, maxBuffer: 64 * 1024 * 1024, env: process.env, timeout: COMMAND_TIMEOUT_MS, signal };
+      const options = {
+        encoding: "utf8" as const,
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, ...env },
+        timeout: COMMAND_TIMEOUT_MS,
+        signal,
+      };
       execFile(command, args, options, (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
         resolveResult({ code, stdout, stderr: error && !stderr ? error.message : stderr });
