@@ -12,7 +12,7 @@ The Bridge owns the process. After the owner approves the specification and plan
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook; then one queue confirmation line. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
-The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, [`bridge watch`](#watch) marks a recorded change done and cleans up its worktree. [`bridge merge-request`](#merge-request) is the one-shot fallback when no watcher runs.
+The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, [`bridge watch`](#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](#once) runs one poll of it.
 
 ## Layout
 
@@ -50,7 +50,6 @@ nautilus-bridge/
 │       │   └── repository.ts    # target repository lookup
 │       ├── radio/
 │       │   ├── cleanup.ts
-│       │   ├── merge-request.ts
 │       │   ├── queued.ts        # queued delegation and stale claims
 │       │   ├── refresh.ts
 │       │   └── watch.ts
@@ -66,6 +65,7 @@ nautilus-bridge/
 ├── templates/herdr-plus-worktree.toml
 ├── tests/
 │   ├── fixtures/
+│   │   ├── delegate-prompts.json # pinned delegation and resume prompts
 │   │   ├── pane-read-picker.txt
 │   │   ├── viewer-invalid.mmd
 │   │   ├── viewer-markdown.md
@@ -82,7 +82,6 @@ nautilus-bridge/
 │       │   └── start-agent.test.ts
 │       ├── radio/
 │       │   ├── cli.test.ts
-│       │   ├── merge-request.test.ts
 │       │   ├── refresh.test.ts
 │       │   └── watch.test.ts
 │       └── viewer/
@@ -104,7 +103,7 @@ The tooling follows the setup of the other modules: TypeScript, Node 26 or later
 | Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
 | Helm | `src/stations/helm/` | `delegate` | `bridge-delegate` |
 | Watch | No code folder yet | Not built | None yet |
-| Radio | `src/stations/radio/` | `watch`, `merge-request` | None |
+| Radio | `src/stations/radio/` | `watch`, `watch --once` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
 Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station, because so far it only tracks merge requests. Queued delegation will go in the watch station when it is built.
@@ -260,7 +259,7 @@ flowchart TD
 3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It does not check prerequisites. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store an owner-given path, so the owner gives it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. When `origin` exists, it checks for the exact remote branch with `git ls-remote --exit-code --heads origin refs/heads/<base>`. When the branch exists, it fetches only that branch into `origin/<base>`, then uses that ref for the constitution check and for a new worktree. When the branch does not exist, or there is no `origin`, it uses the base as given without a warning. A different lookup or fetch failure, including a timeout, stops before the claim and any Herdr call. The error names the repository, base, and Git error. The base as given stays the report's base and the merge request target.
-6. For a recorded change, it claims the change for this machine with `logbook claim <change-id> --machine <name>` before any Herdr call ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). With a recordable `origin` remote, the claim also records `--remote` and `--branch`; it removes credentials from the remote first. If a recorded remote or branch differs, it stops before the claim and names both values. When this machine already holds the claim without a remote, for example from the watcher for a change queued without one, it claims again without new fields and records the remote after it. A resume on the claiming machine claims again, which changes nothing. When another machine holds the claim, it stops with exit code 1 and the Logbook's message, which names that machine, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` Nothing is created. Any other claim failure also stops before Herdr and shows the Logbook error. A sync warning is shown, and delegation continues. A later stop keeps the claim. A repository without `origin`, or an origin the Logbook cannot record, claims with the machine name only; delegation continues with the merge-request warning when needed. An unrecorded change runs no claim.
+6. For a recorded change, it claims the change for this machine with `logbook claim <change-id> --machine <name>` before any Herdr call ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). With a recordable `origin` remote, the claim also records `--remote` and `--branch`; it removes credentials from the remote first. If a recorded remote or branch differs, it stops before the claim and names both values. When this machine already holds the claim without a remote, for example from the watcher for a change queued without one, it claims again without new fields and records the remote after it. A resume on the claiming machine claims again, which changes nothing. When another machine holds the claim, it stops with exit code 1 and the Logbook's message, which names that machine, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` Nothing is created. Any other claim failure also stops before Herdr and shows the Logbook error. A sync warning is shown, and delegation continues. A later stop keeps the claim. A repository without `origin`, or an origin the Logbook cannot record, claims with the machine name only; delegation continues with a warning when the origin cannot be recorded. An unrecorded change runs no claim.
 7. Prepares the agent pane, which looks for an existing Herdr worktree for the branch:
    - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
    - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
@@ -286,7 +285,7 @@ The worktree and the agent's state in Herdr are the run record. The Bridge store
 
 ### Delegation prompt
 
-[`src/stations/helm/delegate-prompt.md`](../src/stations/helm/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. `delegate` fills in the worktree, branch, base, and the recorded change ID. For recorded changes, the prompts tell the agent to read the specification, plan, and task list with `logbook show <change-id> --document <kind> --json`. Unrecorded prompts still name their temporary file paths.
+[`src/stations/helm/delegate-prompt.md`](../src/stations/helm/delegate-prompt.md) holds the wording of the delegation prompt and the resume prompt. They share one `# Prompt` section; the `# Opening: delegate` and `# Opening: resume` sections hold the opening lines that differ, and `delegate` fills in the opening for the mode and "the tasks" or "the remaining tasks". `delegate` also fills in the worktree, branch, base, and the recorded change ID. For recorded changes, the prompts tell the agent to read the specification, plan, and task list with `logbook show <change-id> --document <kind> --json`. Unrecorded prompts still name their temporary file paths.
 
 The recorded prompt tells the agent to stop and ask the owner if any document status is not `approved`. It tells the agent never to change the documents. The prompt approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. It tells the agent to implement the tasks in order, install dependencies, run the checks, and commit without merging. When the target repository has a `CONSTITUTION.md`, in its checkout or at the base, `delegate` fills in the `# Constitution` section: follow it; when the change conflicts with it, adapt the change within the plan deviation limits and report the adaptation as a plan deviation; when it cannot fit, stop and wait for the change owner, push nothing, and open no merge request ([rule V](../CONSTITUTION.md#v-the-target-repositorys-constitution-comes-first)). Without one, the prompt says nothing about a constitution. It sets the **Plan deviation** limits and when to stop and ask the owner, and asks for a final report with a "Deviations from the plan" section.
 
@@ -299,7 +298,7 @@ The end of the prompt depends on the implementation agent. The template keeps it
 
 Both sections end with the next step for the change owner, which `delegate` fills in:
 
-- A recorded change with a recorded branch: after the merge, run `npm run bridge -- merge-request <change-id>`. When a [watcher](#watch) runs, it has already done this, so the step matters only without one.
+- A recorded change with a recorded branch: “After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.” See [Watch](#watch) and [Once](#once).
 - A recorded change without a recorded branch, because the repository has no `origin` or one the Logbook cannot record: after the merge, mark the change done with the Logbook's `logbook-status` skill.
 - An unrecorded change: it is not in the Logbook, so there is nothing to mark done.
 
@@ -307,32 +306,14 @@ The prompt ends with the merge request step. The template keeps it in two sectio
 
 The resume prompt starts: “Continue `tasks.md`, and check `git log` for the tasks already started. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on.” For Claude, it runs the code review when all tasks are committed and the review has not run.
 
-## Merge request
-
-```bash
-npm run -s bridge -- merge-request [<change-id>] [--json]
-```
-
-`bridge merge-request` is the one-shot fallback for when no [watcher](#watch) runs. It refreshes the merge request of one recorded change, or, without a change ID, of every change whose `spec.md` is `approved` and records a `branch`. It shares the refresh with `bridge watch`, but cleans up no worktree and takes no lock. It asks no further question before it marks a merged change `done`. See [ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md).
-
-For each change, it:
-
-1. Reads the change with `logbook show --json`, or reads the approved list with `logbook list --json`. It skips a change that records no branch.
-2. Lists merge requests from the recorded branch on the host of the recorded remote: `gh pr list --repo <host>/<owner>/<repo> --head <branch> --state all --json url,state,isDraft,createdAt,isCrossRepository` for `github.com`, and `glab mr list --repo https://<host>/<path> --source-branch <branch> --all --output json` for every other host. It ignores merge requests from a fork's branch of the same name. A failing, missing, or silent `gh` or `glab`, after 60 seconds, or output without a needed field, skips the change.
-3. Takes the newest merge request by creation time. Without one, it changes nothing and prints `no merge request`.
-4. Maps its state to `draft`, `open`, `merged`, or `closed`. GitLab's `locked` counts as `closed`.
-5. When the link or status changes, records them with `logbook record <change-id> --merge-request <url> --merge-request-status <status>`. When a merged merge request has an approved specification, plan, and task list, it then runs `logbook done <change-id>`. It runs `done` even when the recorded link and status are unchanged. Before `done`, it reads the change again with `logbook show` and counts a change that is already `done`, for example marked by a watcher, as unchanged, because `logbook done` refuses it. If `done` fails after `record` succeeds, it reports an error. The next run tries `done` again.
-6. Keeps the same output lines and exit codes. It prints one line per change, `<change-id>: <status> <link>`, `<change-id>: no merge request`, or `<change-id>: skipped: <reason>`, or with `--json` one record per change with its ID, outcome, status, and link. It continues after a skipped or failed change and then exits with code 1. A change ID that is not in the Logbook, or a missing Logbook, is an error.
-
-A change delegated before the Bridge recorded its branch has no branch. Delegate it again so the Bridge can record the branch with `logbook record`.
-
 ## Watch
 
 ```bash
 npm run -s bridge -- watch [--interval <seconds>] [--max-agents <n>]
+npm run -s bridge -- watch --once
 ```
 
-`bridge watch` is the watcher's merge request part ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). The change owner runs it in a Herdr pane on each machine. It runs in the foreground until it is interrupted or stops on an error. It polls once at start and then every interval: 300 seconds by default, at least 60. `--max-agents` sets how many changes this machine may hold at once: 3 by default, at least 1. Another option, an interval that is not a whole number or is below 60, or a `--max-agents` value that is not a whole number of at least 1, is a usage error with exit code 2. After the merge request part, it delegates ready [queued changes](#queue) with a claim; see [Delegation](#delegation).
+`bridge watch` is the watcher's merge request part ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). The change owner runs it in a Herdr pane on each machine. It runs in the foreground until it is interrupted or stops on an error; with `--once`, it runs one poll without delegation and stops, see [Once](#once). It polls once at start and then every interval: 300 seconds by default, at least 60. `--max-agents` sets how many changes this machine may hold at once: 3 by default, at least 1. Another option, an interval that is not a whole number or is below 60, or a `--max-agents` value that is not a whole number of at least 1, is a usage error with exit code 2. After the merge request part, it delegates ready [queued changes](#queue) with a claim; see [Delegation](#delegation).
 
 ### Start checks
 
@@ -344,7 +325,16 @@ One watcher runs per machine. The lock is `watch.lock` in the state directory an
 
 ### Poll
 
-Each poll reads `logbook list --json`. For every change whose `spec.md` is `approved` and records a branch, it runs the refresh that it shares with [`bridge merge-request`](#merge-request), in `src/stations/radio/refresh.ts`: it records a new or changed link and status, and marks the change `done` when the merge request is merged and the plan and task list are approved. Every machine's watcher refreshes every such change, not only changes with a worktree on its own machine. A closed merge request is recorded and logged; the change keeps its status, and nothing is cleaned up.
+Each poll reads `logbook list --json`. For every change whose `spec.md` is `approved` and records a branch, it runs the refresh in `src/stations/radio/refresh.ts`: it records a new or changed link and status, and marks the change `done` when the merge request is merged and the plan and task list are approved. Every machine's watcher refreshes every such change, not only changes with a worktree on its own machine. A closed merge request is recorded and logged; the change keeps its status, and nothing is cleaned up. It asks no further question before it marks a merged change `done`.
+
+For each change, the refresh:
+
+1. Lists merge requests from the recorded branch on the host of the recorded remote: `gh pr list --repo <host>/<owner>/<repo> --head <branch> --state all --json url,state,isDraft,createdAt,isCrossRepository` for `github.com`, and `glab mr list --repo https://<host>/<path> --source-branch <branch> --all --output json` for every other host. It ignores merge requests from a fork's branch of the same name. A failing, missing, or silent `gh` or `glab`, after 60 seconds, or output without a needed field, is an [error](#errors).
+2. Takes the newest merge request by creation time. Without one, it changes nothing.
+3. Maps its state to `draft`, `open`, `merged`, or `closed`. GitLab's `locked` counts as `closed`.
+4. When the link or status changes, records them with `logbook record <change-id> --merge-request <url> --merge-request-status <status>`. When a merged merge request has an approved specification, plan, and task list, it then runs `logbook done <change-id>`. It runs `done` even when the recorded link and status are unchanged. Before `done`, it reads the change again with `logbook show` and counts a change that is already `done`, for example marked by another machine, as unchanged, because `logbook done` refuses it. If `done` fails after `record` succeeds, the watcher stops on the error, and the next run tries `done` again.
+
+A change delegated before the Bridge recorded its branch has no branch. Delegate it again so the Bridge can record the branch with `logbook record`.
 
 ### Cleanup
 
@@ -370,6 +360,14 @@ After refresh and cleanup, the watcher delegates ready queued changes ([ADR 0009
 A delegation waits for its agent, up to 120 seconds, so a poll that delegates several changes takes longer; the next interval starts after the poll ends.
 
 **Stale claims.** For each change this machine holds without a merge request link, the watcher keeps the time it first saw the claim in `claims-seen.json` in the state directory, so the time survives a restart. When the claim is 24 hours old, it logs `claimed for 24 h without a merge request` once. It drops the entries of changes it no longer holds or that have a link, and never checks another machine's claims.
+
+### Once
+
+`bridge watch --once` runs the refresh of one poll and stops. It repairs a stale status at once, for example for a merge request merged while no watcher ran, or while the watcher had stopped on an error. It never claims or delegates a change and does not check stale claims. `--once` with `--interval` or `--max-agents` is a usage error with exit code 2.
+
+It runs the [start checks](#start-checks), but does not need Herdr: when `herdr workspace list` does not answer, it still runs. It then tries to take the [lock](#lock). When a live watcher holds it, `--once` refreshes without it and leaves the lock file as it is; any other lock failure stops it as it stops the watcher. Without the lock, it leaves `watch.log` for the running watcher to rename. It cleans up this machine's done changes, as [Cleanup](#cleanup) describes, only with the lock and a Herdr that answers. Otherwise it logs one line, `cleanup skipped: the running watcher with process ID <process ID> does the cleanup` or `cleanup skipped: herdr does not answer: <reason>`.
+
+It writes the same event lines as a poll, in its output and in the daily log, starting with `started once, machine <name>, process ID <process ID>` and ending with `stopped`. It exits with code 0 when the poll succeeds, also when it only notes a data problem that the watcher skips, and with code 1 when a start check, a refresh, or a cleanup fails; see [Errors](#errors). It removes the lock only when it took it. A refresh next to a running watcher is safe: the refresh writes only what changed, and the Logbook pulls before and pushes after each write ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)).
 
 ### Errors
 
