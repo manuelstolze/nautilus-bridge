@@ -73,6 +73,7 @@ nautilus-bridge/
 │   │   ├── modules.ts
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
+│   │   ├── scope.ts
 │   │   ├── types.ts
 │   │   └── watcher-files.ts     # watcher lock and daily log files
 │   └── stations/
@@ -111,6 +112,7 @@ nautilus-bridge/
 │   │   ├── logbook.test.ts
 │   │   ├── machine.test.ts
 │   │   ├── prerequisites.test.ts
+│   │   ├── scope.test.ts
 │   │   └── watcher-files.test.ts
 │   └── stations/
 │       ├── helm/
@@ -211,7 +213,7 @@ The `bridge-specify` skill:
 1. Finds the target repository's ID, key, and local path in Charts, or asks the change owner for them, and for a recorded change checks the key against the Logbook; [the skill](../.agents/skills/bridge-specify/SKILL.md) holds the conditions.
 2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It shows the change owner one info alert about what it searched and read, or that the Library or its shelves are missing.
-4. Clarifies the change with the change owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket.
+4. Clarifies the change with the change owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has a ticket; see [Ticket scope](delegate.md#ticket-scope).
 5. For a recorded change, creates the draft with `logbook new` in the volume of the repository's changes. For a repository without changes, it takes the only volume or asks the change owner to choose among several, and stops with the setup hint when there is none. It reads its templates with `logbook show --document`, and drafts the specification and plan with `logbook write`. It passes an optional ticket to `new` when the change owner names one.
 6. Presents both documents and asks for approval. On approval, it records the approval with `logbook approve <change-id> spec plan`.
 7. After approval, offers lasting knowledge found while clarifying the change. If the change owner says yes, it drafts every candidate that passes its filters on the Library's default shelf. It does not ask which candidates to keep or which shelf to use. It shows an info alert with successful drafts, and never approves them; they wait in the Library's review queue. It skips the offer when the change owner says no, or when the Library or its shelves are missing.

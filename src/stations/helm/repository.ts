@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { parseJson, requireObject, successful } from "../../shared/json.ts";
+import { ticketKeyOf } from "../../shared/scope.ts";
 import { isDirectory, runModuleCommand } from "../../shared/modules.ts";
 import type { ModuleDiscovery, Runner } from "../../shared/types.ts";
 
@@ -18,7 +19,7 @@ export function withoutUserInfo(url: string): string {
     .replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, "$1@");
 }
 
-export type RepositoryLookup = { ok: true; path: string } | { ok: false; error: string };
+export type RepositoryLookup = { ok: true; path: string; ticketKey: string | null } | { ok: false; error: string };
 
 // Finds the target repository's Git root: the Charts local path when its
 // status is ok, else the owner-given repository path.
@@ -29,11 +30,13 @@ export function findRepository(
   repoPath: string | undefined,
 ): RepositoryLookup {
   let repositoryPath: string | undefined;
+  let ticketKey: string | null = null;
   let chartsProblem: string | undefined;
   if (modules.charts.available) {
     const chartResult = runModuleCommand(runner, modules.charts.path, "charts", ["show", repositoryId, "--json"]);
     try {
       const chart = requireObject(parseJson(successful(chartResult, "Charts show"), "Charts show"), "Charts show returned an invalid entry");
+      ticketKey = ticketKeyOf(chart);
       if (chart.local_path_status === "ok" && typeof chart.local_path === "string") {
         repositoryPath = resolve(chart.local_path);
       } else {
@@ -55,7 +58,7 @@ export function findRepository(
   if (rootResult.code !== 0 || !rootResult.stdout.trim()) {
     return { ok: false, error: `Repository path is not a Git worktree: ${repositoryPath}.` };
   }
-  return { ok: true, path: resolve(rootResult.stdout.trim()) };
+  return { ok: true, path: resolve(rootResult.stdout.trim()), ticketKey };
 }
 
 // The repository's `origin` remote without credentials, or undefined when it

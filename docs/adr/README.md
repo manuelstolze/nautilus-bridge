@@ -35,3 +35,4 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0013: The radio owns the watcher](0013-the-radio-owns-the-watcher.md) (accepted)
 - [ADR 0014: The Bridge applies the shared style at its boundaries](0014-the-bridge-applies-the-shared-style-at-its-boundaries.md) (accepted)
 - [ADR 0015: The change owner turns the watcher on and off](0015-the-change-owner-turns-the-watcher-on-and-off.md) (accepted)
+- [ADR 0016: Commits and branches use the ticket as their scope](0016-commits-and-branches-use-the-ticket-as-their-scope.md) (accepted)

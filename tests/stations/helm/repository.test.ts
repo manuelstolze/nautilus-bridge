@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { resolveBase } from "../../../src/stations/helm/repository.ts";
+import type { CommandResult, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
+import { findRepository, resolveBase } from "../../../src/stations/helm/repository.ts";
 
 type RunOptions = Parameters<Runner["run"]>[2];
-type Call = { command: string; args: string[]; options: RunOptions };
+type Call = { command: string; args: string[]; options?: RunOptions };
 
 class FakeRunner implements Runner {
   readonly calls: Call[] = [];
@@ -12,7 +12,7 @@ class FakeRunner implements Runner {
   constructor(private readonly results: CommandResult[]) {}
 
   run(command: string, args: string[], options?: RunOptions): CommandResult {
-    this.calls.push({ command, args, options });
+    this.calls.push({ command, args, ...(options ? { options } : {}) });
     const result = this.results.shift();
     assert.ok(result, `unexpected command: ${command} ${args.join(" ")}`);
     return result;
@@ -22,6 +22,16 @@ class FakeRunner implements Runner {
 const REPOSITORY = "/tmp/example-repository";
 const BASE = "main";
 const TIMEOUT = { timeoutMs: 60_000 };
+const REPOSITORY_ROOT = { command: "git", args: ["-C", "/tmp", "rev-parse", "--show-toplevel"] };
+
+function modules(chartsAvailable: boolean): ModuleDiscovery {
+  return {
+    home: "/tmp/nautilus",
+    logbook: { path: "/tmp/nautilus/nautilus-logbook", available: false, overridden: false },
+    charts: { path: "/tmp/nautilus/nautilus-charts", available: chartsAvailable, overridden: false },
+    library: { path: "/tmp/nautilus/nautilus-library", available: false, overridden: false },
+  };
+}
 
 function lsRemoteCall(): Call {
   return {
@@ -38,6 +48,56 @@ function fetchCall(): Call {
     options: TIMEOUT,
   };
 }
+
+test("findRepository returns the resolved ticket key from its Charts lookup", () => {
+  const runner = new FakeRunner([
+    { code: 0, stdout: JSON.stringify({ local_path: "/tmp", local_path_status: "ok", resolved_ticket_key: "ABC" }), stderr: "" },
+    { code: 0, stdout: "/tmp\n", stderr: "" },
+  ]);
+
+  assert.deepEqual(findRepository(runner, modules(true), "sample", undefined), {
+    ok: true,
+    path: "/tmp",
+    ticketKey: "ABC",
+  });
+  assert.deepEqual(runner.calls, [
+    { command: "npm", args: ["--prefix", "/tmp/nautilus/nautilus-charts", "run", "-s", "charts", "--", "show", "sample", "--json"] },
+    REPOSITORY_ROOT,
+  ]);
+});
+
+test("findRepository returns no ticket key when Charts is unavailable", () => {
+  const runner = new FakeRunner([{ code: 0, stdout: "/tmp\n", stderr: "" }]);
+
+  assert.deepEqual(findRepository(runner, modules(false), "sample", "/tmp"), {
+    ok: true,
+    path: "/tmp",
+    ticketKey: null,
+  });
+  assert.deepEqual(runner.calls, [REPOSITORY_ROOT]);
+});
+
+test("findRepository returns no ticket key for an unlisted repository or Charts error", () => {
+  for (const chartResult of [
+    { code: 1, stdout: "unknown entry ID: sample", stderr: "" },
+    { code: 1, stdout: "", stderr: "Charts unavailable" },
+  ]) {
+    const runner = new FakeRunner([
+      chartResult,
+      { code: 0, stdout: "/tmp\n", stderr: "" },
+    ]);
+
+    assert.deepEqual(findRepository(runner, modules(true), "sample", "/tmp"), {
+      ok: true,
+      path: "/tmp",
+      ticketKey: null,
+    });
+    assert.deepEqual(runner.calls, [
+      { command: "npm", args: ["--prefix", "/tmp/nautilus/nautilus-charts", "run", "-s", "charts", "--", "show", "sample", "--json"] },
+      REPOSITORY_ROOT,
+    ]);
+  }
+});
 
 test("resolveBase keeps the given base without origin and runs no Git command", () => {
   const runner = new FakeRunner([]);

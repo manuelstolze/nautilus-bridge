@@ -1433,6 +1433,56 @@ test("a claim that fails for another reason stops the watcher", async () => {
   });
 });
 
+test("a ticket mismatch is logged once, stays unclaimed, and does not block the next change", async () => {
+  const mismatching = queued({ id: "ABC-0049", branch: "feat/ABC-0049-sample", ticket: "XYZ-77" });
+  const matching = queued({ id: "ABC-0050", ticket: "ABC-1234", branch: "feat/ABC-0050-sample" });
+  await withFixture([mismatching, matching], async (fixture) => {
+    charted(fixture, { resolved_ticket_key: "ABC" });
+    const delegated: Delegated[] = [];
+
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "ABC-0049"), [
+      "skipped: ticket XYZ-77 does not match ticket key ABC; expected ABC-<number>",
+    ]);
+    assert.deepEqual(claims(fixture), ["ABC-0050"]);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), ["ABC-0050"]);
+  });
+});
+
+test("a ticket key added in Charts applies to a queued change on the next poll", async () => {
+  const mismatching = queued({ id: "ABC-0049", branch: "feat/ABC-0049-sample", ticket: "XYZ-77" });
+  await withFixture([mismatching], async (fixture) => {
+    const path = charted(fixture);
+    fixture.runner.missingHarnesses.add("pi");
+    fixture.runner.override = (command) => {
+      if (command !== "sh") return undefined;
+      fixture.runner.charts.set("demo", {
+        local_path: path,
+        local_path_status: "ok",
+        resolved_ticket_key: "ABC",
+      });
+      return failed("");
+    };
+    const delegated: Delegated[] = [];
+
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "ABC-0049"), [
+      "skipped: pi is not installed on this machine",
+      "skipped: ticket XYZ-77 does not match ticket key ABC; expected ABC-<number>",
+    ]);
+    assert.deepEqual(claims(fixture), []);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+    assert.deepEqual(delegated, []);
+  });
+});
+
 test("a repository without an ok local path is not claimed and is logged once", async () => {
   await withFixture([queued()], async (fixture) => {
     fixture.runner.charts.set("demo", { local_path: "/nowhere", local_path_status: "missing" });

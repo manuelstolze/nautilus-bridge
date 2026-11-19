@@ -55,6 +55,7 @@ const APPROVED: {
   branch?: string;
   merge_request?: string | null;
   merge_request_status?: string | null;
+  ticket?: string | null;
   prerequisites?: unknown;
   queued?: boolean;
   claimed_by?: string | null;
@@ -65,6 +66,7 @@ const APPROVED: {
   id: "NBR-0006",
   key: "NBR",
   repository: "demo",
+  ticket: null,
   prerequisites: [],
   documents: {
     spec: { status: "approved" },
@@ -79,6 +81,7 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   change = structuredClone(APPROVED);
   chartStatus = "ok";
+  resolvedTicketKey: string | null = null;
   gitRootError = false;
   // The target repository's `origin` remote, or undefined when it has none.
   origin?: string;
@@ -101,6 +104,7 @@ class FakeRunner implements Runner {
         return this.result(0, JSON.stringify({
           local_path: this.repositoryPath,
           local_path_status: this.chartStatus,
+          resolved_ticket_key: this.resolvedTicketKey,
         }));
       }
       return this.result(2, "unexpected npm script");
@@ -242,7 +246,7 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
     volume: null,
     repository: source.repository ?? "demo",
     slug: "sample",
-    ticket: null,
+    ticket: source.ticket ?? null,
     remote: source.remote ?? null,
     branch: source.branch ?? null,
     documents: { spec: status("spec"), plan: status("plan"), tasks: status("tasks") },
@@ -499,6 +503,25 @@ test("returns blocked_by in JSON and refuses a blocked resume before Logbook wri
     assert.equal(report.message, BLOCKED_MESSAGE);
     assert.deepEqual(report.blocked_by, BLOCKED_BY);
     assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
+    assert.equal(preparedPane(runner), false);
+  });
+});
+
+test("refuses a ticket mismatch before claiming or calling Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const changeId = "ABC-0049";
+    runner.change.id = changeId;
+    runner.change.ticket = "XYZ-77";
+    runner.resolvedTicketKey = "ABC";
+
+    const result = await delegate(options({ changeId, branch: "feat/ABC-0049-sample" }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, false);
+    assert.equal(result.message, "ticket XYZ-77 does not match ticket key ABC; expected ABC-<number>");
+    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document"]);
+    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim" || call.operation === "record"), false);
+    assert.equal(runner.calls.some((call) => call.command === "git" && call.args.includes("remote")), false);
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -878,6 +901,62 @@ test("resumes with the resume prompt when the agent pane resumes", async () => {
     assert.ok(sentPrompts(runner)[0].includes(`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json`));
     assert.equal(sentPrompts(runner)[0].includes(join(fixture.logbook, "changes")), false);
   });
+});
+
+test("uses the ticket scope and requires a Change trailer in delegation and resume prompts", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const changeId = "ABC-0049";
+      runner.change.id = changeId;
+      runner.change.ticket = "ABC-1234";
+      runner.resolvedTicketKey = "ABC";
+      if (resume) resumeExisting(runner);
+
+      const result = await delegate(options({ changeId, branch: "feat/ABC-0049-sample", resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = sentPrompts(runner)[0];
+      assert.ok(prompt.includes("<emoji> <type>(ABC-1234): <subject>"));
+      assert.ok(prompt.includes("Every commit must include a `Change: ABC-0049` trailer after the `Task:` trailers"));
+      assert.ok(prompt.includes("including when the target repository has its own commit rules."));
+      assert.ok(prompt.indexOf("Change: ABC-0049") > prompt.indexOf("Task: <task-id>"));
+      assert.ok(prompt.includes("For a recorded change, follow the target repository's commit rules when it has them."));
+    });
+  }
+});
+
+test("uses the ticket as scope without Charts and keeps the change ID when no ticket exists", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const changeId = "ABC-0049";
+    runner.change.id = changeId;
+    runner.change.ticket = "TKT-123";
+    resumeExisting(runner);
+    const env = environment(fixture);
+    env.NAUTILUS_CHARTS = join(fixture.root, "missing-charts");
+
+    const result = await delegate(options({ changeId, branch: "feat/ABC-0049-sample", resume: true, repoPath: fixture.repository }), dependencies(fixture, runner, env));
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(sentPrompts(runner)[0].includes("<emoji> <type>(TKT-123): <subject>"));
+    assert.ok(sentPrompts(runner)[0].includes("Change: ABC-0049"));
+  });
+
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const changeId = "ABC-0049";
+      runner.change.id = changeId;
+      if (resume) resumeExisting(runner);
+
+      const result = await delegate(options({ changeId, branch: "feat/ABC-0049-sample", resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = sentPrompts(runner)[0];
+      assert.ok(prompt.includes("<emoji> <type>(ABC-0049): <subject>"));
+      assert.equal(prompt.includes("Every commit must include a `Change:"), false);
+      assert.ok(prompt.includes("For a recorded change, follow the target repository's commit rules when it has them."));
+    });
+  }
 });
 
 test("reports and prompts for the agent pane's harness type on a resume", async () => {

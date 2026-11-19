@@ -9,6 +9,7 @@ import { discoverModules, isDirectory } from "../../shared/modules.ts";
 import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { machineName } from "../../shared/machine.ts";
+import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { findRepository, originRemote, recordableRemote, resolveBase } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
@@ -379,6 +380,16 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
   if (!repository.ok) return stop(repository.error, baseDetails);
   const repositoryPath = repository.path;
+  if (recordedChange) {
+    const mismatch = ticketMismatch({ ticket: recordedChange.ticket, ticketKey: repository.ticketKey });
+    if (mismatch) return stop(mismatch, baseDetails);
+  }
+  const scope = recordedChange
+    ? scopeOf({ changeId: options.changeId, ticket: recordedChange.ticket, ticketKey: repository.ticketKey })
+    : options.changeId;
+  const changeTrailer = recordedChange && scope !== options.changeId
+    ? `Every commit must include a \`Change: ${options.changeId}\` trailer after the \`Task:\` trailers, including when the target repository has its own commit rules.`
+    : "";
   const origin = originRemote(runner, repositoryPath);
   const resolvedBase = resolveBase(runner, repositoryPath, options.base, origin !== undefined);
   if (!resolvedBase.ok) return stop(resolvedBase.error, baseDetails);
@@ -412,6 +423,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       branch: options.branch,
       base: options.base,
       change_id: options.unrecorded ? "" : options.changeId,
+      scope,
+      change_trailer: changeTrailer,
       logbook_path: modules.logbook.path,
       document_reading: options.unrecorded
         ? `Read these change documents at their absolute paths:\n\n- Specification: \`${unrecordedPaths!.spec}\`\n- Plan: \`${unrecordedPaths!.plan}\`\n- Tasks: \`${unrecordedPaths!.tasks}\``
