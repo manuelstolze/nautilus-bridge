@@ -35,6 +35,8 @@ type Fixture = {
 type Environment = Record<string, string | undefined>;
 
 const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
+const TASK_TRACEABILITY_INSTRUCTION = "Read all three documents in full before you start. Before each task, re-read the requirements, acceptance criteria, and plan area that its `Covers:` and `Plan:` lines name.";
+const TASK_WITHOUT_TRACE_LINES = "A task without these lines is implemented as before.";
 const BLOCKED_BY = [
   { id: "NLO-0011", reason: "approved" },
   { id: "NCH-0009", reason: "abandoned" },
@@ -1255,6 +1257,8 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
+      assert.ok(prompt.includes(TASK_TRACEABILITY_INSTRUCTION));
+      assert.ok(prompt.includes(TASK_WITHOUT_TRACE_LINES));
       assert.ok(prompt.includes(`Check the result against the approved specification with \`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
       const headerRule = prompt.indexOf("`<emoji> <type>(NBR-0006): <subject>`");
       const bodyRule = prompt.indexOf("a body of one to three lines");
