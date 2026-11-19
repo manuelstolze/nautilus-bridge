@@ -183,7 +183,7 @@ At the end of specifying, the Bridge offers to hand knowledge found along the wa
 | `typescript` | `^7.0.2` |
 | `@types/node` | `^26.6.6` |
 
-Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires. Charts, the Logbook, and the Library follow the change to plain Node in their own changes and use `tsx` until then.
+Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires. Charts, the Logbook, and the Library follow the change to plain Node in their own changes; until then, they also declare and use `tsx`.
 
 ## Getting started
 
