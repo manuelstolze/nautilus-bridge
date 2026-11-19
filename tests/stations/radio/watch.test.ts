@@ -1652,3 +1652,146 @@ test("a change that gets a merge request link is dropped from the first-seen fil
     assert.deepEqual(seen(fixture), {});
   });
 });
+
+// Once
+
+async function once(fixture: Fixture, extra: Partial<WatchDependencies> = {}): Promise<Run> {
+  return watch(fixture, ["--once"], 1, {
+    ...extra,
+    sleep: async () => assert.fail("a once run does not sleep"),
+  });
+}
+
+test("--once marks a merged change done in one poll and delegates nothing", async () => {
+  const changes = [
+    change(),
+    queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" }),
+    change({ id: "NBR-0008", branch: "feat/NBR-0008-sample", claimedBy: "laptop-1" }),
+  ];
+  await withFixture(changes, async (fixture) => {
+    charted(fixture);
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
+    const delegated: Delegated[] = [];
+    const run = await once(fixture, { ...fakeDelegate(delegated), now: at(48) });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.equal(run.lines[0].split(" ").slice(1).join(" "), "watch started once, machine laptop-1, process ID 1000");
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+    assert.equal(run.lines.length, 3);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(seen(fixture), {});
+    assert.equal(fixture.runner.commands("gh", "pr").length, 3);
+    assert.deepEqual(readFileSync(join(fixture.state, "watch-2026-11-19.log"), "utf8").split("\n").filter(Boolean), run.lines);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--once next to a running watcher refreshes, skips cleanup, and leaves the lock", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    fixture.alive.add(4242);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.deepEqual(
+      run.lines.filter((line) => line.includes("cleanup")).map((line) => line.split(" ").slice(1).join(" ")),
+      ["watch cleanup skipped: the running watcher with process ID 4242 does the cleanup"],
+    );
+    assertKept(fixture);
+    assert.equal(fixture.runner.commands("herdr", "worktree").length, 0);
+    assert.equal(readFileSync(lockPath(fixture), "utf8"), "4242\n");
+  });
+});
+
+test("--once with a free lock and Herdr answering cleans up and releases the lock", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
+    assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
+    assert.equal(run.lines.some((line) => line.includes("cleanup skipped")), false);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--once without Herdr refreshes, skips cleanup with one line, and exits 0", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command) => (command === "herdr" ? failed("cannot connect to the herdr socket") : undefined);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.deepEqual(
+      run.lines.filter((line) => line.includes("cleanup")).map((line) => line.split(" ").slice(1).join(" ")),
+      ["watch cleanup skipped: herdr does not answer: cannot connect to the herdr socket"],
+    );
+    assertKept(fixture);
+    assert.deepEqual(fixture.runner.commands("herdr").map((args) => args.join(" ")), ["workspace list"]);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--once refuses without the Logbook or without gh and glab, with the watcher's messages", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command, args) => (
+      (command === "gh" || command === "glab") && args[0] === "auth" ? failed("not logged in") : undefined);
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /^bridge watch: neither gh nor glab is available \(gh: not logged in; glab: not logged in\)\. The watcher needs at least one of them logged in\./);
+    assert.equal(run.stdout, "");
+    assert.deepEqual(fixture.logbook.calls, []);
+  });
+  await withFixture([change()], async (fixture) => {
+    await rm(fixture.logbookPath, { recursive: true });
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /^bridge watch: Logbook is required but was not found/);
+    assert.equal(run.stdout, "");
+    assert.equal(fixture.runner.calls.length, 0);
+  });
+});
+
+test("--once exits 1 when a refresh fails, and 0 when it only notes a data problem", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", { error: "HTTP 401: Bad credentials" });
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: HTTP 401: Bad credentials"]);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+  await withFixture([change({ remote: "not a remote" })], async (fixture) => {
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: the recorded remote has an unknown form: not a remote"]);
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+  });
+});
+
+test("--once with --interval or --max-agents is a usage error", async () => {
+  await withFixture([change()], async (fixture) => {
+    for (const args of [["--once", "--interval", "60"], ["--once", "--max-agents", "2"], ["--interval", "60", "--once"]]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 2, args.join(" "));
+      assert.match(run.stderr, /^--once cannot be combined with --interval or --max-agents\nUsage: bridge watch/);
+    }
+    assert.equal(fixture.runner.calls.length, 0);
+    assert.equal(existsSync(fixture.state), false);
+  });
+});
+
+test("--help describes --once", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture, ["--help"]);
+    assert.equal(run.code, 0);
+    assert.match(run.stdout, /bridge watch --once\n/);
+    assert.match(run.stdout, /--once {16}Run one poll without delegation, then stop\./);
+  });
+});
