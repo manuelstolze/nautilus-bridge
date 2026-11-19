@@ -138,13 +138,21 @@ test("the client reads the volume from list and show, and null without it", asyn
   assert.equal(ok(await logbook.show("NBR-0001")).volume, null);
 });
 
-test("volumes returns the names of the registered volumes", async () => {
-  const volume = (name: string) => ({ name, repositories: 1, changes: 2, is_git_repository: true, has_upstream: false });
+test("volumes returns sync data and omits missing or unknown sync states", async () => {
   const results: CommandResult[] = [
-    { code: 0, stdout: "[]", stderr: "" },
-    { code: 0, stdout: JSON.stringify([volume("work")]), stderr: "" },
-    { code: 0, stdout: JSON.stringify([volume("work"), volume("private")]), stderr: "" },
+    {
+      code: 0,
+      stdout: JSON.stringify([
+        { name: "private", sync: { state: "synced", ahead: 0, behind: 0, last_fetch_seconds_ago: 12 } },
+        { name: "work", sync: { state: "ahead", ahead: 1, behind: 0, last_fetch_seconds_ago: 3 } },
+        { name: "none", sync: { state: "none", ahead: 0, behind: 0, last_fetch_seconds_ago: 0 } },
+        { name: "unknown", sync: { state: "local" } },
+        { name: "old" },
+      ]),
+      stderr: "",
+    },
     { code: 0, stdout: "{}", stderr: "" },
+    { code: 0, stdout: "not json", stderr: "" },
   ];
   const calls: string[][] = [];
   const logbook = createLogbook(logbookPath, npmTransport(async (_command, args) => {
@@ -152,15 +160,81 @@ test("volumes returns the names of the registered volumes", async () => {
     return results.shift()!;
   }));
 
-  assert.deepEqual(ok(await logbook.volumes()), []);
-  assert.deepEqual(ok(await logbook.volumes()), ["work"]);
-  assert.deepEqual(ok(await logbook.volumes()), ["work", "private"]);
+  assert.deepEqual(ok(await logbook.volumes()), [
+    { name: "private", sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: 12 } },
+    { name: "work", sync: { state: "ahead", ahead: 1, behind: 0, lastFetchSecondsAgo: 3 } },
+    { name: "none", sync: { state: "none", ahead: 0, behind: 0, lastFetchSecondsAgo: 0 } },
+    { name: "unknown" },
+    { name: "old" },
+  ]);
   assert.deepEqual(await logbook.volumes(), {
     ok: false,
     error: "Logbook volumes returned no volume list",
     warnings: [],
   });
+  assert.deepEqual(await logbook.volumes(), {
+    ok: false,
+    error: "Logbook volumes returned invalid JSON",
+    warnings: [],
+  });
   assert.deepEqual(calls[0], ["--prefix", logbookPath, "run", "-s", "logbook", "--", "volumes", "--json"]);
+});
+
+test("list forces the Logbook sync interval only when requested", async () => {
+  const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
+  const logbook = createLogbook(logbookPath, npmTransport(async (_command, args, env) => {
+    calls.push({ args, env });
+    return { code: 0, stdout: "[]", stderr: "" };
+  }));
+
+  assert.deepEqual(ok(await logbook.list({ syncNow: true })), []);
+  assert.deepEqual(ok(await logbook.list()), []);
+  assert.deepEqual(calls, [
+    {
+      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
+      env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" },
+    },
+    {
+      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
+      env: undefined,
+    },
+  ]);
+});
+
+test("read warnings come from WARNING lines on stderr on success and failure", async () => {
+  const results: CommandResult[] = [
+    { code: 0, stdout: "[]", stderr: "noise\nWARNING: first warning\nWARNING: second warning\n" },
+    { code: 1, stdout: JSON.stringify({ error: "read failed" }), stderr: "WARNING: latest warning\nother stderr" },
+  ];
+  const logbook = createLogbook(logbookPath, async () => results.shift()!);
+
+  assert.deepEqual(await logbook.list(), { ok: true, value: [], warnings: ["first warning", "second warning"] });
+  assert.deepEqual(await logbook.list(), { ok: false, error: "read failed", warnings: ["latest warning"] });
+});
+
+test("the npm transport forwards optional environment values and keeps calls without them unchanged", async () => {
+  const calls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
+  const transport = npmTransport(async (command, args, env) => {
+    calls.push({ command, args, env });
+    return { code: 0, stdout: "[]", stderr: "" };
+  });
+  const syncEnv = { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" };
+
+  await transport(logbookPath, ["list"], syncEnv);
+  await transport(logbookPath, ["list"]);
+
+  assert.deepEqual(calls, [
+    {
+      command: "npm",
+      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
+      env: syncEnv,
+    },
+    {
+      command: "npm",
+      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
+      env: undefined,
+    },
+  ]);
 });
 
 test("Logbook operations keep command and parse errors", async () => {

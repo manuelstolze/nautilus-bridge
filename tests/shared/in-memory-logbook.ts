@@ -11,6 +11,7 @@ import type {
   LogbookDocument,
   LogbookDocumentName,
   LogbookResult,
+  LogbookVolume,
   LogbookWriteResult,
   RecordedFields,
 } from "../../src/shared/logbook.ts";
@@ -20,6 +21,7 @@ type InMemoryCall = {
   operation: Operation;
   changeId?: string;
   document?: LogbookDocumentName;
+  syncNow?: true;
   fields?: RecordedFields;
   claim?: ClaimFields;
 };
@@ -28,8 +30,9 @@ type Options = {
   documents?: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures?: Partial<Record<Operation, string>>;
   syncWarnings?: Partial<Record<"record" | "done" | "claim", string[]>>;
+  readWarnings?: Partial<Record<"show" | "list" | "volumes" | "document", string[]>>;
   checkResult?: LogbookCheck;
-  volumeNames?: string[];
+  volumeRecords?: LogbookVolume[];
 };
 
 export type InMemoryLogbook = Logbook & {
@@ -37,8 +40,9 @@ export type InMemoryLogbook = Logbook & {
   documents: Record<string, Partial<Record<LogbookDocumentName, LogbookDocument>>>;
   failures: Partial<Record<Operation, string>>;
   syncWarnings: Partial<Record<"record" | "done" | "claim", string[]>>;
+  readWarnings: Partial<Record<"show" | "list" | "volumes" | "document", string[]>>;
   checkResult: LogbookCheck;
-  volumeNames: string[];
+  volumeRecords: LogbookVolume[];
   calls: InMemoryCall[];
 };
 
@@ -46,8 +50,8 @@ function result<T>(value: T, warnings: string[] = []): LogbookResult<T> {
   return { ok: true, value, warnings };
 }
 
-function failure<T>(error: string): LogbookResult<T> {
-  return { ok: false, error, warnings: [] };
+function failure<T>(error: string, warnings: string[] = []): LogbookResult<T> {
+  return { ok: false, error, warnings };
 }
 
 function copy<T>(value: T): T {
@@ -84,21 +88,22 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     documents: copy(options.documents ?? {}),
     failures: { ...options.failures },
     syncWarnings: copy(options.syncWarnings ?? {}),
+    readWarnings: copy(options.readWarnings ?? {}),
     checkResult: copy(options.checkResult ?? { ok: true, errors: [], warnings: [] }),
-    volumeNames: copy(options.volumeNames ?? []),
+    volumeRecords: copy(options.volumeRecords ?? []),
     calls: [],
     async show(changeId) {
       state.calls.push({ operation: "show", changeId });
-      if (state.failures.show) return failure(state.failures.show);
+      if (state.failures.show) return failure(state.failures.show, copy(state.readWarnings.show ?? []));
       const change = state.changes.find((item) => item.id === changeId);
       return change
-        ? result(copy(change))
-        : failure(`Logbook show failed: Change not found: ${changeId}`);
+        ? result(copy(change), copy(state.readWarnings.show ?? []))
+        : failure(`Logbook show failed: Change not found: ${changeId}`, copy(state.readWarnings.show ?? []));
     },
-    async list() {
-      state.calls.push({ operation: "list" });
-      if (state.failures.list) return failure(state.failures.list);
-      return result(state.changes.map(summary));
+    async list(options) {
+      state.calls.push({ operation: "list", ...(options?.syncNow ? { syncNow: true } : {}) });
+      if (state.failures.list) return failure(state.failures.list, copy(state.readWarnings.list ?? []));
+      return result(state.changes.map(summary), copy(state.readWarnings.list ?? []));
     },
     async check() {
       state.calls.push({ operation: "check" });
@@ -107,17 +112,17 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     },
     async volumes() {
       state.calls.push({ operation: "volumes" });
-      if (state.failures.volumes) return failure(state.failures.volumes);
-      return result(copy(state.volumeNames));
+      if (state.failures.volumes) return failure(state.failures.volumes, copy(state.readWarnings.volumes ?? []));
+      return result(copy(state.volumeRecords), copy(state.readWarnings.volumes ?? []));
     },
     async document(changeId, name) {
       state.calls.push({ operation: "document", changeId, document: name });
-      if (state.failures.document) return failure(state.failures.document);
+      if (state.failures.document) return failure(state.failures.document, copy(state.readWarnings.document ?? []));
       const change = state.changes.find((item) => item.id === changeId);
       const document = state.documents[changeId]?.[name] ?? (change ? buildDocument(change, name) : undefined);
       return document
-        ? result(copy(document))
-        : failure("Logbook show --document returned an invalid document");
+        ? result(copy(document), copy(state.readWarnings.document ?? []))
+        : failure("Logbook show --document returned an invalid document", copy(state.readWarnings.document ?? []));
     },
     async record(changeId, fields) {
       state.calls.push({ operation: "record", changeId, fields: copy(fields) });

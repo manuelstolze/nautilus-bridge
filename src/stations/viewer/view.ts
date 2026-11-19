@@ -5,12 +5,13 @@ import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
-import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type LogbookRunner } from "../../shared/logbook.ts";
+import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
+import { syncItems } from "./sync-status.ts";
 import { createWatcherController, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
@@ -48,10 +49,13 @@ export type ChangeRow = {
   source: RowSource;
 };
 
-export type DocumentResult = { text: string | null; error?: string };
+export type DocumentResult = { text: string | null; error?: string; warnings?: string[] };
+
+export type RecordedRows = { records: ChangeRow[]; warnings: string[]; error?: string };
 
 export type ViewSource = {
   recorded(): Promise<ChangeRow[]>;
+  recordedWithWarnings?(options?: { syncNow?: true }): Promise<RecordedRows>;
   unrecorded(): Promise<ChangeRow[]>;
   readDocument(row: ChangeRow, documentKind: DocumentKind): Promise<DocumentResult>;
 };
@@ -75,6 +79,9 @@ export type ViewState = {
   width: number;
   height: number;
   color: boolean;
+  syncVolumes?: LogbookVolume[];
+  syncing?: boolean;
+  warning?: string;
   watcher: WatcherState;
   logLines: string[];
   logDate: string;
@@ -90,7 +97,8 @@ export type ViewEffect =
   | { type: "quit" }
   | { type: "load-document"; changeId: string; documentKind: DocumentKind }
   | { type: "load-log" }
-  | { type: "toggle-watcher" };
+  | { type: "toggle-watcher" }
+  | { type: "force-sync" };
 
 type KeyResult = { state: ViewState; effect?: ViewEffect };
 type DisplayLine = { text: string; id?: string };
@@ -256,6 +264,10 @@ function listKey(state: ViewState, key: string): KeyResult {
     const next = { ...state, filter: "" };
     return state.filter ? { state: keepVisibleSelection(state, next) } : { state };
   }
+  if (lower === "s") {
+    if (state.syncing) return { state };
+    return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
+  }
   if (key === "/") return { state: { ...state, filterEditing: true } };
   if (lower === "l") return openLog(state);
   if (lower === "a") {
@@ -292,6 +304,10 @@ function openLog(state: ViewState): KeyResult {
 
 function readerKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
+  if (lower === "s") {
+    if (state.syncing) return { state };
+    return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
+  }
   if (lower === "l") return openLog(state);
   const back = lower === "escape" || key === "\u001b" || lower === "q" ||
     (state.layout === "split" && (lower === "shift-tab" || lower === "h"));
@@ -584,12 +600,13 @@ function reverse(text: string): string {
   return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
-const LIST_HELP = "↑/↓ or j/k move · Enter open · a all/open · / filter · q quit";
-const LIST_HELP_COMPACT = "j/k ↑↓ Enter / a q";
-const READER_HELP = "1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
-const READER_HELP_COMPACT = "←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
-const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · q quit";
-const SPLIT_READER_HELP = "↑/↓ j/k · ←/→ pan · r raw · PgUp/Dn · g/G · 1-3 [ ] docs · Shift-Tab/h/Esc/q changes";
+const LIST_HELP = "↑/↓ or j/k move · s sync · Enter open · a all/open · / filter · q quit";
+const LIST_HELP_COMPACT = "j/k Enter a q s sync";
+const LIST_HELP_MEDIUM = "j/k Enter open a q s sync";
+const READER_HELP = "s sync · 1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
+const READER_HELP_COMPACT = "s sync · ←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
+const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · s sync · l log · q";
+const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
 
 function watcherLabel(watcher: WatcherState): string {
   switch (watcher.status) {
@@ -600,29 +617,60 @@ function watcherLabel(watcher: WatcherState): string {
   }
 }
 
-function helpLine(base: string, watcher: WatcherState, width: number, action = "l log"): string {
+function helpLine(
+  base: string,
+  watcher: WatcherState,
+  width: number,
+  action = "l log",
+  options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean } = { color: true },
+): string {
   const label = watcherLabel(watcher);
-  const suffix = watcher.status === "error" ? `${action} ${label}` : `${action} · ${label}`;
+  const suffix = watcher.status === "error" || width < 60 ? `${action} ${label}` : `${action} · ${label}`;
   if (width < visibleWidth(suffix)) {
     const required = watcher.status === "error" && action === "l log" ? `${action} ${label}` : label;
     return fitText(required, width);
   }
   const room = width - visibleWidth(suffix) - 3;
   if (room <= 0) return suffix;
-  const compact = width < 40 ? (base.startsWith("j/k") ? "j/k q" : "↑↓ j/k") : base;
+  const compact = width < 40
+    ? (base.startsWith("j/k") || base.startsWith("s sync") ? "s sync q" : "↑↓ j/k")
+    : base;
   const prefix = fitText(compact, room).trimEnd();
-  return prefix ? `${prefix} · ${suffix}` : suffix;
+  const keyHelp = prefix ? `${prefix} · ${suffix}` : suffix;
+  const syncRoom = width - visibleWidth(keyHelp) - 3;
+  const items = syncItems(options.volumes ?? [], {
+    color: options.color,
+    width: syncRoom,
+    syncing: options.syncing,
+  });
+  return items ? `${keyHelp} · ${items}` : keyHelp;
+}
+
+function warningLine(state: ViewState): string | undefined {
+  if (!state.warning) return undefined;
+  const prefix = state.color ? "⚠ " : "warning: ";
+  return fitText(`${prefix}${printable(errorMessage(state.warning))}`, state.width).trimEnd();
+}
+
+function stateHelpLine(state: ViewState, base: string, action = "l log"): string {
+  return helpLine(base, state.watcher, state.width, action, {
+    color: state.color,
+    volumes: state.syncVolumes,
+    syncing: state.syncing,
+  });
 }
 
 function fullPanel(state: ViewState): Rect {
-  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - 1) };
+  const footerRows = state.warning ? 2 : 1;
+  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows) };
 }
 
 // The split layout, with the details panel sized to the selected change.
 function splitGeometry(state: ViewState): { layout: SplitLayout; details: string[] } {
-  const left = splitLayout(state.width, state.height, 0).changes.width;
+  const warningRows = state.warning ? 1 : 0;
+  const left = splitLayout(state.width, state.height, 0, warningRows).changes.width;
   const details = detailLines(selectedRecord(state), left - 2);
-  return { layout: splitLayout(state.width, state.height, details.length), details };
+  return { layout: splitLayout(state.width, state.height, details.length, warningRows), details };
 }
 
 // Where the document goes. headers stay in place; prefix scrolls with the
@@ -653,8 +701,14 @@ export function renderList(state: ViewState): string[] {
   const rect = fullPanel(state);
   const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
   const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
-  const base = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
+  const base = state.width < 60 ? LIST_HELP_COMPACT : state.width < 100 ? LIST_HELP_MEDIUM : LIST_HELP;
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    [{ rect, rows }],
+    stateHelpLine(state, base),
+    warningLine(state),
+  );
 }
 
 function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
@@ -733,8 +787,14 @@ export function renderReader(state: ViewState): string[] {
   const lines = documentContent(state, documentArea(state));
   const title = `${name} · ${documentTitle(state.documentKind)}`;
   const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
-  const base = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
+  const base = state.width < 100 ? READER_HELP_COMPACT : READER_HELP;
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    [{ rect, rows }],
+    stateHelpLine(state, base),
+    warningLine(state),
+  );
 }
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
@@ -754,7 +814,13 @@ export function renderLog(state: ViewState): string[] {
     focused: true,
     color: state.color,
   });
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(LOG_HELP, state.watcher, state.width, "Esc/l back"));
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    [{ rect, rows }],
+    stateHelpLine(state, LOG_HELP, "Esc/l back"),
+    warningLine(state),
+  );
 }
 
 // The split layout: the changes panel top left, the details panel bottom
@@ -792,7 +858,13 @@ export function renderSplit(state: ViewState): string[] {
     },
   ];
   const base = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
-  return compose(state.width, Math.max(1, state.height), panels, helpLine(base, state.watcher, state.width));
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    panels,
+    stateHelpLine(state, base),
+    warningLine(state),
+  );
 }
 
 // Draws the screen for the layout that fits the width.
@@ -828,9 +900,15 @@ const COMMAND_TIMEOUT_MS = 30_000;
 // The signal stops a running command when the viewer quits; the timeout ends
 // a hanging one, so later refreshes run again.
 function commandRunner(signal?: AbortSignal): LogbookRunner {
-  return (command, args) =>
+  return (command, args, env) =>
     new Promise((resolveResult) => {
-      const options = { encoding: "utf8" as const, maxBuffer: 64 * 1024 * 1024, env: process.env, timeout: COMMAND_TIMEOUT_MS, signal };
+      const options = {
+        encoding: "utf8" as const,
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, ...env },
+        timeout: COMMAND_TIMEOUT_MS,
+        signal,
+      };
       execFile(command, args, options, (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
         resolveResult({ code, stdout, stderr: error && !stderr ? error.message : stderr });
@@ -865,10 +943,17 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
 }
 
 // Records without all three document statuses are dropped from the list.
+async function loadRecordedWithWarnings(logbook: Logbook, options?: { syncNow?: true }): Promise<RecordedRows> {
+  const result = await logbook.list(options);
+  return result.ok
+    ? { records: result.value.flatMap((item) => recordedRow(item) ?? []), warnings: result.warnings }
+    : { records: [], warnings: result.warnings, error: result.error };
+}
+
 export async function loadRecorded(logbook: Logbook): Promise<ChangeRow[]> {
-  const result = await logbook.list();
-  if (!result.ok) throw new Error(result.error);
-  return result.value.flatMap((item) => recordedRow(item) ?? []);
+  const result = await loadRecordedWithWarnings(logbook);
+  if (result.error) throw new Error(result.error);
+  return result.records;
 }
 
 // Lists the subfolders of a folder that is the user's own and not a link. A
@@ -919,11 +1004,14 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
   const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
   return {
     recorded: () => loadRecorded(logbook),
+    recordedWithWarnings: (options) => loadRecordedWithWarnings(logbook, options),
     unrecorded: () => loadUnrecorded(temporaryDirectory),
     async readDocument(row, documentKind) {
       if (row.source.type === "recorded") {
         const result = await logbook.document(row.id, documentKind);
-        return result.ok ? { text: result.value.text } : { text: null, error: result.error };
+        return result.ok
+          ? { text: result.value.text, warnings: result.warnings }
+          : { text: null, error: result.error, warnings: result.warnings };
       }
       const folder = row.source.folder;
       const unsafe = pathIsWithin(temporaryRoot, folder)
@@ -940,7 +1028,7 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
   };
 }
 
-export type LoadedRows = { records: ChangeRow[]; errors: string[] };
+export type LoadedRows = { records: ChangeRow[]; errors: string[]; warnings: string[] };
 
 // Errors are shown on one header line, so line breaks in a command's output
 // must not break the screen layout.
@@ -950,20 +1038,58 @@ function errorMessage(error: unknown): string {
 
 // Loads recorded and unrecorded changes. A source that fails keeps its last
 // rows and reports its error, so the other source is still shown.
-export async function loadRows(source: ViewSource, previous: ChangeRow[]): Promise<LoadedRows> {
-  const results = await Promise.allSettled([source.recorded(), source.unrecorded()]);
+export async function loadRows(
+  source: ViewSource,
+  previous: ChangeRow[],
+  options?: { syncNow?: true },
+): Promise<LoadedRows> {
+  const recorded: Promise<RecordedRows> = source.recordedWithWarnings
+    ? source.recordedWithWarnings(options)
+    : source.recorded().then((records) => ({ records, warnings: [] }));
+  const [recordedResult, unrecordedResult] = await Promise.allSettled([recorded, source.unrecorded()]);
   const errors: string[] = [];
-  const records = results.flatMap((result, index) => {
-    if (result.status === "fulfilled") return result.value;
-    errors.push(errorMessage(result.reason));
-    const type = index === 0 ? "recorded" : "unrecorded";
-    return previous.filter((record) => record.source.type === type);
-  });
-  return { records, errors };
+  let warnings: string[] = [];
+  let recordedRows = previous.filter((record) => record.source.type === "recorded");
+  if (recordedResult.status === "fulfilled") {
+    warnings = recordedResult.value.warnings;
+    if (recordedResult.value.error) errors.push(recordedResult.value.error);
+    else recordedRows = recordedResult.value.records;
+  } else {
+    errors.push(errorMessage(recordedResult.reason));
+  }
+  let unrecordedRows = previous.filter((record) => record.source.type === "unrecorded");
+  if (unrecordedResult.status === "fulfilled") unrecordedRows = unrecordedResult.value;
+  else errors.push(errorMessage(unrecordedResult.reason));
+  return { records: [...recordedRows, ...unrecordedRows], errors, warnings };
 }
 
 export function applyLoad(state: ViewState, loaded: LoadedRows): ViewState {
   return { ...applyRefresh(state, loaded.records), error: loaded.errors.join("; ") || undefined };
+}
+
+export type LoadedVolumes = { volumes: LogbookVolume[]; warnings: string[]; error?: string };
+
+export async function loadVolumes(logbook: Logbook, previous: LogbookVolume[]): Promise<LoadedVolumes> {
+  const result = await logbook.volumes();
+  return result.ok
+    ? { volumes: result.value, warnings: result.warnings }
+    : { volumes: previous, warnings: result.warnings, error: result.error };
+}
+
+export function applySyncRefresh(
+  state: ViewState,
+  listWarnings: string[],
+  loaded: LoadedVolumes,
+  extraWarnings: string[] = [],
+): ViewState {
+  const warnings = [...listWarnings, ...loaded.warnings, ...extraWarnings, ...(loaded.error ? [loaded.error] : [])]
+    .map((warning) => errorMessage(warning))
+    .filter(Boolean);
+  return {
+    ...state,
+    syncVolumes: loaded.volumes,
+    warning: warnings.join("; ") || undefined,
+  };
 }
 
 export type DocumentLoad = { id: number; selectedId: string; documentKind: DocumentKind };
@@ -986,6 +1112,7 @@ export function applyDocumentLoad(
     documentText: result.text,
     documentFor: request.selectedId,
     error: result.error,
+    ...(result.warnings === undefined ? {} : { warning: result.warnings.join("; ") || undefined }),
     scroll: unchanged ? state.scroll : 0,
     pan: unchanged ? state.pan : 0,
   };
@@ -1094,7 +1221,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   }
 
   const source = viewSource(logbook, options.temporaryDirectory);
-  const loaded = await loadRows(source, []);
+  const [loaded, loadedVolumes] = await Promise.all([
+    loadRows(source, []),
+    loadVolumes(logbook, []),
+  ]);
   const now = options.now ?? (() => new Date());
   const watcher = options.startWatcher
     ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
@@ -1135,6 +1265,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     logScroll: 0,
   };
   viewState = applyLoad(viewState, loaded);
+  viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
 
   return new Promise<number>((resolveResult) => {
     let restored = false;
@@ -1143,6 +1274,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     let lastFrame = "";
     let documentLoad = 0;
     let polling = false;
+    let forceSyncPending = false;
     let interval: NodeJS.Timeout;
 
     const restore = () => {
@@ -1234,28 +1366,39 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
 
     const refresh = async () => {
       if (polling || finished || stopping) return;
+      const syncNow = forceSyncPending;
+      forceSyncPending = false;
       polling = true;
       try {
         // Each result is applied to the state as it is then, so keys pressed
         // while a load runs are kept.
-        const loaded = await loadRows(source, viewState.records);
+        const [loaded, loadedVolumes] = await Promise.all([
+          loadRows(source, viewState.records, syncNow ? { syncNow: true } : undefined),
+          loadVolumes(logbook, viewState.syncVolumes ?? []),
+        ]);
         viewState = applyLoad(viewState, loaded);
+        const documentWarnings: string[] = [];
         // The refresh re-reads the document of the current selection.
         if (showsDocument(viewState) && viewState.selectedId) {
           const request = { id: ++documentLoad, selectedId: viewState.selectedId, documentKind: viewState.documentKind };
           const result = await readDocument(source, viewState);
           const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
+          documentWarnings.push(...(result.warnings ?? []));
           viewState = applyDocumentLoad(viewState, documentLoad, request, {
             text: result.text,
             error: errors.join("; ") || undefined,
+            warnings: result.warnings,
           });
         }
+        viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
         if (viewState.screen === "log") await refreshWatcherLog();
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
       } finally {
+        if (syncNow) viewState = { ...viewState, syncing: false };
         polling = false;
         draw();
+        if (forceSyncPending) void refresh();
       }
     };
 
@@ -1282,6 +1425,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         return;
       }
       draw();
+      if (result.effect?.type === "force-sync") {
+        forceSyncPending = true;
+        void refresh();
+      }
       if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
       if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
     };

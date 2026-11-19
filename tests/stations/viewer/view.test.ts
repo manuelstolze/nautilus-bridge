@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   applyDocumentLoad,
   applyLog,
+  applySyncRefresh,
   cachedDocumentLines,
   parseViewArguments,
   detailLines,
@@ -14,6 +15,7 @@ import {
   applyRefresh,
   handleKey,
   loadRecorded,
+  loadVolumes,
   render,
   loadRows,
   loadUnrecorded,
@@ -231,6 +233,27 @@ test("list navigation stops at both ends and Enter and q return effects", () => 
   assert.equal(opened.state.screen, "reader");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "NBR-0001", documentKind: "spec" });
   assert.deepEqual(handleKey(current, "q").effect, { type: "quit" });
+});
+
+test("s requests one sync outside filters and leaves other keys available", () => {
+  const records = [
+    record({ id: "NBR-0001", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+  ];
+  const list = state({ records, selectedId: "NBR-0001" });
+  const syncing = handleKey(list, "s");
+  assert.equal(syncing.state.syncing, true);
+  assert.deepEqual(syncing.effect, { type: "force-sync" });
+  assert.deepEqual(handleKey(syncing.state, "s"), { state: syncing.state });
+  assert.equal(handleKey(syncing.state, "j").state.selectedId, "NBR-0002");
+
+  const editing = handleKey(state({ filterEditing: true }), "s");
+  assert.equal(editing.state.filter, "s");
+  assert.equal(editing.effect, undefined);
+
+  const reader = handleKey(state({ screen: "reader", syncing: false }), "s");
+  assert.equal(reader.state.syncing, true);
+  assert.deepEqual(reader.effect, { type: "force-sync" });
 });
 
 test("reader keys switch documents, scroll, and return to the same selection", () => {
@@ -491,15 +514,53 @@ test("all watcher states appear in list and reader help at narrow and wide width
   }
 });
 
-test("reader help names pan and raw keys at full and compact widths", () => {
+test("sync items use only help-line space that remains after the keys", () => {
+  const syncVolumes = [
+    { name: "private", sync: { state: "synced" as const, ahead: 0, behind: 0, lastFetchSecondsAgo: 12 } },
+    { name: "work", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } },
+  ];
+  for (const width of [40, 60]) {
+    const help = plain(renderList(state({ width, color: true, syncVolumes })).at(-1) ?? "");
+    assert.match(help, /j\/k|↑\/↓/);
+    assert.ok(Array.from(help).length <= width, `${width}: ${help}`);
+  }
+  const wide = plain(renderList(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
+  assert.match(wide, /private ✓ 12s · work ↑1$/);
+  const split = plain(renderSplit(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
+  assert.match(split, /private ✓ 12s · work ↑1$/);
+});
+
+test("the warning line is clipped and takes one panel row", () => {
+  const base = state({ width: 40, height: 12, color: true });
+  const clear = renderList(base);
+  const warned = renderList({ ...base, warning: "sync warning that is longer than the screen width" });
+  const line = plain(warned.at(-2) ?? "").trimEnd();
+
+  assert.match(line, /^⚠ sync warning/);
+  assert.ok(Array.from(line).length <= 40);
+  assert.ok(line.endsWith("…"));
+  assert.match(plain(clear.at(-2) ?? ""), /╰/);
+  assert.match(plain(warned.at(-3) ?? ""), /╰/);
+  assert.match(plain(warned.at(-1) ?? ""), /j\/k .* a q/);
+
+  const noColor = plain(renderList({ ...base, color: false, warning: "sync warning" }).at(-2) ?? "");
+  assert.match(noColor, /^warning: sync warning/);
+});
+
+test("both panel help lines list sync, and reader help keeps pan and raw keys", () => {
+  const compactList = plain(renderList(state({ width: 40 })).at(-1) ?? "");
+  assert.match(compactList, /s sync/);
   for (const width of [50, 120]) {
     const help = plain(renderReader(state({ screen: "reader", width })).at(-1) ?? "");
+    assert.match(help, /s sync/);
     assert.match(help, /←\/→ pan/);
     assert.match(help, /r raw/);
   }
-  const splitHelp = plain(renderSplit(state({ screen: "reader", width: 120 })).at(-1) ?? "");
-  assert.match(splitHelp, /←\/→ pan/);
-  assert.match(splitHelp, /r raw/);
+  const splitList = plain(renderSplit(state({ screen: "list", width: 120 })).at(-1) ?? "");
+  const splitReader = plain(renderSplit(state({ screen: "reader", width: 120 })).at(-1) ?? "");
+  for (const help of [splitList, splitReader]) assert.match(help, /s sync/);
+  assert.match(splitReader, /←\/→ pan/);
+  assert.match(splitReader, /r raw/);
 });
 
 test("the rendered document cache uses text, width, color, and raw mode", () => {
@@ -699,7 +760,7 @@ test("at 120 by 40 the split layout shows three titled panels in place and the h
     "Blocked by NLO-0011 (approved)",
   ]);
   assert.match(lines[38], /^╰─+╯╰─+╯$/);
-  assert.match(lines[39], /^↑\/↓ or j\/k move · Tab\/Enter\/l document/);
+  assert.match(lines[39], /^↑↓ j\/k · Tab\/Enter doc/);
   assert.doesNotMatch(lines.slice(1, 8).join("\n"), /Blocked by/, "the document panel has no blocked line");
   // An unrecorded change has no merge request, branch, or remote details.
   const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain).join("\n");
@@ -725,7 +786,7 @@ test("focus moves the green border and changes the help line", () => {
   assert.doesNotMatch(list[details], /^\u001b\[1;32m/);
   assert.doesNotMatch(reader[details], /^\u001b\[1;32m/);
   assert.notEqual(plain(list.at(-1) ?? ""), plain(reader.at(-1) ?? ""));
-  assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q changes/);
+  assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q/);
   // Without colour, the star marks the focused panel.
   const plainReader = render(splitState({ screen: "reader" }));
   assert.match(plainReader[0], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
@@ -1361,6 +1422,44 @@ test("a failing or invalid Logbook list keeps the last rows, shows the error, an
   assert.equal(current.error, undefined);
 });
 
+test("refresh keeps read warnings and prior sync items when volumes fails", async () => {
+  const previous = [{
+    name: "private",
+    sync: { state: "synced" as const, ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
+  }];
+  const logbook = createInMemoryLogbook({
+    changes: [listed("NBR-0001", "demo", "first")],
+    volumeRecords: previous,
+    readWarnings: { list: ["list warning"], volumes: ["volume warning"] },
+  });
+  const source = viewSource(logbook, "/tmp/nautilus-view-test");
+  const rows = await loadRows(source, []);
+  const volumes = await loadVolumes(logbook, []);
+  let current = applySyncRefresh(applyLoad(state(), rows), rows.warnings, volumes);
+
+  assert.deepEqual(current.syncVolumes, previous);
+  assert.equal(current.warning, "list warning; volume warning");
+  assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["list", "volumes"]);
+
+  logbook.failures.volumes = "Logbook volumes failed: unavailable";
+  logbook.readWarnings.list = [];
+  logbook.readWarnings.volumes = [];
+  const nextRows = await loadRows(source, current.records);
+  const failedVolumes = await loadVolumes(logbook, current.syncVolumes ?? []);
+  current = applySyncRefresh(applyLoad(current, nextRows), nextRows.warnings, failedVolumes);
+  assert.deepEqual(current.syncVolumes, previous);
+  assert.equal(current.warning, "Logbook volumes failed: unavailable");
+
+  logbook.failures.volumes = undefined;
+  const recoveredRows = await loadRows(source, current.records);
+  const recoveredVolumes = await loadVolumes(logbook, current.syncVolumes ?? []);
+  current = applySyncRefresh(applyLoad(current, recoveredRows), recoveredRows.warnings, recoveredVolumes);
+  assert.equal(current.warning, undefined);
+  assert.deepEqual(logbook.calls.map(({ operation }) => operation), [
+    "list", "volumes", "list", "volumes", "list", "volumes",
+  ]);
+});
+
 test("a failing unrecorded loader keeps the last unrecorded rows and the recorded rows still load", async () => {
   let fail = false;
   const source: ViewSource = {
@@ -1524,12 +1623,26 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
 test("the reader uses the Logbook document operation and reports its error", async () => {
   const temporary = await temporaryFolder();
   try {
-    const logbook = createInMemoryLogbook({ changes: [listed("NBR-0002", "demo", "outside")] });
+    const logbook = createInMemoryLogbook({
+      changes: [listed("NBR-0002", "demo", "outside")],
+      readWarnings: { document: ["document warning"] },
+    });
     logbook.failures.document = "Logbook show --document failed: document read failed";
     const source = viewSource(logbook, temporary);
     const [row] = await source.recorded();
     const result = await source.readDocument(row, "spec");
-    assert.deepEqual(result, { text: null, error: "Logbook show --document failed: document read failed" });
+    assert.deepEqual(result, {
+      text: null,
+      error: "Logbook show --document failed: document read failed",
+      warnings: ["document warning"],
+    });
+    const withWarning = applyDocumentLoad(
+      state({ records: [row], screen: "reader", selectedId: row.id }),
+      1,
+      { id: 1, selectedId: row.id, documentKind: "spec" },
+      result,
+    );
+    assert.equal(withWarning.warning, "document warning");
     assert.deepEqual(logbook.calls, [
       { operation: "list" },
       { operation: "document", changeId: "NBR-0002", document: "spec" },
@@ -1592,6 +1705,81 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
     process.stderr.write = saved.stderr;
   }
 }
+
+test("each viewer refresh reads volumes and shows Logbook read warnings", async () => {
+  const logbookApi = createInMemoryLogbook({
+    readWarnings: { list: ["list sync warning"], volumes: ["volume sync warning"] },
+    volumeRecords: [{ name: "private", sync: { state: "ahead", ahead: 1, behind: 0, lastFetchSecondsAgo: 12 } }],
+  });
+  const resultPromise = runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi,
+  }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200));
+
+  const result = await resultPromise;
+
+  assert.equal(result.code, 0);
+  assert.deepEqual(logbookApi.calls.map(({ operation }) => operation), [
+    "check", "list", "volumes", "list", "volumes",
+  ]);
+  assert.match(result.stdout, /(?:⚠ |warning: )list sync warning; volume sync warning/);
+});
+
+test("a forced sync runs once without blocking keys", async () => {
+  const logbookApi = createInMemoryLogbook({
+    changes: [listed("NBR-0001", "demo", "first"), listed("NBR-0002", "demo", "second")],
+  });
+  const originalList = logbookApi.list.bind(logbookApi);
+  let releaseList!: () => void;
+  let signalStarted!: () => void;
+  const pendingList = new Promise<void>((resolve) => { releaseList = resolve; });
+  const syncStarted = new Promise<void>((resolve) => { signalStarted = resolve; });
+  logbookApi.list = async (options) => {
+    if (options?.syncNow) {
+      signalStarted();
+      await pendingList;
+    }
+    return originalList(options);
+  };
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
+  let forced = false;
+  const resultPromise = runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi,
+  }, () => {
+    setTimeout(() => process.stdin.emit("keypress", "s", { name: "s" }), 0);
+    void syncStarted.then(() => {
+      forced = true;
+      process.stdin.emit("keypress", "j", { name: "j" });
+      process.stdin.emit("keypress", "s", { name: "s" });
+      setTimeout(() => {
+        releaseList();
+        setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+      }, 20);
+    });
+    setTimeout(() => {
+      if (!forced) {
+        releaseList();
+        process.stdin.emit("keypress", "q", { name: "q" });
+      }
+    }, 1_000);
+  });
+
+  try {
+    const result = await resultPromise;
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /syncing…/);
+    assert.match(result.stdout, /> NBR-0002/);
+    assert.equal(logbookApi.calls.filter(({ operation, syncNow }) => operation === "list" && syncNow).length, 1);
+    assert.equal(logbookApi.calls.some(({ operation }) => ["record", "done", "claim", "queue", "unqueue"].includes(operation)), false);
+  } finally {
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+  }
+});
 
 test("a stale document load is dropped after the selected document changes", () => {
   const current = state({
@@ -1858,7 +2046,7 @@ test("a volume that is not a Git repository still shows its changes", async () =
       claimedBy: null,
       harnessType: null,
     };
-    assert.deepEqual(rows, { records: [expected], errors: [] });
+    assert.deepEqual(rows, { records: [expected], errors: [], warnings: [] });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

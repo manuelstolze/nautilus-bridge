@@ -3,7 +3,7 @@ import type { CommandResult, JsonRecord } from "./types.ts";
 
 export type LogbookResult<T> =
   | { ok: true; value: T; warnings: string[] }
-  | { ok: false; error: string; warnings: [] };
+  | { ok: false; error: string; warnings: string[] };
 
 export type LogbookDocument = {
   text: string;
@@ -41,6 +41,14 @@ export type ChangeSummary = {
   harnessType: string | null;
 };
 export type Change = ChangeSummary;
+export type VolumeSyncState = "none" | "synced" | "ahead" | "behind" | "diverged" | "off";
+export type VolumeSync = {
+  state: VolumeSyncState;
+  ahead?: number;
+  behind?: number;
+  lastFetchSecondsAgo?: number;
+};
+export type LogbookVolume = { name: string; sync?: VolumeSync };
 export type LogbookCheck = { ok?: boolean; errors: string[]; warnings: string[] };
 export type LogbookWriteResult = { id?: string };
 // A claim the Logbook refused: another machine holds the change, or no claim
@@ -50,13 +58,13 @@ export type ClaimResult =
   | { ok: true; value: LogbookWriteResult; warnings: string[] }
   | { ok: false; error: string; refused: boolean; warnings: [] };
 export type ClaimFields = { machine: string; remote?: string; branch?: string };
-export type LogbookTransport = (path: string, args: string[]) => Promise<CommandResult>;
-export type LogbookRunner = (command: string, args: string[]) => Promise<CommandResult>;
+export type LogbookTransport = (path: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
+export type LogbookRunner = (command: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
 export type Logbook = {
   show(changeId: string): Promise<LogbookResult<Change>>;
-  list(): Promise<LogbookResult<ChangeSummary[]>>;
+  list(options?: { syncNow?: true }): Promise<LogbookResult<ChangeSummary[]>>;
   check(): Promise<LogbookResult<LogbookCheck>>;
-  volumes(): Promise<LogbookResult<string[]>>;
+  volumes(): Promise<LogbookResult<LogbookVolume[]>>;
   document(changeId: string, name: LogbookDocumentName): Promise<LogbookResult<LogbookDocument>>;
   record(changeId: string, fields: RecordedFields): Promise<LogbookResult<LogbookWriteResult>>;
   done(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
@@ -87,7 +95,7 @@ export function isClaimRefusal(message: string): boolean {
 }
 
 export function npmTransport(run: LogbookRunner): LogbookTransport {
-  return (path, args) => run("npm", ["--prefix", path, "run", "-s", "logbook", "--", ...args, "--json"]);
+  return (path, args, env) => run("npm", ["--prefix", path, "run", "-s", "logbook", "--", ...args, "--json"], env);
 }
 
 function shellArgument(value: string): string {
@@ -168,13 +176,32 @@ function parseCheck(value: unknown): LogbookCheck {
   };
 }
 
-// `logbook volumes --json` prints an array of volumes; only their names are
-// read.
-function parseVolumes(value: unknown): string[] {
+const VOLUME_SYNC_STATES = new Set<VolumeSyncState>(["none", "synced", "ahead", "behind", "diverged", "off"]);
+
+function parseVolumeSync(value: unknown): VolumeSync | undefined {
+  const item = record(value);
+  if (!item || typeof item.state !== "string" || !VOLUME_SYNC_STATES.has(item.state as VolumeSyncState)) {
+    return undefined;
+  }
+  const number = (key: string): number | undefined =>
+    typeof item[key] === "number" && Number.isFinite(item[key]) ? item[key] : undefined;
+  return {
+    state: item.state as VolumeSyncState,
+    ahead: number("ahead"),
+    behind: number("behind"),
+    lastFetchSecondsAgo: number("last_fetch_seconds_ago"),
+  };
+}
+
+// Older Logbooks do not include sync data, so keep the volume name and omit
+// sync when it is missing or has an unknown state.
+function parseVolumes(value: unknown): LogbookVolume[] {
   if (!Array.isArray(value)) throw new Error("Logbook volumes returned no volume list");
   return value.flatMap((item) => {
-    const name = record(item)?.name;
-    return typeof name === "string" ? [name] : [];
+    const volume = record(item);
+    if (typeof volume?.name !== "string") return [];
+    const sync = parseVolumeSync(volume.sync);
+    return [{ name: volume.name, ...(sync ? { sync } : {}) }];
   });
 }
 
@@ -216,21 +243,30 @@ async function callLogbook<T>(
   args: string[],
   label: string,
   parse: (value: unknown) => T,
+  options: { env?: NodeJS.ProcessEnv; collectStderrWarnings?: boolean } = {},
 ): Promise<LogbookResult<T>> {
+  let warnings: string[] = [];
   try {
-    const result = await transport(path, args);
-    if (result.code !== 0) {
-      return { ok: false, error: logbookFailure(result, label).message, warnings: [] };
+    const result = await transport(path, args, options.env);
+    if (options.collectStderrWarnings !== false) {
+      warnings = result.stderr.split(/\r?\n/)
+        .filter((line) => line.startsWith("WARNING: "))
+        .map((line) => line.slice("WARNING: ".length).trim());
     }
-    return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings: [] };
+    if (result.code !== 0) {
+      return { ok: false, error: logbookFailure(result, label).message, warnings };
+    }
+    return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] };
+    return { ok: false, error: error instanceof Error ? error.message : String(error), warnings };
   }
 }
 
 export function createLogbook(path: string, transport: LogbookTransport): Logbook {
   const write = async (args: string[], label: string): Promise<LogbookResult<LogbookWriteResult>> => {
-    const result = await callLogbook(transport, path, args, label, (value) => parseWrite(value, label));
+    const result = await callLogbook(
+      transport, path, args, label, (value) => parseWrite(value, label), { collectStderrWarnings: false },
+    );
     return result.ok
       ? { ok: true, value: result.value.value, warnings: result.value.warnings }
       : result;
@@ -266,13 +302,20 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
   };
   return {
     show: (changeId) => callLogbook(transport, path, ["show", changeId], "Logbook show", parseChange),
-    list: () => callLogbook(transport, path, ["list"], "Logbook list", (value) => {
-      if (!Array.isArray(value)) throw new Error("Logbook list returned no change list");
-      return value.flatMap((item) => {
-        const summary = parseSummary(item);
-        return summary ? [summary] : [];
-      });
-    }),
+    list: (options) => callLogbook(
+      transport,
+      path,
+      ["list"],
+      "Logbook list",
+      (value) => {
+        if (!Array.isArray(value)) throw new Error("Logbook list returned no change list");
+        return value.flatMap((item) => {
+          const summary = parseSummary(item);
+          return summary ? [summary] : [];
+        });
+      },
+      options?.syncNow ? { env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" } } : {},
+    ),
     check: () => callLogbook(transport, path, ["check"], "Logbook check", parseCheck),
     volumes: () => callLogbook(transport, path, ["volumes"], "Logbook volumes", parseVolumes),
     document: (changeId, name) => callLogbook(
@@ -298,7 +341,7 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       const refused = outcome.code === undefined
         ? isClaimRefusal(result.error)
         : CLAIM_REFUSAL_CODES.some((code) => code === outcome.code);
-      return { ...result, refused };
+      return { ok: false, error: result.error, refused, warnings: [] };
     },
     queue: async (changeId) => (await plainWrite(["queue", changeId], "Logbook queue")).result,
     unqueue: async (changeId) => (await plainWrite(["unqueue", changeId], "Logbook unqueue")).result,
