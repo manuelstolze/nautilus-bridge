@@ -51,8 +51,10 @@ export function legacyLogDate(text: string, modified: Date): string {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const timestamp = TIMESTAMP_PATTERN.exec(lines[index])?.[1];
     if (!timestamp) continue;
+    const day = timestamp.slice(0, 10);
+    if (!validUtcDate(day)) continue;
     const parsed = new Date(timestamp);
-    if (Number.isFinite(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+    if (Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day) return day;
   }
   return modified.toISOString().slice(0, 10);
 }

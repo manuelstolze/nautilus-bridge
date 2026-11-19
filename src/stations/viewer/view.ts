@@ -334,7 +334,10 @@ function logContent(state: ViewState, width: number): string[] {
 
 function logHeaders(state: ViewState): string[] {
   const headers: string[] = [];
-  if (state.watcher.status === "error") headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(state.watcher.reason)}`, Math.max(1, state.width - 2)));
+  const watcherReason = "reason" in state.watcher ? state.watcher.reason : undefined;
+  if (state.watcher.status === "error" || watcherReason) {
+    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, Math.max(1, state.width - 2)));
+  }
   if (state.logError) headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, Math.max(1, state.width - 2)));
   return headers;
 }

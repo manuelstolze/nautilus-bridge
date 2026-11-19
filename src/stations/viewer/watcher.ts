@@ -16,7 +16,8 @@ export type WatcherSpawnOptions = {
 };
 
 export type WatcherState =
-  | { status: "on" | "off" | "stopping" }
+  | { status: "on"; reason?: string }
+  | { status: "off" | "stopping" }
   | { status: "error"; reason: string };
 
 export type WatcherController = {
@@ -131,6 +132,7 @@ export function createWatcherController(options: WatcherControllerOptions): Watc
       if (stopping && !exited) return { status: "stopping" };
       if (reused) return { status: live() ? "on" : "off" };
       if (child && !exited) return { status: "on" };
+      if (exitState?.status === "error" && live()) return { status: "on", reason: exitState.reason };
       if (exitState) return exitState;
       return { status: live() ? "on" : "off" };
     },

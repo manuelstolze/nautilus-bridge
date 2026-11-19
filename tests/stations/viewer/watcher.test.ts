@@ -105,6 +105,25 @@ test("uses a child's error output when it exits with an error and does not resta
   assert.equal(spawns, 1);
 });
 
+test("shows a new live watcher after the viewer's child fails", () => {
+  const process = child();
+  let live = false;
+  const controller = createWatcherController({
+    command: "node",
+    args: [],
+    directory: "/state",
+    watcherRunning: () => live,
+    spawn: () => asChild(process),
+  });
+
+  controller.start();
+  process.stderr.emit("data", "bridge watch: missing login\n");
+  process.exit(1);
+  live = true;
+
+  assert.deepEqual(controller.state(), { status: "on", reason: "bridge watch: missing login" });
+});
+
 test("uses the last log line when a child exits without error output", () => {
   const process = child();
   const controller = createWatcherController({

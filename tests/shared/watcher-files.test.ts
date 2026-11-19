@@ -64,4 +64,5 @@ test("legacyLogDate uses the last timestamped line or the modification date", ()
     "trailing text",
   ].join("\n"), modified), "2026-11-11");
   assert.equal(legacyLogDate("", modified), "2026-11-21");
+  assert.equal(legacyLogDate("2026-02-30T12:00:00Z invalid date", modified), "2026-11-21");
 });
