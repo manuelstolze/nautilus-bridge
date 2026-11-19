@@ -9,6 +9,7 @@ import {
   applyLog,
   applySyncRefresh,
   cachedDocumentLines,
+  frameOutput,
   parseViewArguments,
   detailLines,
   applyLoad,
@@ -525,9 +526,9 @@ test("sync items use only help-line space that remains after the keys", () => {
     assert.ok(Array.from(help).length <= width, `${width}: ${help}`);
   }
   const wide = plain(renderList(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
-  assert.match(wide, /private ✓ 12s · work ↑1$/);
+  assert.match(wide, /private ✓ <1m · work ↑1$/);
   const split = plain(renderSplit(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
-  assert.match(split, /private ✓ 12s · work ↑1$/);
+  assert.match(split, /private ✓ <1m · work ↑1$/);
 });
 
 test("the warning line is clipped and takes one panel row", () => {
@@ -1726,6 +1727,79 @@ test("each viewer refresh reads volumes and shows Logbook read warnings", async 
   assert.match(result.stdout, /(?:⚠ |warning: )list sync warning; volume sync warning/);
 });
 
+// Runs the viewer with one synced volume whose age since the last fetch
+// follows `ages`, one value per volumes read, and quits shortly after the
+// `quitAfterReads`th read, so the test waits for refreshes, not a fixed time.
+async function runWithSyncAges(ages: number[], quitAfterReads: number) {
+  const logbookApi = createInMemoryLogbook({
+    volumeRecords: [{ name: "private", sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: ages[0] } }],
+  });
+  const originalVolumes = logbookApi.volumes.bind(logbookApi);
+  let reads = 0;
+  logbookApi.volumes = async () => {
+    const result = await originalVolumes();
+    const age = ages[Math.min(reads, ages.length - 1)];
+    reads += 1;
+    if (reads === quitAfterReads) setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 50);
+    if (!result.ok) return result;
+    return { ...result, value: result.value.map((volume) => ({ ...volume, sync: { ...volume.sync!, lastFetchSecondsAgo: age } })) };
+  };
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
+  try {
+    const result = await runInTerminal({
+      logbook: { path: LOGBOOK, available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi,
+    });
+    return { ...result, reads };
+  } finally {
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+  }
+}
+
+const SCREEN_ON = "\u001b[?1049h\u001b[?25l";
+const SCREEN_OFF = "\u001b[?25h\u001b[?1049l";
+
+function framesOf(stdout: string): string[] {
+  const start = stdout.indexOf(SCREEN_ON);
+  assert.notEqual(start, -1);
+  const end = stdout.lastIndexOf(SCREEN_OFF);
+  assert.notEqual(end, -1);
+  return stdout.slice(start + SCREEN_ON.length, end).split("\u001b[?2026h").slice(1);
+}
+
+test("a running viewer redraws a changed frame without clearing the screen", async () => {
+  const result = await runWithSyncAges([30, 90], 2);
+
+  assert.equal(result.code, 0);
+  assert.equal(result.reads, 2);
+  const afterSwitch = result.stdout.slice(result.stdout.indexOf(SCREEN_ON));
+  assert.doesNotMatch(afterSwitch, /\u001b\[2J/);
+  const frames = framesOf(result.stdout);
+  assert.equal(frames.length, 2);
+  assert.match(plain(frames[0]), /private (✓|synced) <1m/);
+  assert.match(plain(frames[1]), /private (✓|synced) 1m/);
+  assert.ok(frames[1].startsWith("\u001b[H"));
+  assert.ok(frames[1].endsWith("\u001b[J\u001b[?2026l"));
+  const lines = frames[1].slice("\u001b[H".length, -"\u001b[J\u001b[?2026l".length).split("\r\n");
+  assert.ok(lines.length > 1);
+  for (const line of lines) assert.ok(line.endsWith("\u001b[K"), JSON.stringify(line));
+});
+
+test("quiet refreshes within the same minute write nothing after the first frame", async () => {
+  const result = await runWithSyncAges([70, 80], 3);
+
+  assert.equal(result.code, 0);
+  assert.equal(result.reads, 3);
+  const start = result.stdout.indexOf(SCREEN_ON) + SCREEN_ON.length;
+  const firstEnd = result.stdout.indexOf("\u001b[?2026l", start) + "\u001b[?2026l".length;
+  assert.ok(firstEnd > start);
+  assert.match(plain(result.stdout.slice(start, firstEnd)), /private (✓|synced) 1m/);
+  assert.equal(result.stdout.slice(firstEnd), SCREEN_OFF);
+});
+
 test("a forced sync runs once without blocking keys", async () => {
   const logbookApi = createInMemoryLogbook({
     changes: [listed("NBR-0001", "demo", "first"), listed("NBR-0002", "demo", "second")],
@@ -1779,6 +1853,26 @@ test("a forced sync runs once without blocking keys", async () => {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
   }
+});
+
+test("a frame is written over the previous one inside a synchronized update", () => {
+  const output = frameOutput(["ab", "c"]);
+  assert.equal(output, "\u001b[?2026h\u001b[H" + "ab\u001b[K\r\nc\u001b[K" + "\u001b[J\u001b[?2026l");
+  assert.doesNotMatch(output, /\u001b\[2J/);
+});
+
+test("a shorter frame erases what an earlier, longer frame left behind", () => {
+  const longer = frameOutput(["first long line", "second long line", "third long line"]);
+  const shorter = frameOutput(["x"]);
+  // The shorter frame starts at the same home position as the longer one,
+  // erases the rest of its only row, and erases the two rows below it.
+  assert.ok(longer.startsWith("\u001b[?2026h\u001b[H") && shorter.startsWith("\u001b[?2026h\u001b[H"));
+  assert.equal(longer.split("\r\n").length, 3);
+  assert.equal(shorter, "\u001b[?2026h\u001b[Hx\u001b[K\u001b[J\u001b[?2026l");
+});
+
+test("an empty frame line is still followed by erase-to-end-of-line", () => {
+  assert.equal(frameOutput(["a", "", "b"]), "\u001b[?2026h\u001b[Ha\u001b[K\r\n\u001b[K\r\nb\u001b[K\u001b[J\u001b[?2026l");
 });
 
 test("a stale document load is dropped after the selected document changes", () => {
