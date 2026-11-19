@@ -31,6 +31,8 @@ For a recorded change:
 
 Every task has a `Covers:` line with the requirement and acceptance criterion IDs it covers, and a `Plan:` line with the plan section or affected area it follows. Put both lines before `Check:`. This applies to recorded and unrecorded task lists.
 
+Before showing a task-list draft, check that every acceptance criterion appears in at least one `Covers:` line and that every ID in those lines exists in the approved specification. Name any uncovered acceptance criterion to the change owner. When the specification has no IDs, refer to its requirements and acceptance criteria by position in `Covers:`, such as `requirement 2` and `acceptance criterion 3`, and do not change the specification.
+
 For a recorded change:
 
 1. Run `logbook check --json` through the Logbook npm script before drafting. Show its warnings. If a Logbook command fails, show its error and stop:
