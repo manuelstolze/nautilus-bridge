@@ -33,7 +33,7 @@ Use this skill only for repository entries. If the change owner asks for a syste
 
    Find Logbook using the same module path rules as `bridge-specify`. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the change owner for a different key. If Logbook is unavailable, do not add the key; ask the change owner to omit it or stop.
 
-`ticket-key` is the tracker project key; include it only when the change owner provides or confirms it, allow it to be shared, and do not check it for uniqueness against Charts or the Logbook; `charts add` checks its form, so report any rejection as a failure.
+   `ticket-key` names the tracker project key; include it only when the change owner provides or confirms it, skip uniqueness checks against Charts and the Logbook because keys may be shared, and let `charts add` check its form; report any rejection as a failure.
 
 4. A repository's local path is optional. Before `charts add`, expand a leading `~` to the change owner's home folder and resolve a relative path against the directory they mean, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
 5. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Include tags only when the change owner provides or confirms them. Do not keep a fixed tag list in this skill. `charts add` validates tags; if it rejects a tag, report failure and stop. Do not add a dependency unless the change owner confirms the dependency and its ID. Do not add a repository key unless the change owner provides or confirms it.
