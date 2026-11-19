@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   applyDocumentLoad,
   cachedDocumentLines,
+  parseViewArguments,
   detailLines,
   applyLoad,
   applyRefresh,
@@ -23,6 +24,7 @@ import {
   terminalKey,
   visibleRows,
   viewSource,
+  viewUsage,
   type ChangeRow,
   type ViewerOptions,
   type ViewSource,
@@ -111,6 +113,27 @@ function plain(text: string): string {
 function inside(line: string): string {
   return plain(line).replace(/^│/, "").replace(/ *│$/, "").trimEnd();
 }
+
+test("view arguments accept watcher settings and reject invalid combinations", () => {
+  assert.deepEqual(parseViewArguments([]), { noWatch: false });
+  assert.deepEqual(parseViewArguments(["--interval", "120", "--max-agents", "2"]), {
+    noWatch: false,
+    interval: 120,
+    maxAgents: 2,
+  });
+  assert.deepEqual(parseViewArguments(["--no-watch"]), { noWatch: true });
+  assert.deepEqual(parseViewArguments(["--help"]), { help: true });
+  for (const args of [
+    ["--no-watch", "--interval", "120"],
+    ["--no-watch", "--max-agents", "2"],
+    ["--bogus"],
+    ["--interval", "30"],
+    ["--interval", "x"],
+    ["--max-agents", "0"],
+    ["--max-agents", "2.5"],
+  ]) assert.equal("error" in parseViewArguments(args), true, args.join(" "));
+  assert.match(viewUsage(), /--no-watch/);
+});
 
 test("an empty Logbook shows the empty list state", () => {
   const lines = renderList(state()).map(plain);
@@ -1504,6 +1527,29 @@ test("without the Logbook the viewer exits with code 1, names the path, and draw
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
   assert.deepEqual(logbookApi.calls, []);
+});
+
+test("a failed startup check returns before the viewer starts its watcher", async () => {
+  const logbookApi = createInMemoryLogbook({ checkResult: {
+    ok: false,
+    errors: ["changes/ not found; the Logbook has no changes."],
+    warnings: ["changes/ not found; the Logbook has no changes."],
+  } });
+  let spawns = 0;
+  const result = await runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi,
+    startWatcher: {
+      command: "node",
+      args: ["bridge.ts", "watch"],
+      directory: "/state",
+      spawn: () => { spawns += 1; throw new Error("must not spawn"); },
+    },
+  });
+  assert.equal(result.code, 1);
+  assert.equal(spawns, 0);
+  assert.equal(result.stdout, "");
 });
 
 test("without a Logbook data store the viewer exits with code 1 and draws no screen", async () => {

@@ -9,6 +9,7 @@ import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
+import { createWatcherController, type WatcherControllerOptions } from "./watcher.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -872,7 +873,64 @@ export type ViewerOptions = {
   temporaryDirectory: string;
   logbookApi?: Logbook;
   run?: LogbookRunner;
+  startWatcher?: WatcherControllerOptions;
 };
+
+export type ParsedViewArguments = {
+  noWatch: boolean;
+  interval?: number;
+  maxAgents?: number;
+};
+
+const DEFAULT_VIEW_INTERVAL_SECONDS = 300;
+const MINIMUM_VIEW_INTERVAL_SECONDS = 60;
+const DEFAULT_VIEW_MAX_AGENTS = 3;
+
+export function viewUsage(): string {
+  return [
+    "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
+    "",
+    "Shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "It starts and stops the watcher unless --no-watch is set.",
+    "",
+    "Options:",
+    "  --no-watch            Do not start the watcher.",
+    `  --interval <seconds>  Time between watcher polls (default: ${DEFAULT_VIEW_INTERVAL_SECONDS}, minimum: ${MINIMUM_VIEW_INTERVAL_SECONDS}).`,
+    `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_VIEW_MAX_AGENTS}, minimum: 1).`,
+    "  -h, --help            Show this help.",
+  ].join("\n");
+}
+
+export function parseViewArguments(args: string[]): ParsedViewArguments | { help: true } | { error: string } {
+  let noWatch = false;
+  let interval: number | undefined;
+  let maxAgents: number | undefined;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--help" || argument === "-h") return { help: true };
+    if (argument === "--no-watch") {
+      noWatch = true;
+      continue;
+    }
+    if (argument !== "--interval" && argument !== "--max-agents") return { error: `unknown option: ${argument}` };
+    const value = args[index + 1];
+    index += 1;
+    if (argument === "--max-agents") {
+      if (value === undefined || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+        return { error: "--max-agents needs a whole number of at least 1" };
+      }
+      maxAgents = Number(value);
+      continue;
+    }
+    if (value === undefined || !/^\d+$/.test(value) || Number(value) < MINIMUM_VIEW_INTERVAL_SECONDS) {
+      return { error: `--interval needs a whole number of seconds of at least ${MINIMUM_VIEW_INTERVAL_SECONDS}` };
+    }
+    interval = Number(value);
+  }
+  if (noWatch && interval !== undefined) return { error: "--interval cannot be used with --no-watch" };
+  if (noWatch && maxAgents !== undefined) return { error: "--max-agents cannot be used with --no-watch" };
+  return { noWatch, ...(interval === undefined ? {} : { interval }), ...(maxAgents === undefined ? {} : { maxAgents }) };
+}
 
 // The viewer needs the Logbook's data store to be set up. Other warnings and
 // errors in the Logbook's content do not stop it. If check cannot run, refresh
@@ -905,6 +963,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
 
   const source = viewSource(logbook, options.temporaryDirectory);
   const loaded = await loadRows(source, []);
+  const watcher = options.startWatcher ? createWatcherController(options.startWatcher) : undefined;
   const input = process.stdin;
   const output = process.stdout;
   let viewState: ViewState = {
@@ -1049,6 +1108,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       process.once("uncaughtException", onUncaught);
       process.once("unhandledRejection", onUncaught);
       output.write(`${ALT_SCREEN_ON}${CURSOR_HIDE}`);
+      watcher?.start();
       draw();
       syncDocument();
       interval = setInterval(() => void refresh(), 2_000);

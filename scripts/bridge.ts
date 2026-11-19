@@ -3,8 +3,9 @@
 import { spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { discoverModules } from "../src/shared/modules.ts";
+import { stateDirectory } from "../src/shared/watcher-files.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
 import { HARNESS_TYPES, runDelegateCommand, type AgentPane, type DelegateReport } from "../src/stations/helm/helm.ts";
@@ -29,7 +30,7 @@ function helpText(): string {
   const harnessTypes = HARNESS_TYPES.map((harness) => harness.name);
   const defaultHarnessType = HARNESS_TYPES[0].name;
   return [
-    "Usage: bridge view",
+    "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
     "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
     "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
     "       bridge queue <change-id> --branch <branch> --harness-type <type> [--repo-path <path>] [--json]",
@@ -38,6 +39,7 @@ function helpText(): string {
     "       bridge merge-request [<change-id>] [--json]",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "It starts and stops the watcher unless --no-watch is set.",
     "queue records a recorded change's branch and harness type and queues it for the watcher;",
     "unqueue removes the queue flag. Run bridge queue --help for its options.",
     "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
@@ -70,6 +72,13 @@ function printText(report: DelegateReport): string {
   return `${lines.join("\n")}\n`;
 }
 
+export function watcherLaunch(interval?: number, maxAgents?: number): { command: string; args: string[] } {
+  const args = [fileURLToPath(new URL("./bridge.ts", import.meta.url)), "watch"];
+  if (interval !== undefined) args.push("--interval", String(interval));
+  if (maxAgents !== undefined) args.push("--max-agents", String(maxAgents));
+  return { command: process.execPath, args: [...process.execArgv, ...args] };
+}
+
 export async function main(
   argv = process.argv.slice(2),
   runner: Runner = systemRunner,
@@ -83,12 +92,26 @@ export async function main(
     return 0;
   }
   if (command === "view") {
-    if (args.length > 0) {
-      process.stderr.write(`view takes no arguments\n${helpText()}\n`);
+    const { parseViewArguments, runViewer, viewUsage } = await import("../src/stations/viewer/view.ts");
+    const parsed = parseViewArguments(args);
+    if ("help" in parsed) {
+      process.stdout.write(`${viewUsage()}\n`);
+      return 0;
+    }
+    if ("error" in parsed) {
+      process.stderr.write(`${parsed.error}\n${viewUsage()}\n`);
       return 2;
     }
-    const { runViewer } = await import("../src/stations/viewer/view.ts");
-    return runViewer({ logbook: discoverModules(environment, homedir()).logbook, temporaryDirectory: tmpdir() });
+    const launch = watcherLaunch(parsed.interval, parsed.maxAgents);
+    return runViewer({
+      logbook: discoverModules(environment, homedir()).logbook,
+      temporaryDirectory: tmpdir(),
+      startWatcher: {
+        ...launch,
+        directory: stateDirectory(environment, homedir()),
+        enabled: !parsed.noWatch,
+      },
+    });
   }
   if (command === "watch") {
     const { runWatch } = await import("../src/stations/radio/watch.ts");
