@@ -49,8 +49,8 @@ class FakeRunner implements Runner {
       const harness = args[3];
       return this.missingHarnesses.has(harness) ? { code: 1, stdout: "", stderr: "" } : ok(`/usr/local/bin/${harness}\n`);
     }
-    if (command === "gh" && args[0] === "pr") {
-      const output = this.host.get(args[args.indexOf("--head") + 1]) ?? [];
+    if ((command === "gh" && args[0] === "pr") || (command === "glab" && args[0] === "mr")) {
+      const output = this.host.get(args[args.indexOf(command === "gh" ? "--head" : "--source-branch") + 1]) ?? [];
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
     }
     if (command === "herdr") {
@@ -613,9 +613,9 @@ test("refreshes only approved changes with a branch", async () => {
 const GITLAB = "git@gitlab.example:group/demo.git";
 const URL_GITLAB = "https://gitlab.example/group/demo/-/merge_requests/3";
 
-function glab(state: string): Record<string, unknown> {
+function glab(state: string, draft = false): Record<string, unknown> {
   return {
-    web_url: URL_GITLAB, state, draft: false, created_at: "2026-11-12T10:00:00Z",
+    web_url: URL_GITLAB, state, draft, created_at: "2026-11-12T10:00:00Z",
     source_project_id: 1, target_project_id: 1, sha: SHA, target_branch: "main",
   };
 }
@@ -1651,5 +1651,350 @@ test("a change that gets a merge request link is dropped from the first-seen fil
     assert.equal(later.code, 0, later.stderr);
     assert.deepEqual(changeLines(later, "NBR-0006"), [`open ${URL_ONE}`]);
     assert.deepEqual(seen(fixture), {});
+  });
+});
+
+// Once
+
+async function once(fixture: Fixture, extra: Partial<WatchDependencies> = {}): Promise<Run> {
+  return watch(fixture, ["--once"], 1, {
+    ...extra,
+    sleep: async () => assert.fail("a once run does not sleep"),
+  });
+}
+
+test("--once marks a merged change done in one poll and delegates nothing", async () => {
+  const changes = [
+    change(),
+    queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" }),
+    change({ id: "NBR-0008", branch: "feat/NBR-0008-sample", claimedBy: "laptop-1" }),
+  ];
+  await withFixture(changes, async (fixture) => {
+    charted(fixture);
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
+    const delegated: Delegated[] = [];
+    const run = await once(fixture, { ...fakeDelegate(delegated), now: at(48) });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.equal(run.lines[0].split(" ").slice(1).join(" "), "watch started once, machine laptop-1, process ID 1000");
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+    assert.equal(run.lines.length, 3);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(seen(fixture), {});
+    assert.equal(fixture.runner.commands("gh", "pr").length, 3);
+    assert.deepEqual(readFileSync(join(fixture.state, "watch-2026-11-19.log"), "utf8").split("\n").filter(Boolean), run.lines);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--once next to a running watcher refreshes, skips cleanup, and leaves the lock", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    fixture.alive.add(4242);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.deepEqual(
+      run.lines.filter((line) => line.includes("cleanup")).map((line) => line.split(" ").slice(1).join(" ")),
+      ["watch cleanup skipped: the running watcher with process ID 4242 does the cleanup"],
+    );
+    assertKept(fixture);
+    assert.equal(fixture.runner.commands("herdr", "worktree").length, 0);
+    assert.equal(readFileSync(lockPath(fixture), "utf8"), "4242\n");
+  });
+});
+
+test("--once with a free lock and Herdr answering cleans up and releases the lock", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    const held: Array<[string, boolean]> = [];
+    fixture.runner.override = (command, args) => {
+      if ((command === "gh" && args[0] === "pr") || (command === "herdr" && args[1] === "remove")) {
+        held.push([`${command} ${args[0]}`, existsSync(lockPath(fixture)) && readFileSync(lockPath(fixture), "utf8") === "1000\n"]);
+      }
+      return undefined;
+    };
+    const run = await once(fixture);
+    // The lock is held only while the run cleans up.
+    assert.deepEqual(held.slice(0, 1), [["gh pr", false]]);
+    assert.deepEqual(held.filter(([call]) => call === "herdr worktree"), [["herdr worktree", true]]);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
+    assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
+    assert.equal(run.lines.some((line) => line.includes("cleanup skipped")), false);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--once without Herdr refreshes, skips cleanup with one line, and exits 0", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command) => (command === "herdr" ? failed("cannot connect to the herdr socket") : undefined);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.deepEqual(
+      run.lines.filter((line) => line.includes("cleanup")).map((line) => line.split(" ").slice(1).join(" ")),
+      ["watch cleanup skipped: herdr does not answer: cannot connect to the herdr socket"],
+    );
+    assertKept(fixture);
+    assert.deepEqual(fixture.runner.commands("herdr").map((args) => args.join(" ")), ["workspace list"]);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--once refuses without the Logbook or without gh and glab, with the watcher's messages", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command, args) => (
+      (command === "gh" || command === "glab") && args[0] === "auth" ? failed("not logged in") : undefined);
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /^bridge watch: neither gh nor glab is available \(gh: not logged in; glab: not logged in\)\. The watcher needs at least one of them logged in\./);
+    assert.equal(run.stdout, "");
+    assert.deepEqual(fixture.logbook.calls, []);
+  });
+  await withFixture([change()], async (fixture) => {
+    await rm(fixture.logbookPath, { recursive: true });
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /^bridge watch: Logbook is required but was not found/);
+    assert.equal(run.stdout, "");
+    assert.equal(fixture.runner.calls.length, 0);
+  });
+});
+
+test("--once exits 1 when a refresh fails, and 0 when it only notes a data problem", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", { error: "HTTP 401: Bad credentials" });
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: HTTP 401: Bad credentials"]);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+  await withFixture([change({ remote: "not a remote" })], async (fixture) => {
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: the recorded remote has an unknown form: not a remote"]);
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+  });
+});
+
+test("--once with --interval or --max-agents is a usage error", async () => {
+  await withFixture([change()], async (fixture) => {
+    for (const args of [["--once", "--interval", "60"], ["--once", "--max-agents", "2"], ["--interval", "60", "--once"]]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 2, args.join(" "));
+      assert.match(run.stderr, /^--once cannot be combined with --interval or --max-agents\nUsage: bridge watch/);
+    }
+    assert.equal(fixture.runner.calls.length, 0);
+    assert.equal(existsSync(fixture.state), false);
+  });
+});
+
+test("--help describes --once", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture, ["--help"]);
+    assert.equal(run.code, 0);
+    assert.match(run.stdout, /bridge watch --once\n/);
+    assert.match(run.stdout, /--once {16}Run one poll without delegation, then stop\./);
+  });
+});
+
+function recorded(fixture: Fixture): { mergeRequest: string | null; mergeRequestStatus: string | null; spec?: string } {
+  const { mergeRequest, mergeRequestStatus, documents } = fixture.logbook.changes[0];
+  return { mergeRequest, mergeRequestStatus, spec: documents.spec };
+}
+
+test("--once records draft, open, and closed from gh and glab, with locked as closed", async () => {
+  const cases: Array<[string, Record<string, unknown>, string, string]> = [
+    [GITHUB, { ...gh("OPEN"), isDraft: true }, "draft", URL_ONE],
+    [GITHUB, gh("OPEN"), "open", URL_ONE],
+    [GITHUB, gh("CLOSED"), "closed", URL_ONE],
+    [GITLAB, glab("opened", true), "draft", URL_GITLAB],
+    [GITLAB, glab("opened"), "open", URL_GITLAB],
+    [GITLAB, glab("closed"), "closed", URL_GITLAB],
+    [GITLAB, glab("locked"), "closed", URL_GITLAB],
+  ];
+  for (const [remote, host, status, url] of cases) {
+    await withFixture([change({ remote })], async (fixture) => {
+      fixture.runner.host.set(BRANCH, [host]);
+      const run = await once(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(writes(fixture), ["record"]);
+      assert.deepEqual(recorded(fixture), { mergeRequest: url, mergeRequestStatus: status, spec: "approved" });
+      assert.deepEqual(changeLines(run, "NBR-0006"), [`${status} ${url}`]);
+    });
+  }
+});
+
+test("--once reads a GitLab draft from work_in_progress when draft is missing", async () => {
+  await withFixture([change({ remote: GITLAB })], async (fixture) => {
+    const { draft: _draft, ...older } = glab("opened");
+    fixture.runner.host.set(BRANCH, [{ ...older, work_in_progress: true }]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(recorded(fixture).mergeRequestStatus, "draft");
+  });
+});
+
+test("--once keeps a merged change approved while its task list is not approved", async () => {
+  await withFixture([change({ documents: { spec: "approved", plan: "approved", tasks: "draft" } })], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record"]);
+    assert.deepEqual(recorded(fixture), { mergeRequest: URL_ONE, mergeRequestStatus: "merged", spec: "approved" });
+  });
+});
+
+test("--once marks a change with an unchanged merged link done without another record", async () => {
+  await withFixture([change({ mergeRequest: URL_ONE, mergeRequestStatus: "merged" })], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["done"]);
+    assert.equal(recorded(fixture).spec, "done");
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+  });
+});
+
+test("--once makes no write for unchanged values or without a merge request", async () => {
+  for (const [item, host] of [[change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" }), [gh("OPEN")]], [change(), []]] as const) {
+    await withFixture([item], async (fixture) => {
+      fixture.runner.host.set(BRANCH, [...host]);
+      const run = await once(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(writes(fixture), []);
+      assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    });
+  }
+});
+
+test("--once takes the newest merge request and ignores a fork's branch of the same name", async () => {
+  const newest = "https://github.com/example/demo/pull/9";
+  const fork = "https://example.test/fork/1";
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [
+      { ...gh("CLOSED"), createdAt: "2026-11-10T10:00:00Z" },
+      { ...gh("OPEN"), url: newest, createdAt: "2026-11-12T09:00:00Z" },
+      { ...gh("MERGED"), url: fork, createdAt: "2026-11-13T10:00:00Z", isCrossRepository: true },
+    ]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(recorded(fixture), { mergeRequest: newest, mergeRequestStatus: "open", spec: "approved" });
+  });
+  await withFixture([change({ remote: GITLAB })], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [glab("opened"), { ...glab("merged"), web_url: fork, created_at: "2026-11-13T10:00:00Z", source_project_id: 9 }]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(recorded(fixture), { mergeRequest: URL_GITLAB, mergeRequestStatus: "open", spec: "approved" });
+  });
+});
+
+test("--once asks gh for github.com and glab for every other host", async () => {
+  for (const [remote, command, repo] of [
+    ["https://github.com/example/demo.git", "gh", "github.com/example/demo"],
+    [GITHUB, "gh", "github.com/example/demo"],
+    ["https://gitlab.example/group/demo.git", "glab", "https://gitlab.example/group/demo"],
+    ["ssh://git@gitlab.example:2222/group/demo.git", "glab", "https://gitlab.example/group/demo"],
+    [GITLAB, "glab", "https://gitlab.example/group/demo"],
+  ] as const) {
+    await withFixture([change({ remote })], async (fixture) => {
+      const run = await once(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      const expected = command === "gh"
+        ? ["pr", "list", "--repo", repo, "--head", BRANCH, "--state", "all", "--json", "url,state,isDraft,createdAt,isCrossRepository"]
+        : ["mr", "list", "--repo", repo, "--source-branch", BRANCH, "--all", "--output", "json"];
+      assert.deepEqual(fixture.runner.commands(command, command === "gh" ? "pr" : "mr"), [expected]);
+    });
+  }
+});
+
+test("--once after a failing done call can run again without another record", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    fixture.logbook.failures.done = "Logbook done failed: cannot mark NBR-0006 done";
+    const failedRun = await once(fixture);
+    assert.equal(failedRun.code, 1);
+    assert.deepEqual(changeLines(failedRun, "NBR-0006"), ["error: Logbook done failed: cannot mark NBR-0006 done"]);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+
+    fixture.logbook.failures.done = undefined;
+    const retry = await once(fixture);
+    assert.equal(retry.code, 0, retry.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done", "done"]);
+    assert.equal(recorded(fixture).spec, "done");
+  });
+});
+
+test("--once exits 1 when a Logbook record fails", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    fixture.logbook.failures.record = "Logbook record failed: Logbook record refused the write";
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook record failed: Logbook record refused the write"]);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+  });
+});
+
+test("--once interrupted before its poll ends logs it and exits 1", async () => {
+  const first = change();
+  const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([first, second], async (fixture) => {
+    let handler: ((signal: string) => void) | undefined;
+    fixture.runner.override = (command, args) => {
+      if (command === "gh" && args[0] === "pr") handler?.("SIGINT");
+      return undefined;
+    };
+    const run = await once(fixture, {
+      onSignal: (listener) => {
+        handler = listener;
+        return () => undefined;
+      },
+    });
+    assert.equal(run.code, 1);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+    assert.match(run.lines.at(-1)!, / watch stopped before the poll ended$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--once warns about a missing tool without promising a restart", async () => {
+  await withFixture([], async (fixture) => {
+    fixture.runner.override = (command, args) => (command === "glab" && args[0] === "auth" ? failed("spawnSync glab ENOENT") : undefined);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(
+      run.lines[1].split(" ").slice(1).join(" "),
+      "watch warning: glab is not available: spawnSync glab ENOENT. Changes on hosts other than github.com are skipped.",
+    );
+  });
+});
+
+test("--once takes no lock without a change to clean up, and stops when the lock cannot be read", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    mkdirSync(lockPath(fixture), { recursive: true });
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`open ${URL_ONE}`]);
+  });
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    mkdirSync(lockPath(fixture), { recursive: true });
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.match(run.lines.at(-2)!, / watch error: cannot read the lock /);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assertKept(fixture);
   });
 });

@@ -41,6 +41,7 @@ const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 function usage(): string {
   return [
     "Usage: bridge watch [--interval <seconds>] [--max-agents <n>]",
+    "       bridge watch --once",
     "",
     "Runs in the foreground, in a Herdr pane, until it is interrupted. On every poll it",
     "refreshes the merge request of every approved change that records a branch, and marks",
@@ -58,22 +59,35 @@ function usage(): string {
     "Each event is one line in the pane and in a daily watch-YYYY-MM-DD.log file under",
     "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/; it keeps 14 UTC days.",
     "",
+    "With --once, it runs the refresh of one poll and stops, without delegation or",
+    "stale-claim checks. It does not need herdr to start. It cleans up only when it takes",
+    "the lock and herdr answers, and holds the lock only while it cleans up; next to a",
+    "running watcher it refreshes and leaves the cleanup to that watcher.",
+    "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
     `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
+    "  --once                Run one poll without delegation, then stop.",
     "  -h, --help            Show this help.",
   ].join("\n");
 }
 
-type WatchArguments = { interval: number; maxAgents: number };
+type WatchArguments = { interval: number; maxAgents: number; once: boolean };
 
 function parseArguments(args: string[]): WatchArguments | { help: true } | { error: string } {
   let interval = DEFAULT_INTERVAL_SECONDS;
   let maxAgents = DEFAULT_MAX_AGENTS;
+  let once = false;
+  let polling = false;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
+    if (argument === "--once") {
+      once = true;
+      continue;
+    }
     if (argument !== "--interval" && argument !== "--max-agents") return { error: `unknown option: ${argument}` };
+    polling = true;
     const value = args[index + 1];
     index += 1;
     if (argument === "--max-agents") {
@@ -88,7 +102,8 @@ function parseArguments(args: string[]): WatchArguments | { help: true } | { err
     }
     interval = Number(value);
   }
-  return { interval, maxAgents };
+  if (once && polling) return { error: "--once cannot be combined with --interval or --max-agents" };
+  return { interval, maxAgents, once };
 }
 
 function processIsAlive(processId: number): boolean {
@@ -135,6 +150,8 @@ function errorMessage(error: unknown): string {
 }
 
 type Lock = { path: string; processId: number; takenOver?: number };
+// `owner` is set only when a live watcher holds the lock.
+type LockRefusal = { refused: string; owner?: number };
 
 function readLock(path: string): string {
   return readFileSync(path, "utf8").trim();
@@ -144,15 +161,15 @@ function readLock(path: string): string {
 // replaced; a lock of a live process refuses. When two watchers replace the
 // same stale lock at once, the one that finds the lock changed before it
 // removes it, or not its own after writing it, refuses.
-function takeLock(path: string, processId: number, isAlive: (processId: number) => boolean): Lock | string {
+function takeLock(path: string, processId: number, isAlive: (processId: number) => boolean): Lock | LockRefusal {
   let takenOver: number | undefined;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       writeFileSync(path, `${processId}\n`, { flag: "wx" });
-      if (readLock(path) !== String(processId)) return `another watcher took the lock ${path} at the same time`;
+      if (readLock(path) !== String(processId)) return { refused: `another watcher took the lock ${path} at the same time` };
       return { path, processId, takenOver };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return `cannot take the lock ${path}: ${errorMessage(error)}`;
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return { refused: `cannot take the lock ${path}: ${errorMessage(error)}` };
     }
     let owner: number | undefined;
     let text: string;
@@ -160,20 +177,20 @@ function takeLock(path: string, processId: number, isAlive: (processId: number) 
       text = readLock(path);
       owner = /^\d+$/.test(text) ? Number(text) : undefined;
     } catch (error) {
-      return `cannot read the lock ${path}: ${errorMessage(error)}`;
+      return { refused: `cannot read the lock ${path}: ${errorMessage(error)}` };
     }
     if (owner !== undefined && owner !== processId && isAlive(owner)) {
-      return `another watcher runs on this machine with process ID ${owner} (lock ${path})`;
+      return { refused: `another watcher runs on this machine with process ID ${owner} (lock ${path})`, owner };
     }
     takenOver = owner ?? 0;
     try {
-      if (readLock(path) !== text) return `another watcher took the lock ${path} at the same time`;
+      if (readLock(path) !== text) return { refused: `another watcher took the lock ${path} at the same time` };
       rmSync(path, { force: true });
     } catch (error) {
-      return `cannot replace the lock ${path}: ${errorMessage(error)}`;
+      return { refused: `cannot replace the lock ${path}: ${errorMessage(error)}` };
     }
   }
-  return `cannot take the lock ${path}`;
+  return { refused: `cannot take the lock ${path}` };
 }
 
 function releaseLock(lock: Lock): void {
@@ -194,6 +211,8 @@ function hostCheck(runner: Runner, tool: HostTool): string | undefined {
 
 // Runs `bridge watch` and returns its exit code: 0 after an interrupt, 1 when a
 // start check fails or a command fails while it runs, 2 for a usage error.
+// With --once, it runs one poll and returns 0 when the poll succeeds, and 1
+// when it is interrupted before the poll ends.
 export async function runWatch(args: string[], dependencies: WatchDependencies): Promise<number> {
   const { runner, environment, homeDirectory } = dependencies;
   const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
@@ -225,10 +244,12 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     const details = HOST_TOOLS.map((tool) => `${tool}: ${missing.get(tool)}`).join("; ");
     return refuse(`neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
   }
+  // A once run starts without Herdr and only skips the cleanup.
   const herdr = runner.run("herdr", ["workspace", "list"]);
-  if (herdr.code !== 0) {
-    return refuse(`herdr does not answer: ${(herdr.stderr || herdr.stdout).trim() || `exit code ${herdr.code}`}`);
-  }
+  const herdrProblem = herdr.code === 0
+    ? undefined
+    : `herdr does not answer: ${(herdr.stderr || herdr.stdout).trim() || `exit code ${herdr.code}`}`;
+  if (herdrProblem !== undefined && !parsed.once) return refuse(herdrProblem);
 
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
@@ -241,12 +262,22 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   } catch (error) {
     return refuse(`cannot open the log ${startLogPath}: ${errorMessage(error)}`);
   }
-  const lock = takeLock(watcherLockPath(directory), dependencies.processId ?? process.pid, dependencies.isAlive ?? processIsAlive);
-  if (typeof lock === "string") return refuse(lock);
+  const processId = dependencies.processId ?? process.pid;
+  const lockPath = watcherLockPath(directory);
+  const isAlive = dependencies.isAlive ?? processIsAlive;
+  // A once run takes the lock only for its cleanup, so that it does not look
+  // like a running watcher while it refreshes.
+  let lock: Lock | undefined;
+  if (!parsed.once) {
+    const taken = takeLock(lockPath, processId, isAlive);
+    if ("refused" in taken) return refuse(taken.refused);
+    lock = taken;
+  }
 
   const startupWarnings: string[] = [];
   const legacyPath = join(directory, "watch.log");
-  if (existsSync(legacyPath)) {
+  // A once run leaves watch.log to the watcher.
+  if (lock && existsSync(legacyPath)) {
     try {
       const date = legacyLogDate(readFileSync(legacyPath, "utf8"), statSync(legacyPath).mtime);
       const dailyPath = join(directory, `watch-${date}.log`);
@@ -339,25 +370,58 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     sleeper.abort();
   });
   const sleep = dependencies.sleep ?? defaultSleep;
+  const tookOver = (taken: Lock): void => {
+    if (taken.takenOver !== undefined) {
+      log(WATCH, `took over the lock of process ${taken.takenOver || "unknown"}, which no longer runs`);
+    }
+  };
+  // A Herdr that does not answer keeps a once run from cleaning up; so does a
+  // running watcher, which holds the lock when the cleanup starts.
+  const cleanupLock: CleanupLock = {
+    take: () => {
+      const taken = takeLock(lockPath, processId, isAlive);
+      if ("refused" in taken) {
+        if (taken.owner === undefined) throw new WatchStop(WATCH, taken.refused);
+        log(WATCH, `cleanup skipped: the running watcher with process ID ${taken.owner} does the cleanup`);
+        return false;
+      }
+      lock = taken;
+      tookOver(taken);
+      return true;
+    },
+    release: () => {
+      if (lock) releaseLock(lock);
+      lock = undefined;
+    },
+  };
+  const steps: PollSteps = parsed.once
+    ? { delegate: false, cleanup: herdrProblem === undefined, cleanupLock }
+    : { delegate: true, cleanup: true };
   try {
     try {
-      log(WATCH, `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
-        `max agents ${parsed.maxAgents}, process ID ${lock.processId}`);
+      log(WATCH, parsed.once
+        ? `started once, machine ${machine.name}, process ID ${processId}`
+        : `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
+          `max agents ${parsed.maxAgents}, process ID ${processId}`);
       for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
-      if (lock.takenOver !== undefined) {
-        log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
-      }
+      if (lock) tookOver(lock);
       for (const [tool, detail] of missing) {
         const hosts = tool === "gh" ? "github.com" : "hosts other than github.com";
-        log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped until the watcher restarts.`);
+        const until = parsed.once ? "" : " until the watcher restarts";
+        log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped${until}.`);
       }
+      if (parsed.once && herdrProblem !== undefined) log(WATCH, `cleanup skipped: ${herdrProblem}`);
     } catch (error) {
       stderr(`bridge watch: ${errorMessage(error)}\n`);
       return 1;
     }
+    // A once run that is interrupted before its poll ends has not refreshed
+    // every change.
+    let polled = false;
     while (!stopping) {
       try {
-        await poll(context);
+        await poll(context, steps);
+        polled = !stopping;
       } catch (error) {
         // An interrupt can make the current command fail; that is a stop, not an error.
         await yieldToEvents();
@@ -369,14 +433,18 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       }
       notes = notedThisPoll;
       notedThisPoll = new Map();
-      if (stopping) break;
+      if (stopping || parsed.once) break;
       await sleep(parsed.interval * 1000, sleeper.signal);
+    }
+    if (parsed.once && !polled) {
+      finalLog(WATCH, "stopped before the poll ended");
+      return 1;
     }
     finalLog(WATCH, "stopped");
     return 0;
   } finally {
     stopListening();
-    releaseLock(lock);
+    if (lock) releaseLock(lock);
   }
 }
 
@@ -424,7 +492,15 @@ function reachable(context: PollContext, change: Change): boolean {
   return tool === undefined || context.available.has(tool);
 }
 
-async function poll(context: PollContext): Promise<void> {
+// Takes the lock for a once run's cleanup; `take` returns false when cleanup
+// is skipped.
+type CleanupLock = { take(): boolean; release(): void };
+
+// The steps of a poll after the refresh. A once run turns delegation off, and
+// cleanup without Herdr; it holds the lock only while it cleans up.
+type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock };
+
+async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
   if (!listed.ok) throw new WatchStop(WATCH, listed.error);
   // Changes on the host of a missing tool are skipped without a line.
@@ -445,12 +521,19 @@ async function poll(context: PollContext): Promise<void> {
       current.set(change.id, { ...change, mergeRequest: result.url ?? change.mergeRequest, mergeRequestStatus: result.status });
     }
   }
-  const cache = newPollCache();
-  for (const change of merged) {
-    await yieldToEvents();
-    if (context.stopping()) return;
-    cleanUp({ ...context, cache }, change);
+  if (steps.cleanup && merged.length > 0 && (steps.cleanupLock?.take() ?? true)) {
+    try {
+      const cache = newPollCache();
+      for (const change of merged) {
+        await yieldToEvents();
+        if (context.stopping()) return;
+        cleanUp({ ...context, cache }, change);
+      }
+    } finally {
+      steps.cleanupLock?.release();
+    }
   }
+  if (!steps.delegate) return;
   await yieldToEvents();
   if (context.stopping()) return;
   await delegateReady(context, [...current.values()]);

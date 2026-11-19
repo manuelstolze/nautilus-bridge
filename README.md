@@ -54,9 +54,9 @@ Run `npm run bridge -- view [--no-watch] [--interval <seconds>] [--max-agents <n
 
 After task approval, `bridge-tasks` proposes queuing in one line with the branch and harness type. Only `yes` queues the change. `change` lets the owner edit those values and confirm again; `no` or no answer queues nothing. The owner can ask for `bridge-delegate` later as a fallback. The queue command is `npm run bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude>`. `npm run bridge -- unqueue <change-id>` removes it until it is claimed; see [Queue](docs/structure.md#queue).
 
-Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it. When Charts does not list a change's repository, the watcher skips cleanup and delegation and logs the skip once. During delegation, it makes no claim; any other Charts failure stops it. It also claims ready queued changes for its machine and delegates them, up to `--max-agents` changes per machine, 3 by default; see [Watch](docs/structure.md#watch). It skips a queued change whose harness is not installed on its machine, makes no claim, and logs the skip once. It needs at least one of `gh` and `glab` installed and logged in, and skips changes on the host of a missing one.
+Run `npm run bridge -- watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it. When Charts does not list a change's repository, the watcher skips cleanup and delegation and logs the skip once. During delegation, it makes no claim; any other Charts failure stops it. It also claims ready queued changes for its machine and delegates them, up to `--max-agents` changes per machine, 3 by default; see [Watch](docs/structure.md#watch). It skips a queued change whose harness is not installed on its machine, makes no claim, and logs the skip once. It needs at least one of `gh` and `glab` installed and logged in, and skips changes on the host of a missing one. When no watcher runs, `npm run bridge -- watch --once` runs one poll without delegation: it records merge requests and marks merged changes done at once; see [Once](docs/structure.md#once).
 
-A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, otherwise its lowercased host name. Set `NAUTILUS_MACHINE` when two machines may have the same host name, or when the host name has characters the Logbook does not accept, such as `_`. `bridge delegate` claims the same way. When no watcher runs, `npm run bridge -- merge-request <change-id>` records the merge request and marks the change done once; see [Merge request](docs/structure.md#merge-request).
+A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, otherwise its lowercased host name. Set `NAUTILUS_MACHINE` when two machines may have the same host name, or when the host name has characters the Logbook does not accept, such as `_`. `bridge delegate` claims the same way.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, othe
 | --- | --- |
 | [Node 26 or later](docs/overview.md#toolchain) | The Bridge does not run. |
 | [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
-| [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and `bridge merge-request` cannot find one, on GitHub or GitLab. `bridge watch` needs at least one, logged in, refuses to start without either, and skips changes on the host of a missing one. |
+| [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and the watcher cannot find one, on GitHub or GitLab. `bridge watch` needs at least one, logged in, refuses to start without either, and skips changes on the host of a missing one. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds repository entries only; use Charts' own `charts` skill for systems and external services. Without Charts, `bridge-specify` asks the owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup and drafting. |
@@ -98,7 +98,7 @@ To delegate, install Herdr and start your agent session inside it, as described 
 
 ## More
 
-- [docs/structure.md](docs/structure.md): stages, approval, and the `queue`, `delegate`, `watch`, `merge-request`, and `view` commands in detail.
+- [docs/structure.md](docs/structure.md): stages, approval, and the `queue`, `delegate`, `watch`, and `view` commands in detail.
 - [CONSTITUTION.md](CONSTITUTION.md): the mandatory rules.
 - [GLOSSARY.md](GLOSSARY.md): the terms the Bridge uses.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to change the Bridge.

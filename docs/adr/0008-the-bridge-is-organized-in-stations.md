@@ -1,5 +1,7 @@
 # The Bridge is organized in stations
 
+Partly superseded: `bridge merge-request` is replaced by `bridge watch --once` (NBR-0042).
+
 The Bridge stays one workflow module. Delegation, the watcher, and merge request tracking stay in it, because giving orders and keeping watch are the bridge's job, and the watcher delegates queued changes itself. Inside, the Bridge is split into stations, each with its own folder and named after a station on a ship's bridge:
 
 | Station | Responsible for |

@@ -34,7 +34,7 @@ type Fixture = {
 };
 type Environment = Record<string, string | undefined>;
 
-const RECORDED_NEXT_STEP = "After the merge, run `npm run bridge -- merge-request NBR-0006` to record the merge request and mark the change done.";
+const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
 const BLOCKED_BY = [
   { id: "NLO-0011", reason: "approved" },
   { id: "NCH-0009", reason: "abandoned" },
@@ -1443,7 +1443,7 @@ test("the unrecorded prompts open a merge request titled with the specification 
         const prompt = sentPrompts(runner)[0];
         assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE);
         assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
-        assert.doesNotMatch(prompt, /merge-request demo|logbook-status/);
+        assert.doesNotMatch(prompt, /watch --once|logbook-status/);
       });
     }
   }
@@ -1461,7 +1461,7 @@ test("without an origin remote, the prompt skips the push and the merge request"
       assert.doesNotMatch(prompt, /Do not push/);
       assert.ok(prompt.includes("Do not merge."));
       assert.ok(prompt.includes("After the merge, mark the change done with the `logbook-status` skill."));
-      assert.doesNotMatch(prompt, /merge-request NBR-0006/);
+      assert.doesNotMatch(prompt, /watch --once/);
     });
   }
 });
@@ -1888,4 +1888,58 @@ test("stops on a template without a constitution section before any Herdr call",
     assert.ok(result.message.includes("prompt template is missing '# Constitution'"), result.message);
     assert.equal(preparedPane(runner), false);
   });
+});
+
+// The full sent prompt for every combination, with the fixture root as <root>,
+// pinned to the text in tests/fixtures/delegate-prompts.json.
+const PINNED_PROMPTS = JSON.parse(readFileSync(new URL("../../fixtures/delegate-prompts.json", import.meta.url), "utf8")) as Record<string, string>;
+
+test("every rendered prompt matches its pinned text", async () => {
+  const names: string[] = [];
+  for (const resume of [false, true]) {
+    for (const agent of ["pi", "claude"] as const) {
+      for (const recorded of [true, false]) {
+        for (const withOrigin of [true, false]) {
+          for (const withConstitution of [true, false]) {
+            const name = [
+              resume ? "resume" : "delegate",
+              agent,
+              recorded ? "recorded" : "unrecorded",
+              withOrigin ? "origin" : "no-origin",
+              withConstitution ? "constitution" : "no-constitution",
+            ].join(" ");
+            names.push(name);
+            await withFixture(async (fixture) => {
+              const modeOptions = resume ? { resume } : { harnessType: agent, harnessTypeGiven: true };
+              let runner: FakeRunner;
+              let result;
+              if (recorded) {
+                runner = new FakeRunner(fixture);
+                if (withOrigin) {
+                  runner.origin = "https://github.com/example/demo.git";
+                  runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+                }
+                if (withConstitution) await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
+                if (resume) resumeExisting(runner, agent);
+                result = await delegate(options(modeOptions), dependencies(fixture, runner));
+              } else {
+                const folder = await seedUnrecorded(fixture);
+                await writeSpec(join(folder, "spec.md"));
+                const setup = unrecordedSetup(fixture);
+                runner = setup.runner;
+                if (withOrigin) runner.origin = "git@gitlab.example:group/demo.git";
+                if (withConstitution) await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
+                if (resume) resumeExisting(runner, agent);
+                result = await delegate(unrecordedOptions(modeOptions), setup.deps);
+              }
+              assert.equal(result.ok, true, `${name}: ${result.message}`);
+              const prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>");
+              assert.equal(prompt, PINNED_PROMPTS[name], name);
+            });
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(Object.keys(PINNED_PROMPTS).sort(), names.sort());
 });

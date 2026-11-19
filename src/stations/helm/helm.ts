@@ -149,11 +149,24 @@ function renderPrompt(
   agent: HarnessType,
   values: Record<string, string>,
 ): string {
-  const content = templateSection(template, mode === "delegate" ? "# Delegation prompt" : "# Resume prompt");
-  if (!content) throw new Error(`prompt template has no content for '${mode}'`);
+  const content = templateSection(template, PROMPT_HEADING);
+  if (!content) throw new Error(`prompt template has no content for '${PROMPT_HEADING}'`);
+  const heading = `${OPENING_HEADING}${mode}`;
+  const opening = templateSection(template, heading);
+  if (!opening) throw new Error(`prompt template has no content for '${heading}'`);
   const review = fillTemplate(reviewSection(template, agent), values);
-  return fillTemplate(content, { ...values, review });
+  return fillTemplate(content, {
+    ...values,
+    opening: fillTemplate(opening, values),
+    remaining: mode === "delegate" ? "the tasks" : "the remaining tasks",
+    review,
+  });
 }
+
+// The delegation and resume prompts share one body; only the opening and the
+// tasks to implement differ.
+const PROMPT_HEADING = "# Prompt";
+const OPENING_HEADING = "# Opening: ";
 
 const REVIEW_HEADING = "# Review: ";
 const COMMITS_HEADING = "# Commits";
@@ -163,6 +176,7 @@ const CONSTITUTION_HEADING = "# Constitution";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
 
+const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
 
 function recordedDocumentInstructions(logbookPath: string, changeId: string): string {
@@ -196,11 +210,7 @@ function reviewDocumentInstructions(
   ].join("\n");
 }
 
-function refreshStep(changeId: string): string {
-  return `After the merge, run \`npm run bridge -- merge-request ${changeId}\` to record the merge request and mark the change done.`;
-}
-
-// The review step differs per agent. The review sections follow the prompts and
+// The review step differs per agent. The review sections follow the prompt and
 // are never sent as prompts themselves.
 function reviewSection(template: string, agent: HarnessType): string {
   const content = templateSection(template, `${REVIEW_HEADING}${agent}`);
@@ -374,7 +384,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   if (!resolvedBase.ok) return stop(resolvedBase.error, baseDetails);
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
   const warning = !options.unrecorded && origin !== undefined && !trackable
-    ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and bridge merge-request cannot find the merge request.`
+    ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and the watcher cannot find the merge request.`
     : "";
 
   let template: string;
@@ -385,11 +395,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
   let promptValues: Record<string, string>;
   try {
-    // Without a recorded branch, bridge merge-request cannot find the merge
-    // request, so the change owner marks the change done by hand.
+    // Without a recorded branch, the watcher cannot find the merge request,
+    // so the change owner marks the change done by hand.
     const nextStep = options.unrecorded
       ? NOTHING_TO_MARK_DONE
-      : trackable ? refreshStep(options.changeId) : LOGBOOK_STATUS_STEP;
+      : trackable ? WATCHER_STEP : LOGBOOK_STATUS_STEP;
     const slug = options.changeId.split("/").at(-1)!;
     const specText = options.unrecorded
       ? readFileSync(unrecordedPaths!.spec, "utf8")

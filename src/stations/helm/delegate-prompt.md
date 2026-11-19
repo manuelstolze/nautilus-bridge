@@ -1,13 +1,13 @@
-# Delegation prompt
+# Prompt
 
-Implement the approved change in the worktree at `{{worktree_path}}`.
+{{opening}}
 Use branch `{{branch}}` with base `{{base}}`.
 
 This delegation approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. Do not ask for routine confirmation.
 
 {{document_reading}}
 
-Implement the tasks in order.
+Implement {{remaining}} in order.
 Before running checks, install the worktree's dependencies as the target repository's
 instructions describe, for example `npm ci` or `mvn install`. If the instructions
 name no method, say so in your report.
@@ -22,30 +22,14 @@ At the end, report the changed files, the checks that passed, failed, or were sk
 
 {{merge_request}}
 
-# Resume prompt
+# Opening: delegate
+
+Implement the approved change in the worktree at `{{worktree_path}}`.
+
+# Opening: resume
 
 Continue `tasks.md`, and check `git log` for the tasks already started. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on.
 Continue the approved change in the worktree at `{{worktree_path}}`.
-Use branch `{{branch}}` with base `{{base}}`.
-
-This delegation approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. Do not ask for routine confirmation.
-
-{{document_reading}}
-
-Implement the remaining tasks in order.
-Before running checks, install the worktree's dependencies as the target repository's
-instructions describe, for example `npm ci` or `mvn install`. If the instructions
-name no method, say so in your report.
-Run the checks named in the plan and tasks.
-Commit in small steps.
-{{commits}}
-Do not merge. Change files only inside this worktree.
-{{constitution}}
-You may make a plan deviation without asking when the specification's requirements and scope stay the same, you add no dependency, and you change no rule or configuration that others rely on, such as compiler, lint, or CI settings. Stop and ask the change owner when the specification does not fit the repository, when a needed plan deviation breaks one of these limits, or when a precondition about the base or other changes fails, for example a change this one depends on is not merged or a check fails on the base before any change. Other "stop and ask" lines in the task list follow the plan deviation rule. Never change these documents.
-
-At the end, report the changed files, the checks that passed, failed, or were skipped, and a "Deviations from the plan" section that names each plan deviation, why you made it, and its commit, or says "None". {{review}}
-
-{{merge_request}}
 
 # Constitution
 
