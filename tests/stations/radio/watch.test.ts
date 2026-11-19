@@ -1711,7 +1711,17 @@ test("--once next to a running watcher refreshes, skips cleanup, and leaves the 
 test("--once with a free lock and Herdr answering cleans up and releases the lock", async () => {
   await withFixture([change()], async (fixture) => {
     local(fixture);
+    const held: Array<[string, boolean]> = [];
+    fixture.runner.override = (command, args) => {
+      if ((command === "gh" && args[0] === "pr") || (command === "herdr" && args[1] === "remove")) {
+        held.push([`${command} ${args[0]}`, existsSync(lockPath(fixture)) && readFileSync(lockPath(fixture), "utf8") === "1000\n"]);
+      }
+      return undefined;
+    };
     const run = await once(fixture);
+    // The lock is held only while the run cleans up.
+    assert.deepEqual(held.slice(0, 1), [["gh pr", false]]);
+    assert.deepEqual(held.filter(([call]) => call === "herdr worktree"), [["herdr worktree", true]]);
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
     assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
@@ -1965,5 +1975,25 @@ test("--once warns about a missing tool without promising a restart", async () =
       run.lines[1].split(" ").slice(1).join(" "),
       "watch warning: glab is not available: spawnSync glab ENOENT. Changes on hosts other than github.com are skipped.",
     );
+  });
+});
+
+test("--once takes no lock without a change to clean up, and stops when the lock cannot be read", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    mkdirSync(lockPath(fixture), { recursive: true });
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`open ${URL_ONE}`]);
+  });
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    mkdirSync(lockPath(fixture), { recursive: true });
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+    assert.match(run.lines.at(-2)!, / watch error: cannot read the lock /);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assertKept(fixture);
   });
 });

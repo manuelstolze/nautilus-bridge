@@ -61,8 +61,8 @@ function usage(): string {
     "",
     "With --once, it runs the refresh of one poll and stops, without delegation or",
     "stale-claim checks. It does not need herdr to start. It cleans up only when it takes",
-    "the lock and herdr answers; next to a running watcher it refreshes and leaves the",
-    "cleanup to that watcher.",
+    "the lock and herdr answers, and holds the lock only while it cleans up; next to a",
+    "running watcher it refreshes and leaves the cleanup to that watcher.",
     "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
@@ -263,14 +263,20 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     return refuse(`cannot open the log ${startLogPath}: ${errorMessage(error)}`);
   }
   const processId = dependencies.processId ?? process.pid;
-  const taken = takeLock(watcherLockPath(directory), processId, dependencies.isAlive ?? processIsAlive);
-  // A once run next to a live watcher refreshes without the lock.
-  if ("refused" in taken && !(parsed.once && taken.owner !== undefined)) return refuse(taken.refused);
-  const lock = "refused" in taken ? undefined : taken;
+  const lockPath = watcherLockPath(directory);
+  const isAlive = dependencies.isAlive ?? processIsAlive;
+  // A once run takes the lock only for its cleanup, so that it does not look
+  // like a running watcher while it refreshes.
+  let lock: Lock | undefined;
+  if (!parsed.once) {
+    const taken = takeLock(lockPath, processId, isAlive);
+    if ("refused" in taken) return refuse(taken.refused);
+    lock = taken;
+  }
 
   const startupWarnings: string[] = [];
   const legacyPath = join(directory, "watch.log");
-  // Without the lock, the running watcher renames watch.log.
+  // A once run leaves watch.log to the watcher.
   if (lock && existsSync(legacyPath)) {
     try {
       const date = legacyLogDate(readFileSync(legacyPath, "utf8"), statSync(legacyPath).mtime);
@@ -364,12 +370,33 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     sleeper.abort();
   });
   const sleep = dependencies.sleep ?? defaultSleep;
-  // The running watcher, or a Herdr that does not answer, keeps a once run from
-  // cleaning up.
-  const cleanupSkipped = "refused" in taken
-    ? `the running watcher with process ID ${taken.owner} does the cleanup`
-    : herdrProblem;
-  const steps: PollSteps = parsed.once ? { delegate: false, cleanup: cleanupSkipped === undefined } : { delegate: true, cleanup: true };
+  const tookOver = (taken: Lock): void => {
+    if (taken.takenOver !== undefined) {
+      log(WATCH, `took over the lock of process ${taken.takenOver || "unknown"}, which no longer runs`);
+    }
+  };
+  // A Herdr that does not answer keeps a once run from cleaning up; so does a
+  // running watcher, which holds the lock when the cleanup starts.
+  const cleanupLock: CleanupLock = {
+    take: () => {
+      const taken = takeLock(lockPath, processId, isAlive);
+      if ("refused" in taken) {
+        if (taken.owner === undefined) throw new WatchStop(WATCH, taken.refused);
+        log(WATCH, `cleanup skipped: the running watcher with process ID ${taken.owner} does the cleanup`);
+        return false;
+      }
+      lock = taken;
+      tookOver(taken);
+      return true;
+    },
+    release: () => {
+      if (lock) releaseLock(lock);
+      lock = undefined;
+    },
+  };
+  const steps: PollSteps = parsed.once
+    ? { delegate: false, cleanup: herdrProblem === undefined, cleanupLock }
+    : { delegate: true, cleanup: true };
   try {
     try {
       log(WATCH, parsed.once
@@ -377,15 +404,13 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         : `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
           `max agents ${parsed.maxAgents}, process ID ${processId}`);
       for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
-      if (lock?.takenOver !== undefined) {
-        log(WATCH, `took over the lock of process ${lock.takenOver || "unknown"}, which no longer runs`);
-      }
+      if (lock) tookOver(lock);
       for (const [tool, detail] of missing) {
         const hosts = tool === "gh" ? "github.com" : "hosts other than github.com";
         const until = parsed.once ? "" : " until the watcher restarts";
         log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped${until}.`);
       }
-      if (parsed.once && cleanupSkipped !== undefined) log(WATCH, `cleanup skipped: ${cleanupSkipped}`);
+      if (parsed.once && herdrProblem !== undefined) log(WATCH, `cleanup skipped: ${herdrProblem}`);
     } catch (error) {
       stderr(`bridge watch: ${errorMessage(error)}\n`);
       return 1;
@@ -467,9 +492,13 @@ function reachable(context: PollContext, change: Change): boolean {
   return tool === undefined || context.available.has(tool);
 }
 
+// Takes the lock for a once run's cleanup; `take` returns false when cleanup
+// is skipped.
+type CleanupLock = { take(): boolean; release(): void };
+
 // The steps of a poll after the refresh. A once run turns delegation off, and
-// cleanup when it lacks the lock or Herdr.
-type PollSteps = { delegate: boolean; cleanup: boolean };
+// cleanup without Herdr; it holds the lock only while it cleans up.
+type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock };
 
 async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
@@ -492,12 +521,16 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
       current.set(change.id, { ...change, mergeRequest: result.url ?? change.mergeRequest, mergeRequestStatus: result.status });
     }
   }
-  if (steps.cleanup) {
-    const cache = newPollCache();
-    for (const change of merged) {
-      await yieldToEvents();
-      if (context.stopping()) return;
-      cleanUp({ ...context, cache }, change);
+  if (steps.cleanup && merged.length > 0 && (steps.cleanupLock?.take() ?? true)) {
+    try {
+      const cache = newPollCache();
+      for (const change of merged) {
+        await yieldToEvents();
+        if (context.stopping()) return;
+        cleanUp({ ...context, cache }, change);
+      }
+    } finally {
+      steps.cleanupLock?.release();
     }
   }
   if (!steps.delegate) return;
