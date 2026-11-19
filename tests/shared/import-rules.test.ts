@@ -183,7 +183,7 @@ const fixtures = (files: Array<{ path: string; text: string }>): SourceFile[] =>
 
 test("stations do not import another station", () => {
   const violations = importViolations(fixtures([
-    { path: "stations/helm/helm.ts", text: 'import "../radio/merge-request.ts";' },
+    { path: "stations/helm/helm.ts", text: 'import "../radio/watch.ts";' },
   ]), sourceRoot, declaredDependencies);
   assert.equal(violations.length, 1);
   assert.match(violations[0], /imports station 'radio'/);

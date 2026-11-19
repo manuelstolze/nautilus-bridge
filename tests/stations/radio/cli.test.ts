@@ -30,11 +30,13 @@ async function capture(run: () => Promise<number>): Promise<{ code: number; stdo
   }
 }
 
-test("the help lists watch and calls merge-request the fallback", async () => {
+test("the help lists watch and watch --once, and not merge-request", async () => {
   const result = await capture(() => main(["--help"], noCommands, {}));
   assert.equal(result.code, 0);
   assert.match(result.stdout, /bridge watch \[--interval <seconds>\]/);
-  assert.match(result.stdout, /merge-request is the one-shot fallback/);
+  assert.match(result.stdout, /bridge watch --once\n/);
+  assert.match(result.stdout, /watch --once runs one poll without delegation/);
+  assert.doesNotMatch(result.stdout, /merge-request/);
 });
 
 test("bridge watch dispatches to the watcher", async () => {
@@ -46,10 +48,19 @@ test("bridge watch dispatches to the watcher", async () => {
   const usage = await capture(() => main(["watch", "--interval", "5"], noCommands, {}));
   assert.equal(usage.code, 2);
   assert.match(usage.stderr, /at least 60/);
+
+  const once = await capture(() => main(["watch", "--once", "--interval", "60"], noCommands, {}));
+  assert.equal(once.code, 2);
+  assert.match(once.stderr, /--once cannot be combined with --interval or --max-agents/);
 });
 
-test("the merge-request help says it is the fallback", async () => {
-  const result = await capture(() => main(["merge-request", "--help"], noCommands, {}));
-  assert.equal(result.code, 0);
-  assert.match(result.stdout, /fallback/);
+test("merge-request is an unknown command that prints the general help and exits 2", async () => {
+  for (const args of [["merge-request"], ["merge-request", "NBR-0006"], ["merge-request", "--help"]]) {
+    const result = await capture(() => main(args, noCommands, {}));
+    assert.equal(result.code, 2, args.join(" "));
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /^Usage: bridge view/);
+    assert.match(result.stderr, /bridge watch --once/);
+    assert.doesNotMatch(result.stderr, /merge-request/);
+  }
 });

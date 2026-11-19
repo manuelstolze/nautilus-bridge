@@ -36,17 +36,15 @@ function helpText(): string {
     "       bridge queue <change-id> --branch <branch> --harness-type <type> [--repo-path <path>] [--json]",
     "       bridge unqueue <change-id> [--json]",
     "       bridge watch [--interval <seconds>] [--max-agents <n>]",
-    "       bridge merge-request [<change-id>] [--json]",
+    "       bridge watch --once",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
     "It starts and stops the watcher unless --no-watch is set.",
     "queue records a recorded change's branch and harness type and queues it for the watcher;",
     "unqueue removes the queue flag. Run bridge queue --help for its options.",
     "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
-    "cleans up their worktrees. Run bridge watch --help for its options.",
-    "merge-request is the one-shot fallback for when no watcher runs: it records a recorded",
-    "change's merge request and marks it done after the merge. Run bridge merge-request --help",
-    "for its options.",
+    "cleans up their worktrees. watch --once runs one poll without delegation, for when no",
+    "watcher runs. Run bridge watch --help for its options.",
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
@@ -127,10 +125,6 @@ export async function main(
     const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
     const dependencies = { runner, environment, homeDirectory: homedir(), logbook };
     return command === "queue" ? runQueue(args, dependencies) : runUnqueue(args, dependencies);
-  }
-  if (command === "merge-request") {
-    const { runMergeRequest } = await import("../src/stations/radio/merge-request.ts");
-    return runMergeRequest(args, { runner, environment, homeDirectory: homedir() });
   }
   if (command !== "delegate") {
     process.stderr.write(`${helpText()}\n`);

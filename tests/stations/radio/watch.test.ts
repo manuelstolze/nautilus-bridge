@@ -49,8 +49,8 @@ class FakeRunner implements Runner {
       const harness = args[3];
       return this.missingHarnesses.has(harness) ? { code: 1, stdout: "", stderr: "" } : ok(`/usr/local/bin/${harness}\n`);
     }
-    if (command === "gh" && args[0] === "pr") {
-      const output = this.host.get(args[args.indexOf("--head") + 1]) ?? [];
+    if ((command === "gh" && args[0] === "pr") || (command === "glab" && args[0] === "mr")) {
+      const output = this.host.get(args[args.indexOf(command === "gh" ? "--head" : "--source-branch") + 1]) ?? [];
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
     }
     if (command === "herdr") {
@@ -612,9 +612,9 @@ test("refreshes only approved changes with a branch", async () => {
 const GITLAB = "git@gitlab.example:group/demo.git";
 const URL_GITLAB = "https://gitlab.example/group/demo/-/merge_requests/3";
 
-function glab(state: string): Record<string, unknown> {
+function glab(state: string, draft = false): Record<string, unknown> {
   return {
-    web_url: URL_GITLAB, state, draft: false, created_at: "2026-11-12T10:00:00Z",
+    web_url: URL_GITLAB, state, draft, created_at: "2026-11-12T10:00:00Z",
     source_project_id: 1, target_project_id: 1, sha: SHA, target_branch: "main",
   };
 }
@@ -1793,5 +1793,143 @@ test("--help describes --once", async () => {
     assert.equal(run.code, 0);
     assert.match(run.stdout, /bridge watch --once\n/);
     assert.match(run.stdout, /--once {16}Run one poll without delegation, then stop\./);
+  });
+});
+
+function recorded(fixture: Fixture): { mergeRequest: string | null; mergeRequestStatus: string | null; spec?: string } {
+  const { mergeRequest, mergeRequestStatus, documents } = fixture.logbook.changes[0];
+  return { mergeRequest, mergeRequestStatus, spec: documents.spec };
+}
+
+test("--once records draft, open, and closed from gh and glab, with locked as closed", async () => {
+  const cases: Array<[string, Record<string, unknown>, string, string]> = [
+    [GITHUB, { ...gh("OPEN"), isDraft: true }, "draft", URL_ONE],
+    [GITHUB, gh("OPEN"), "open", URL_ONE],
+    [GITHUB, gh("CLOSED"), "closed", URL_ONE],
+    [GITLAB, glab("opened", true), "draft", URL_GITLAB],
+    [GITLAB, glab("opened"), "open", URL_GITLAB],
+    [GITLAB, glab("closed"), "closed", URL_GITLAB],
+    [GITLAB, glab("locked"), "closed", URL_GITLAB],
+  ];
+  for (const [remote, host, status, url] of cases) {
+    await withFixture([change({ remote })], async (fixture) => {
+      fixture.runner.host.set(BRANCH, [host]);
+      const run = await once(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(writes(fixture), ["record"]);
+      assert.deepEqual(recorded(fixture), { mergeRequest: url, mergeRequestStatus: status, spec: "approved" });
+      assert.deepEqual(changeLines(run, "NBR-0006"), [`${status} ${url}`]);
+    });
+  }
+});
+
+test("--once reads a GitLab draft from work_in_progress when draft is missing", async () => {
+  await withFixture([change({ remote: GITLAB })], async (fixture) => {
+    const { draft: _draft, ...older } = glab("opened");
+    fixture.runner.host.set(BRANCH, [{ ...older, work_in_progress: true }]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(recorded(fixture).mergeRequestStatus, "draft");
+  });
+});
+
+test("--once keeps a merged change approved while its task list is not approved", async () => {
+  await withFixture([change({ documents: { spec: "approved", plan: "approved", tasks: "draft" } })], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record"]);
+    assert.deepEqual(recorded(fixture), { mergeRequest: URL_ONE, mergeRequestStatus: "merged", spec: "approved" });
+  });
+});
+
+test("--once marks a change with an unchanged merged link done without another record", async () => {
+  await withFixture([change({ mergeRequest: URL_ONE, mergeRequestStatus: "merged" })], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["done"]);
+    assert.equal(recorded(fixture).spec, "done");
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
+  });
+});
+
+test("--once makes no write for unchanged values or without a merge request", async () => {
+  for (const [item, host] of [[change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" }), [gh("OPEN")]], [change(), []]] as const) {
+    await withFixture([item], async (fixture) => {
+      fixture.runner.host.set(BRANCH, [...host]);
+      const run = await once(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(writes(fixture), []);
+      assert.deepEqual(changeLines(run, "NBR-0006"), []);
+    });
+  }
+});
+
+test("--once takes the newest merge request and ignores a fork's branch of the same name", async () => {
+  const newest = "https://github.com/example/demo/pull/9";
+  const fork = "https://example.test/fork/1";
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [
+      { ...gh("CLOSED"), createdAt: "2026-11-10T10:00:00Z" },
+      { ...gh("OPEN"), url: newest, createdAt: "2026-11-12T09:00:00Z" },
+      { ...gh("MERGED"), url: fork, createdAt: "2026-11-13T10:00:00Z", isCrossRepository: true },
+    ]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(recorded(fixture), { mergeRequest: newest, mergeRequestStatus: "open", spec: "approved" });
+  });
+  await withFixture([change({ remote: GITLAB })], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [glab("opened"), { ...glab("merged"), web_url: fork, created_at: "2026-11-13T10:00:00Z", source_project_id: 9 }]);
+    const run = await once(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(recorded(fixture), { mergeRequest: URL_GITLAB, mergeRequestStatus: "open", spec: "approved" });
+  });
+});
+
+test("--once asks gh for github.com and glab for every other host", async () => {
+  for (const [remote, command, repo] of [
+    ["https://github.com/example/demo.git", "gh", "github.com/example/demo"],
+    [GITHUB, "gh", "github.com/example/demo"],
+    ["https://gitlab.example/group/demo.git", "glab", "https://gitlab.example/group/demo"],
+    ["ssh://git@gitlab.example:2222/group/demo.git", "glab", "https://gitlab.example/group/demo"],
+    [GITLAB, "glab", "https://gitlab.example/group/demo"],
+  ] as const) {
+    await withFixture([change({ remote })], async (fixture) => {
+      const run = await once(fixture);
+      assert.equal(run.code, 0, run.stderr);
+      const expected = command === "gh"
+        ? ["pr", "list", "--repo", repo, "--head", BRANCH, "--state", "all", "--json", "url,state,isDraft,createdAt,isCrossRepository"]
+        : ["mr", "list", "--repo", repo, "--source-branch", BRANCH, "--all", "--output", "json"];
+      assert.deepEqual(fixture.runner.commands(command, command === "gh" ? "pr" : "mr"), [expected]);
+    });
+  }
+});
+
+test("--once after a failing done call can run again without another record", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    fixture.logbook.failures.done = "Logbook done failed: cannot mark NBR-0006 done";
+    const failedRun = await once(fixture);
+    assert.equal(failedRun.code, 1);
+    assert.deepEqual(changeLines(failedRun, "NBR-0006"), ["error: Logbook done failed: cannot mark NBR-0006 done"]);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+
+    fixture.logbook.failures.done = undefined;
+    const retry = await once(fixture);
+    assert.equal(retry.code, 0, retry.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done", "done"]);
+    assert.equal(recorded(fixture).spec, "done");
+  });
+});
+
+test("--once exits 1 when a Logbook record fails", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    fixture.logbook.failures.record = "Logbook record failed: Logbook record refused the write";
+    const run = await once(fixture);
+    assert.equal(run.code, 1);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook record failed: Logbook record refused the write"]);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
   });
 });
