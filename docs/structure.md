@@ -34,7 +34,8 @@ nautilus-bridge/
 │   │   ├── modules.ts
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
-│   │   └── types.ts
+│   │   ├── types.ts
+│   │   └── watcher-files.ts # watcher lock and daily log files
 │   └── stations/
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr side of a delegation
@@ -53,7 +54,8 @@ nautilus-bridge/
 │           ├── diagram.ts
 │           ├── markdown.ts
 │           ├── panels.ts
-│           └── view.ts
+│           ├── view.ts
+│           └── watcher.ts       # starts and stops the watcher child
 ├── scripts/
 │   ├── bridge.ts                # command entry
 │   └── start-agent.sh           # harness picker
@@ -66,6 +68,7 @@ nautilus-bridge/
 │   │   ├── viewer-plan.mmd
 │   │   └── viewer-plain.mmd
 │   ├── shared/import-rules.test.ts
+│   ├── shared/watcher-files.test.ts
 │   └── stations/
 │       ├── helm/
 │       │   ├── agent-pane.test.ts
@@ -82,7 +85,8 @@ nautilus-bridge/
 │           ├── diagram.test.ts
 │           ├── markdown.test.ts
 │           ├── panels.test.ts
-│           └── view.test.ts
+│           ├── view.test.ts
+│           └── watcher.test.ts
 ├── GLOSSARY.md
 └── package.json
 ```
@@ -99,7 +103,7 @@ The tooling follows the setup of the other modules: TypeScript, Node 26 or later
 | Radio | `src/stations/radio/` | `watch`, `merge-request` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station, because so far it only tracks merge requests. Queued delegation will go in the watch station when it is built.
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station, because so far it only tracks merge requests. Queued delegation will go in the watch station when it is built.
 
 ## Other modules
 
@@ -323,7 +327,7 @@ npm run -s bridge -- watch [--interval <seconds>] [--max-agents <n>]
 
 ### Start checks
 
-Before the first poll, it checks, in this order: the machine name is valid, as [What `delegate` does](#what-delegate-does) describes; the Logbook is available; `gh auth status` or `glab auth status` succeeds; `herdr workspace list` answers; the state directory `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/` can be created and `watch.log` opened for appending; and the lock can be taken. On the first failure, it prints the reason, writes nothing to the Logbook, removes nothing, and exits with code 1. When `gh` and `glab` both fail, the message names both tools and the first line of each failure. When only one fails, the watcher starts and logs one warning, right after the start line and any lock takeover line, that names the missing tool, the first line of its failure, and the hosts whose changes it skips until it restarts: `github.com` for `gh`, and every other host for `glab`.
+Before the first poll, it checks, in this order: the machine name is valid, as [What `delegate` does](#what-delegate-does) describes; the Logbook is available; `gh auth status` or `glab auth status` succeeds; `herdr workspace list` answers; the state directory `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/` can be created and today's `watch-YYYY-MM-DD.log` opened for appending; and the lock can be taken. On the first failure, it prints the reason, writes nothing to the Logbook, removes nothing, and exits with code 1. When `gh` and `glab` both fail, the message names both tools and the first line of each failure. When only one fails, the watcher starts and logs one warning, right after the start line and any lock takeover line, that names the missing tool, the first line of its failure, and the hosts whose changes it skips until it restarts: `github.com` for `gh`, and every other host for `glab`.
 
 ### Lock
 
@@ -360,15 +364,21 @@ A delegation waits for its agent, up to 120 seconds, so a poll that delegates se
 
 ### Errors
 
-The watcher stops on any failure of `gh`, `glab`, a Logbook command, Charts, `herdr`, or `git` while it runs, including a timeout, a lost login, and a failed write to `watch.log`: it logs the error, removes its lock, and exits with code 1. A repository that Charts does not list is not such a failure: cleanup skips its changes, and delegation skips the change without a claim. Both steps log `skipped: Charts does not list <repository>` once. Every other Charts failure stops the watcher. A harness that is not installed is not a failure either: delegation skips the change without a claim and logs `skipped: <harness type> is not installed on this machine` once. It logs a Logbook sync warning and goes on. A refused claim is logged, not an error; a failed delegation after a claim stops the watcher and keeps the claim. It skips, without a line, every change whose host needs a tool that failed the start check: it neither refreshes nor cleans up that change and keeps its worktree, workspace, and branch. Logging in to that tool takes effect after a restart. It logs a change whose recorded remote has an unknown form once, and skips that change until its remote changes. SIGINT or SIGTERM ends the current step or abandons the rest of the poll, logs `stopped`, removes its lock, and exits with code 0.
+The watcher stops on any failure of `gh`, `glab`, a Logbook command, Charts, `herdr`, or `git` while it runs, including a timeout, a lost login, and a failed write to a daily log: it logs the error, removes its lock, and exits with code 1. A repository that Charts does not list is not such a failure: cleanup skips its changes, and delegation skips the change without a claim. Both steps log `skipped: Charts does not list <repository>` once. Every other Charts failure stops the watcher. A harness that is not installed is not a failure either: delegation skips the change without a claim and logs `skipped: <harness type> is not installed on this machine` once. It logs a Logbook sync warning and goes on. A refused claim is logged, not an error; a failed delegation after a claim stops the watcher and keeps the claim. It skips, without a line, every change whose host needs a tool that failed the start check: it neither refreshes nor cleans up that change and keeps its worktree, workspace, and branch. Logging in to that tool takes effect after a restart. It logs a change whose recorded remote has an unknown form once, and skips that change until its remote changes. SIGINT or SIGTERM ends the current step or abandons the rest of the poll, logs `stopped`, removes its lock, and exits with code 0.
 
 ### Log
 
-Each event is one line, `<UTC time, ISO 8601, seconds> <change ID or "watch"> <text>`, for example `2026-11-17T10:05:00Z NBR-0023 merged https://github.com/o/r/pull/7, marked done`. The watcher prints the line in its pane and appends it to `watch.log` in the state directory. The events are the start with the interval, the machine name, and the agent limit, a lock takeover, a new or changed merge request link or status, done, closed, cleaned up, kept with the reason, skipped, not claimed, delegated, a claim without a merge request for 24 hours, warning, error, and stopped. An unchanged change logs nothing, and a kept or skipped reason is logged again only after it changes. The log is not rotated.
+Each event is one line, `<UTC time, ISO 8601, seconds> <change ID or "watch"> <text>`, for example `2026-11-17T10:05:00Z NBR-0023 merged https://github.com/o/r/pull/7, marked done`. The watcher prints each line in its pane and appends it to `watch-YYYY-MM-DD.log` in the state directory. The file date comes from the UTC date of the line's timestamp. The events are the start with the interval, machine name, and agent limit; a lock takeover; a new or changed merge request link or status; done; closed; cleaned up; kept with the reason; skipped; not claimed; delegated; a claim without a merge request for 24 hours; warning; error; and stopped. An unchanged change logs nothing, and a kept or skipped reason is logged again only after it changes.
+
+At start, and before the first event on a new UTC day, the watcher deletes daily log files older than the last 14 UTC days, today included. It deletes no other file. A failed deletion adds a warning and does not stop the watcher. When it first starts after this update, it renames `watch.log` to the daily filename for its last timestamped line, or for its modification date when no line has a timestamp. If that filename already exists or the rename fails, it keeps `watch.log` and logs a warning. A renamed file is removed by the same retention rule.
 
 ## View
 
-`npm run bridge -- view` opens a read-only viewer of the changes. It takes no arguments. It needs an interactive terminal and exits with code 2 otherwise.
+```bash
+npm run bridge -- view [--no-watch] [--interval <seconds>] [--max-agents <n>]
+```
+
+`bridge view` opens a read-only viewer of the changes. It needs an interactive terminal and exits with code 2 otherwise. The options `--interval` and `--max-agents` use the same value rules as [`bridge watch`](#watch). `--no-watch` cannot be used with either option. Unknown options and invalid values are usage errors with exit code 2. `-h` and `--help` show the view options.
 
 ### Startup checks
 
@@ -377,11 +387,11 @@ The viewer needs the Logbook and its change data. Before it draws the screen:
 - Without the Logbook, found as in [Finding them](#finding-them), it prints `The Logbook was not found at <logbook>.` and exits with code 1.
 - It runs `logbook check --json` once. When a warning says the change data is missing, it prints `The Logbook has no changes folder.` and exits with code 1.
 
-Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. The checks run only at startup.
+Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. After these startup checks pass, the viewer starts `bridge watch` as a silent, detached child unless `--no-watch` is set or a live `watch.lock` already exists. The detached child does not receive the viewer terminal's SIGHUP. The viewer itself writes nothing to the Logbook, Charts, or a target repository. It does not stop a watcher that it did not start. If the watcher it starts cannot start or stops with an error, the viewer stays open and shows the reason on the log screen. The viewer does not restart a failed watcher.
 
 ### Panels and layouts
 
-The viewer draws its screen in bordered panels. A panel has a rounded border, a title in its top border, content clipped to its inside, and a focused state. The panel layer in `src/stations/viewer/panels.ts` knows nothing about changes, so later changes can add panels and bind actions to them. The viewer stays read-only.
+The viewer draws its screen in bordered panels. A panel has a rounded border, a title in its top border, content clipped to its inside, and a focused state. The panel layer in `src/stations/viewer/panels.ts` knows nothing about changes, so later changes can add panels and bind actions to them. The viewer itself stays read-only.
 
 - **Split layout**, at 100 columns or more, laid out like lazygit:
   - the **changes panel**, top left;
@@ -389,7 +399,7 @@ The viewer draws its screen in bordered panels. A panel has a rounded border, a 
   - the **document panel**, on the right, which shows the selected change's document.
 
   The left column is a third of the width, rounded down, and at least 44 columns. The details panel fits its content. When the terminal is too short, the details panel shrinks first, and the changes panel keeps at least three rows. The last screen line is the help line.
-- **Single layout**, below 100 columns: the list and the reader are two screens, each one full-width panel. `Enter` opens the reader and `Esc` or `q` returns to the list. From 40 to 59 columns, a list row shows only the change ID and its markers. Below 40 columns, the list shows `Pane too narrow` until the terminal is resized.
+- **Single layout**, below 100 columns: the list, reader, and watcher log are full-width screens. `Enter` opens the reader. `l` opens today's watcher log. `Esc` or `q` returns from the reader to the list. The log screen returns to the screen that opened it with `Esc` or `l`. From 40 to 59 columns, a list row shows only the change ID and its markers. Below 40 columns, the list shows `Pane too narrow` until the terminal is resized.
 
 The layout follows the width on every resize and keeps the selection.
 
@@ -422,6 +432,10 @@ The document panel shows `spec.md`, `plan.md`, or `tasks.md` of the selected cha
 
 In the split layout, the document follows the selection: moving the selection reads the newly selected change's document of the same kind, scrolled to the top. Reads are not cancelled, but only the latest selection's document is shown; a read that finishes after the selection has moved on is dropped. In the single layout, `Enter` opens `spec.md` first.
 
+### Watcher log screen
+
+Press `l` outside filter editing in the list or reader to open this machine's log for the current UTC day. The screen reads `watch-YYYY-MM-DD.log` from the state directory, whether the viewer started the watcher or `--no-watch` is set. It uses the reader's panel, colors, help line, wrapping, and scroll keys. It shows `No watcher log for <date> yet.` when the file is absent. If the viewer's watcher stops on an error, the screen shows the reason above the log lines. While the view is at the end, refresh keeps it at the end when new lines arrive. When it is scrolled up, refresh keeps that position and clamps it if the file gets shorter. The screen switches to the new day's file after UTC midnight. Press `Esc` or `l` to return to the screen that opened the log.
+
 ### Focus and keys
 
 In the split layout, the changes panel has focus when the viewer starts. The focused panel's border is green and bold, and the help line shows the keys for the focused panel.
@@ -430,10 +444,14 @@ In the split layout, the changes panel has focus when the viewer starts. The foc
 | --- | --- | --- |
 | `↑`/`↓`, `k`/`j` | Changes panel, list | Move the selection, also across the `Unrecorded` section |
 | `a`, `/` | Changes panel, list | Toggle open and all changes; edit the filter |
-| `Tab`, `l`, `Enter` | Split layout, changes panel | Focus the document panel |
+| `Tab`, `Enter` | Split layout, changes panel | Focus the document panel |
+| `l` | List or reader, outside filter editing | Open today's watcher log |
 | `Enter` | Single layout, list | Open the reader |
 | `Shift-Tab`, `h`, `Esc`, `q` | Split layout, document panel | Focus the changes panel |
 | `Esc`, `q` | Single layout, reader | Return to the list |
+| `Esc`, `l` | Watcher log | Return to the screen that opened the log |
+| `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Watcher log | Scroll the log |
+| `q` | Watcher log | Quit the viewer |
 | `q` | Changes panel, list | Quit |
 | `1`, `2`, `3` | Both panels in the split layout; the reader | Show `spec.md`, `plan.md`, or `tasks.md` |
 | `[`, `]` | Both panels in the split layout; the reader | Cycle through spec, plan, and tasks |
@@ -443,9 +461,9 @@ In the split layout, the changes panel has focus when the viewer starts. The foc
 
 ### Refresh and colour
 
-The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID, re-reads the shown document, and keeps the document's scroll position and pan offset when its text does not change. The pan offset resets when the viewer switches to another document or change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
+The viewer refreshes every 2 seconds without blocking the keys. It keeps the selection by change ID, re-reads the shown document, and keeps the document's scroll position and pan offset when its text does not change. The help line always shows the watcher state: `watcher on` means a live watcher runs on this machine; `watcher off` means none runs; `watcher stopped on error` means the viewer's watcher failed or stopped unexpectedly; and `stopping watcher…` means the viewer waits for its watcher to exit. On `q`, Ctrl-C, SIGTERM, or SIGHUP, the viewer sends SIGTERM only to a watcher it started, shows `stopping watcher…`, and waits for that child to exit before it restores the terminal. It ignores more quit keys and signals while it waits. The pan offset resets when the viewer switches to another document or change. When `logbook list` fails or returns invalid JSON, the viewer keeps the last recorded changes, shows the error, and tries again on the next refresh. Unrecorded changes are still shown.
 
-`NO_COLOR` disables colours and text styles. The rendered view still shows its indents, bullets, task boxes, tables, diagrams, blockquote bars, and class legend. Borders and markers stay, and the focused panel shows `*` before its title. The raw/rendered view choice stays set across documents and changes until `r` is pressed again. The viewer never writes files. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
+`NO_COLOR` disables colours and text styles. The rendered view still shows its indents, bullets, task boxes, tables, diagrams, blockquote bars, and class legend. Borders and markers stay, and the focused panel shows `*` before its title. The raw/rendered view choice stays set across documents and changes until `r` is pressed again. The viewer itself writes no files; the watcher writes its daily log. If a hard kill leaves the terminal in raw mode, run `reset` to restore it.
 
 The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
@@ -459,7 +477,7 @@ The Bridge viewer is the only change viewer; see [ADR 0004](adr/0004-the-change-
 - GitHub Enterprise and hosts other than GitHub and GitLab.
 - Setting a change to `abandoned` when its merge request is closed.
 - Refreshing merge requests from the viewer.
-- Starting the watcher automatically, running it outside Herdr, or rotating `watch.log`.
+- Running the watcher outside Herdr.
 - Tracking the merge request of an unrecorded change. Its agent still opens one and reports its link.
 
 ## Open points

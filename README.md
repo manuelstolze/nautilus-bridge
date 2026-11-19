@@ -50,7 +50,7 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 - "Add a system, repository, or external service to Charts" starts [`bridge-charts`](.agents/skills/bridge-charts/SKILL.md).
 - Add "as an unrecorded change" to a specify, tasks, or delegate request, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
-Run `npm run bridge -- view` in a terminal to see the changes in a read-only viewer, which needs the Logbook; see [View](docs/structure.md#view).
+Run `npm run bridge -- view [--no-watch] [--interval <seconds>] [--max-agents <n>]` in a terminal to see the changes in a read-only viewer. It needs the Logbook. Unless you set `--no-watch`, the viewer starts and stops the watcher on this machine. The watcher writes daily `watch-YYYY-MM-DD.log` files and keeps the last 14 UTC days. On its first start, it renames an old `watch.log` to the daily file for its last timestamped line, or for its modification date when no line has a timestamp. If the daily name is already in use, it keeps `watch.log` and logs a warning. See [View](docs/structure.md#view) and [Watch](docs/structure.md#watch).
 
 To let a watcher delegate an approved change, queue it: `npm run bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude>`. `bridge-tasks` offers this after the task list is approved. `npm run bridge -- unqueue <change-id>` takes it out of the queue until it is claimed; see [Queue](docs/structure.md#queue).
 
