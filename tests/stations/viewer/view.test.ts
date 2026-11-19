@@ -1728,8 +1728,9 @@ test("each viewer refresh reads volumes and shows Logbook read warnings", async 
 });
 
 // Runs the viewer with one synced volume whose age since the last fetch
-// follows `ages`, one value per volumes read, and quits after `quitAfter` ms.
-async function runWithSyncAges(ages: number[], quitAfter: number) {
+// follows `ages`, one value per volumes read, and quits shortly after the
+// `quitAfterReads`th read, so the test waits for refreshes, not a fixed time.
+async function runWithSyncAges(ages: number[], quitAfterReads: number) {
   const logbookApi = createInMemoryLogbook({
     volumeRecords: [{ name: "private", sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: ages[0] } }],
   });
@@ -1739,6 +1740,7 @@ async function runWithSyncAges(ages: number[], quitAfter: number) {
     const result = await originalVolumes();
     const age = ages[Math.min(reads, ages.length - 1)];
     reads += 1;
+    if (reads === quitAfterReads) setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 50);
     if (!result.ok) return result;
     return { ...result, value: result.value.map((volume) => ({ ...volume, sync: { ...volume.sync!, lastFetchSecondsAgo: age } })) };
   };
@@ -1749,7 +1751,7 @@ async function runWithSyncAges(ages: number[], quitAfter: number) {
       logbook: { path: LOGBOOK, available: true, overridden: false },
       temporaryDirectory: "/nowhere/tmp",
       logbookApi,
-    }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), quitAfter));
+    });
     return { ...result, reads };
   } finally {
     Reflect.deleteProperty(process.stdout, "columns");
@@ -1769,10 +1771,10 @@ function framesOf(stdout: string): string[] {
 }
 
 test("a running viewer redraws a changed frame without clearing the screen", async () => {
-  const result = await runWithSyncAges([30, 90], 2_300);
+  const result = await runWithSyncAges([30, 90], 2);
 
   assert.equal(result.code, 0);
-  assert.ok(result.reads >= 2, `volumes read ${result.reads} times`);
+  assert.equal(result.reads, 2);
   const afterSwitch = result.stdout.slice(result.stdout.indexOf(SCREEN_ON));
   assert.doesNotMatch(afterSwitch, /\u001b\[2J/);
   const frames = framesOf(result.stdout);
@@ -1787,10 +1789,10 @@ test("a running viewer redraws a changed frame without clearing the screen", asy
 });
 
 test("quiet refreshes within the same minute write nothing after the first frame", async () => {
-  const result = await runWithSyncAges([70, 80], 4_300);
+  const result = await runWithSyncAges([70, 80], 3);
 
   assert.equal(result.code, 0);
-  assert.ok(result.reads >= 3, `volumes read ${result.reads} times`);
+  assert.equal(result.reads, 3);
   const start = result.stdout.indexOf(SCREEN_ON) + SCREEN_ON.length;
   const firstEnd = result.stdout.indexOf("\u001b[?2026l", start) + "\u001b[?2026l".length;
   assert.ok(firstEnd > start);
