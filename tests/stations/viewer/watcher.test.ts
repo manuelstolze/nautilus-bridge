@@ -39,7 +39,7 @@ test("starts one silent, detached watcher with the given command and options", (
   const calls: Array<{ command: string; args: string[]; options: typeof spawnOptions }> = [];
   const controller = createWatcherController({
     command: "/node",
-    args: ["--loader", "tsx", "/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
+    args: ["--no-warnings", "/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
     directory: "/state",
     watcherRunning: () => false,
     spawn: (command, args, options) => {
@@ -53,7 +53,7 @@ test("starts one silent, detached watcher with the given command and options", (
 
   assert.deepEqual(calls, [{
     command: "/node",
-    args: ["--loader", "tsx", "/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
+    args: ["--no-warnings", "/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
     options: spawnOptions,
   }]);
   assertState(controller.state(), "on");
