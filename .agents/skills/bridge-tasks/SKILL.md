@@ -60,19 +60,26 @@ If the approved specification or plan does not support a required task, stop and
 
 ## Queue the change
 
-This step is optional and only for a recorded change. After the task list is approved, offer to queue the change, so a watcher delegates it when it is ready. Queuing counts as the owner's request to delegate ([rule II](../../../CONSTITUTION.md#ii-delegate-only-on-direct-request)), so run nothing without the owner's confirmation.
+This step is only for a recorded change. After the task list is approved, propose queuing it so a watcher delegates it when ready. Queuing is the owner's request to delegate ([rule II](../../../CONSTITUTION.md#ii-delegate-only-on-direct-request)). Do not queue without the owner's `yes` on the confirm line.
 
-1. Read the target repository's branch rules. Propose a branch that follows those rules. If there are no rules, use `<type>/<change-id>-<slug>`, such as `feat/NBR-0012-commit-symbolic-links`. Ask the owner to confirm the type.
-2. Ask the owner for the harness type: Pi (preselected) or Claude.
-3. Show the owner the change ID, branch, and harness type. Ask them to confirm both the branch and the harness type. If they decline or do not answer, stop without queuing.
-4. Only after the owner confirms, run from the Bridge repository root:
+1. Use the `repository` field from the opening Logbook result to find the target repository in Charts. Find Charts with `NAUTILUS_CHARTS`, else `$NAUTILUS_HOME/nautilus-charts`; when `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Read the repository entry with:
+
+   ```sh
+   npm --prefix "$CHARTS" run -s charts -- show <repository-id> --json
+   ```
+
+   When `local_path_status` is `ok`, read the target repository's instructions for its branch rules. If Charts or a usable local path is not available, use the default branch pattern below.
+2. If the Logbook already records a branch, use it for the first proposal. Otherwise, choose the type from the approved specification: `docs` for a documentation-only change, `fix` for a defect, or `feat` for new behaviour. Follow the target repository's branch rules; when it has none, use `<type>/<change-id>-<slug>`. If the specification does not make the type clear, ask the owner for the type before showing the confirm line.
+3. Use the `harness_type` in the opening Logbook result when it is set. Otherwise preselect Pi.
+4. Show one line: `Queue <change-id> on <branch> with <harness-type>? (yes / change / no)`. On `change`, let the owner provide an edited branch and/or harness type, then show the line again. On `no` or no answer, queue nothing. Do not split this into separate confirmation questions.
+5. Only after the owner answers `yes`, run the queue step from the Bridge repository root:
 
    ```sh
    npm run -s bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] --json
    ```
 
-   Pass `--repo-path` only when Charts has no usable local path for the target repository and the owner gave one.
-5. Report the result. If the command refuses, show its message and stop; do not retry with other values unless the owner asks. To take the change out of the queue later, the owner runs `npm run -s bridge -- unqueue <change-id>`.
+   If a selected branch or harness differs from the values already in the opening Logbook result, first update those values through `logbook record <change-id> [--branch <branch>] [--harness-type <pi|claude>] --json`. Do this only after `yes`, then run `bridge queue`. Pass `--repo-path` only when Charts has no usable local path for the target repository and the owner gave one.
+6. Report the result. If a command refuses, show its message and stop; do not retry with other values unless the owner asks. To take a queued change out of the queue later, the owner runs `npm run -s bridge -- unqueue <change-id>`.
 
 ## Changes after approval
 
