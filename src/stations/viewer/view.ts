@@ -9,7 +9,7 @@ import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
-import { createWatcherController, type WatcherControllerOptions } from "./watcher.ts";
+import { createWatcherController, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -71,6 +71,7 @@ export type ViewState = {
   width: number;
   height: number;
   color: boolean;
+  watcher: WatcherState;
   error?: string;
 };
 
@@ -505,7 +506,28 @@ const LIST_HELP_COMPACT = "j/k ↑↓ Enter / a q";
 const READER_HELP = "1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
 const READER_HELP_COMPACT = "←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
 const SPLIT_LIST_HELP = "↑/↓ or j/k move · Tab/Enter/l document · 1-3 [ ] documents · a all/open · / filter · q quit";
-const SPLIT_READER_HELP = "↑/↓ or j/k scroll · ←/→ pan · r raw · PgUp/PgDn · g/G · 1-3 [ ] documents · Shift-Tab/h/Esc/q changes";
+const SPLIT_READER_HELP = "↑/↓ j/k · ←/→ pan · r raw · PgUp/Dn · g/G · 1-3 [ ] docs · Shift-Tab/h/Esc/q changes";
+
+function watcherLabel(watcher: WatcherState): string {
+  switch (watcher.status) {
+    case "on": return "watcher on";
+    case "off": return "watcher off";
+    case "error": return "watcher stopped on error";
+    case "stopping": return "stopping watcher…";
+  }
+}
+
+function helpLine(base: string, watcher: WatcherState, width: number): string {
+  const label = watcherLabel(watcher);
+  const required = watcher.status === "error" ? `l log ${label}` : `l log · ${label}`;
+  if (width < visibleWidth(`l log · ${label}`)) return fitText(required, width);
+  const suffix = `l log · ${label}`;
+  const room = width - visibleWidth(suffix) - 3;
+  if (room <= 0) return suffix;
+  const compact = width < 40 ? (base.startsWith("j/k") ? "j/k q" : "↑↓ j/k") : base;
+  const prefix = fitText(compact, room).trimEnd();
+  return prefix ? `${prefix} · ${suffix}` : suffix;
+}
 
 function fullPanel(state: ViewState): Rect {
   return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - 1) };
@@ -546,8 +568,8 @@ export function renderList(state: ViewState): string[] {
   const rect = fullPanel(state);
   const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
   const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
-  const help = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
+  const base = state.width < 60 ? LIST_HELP_COMPACT : LIST_HELP;
+  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
 }
 
 function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
@@ -626,8 +648,8 @@ export function renderReader(state: ViewState): string[] {
   const lines = documentContent(state, documentArea(state));
   const title = `${name} · ${documentTitle(state.documentKind)}`;
   const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
-  const help = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
-  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], help);
+  const base = state.width < 60 ? READER_HELP_COMPACT : READER_HELP;
+  return compose(state.width, Math.max(1, state.height), [{ rect, rows }], helpLine(base, state.watcher, state.width));
 }
 
 // The split layout: the changes panel top left, the details panel bottom
@@ -664,8 +686,8 @@ export function renderSplit(state: ViewState): string[] {
       }),
     },
   ];
-  const help = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
-  return compose(state.width, Math.max(1, state.height), panels, help);
+  const base = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
+  return compose(state.width, Math.max(1, state.height), panels, helpLine(base, state.watcher, state.width));
 }
 
 // Draws the screen for the layout that fits the width.
@@ -983,12 +1005,14 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     width: output.columns || 80,
     height: output.rows || 24,
     color: !Object.hasOwn(process.env, "NO_COLOR"),
+    watcher: watcher?.state() ?? { status: "off" },
   };
   viewState = applyLoad(viewState, loaded);
 
   return new Promise<number>((resolveResult) => {
     let restored = false;
     let finished = false;
+    let stopping = false;
     let lastFrame = "";
     let documentLoad = 0;
     let polling = false;
@@ -1001,7 +1025,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       commands.abort();
       input.off("keypress", onKeypress);
       output.off("resize", onResize);
+      process.off("SIGINT", onSigint);
       process.off("SIGTERM", onSigterm);
+      process.off("SIGHUP", onSighup);
       process.off("uncaughtException", onUncaught);
       process.off("unhandledRejection", onUncaught);
       try {
@@ -1030,10 +1056,31 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const draw = () => {
       // A load that ends after quitting must not draw on the restored terminal.
       if (finished) return;
+      viewState = { ...viewState, watcher: watcher?.state() ?? { status: "off" } };
       const frame = render(viewState).join("\r\n");
       if (frame === lastFrame) return;
       lastFrame = frame;
       output.write(`\u001b[H\u001b[2J${frame}`);
+    };
+
+    const requestStop = async (code: number, error?: unknown): Promise<void> => {
+      if (finished || stopping) return;
+      stopping = true;
+      if (interval) clearInterval(interval);
+      commands.abort();
+      let pending: Promise<void>;
+      try {
+        pending = watcher?.stop() ?? Promise.resolve();
+      } catch (stopError) {
+        pending = Promise.reject(stopError);
+      }
+      draw();
+      try {
+        await pending;
+      } catch (stopError) {
+        if (error === undefined) error = stopError;
+      }
+      finish(code, error);
     };
 
     const loadCurrentDocument = async () => {
@@ -1047,7 +1094,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     };
 
     const refresh = async () => {
-      if (polling || finished) return;
+      if (polling || finished || stopping) return;
       polling = true;
       try {
         // Each result is applied to the state as it is then, so keys pressed
@@ -1073,21 +1120,23 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     };
 
     const onKeypress = (text: string | undefined, key: TerminalKey) => {
-      const result = handleKey(viewState, terminalKey(text, key));
+      if (stopping) return;
+      const pressed = terminalKey(text, key);
+      const result = handleKey(viewState, pressed);
       viewState = result.state;
       if (result.effect?.type === "quit") {
-        finish(0);
+        void requestStop(pressed === "ctrl-c" ? 130 : 0);
         return;
       }
       draw();
-      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => finish(1, error));
+      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
     };
 
     // The split layout shows the selected change's document, so it is read
     // when the viewer starts or a resize reaches the split layout.
     const syncDocument = () => {
-      if (!showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
-      void loadCurrentDocument().catch((error) => finish(1, error));
+      if (stopping || !showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
+      void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
     };
 
     const onResize = () => {
@@ -1095,8 +1144,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       draw();
       syncDocument();
     };
-    const onSigterm = () => finish(143);
-    const onUncaught = (error: unknown) => finish(1, error);
+    const onSigint = () => { void requestStop(130); };
+    const onSigterm = () => { void requestStop(143); };
+    const onSighup = () => { void requestStop(129); };
+    const onUncaught = (error: unknown) => { void requestStop(1, error); };
 
     try {
       emitKeypressEvents(input);
@@ -1104,7 +1155,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       input.resume();
       input.on("keypress", onKeypress);
       output.on("resize", onResize);
-      process.once("SIGTERM", onSigterm);
+      process.on("SIGINT", onSigint);
+      process.on("SIGTERM", onSigterm);
+      process.on("SIGHUP", onSighup);
       process.once("uncaughtException", onUncaught);
       process.once("unhandledRejection", onUncaught);
       output.write(`${ALT_SCREEN_ON}${CURSOR_HIDE}`);
@@ -1113,7 +1166,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       syncDocument();
       interval = setInterval(() => void refresh(), 2_000);
     } catch (error) {
-      finish(1, error);
+      void requestStop(1, error);
     }
   });
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,6 +87,7 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
   const records = overrides.records ?? [];
   return {
     screen: "list",
+    watcher: { status: "off" },
     records,
     showAll: false,
     filter: "",
@@ -341,6 +343,31 @@ test("raw mode ignores pan keys and list focus ignores pan and raw keys", () => 
   const splitList = state({ records: splitRecords(), screen: "list", width: 120 });
   for (const key of ["left", "right", "r"]) {
     assert.deepEqual(handleKey(splitList, key).state, splitList, key);
+  }
+});
+
+test("all watcher states appear in list and reader help at narrow and wide widths", () => {
+  const states = [
+    [{ status: "on" } as const, "watcher on"],
+    [{ status: "off" } as const, "watcher off"],
+    [{ status: "error", reason: "no login" } as const, "watcher stopped on error"],
+    [{ status: "stopping" } as const, "stopping watcher…"],
+  ] as const;
+  for (const [watcher, label] of states) {
+    for (const width of [30, 50, 120]) {
+      for (const screen of ["list", "reader"] as const) {
+        const lines = render(state({ screen, watcher, width, height: 12 }));
+        const help = plain(lines.at(-1) ?? "");
+        assert.match(help, /l log/, `${screen}, ${width}, ${label}: ${help}`);
+        assert.match(help, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${screen}, ${width}`);
+        assert.ok(Array.from(help).length <= width, `${screen}, ${width}: ${help}`);
+      }
+      if (width >= 100) {
+        const help = plain(render(state({ screen: "list", watcher, width, height: 12 })).at(-1) ?? "");
+        assert.match(help, /watcher|stopping/);
+        assert.ok(Array.from(help).length <= width);
+      }
+    }
   }
 });
 
@@ -1373,6 +1400,7 @@ async function runInTerminal(options: ViewerOptions): Promise<{ code: number; st
   const saved = {
     inputTTY: process.stdin.isTTY,
     outputTTY: process.stdout.isTTY,
+    inputRaw: process.stdin.isRaw,
     setRawMode: process.stdin.setRawMode,
     stdout: process.stdout.write,
     stderr: process.stderr.write,
@@ -1384,6 +1412,7 @@ async function runInTerminal(options: ViewerOptions): Promise<{ code: number; st
   process.stdout.isTTY = true;
   process.stdin.setRawMode = ((mode: boolean) => {
     raw = mode;
+    process.stdin.isRaw = mode;
     return process.stdin;
   }) as typeof process.stdin.setRawMode;
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -1400,6 +1429,7 @@ async function runInTerminal(options: ViewerOptions): Promise<{ code: number; st
   } finally {
     process.stdin.isTTY = saved.inputTTY;
     process.stdout.isTTY = saved.outputTTY;
+    process.stdin.isRaw = saved.inputRaw;
     process.stdin.setRawMode = saved.setRawMode;
     process.stdout.write = saved.stdout;
     process.stderr.write = saved.stderr;
@@ -1527,6 +1557,44 @@ test("without the Logbook the viewer exits with code 1, names the path, and draw
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
   assert.deepEqual(logbookApi.calls, []);
+});
+
+test("quitting waits for the watcher and ignores another quit key and SIGHUP", async () => {
+  class Child extends EventEmitter {
+    readonly stderr = new EventEmitter();
+  }
+  const child = new Child();
+  let kills = 0;
+  const resultPromise = runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi: createInMemoryLogbook(),
+    startWatcher: {
+      command: "node",
+      args: ["bridge.ts", "watch"],
+      directory: "/state",
+      watcherRunning: () => false,
+      spawn: () => {
+        queueMicrotask(() => process.stdin.emit("keypress", "q", { name: "q" }));
+        return child as unknown as import("../../../src/stations/viewer/watcher.ts").WatcherChild;
+      },
+      kill: () => {
+        kills += 1;
+        setTimeout(() => {
+          process.stdin.emit("keypress", "q", { name: "q" });
+          process.emit("SIGHUP");
+          child.emit("exit", 0, null);
+        }, 20);
+      },
+    },
+  });
+
+  const result = await resultPromise;
+
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /stopping watcher…/);
+  assert.equal(kills, 1);
+  assert.equal(result.raw, false);
 });
 
 test("a failed startup check returns before the viewer starts its watcher", async () => {
