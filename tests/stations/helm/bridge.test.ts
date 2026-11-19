@@ -2177,3 +2177,24 @@ test("a failed claim reads the change only once", async () => {
     assert.equal(preparedPane(runner), false);
   });
 });
+
+test("the document links pin the pushed claim commit, not a later record", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "abc", paths: VOLUME_PATHS });
+    const logbook = logbookFor(runner);
+    // The watcher claimed the change without a remote, so delegate records
+    // the remote after its own claim; that record moves the volume commit.
+    logbook.changes[0].claimedBy = "laptop-1";
+    const record = logbook.record.bind(logbook);
+    logbook.record = async (...args) => {
+      logbook.changes[0].remoteLocation!.commit = "unpushed";
+      return record(...args);
+    };
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["show", "document", "claim", "show", "record"]);
+    const prompt = sentPrompts(runner)[0];
+    assert.ok(prompt.includes(`https://github.com/owner/volume/blob/abc-claimed/${VOLUME_PATHS.spec}`));
+    assert.equal(prompt.includes("unpushed"), false);
+  });
+});

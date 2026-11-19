@@ -518,6 +518,16 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       : { machine });
     if (!claimed.ok) return stop(`${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, baseDetails);
     const warnings = [...claimed.warnings];
+    // Read before the record below: a successful claim is pushed, but the
+    // record may only sync with a warning, and a link to an unpushed commit
+    // would not open. Without an origin remote, the agent opens no merge
+    // request to link from.
+    if (origin !== undefined) {
+      const links = await documentLinks(dependencies.logbook, options.changeId, template);
+      if (links.warning) warnings.push(links.warning);
+      promptValues.document_links = links.section;
+      promptValues.merge_request = fillTemplate(mergeRequestSection(template, true), promptValues);
+    }
     if (addRemote) {
       const recorded = await dependencies.logbook.record(options.changeId, {
         remote: origin,
@@ -525,13 +535,6 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       });
       if (!recorded.ok) return stop(recorded.error, baseDetails);
       warnings.push(...recorded.warnings);
-    }
-    // Without an origin remote, the agent opens no merge request to link from.
-    if (origin !== undefined) {
-      const links = await documentLinks(dependencies.logbook, options.changeId, template);
-      if (links.warning) warnings.push(links.warning);
-      promptValues.document_links = links.section;
-      promptValues.merge_request = fillTemplate(mergeRequestSection(template, true), promptValues);
     }
     if (warnings.length) baseDetails.warnings = warnings;
   }
