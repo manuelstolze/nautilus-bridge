@@ -1235,6 +1235,7 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
       }
       assert.ok(prompt.includes("follow the target repository's commit rules."));
       assert.doesNotMatch(prompt, /<emoji> <type>\([^)]*change-id/);
+      assert.doesNotMatch(prompt, /body of one to three lines/);
       assert.doesNotMatch(prompt, /Task: <task-id>/);
       assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
       assert.doesNotMatch(prompt, /logbook-status/);
@@ -1254,7 +1255,15 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       const prompt = sentPrompts(runner)[0];
       assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
       assert.ok(prompt.includes(`Check the result against the approved specification with \`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
-      assert.ok(prompt.includes("`<emoji> <type>(NBR-0006): <subject>`"));
+      const headerRule = prompt.indexOf("`<emoji> <type>(NBR-0006): <subject>`");
+      const bodyRule = prompt.indexOf("a body of one to three lines");
+      const trailerRule = prompt.indexOf("End every commit message with one `Task: <task-id>` trailer");
+      assert.ok(headerRule >= 0 && bodyRule > headerRule && trailerRule > bodyRule);
+      assert.ok(prompt.includes("says what changed, and why when the header does not make it clear"));
+      assert.ok(prompt.includes("keep each body line to 72 characters or fewer"));
+      assert.ok(prompt.includes("Follow the body with an empty line, then the `Task:` trailers."));
+      assert.ok(prompt.includes("Code review fixes and plan deviations follow the same layout."));
+      assert.ok(prompt.includes("A fix commit's body says which finding it fixes."));
       assert.ok(prompt.includes("one `Task: <task-id>` trailer for each task the commit touches"));
       assert.ok(prompt.includes("for example `Task: T03`"));
       assert.ok(prompt.includes("A commit that touches several tasks has one trailer for each task."));

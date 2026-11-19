@@ -68,7 +68,7 @@ Then include this warning:
 
 # Commits
 
-For a recorded change, follow the target repository's commit rules when it has them. Otherwise, use the header `<emoji> <type>({{change_id}}): <subject>`.
+For a recorded change, follow the target repository's commit rules when it has them. Otherwise, use the header `<emoji> <type>({{change_id}}): <subject>`, then an empty line, then a body of one to three lines that says what changed, and why when the header does not make it clear; keep each body line to 72 characters or fewer. Follow the body with an empty line, then the `Task:` trailers. Code review fixes and plan deviations follow the same layout. A fix commit's body says which finding it fixes.
 End every commit message with one `Task: <task-id>` trailer for each task the commit touches, for example `Task: T03`, including when the target repository has its own commit rules. A commit that touches several tasks has one trailer for each task.
 Every commit must name at least one task. A code review fix names the task whose code it fixes. A plan deviation names the task it belongs to.
 
