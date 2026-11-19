@@ -163,7 +163,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the change owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) adds repository entries only; use Charts' own `charts` skill for systems and external services. | Without Charts, `bridge-charts` cannot add a repository. `bridge-specify` asks the change owner for the repository ID, local path, and key, and continues without registration. |
+| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) adds and updates repository entries through `charts add` and `charts set`, but never replaces a key. Use Charts' own `charts` skill for systems and external services. | Without Charts, `bridge-charts` cannot add or update a repository entry. `bridge-specify` asks the change owner for the repository ID, local path, and key, and continues without registration. |
 | `nautilus-library` | The Bridge looks up related knowledge on all shelves and offers to draft knowledge found while specifying. | The Bridge skips the knowledge lookup and the offer, and says so once. |
 
 ### Calling them
@@ -172,7 +172,7 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 `src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, radio, and viewer use typed change values through this interface. Its npm transport builds the command arguments. Tests use an in-memory version of the same interface.
 
-The Bridge adds repository entries to Charts only through `bridge-charts` and `charts add`. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
+The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add` and `charts set` and never replaces a key. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
 ## Unrecorded changes
 
