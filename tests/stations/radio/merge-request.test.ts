@@ -78,6 +78,7 @@ type Fixture = { root: string; logbookPath: string; logbook: InMemoryLogbook; ru
 function logbookChange(item: Change): LogbookChange {
   return {
     id: item.id,
+    volume: null,
     repository: item.repository,
     slug: item.slug,
     ticket: null,

@@ -6,6 +6,7 @@ import { createInMemoryLogbook } from "./in-memory-logbook.ts";
 
 const change: Change = {
   id: "NBR-0001",
+  volume: "work",
   repository: "nautilus-bridge",
   slug: "sample",
   ticket: "NBR-42",
@@ -36,6 +37,7 @@ function scriptedLogbook() {
   const responses: CommandResult[] = [
     { code: 0, stdout: JSON.stringify({
       id: change.id,
+      volume: change.volume,
       repository: change.repository,
       slug: change.slug,
       ticket: change.ticket,
@@ -48,6 +50,7 @@ function scriptedLogbook() {
     }), stderr: "" },
     { code: 0, stdout: JSON.stringify([{
       id: change.id,
+      volume: change.volume,
       repository: change.repository,
       slug: change.slug,
       ticket: change.ticket,
@@ -61,6 +64,7 @@ function scriptedLogbook() {
     { code: 0, stdout: JSON.stringify({ frontmatter: document.frontmatter, body: document.body }), stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["record warning"] } }), stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["done warning"] } }), stderr: "" },
+    { code: 0, stdout: JSON.stringify([{ name: "work", repositories: 1, changes: 1, is_git_repository: true, has_upstream: true }]), stderr: "" },
   ];
   return createLogbook("/logbook", npmTransport(async () => responses.shift()!));
 }
@@ -70,6 +74,7 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
     changes: [change],
     documents: { [change.id]: { spec: document } },
     syncWarnings: { record: ["record warning"], done: ["done warning"] },
+    volumeNames: ["work"],
   });
   const npm = scriptedLogbook();
 
@@ -78,6 +83,7 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
   assert.deepEqual(await memory.document(change.id, "spec"), await npm.document(change.id, "spec"));
   assert.deepEqual(await memory.record(change.id, fields), await npm.record(change.id, fields));
   assert.deepEqual(await memory.done(change.id), await npm.done(change.id));
+  assert.deepEqual(await memory.volumes(), await npm.volumes());
   assert.deepEqual(memory.calls.filter(({ operation }) => operation === "record" || operation === "done").map(({ operation }) => operation), [
     "record", "done",
   ]);

@@ -917,6 +917,32 @@ test("the filter matches the repository and slug of unrecorded rows", () => {
   assert.doesNotMatch(lines, /Unrecorded/);
 });
 
+test("a repository heading names the volume when known, and search matches the volume", () => {
+  const records = [
+    { ...record({ id: "NBR-0001", repository: "orchid", slug: "first" }), volume: "work" },
+    { ...record({ id: "NCH-0001", repository: "coral", slug: "second" }), volume: "private" },
+    record({ id: "NLO-0001", repository: "lagoon", slug: "third" }),
+    unrecorded({ repository: "reef", slug: "draft" }),
+  ];
+  const lines = renderList(state({ records, width: 100 })).map(inside);
+  for (const heading of ["coral · private", "lagoon", "orchid · work", "Unrecorded"]) assert.ok(lines.includes(heading), heading);
+  assert.deepEqual(visibleRows(state({ records, filter: "work" })).map(({ id }) => id), ["NBR-0001"]);
+  assert.deepEqual(visibleRows(state({ records, filter: "PRIVATE" })).map(({ id }) => id), ["NCH-0001"]);
+});
+
+test("changes of one repository in several volumes get one heading per volume", () => {
+  const records = [
+    { ...record({ id: "NBR-0001", repository: "orchid", slug: "first" }), volume: "work" },
+    { ...record({ id: "NBR-0002", repository: "orchid", slug: "second" }), volume: "private" },
+    { ...record({ id: "NBR-0003", repository: "orchid", slug: "third" }), volume: "work" },
+    record({ id: "NBR-0004", repository: "orchid", slug: "fourth" }),
+  ];
+  const lines = renderList(state({ records, width: 100 })).map(inside);
+  const headings = lines.filter((line) => line.startsWith("orchid"));
+  assert.deepEqual(headings, ["orchid", "orchid · private", "orchid · work"]);
+  assert.deepEqual(visibleRows(state({ records })).map(({ id }) => id), ["NBR-0004", "NBR-0002", "NBR-0001", "NBR-0003"]);
+});
+
 test("the open/all toggle hides and shows done and abandoned unrecorded rows", () => {
   const records = [
     unrecorded({ repository: "demo", slug: "open" }),
@@ -950,6 +976,7 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
 function listed(id: string, repository: string, slug: string): Change {
   return {
     id,
+    volume: null,
     repository,
     slug,
     ticket: null,
@@ -975,6 +1002,7 @@ test("the recorded loader reads changes through the in-memory Logbook", async ()
     slug: "first",
     ticket: null,
     statuses: { spec: "approved", plan: "draft", tasks: "missing" },
+    volume: null,
     mergeRequestStatus: null,
     mergeRequest: null,
     branch: null,
@@ -1016,6 +1044,7 @@ test("the details list every set fact of a recorded change in order, with each b
       tasks: "missing",
       blockedBy: [{ id: "NLO-0011", reason: "approved" }, { id: "NBR-0099", reason: "not in the Logbook" }],
     }),
+    volume: "work",
     mergeRequestStatus: "open",
     mergeRequest: "https://github.com/example/demo/pull/7",
     branch: "feat/NBR-0029-viewer-panels",
@@ -1025,6 +1054,7 @@ test("the details list every set fact of a recorded change in order, with each b
     "Change     NBR-0029",
     "Slug       viewer-panels",
     "Repository nautilus-bridge",
+    "Volume     work",
     "Ticket     ABC-1",
     "Spec       approved",
     "Plan       draft",
@@ -1052,7 +1082,9 @@ test("the details leave out facts that are not set and show no merge request for
     "Tasks      draft",
     "Branch     feat/first",
   ]);
-  const draft = { ...unrecorded({ repository: "demo", slug: "draft" }), branch: "ignored", remote: "ignored", mergeRequest: "ignored" };
+  const draft = {
+    ...unrecorded({ repository: "demo", slug: "draft" }), volume: "ignored", branch: "ignored", remote: "ignored", mergeRequest: "ignored",
+  };
   assert.deepEqual(detailLines(draft, 80), [
     "Change     demo/draft",
     "Slug       draft",
@@ -1713,11 +1745,11 @@ test("the log screen reads the new UTC day's file after midnight with --no-watch
   assert.match(result.stdout, /Watcher log 2026-11-21/);
 });
 
-test("a failed startup check returns before the viewer starts its watcher", async () => {
+test("a startup problem returns before the viewer starts its watcher", async () => {
   const logbookApi = createInMemoryLogbook({ checkResult: {
-    ok: false,
-    errors: ["changes/ not found; the Logbook has no changes."],
-    warnings: ["changes/ not found; the Logbook has no changes."],
+    ok: true,
+    errors: [],
+    warnings: ["no volumes are registered. Create one with: logbook init <name>"],
   } });
   let spawns = 0;
   const result = await runInTerminal({
@@ -1736,11 +1768,11 @@ test("a failed startup check returns before the viewer starts its watcher", asyn
   assert.equal(result.stdout, "");
 });
 
-test("without a Logbook data store the viewer exits with code 1 and draws no screen", async () => {
+test("without a Logbook volume the viewer exits with code 1, names logbook init, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook({ checkResult: {
-    ok: false,
-    errors: ["changes/ not found; the Logbook has no changes. Set it up with: git init changes"],
-    warnings: ["changes/ not found; the Logbook has no changes. Set it up with: git init changes"],
+    ok: true,
+    errors: [],
+    warnings: ["no volumes are registered. Create one with: logbook init <name>"],
   } });
   const result = await runInTerminal({
     logbook: { path: LOGBOOK, available: true, overridden: false },
@@ -1748,17 +1780,18 @@ test("without a Logbook data store the viewer exits with code 1 and draws no scr
     logbookApi,
   });
   assert.equal(result.code, 1);
-  assert.equal(result.stderr, "The Logbook has no changes folder.\n");
+  assert.equal(result.stderr, "The Logbook has no volume. Create one with `logbook init <name>`.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
   assert.deepEqual(logbookApi.calls.map(({ operation }) => operation), ["check"]);
 });
 
-test("the viewer starts when changes/ is not a Git repository, the Logbook has errors, or check cannot run", async () => {
+test("the viewer starts with an old changes/ folder, other warnings, Logbook errors, or when check cannot run", async () => {
   const location = { path: LOGBOOK, available: true, overridden: false };
   for (const checkResult of [
-    { ok: false, errors: ["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"], warnings: [] },
-    { ok: false, errors: ["invalid change folder name: changes/demo/x"], warnings: [] },
+    { ok: true, errors: [], warnings: ["changes/ still exists; move it using docs/migrating-to-volumes.md"] },
+    { ok: true, errors: [], warnings: ["volume 'work' is not a Git repository", "volume 'private' is not available"] },
+    { ok: false, errors: ["volume 'work': demo/x: invalid change folder name"], warnings: [] },
   ]) {
     assert.equal(await startupProblem(location, createInMemoryLogbook({ checkResult })), undefined);
   }
@@ -1767,21 +1800,18 @@ test("the viewer starts when changes/ is not a Git repository, the Logbook has e
   assert.equal(await startupProblem(location, unavailable), undefined);
 });
 
-test("a changes/ folder that is not a Git repository still shows its changes", async () => {
+test("a volume that is not a Git repository still shows its changes", async () => {
   const temporary = await temporaryFolder();
   try {
     const logbook = createInMemoryLogbook({
       changes: [listed("NBR-0001", "demo", "first")],
-      checkResult: {
-        ok: false,
-        errors: ["changes/ is not a Git repository; approvals cannot be committed. Set it up with: git init changes"],
-        warnings: [],
-      },
+      checkResult: { ok: true, errors: [], warnings: ["volume 'work' is not a Git repository"] },
     });
     assert.equal(await startupProblem({ path: LOGBOOK, available: true, overridden: false }, logbook), undefined);
     const rows = await loadRows(viewSource(logbook, temporary), []);
     const expected = {
       ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null, mergeRequest: null, branch: null, remote: null,
+      volume: null,
       queued: false,
       claimedBy: null,
       harnessType: null,

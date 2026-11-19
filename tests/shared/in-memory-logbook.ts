@@ -15,7 +15,7 @@ import type {
   RecordedFields,
 } from "../../src/shared/logbook.ts";
 
-type Operation = "show" | "list" | "check" | "document" | "record" | "done" | "claim" | "queue" | "unqueue";
+type Operation = "show" | "list" | "check" | "volumes" | "document" | "record" | "done" | "claim" | "queue" | "unqueue";
 type InMemoryCall = {
   operation: Operation;
   changeId?: string;
@@ -29,6 +29,7 @@ type Options = {
   failures?: Partial<Record<Operation, string>>;
   syncWarnings?: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult?: LogbookCheck;
+  volumeNames?: string[];
 };
 
 export type InMemoryLogbook = Logbook & {
@@ -37,6 +38,7 @@ export type InMemoryLogbook = Logbook & {
   failures: Partial<Record<Operation, string>>;
   syncWarnings: Partial<Record<"record" | "done" | "claim", string[]>>;
   checkResult: LogbookCheck;
+  volumeNames: string[];
   calls: InMemoryCall[];
 };
 
@@ -54,11 +56,11 @@ function copy<T>(value: T): T {
 
 function summary(change: Change): ChangeSummary {
   const {
-    id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
+    id, volume, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
     queued, claimedBy, harnessType,
   } = change;
   return copy({
-    id, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
+    id, volume, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
     queued, claimedBy, harnessType,
   });
 }
@@ -83,6 +85,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     failures: { ...options.failures },
     syncWarnings: copy(options.syncWarnings ?? {}),
     checkResult: copy(options.checkResult ?? { ok: true, errors: [], warnings: [] }),
+    volumeNames: copy(options.volumeNames ?? []),
     calls: [],
     async show(changeId) {
       state.calls.push({ operation: "show", changeId });
@@ -101,6 +104,11 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       state.calls.push({ operation: "check" });
       if (state.failures.check) return failure(state.failures.check);
       return result(copy(state.checkResult));
+    },
+    async volumes() {
+      state.calls.push({ operation: "volumes" });
+      if (state.failures.volumes) return failure(state.failures.volumes);
+      return result(copy(state.volumeNames));
     },
     async document(changeId, name) {
       state.calls.push({ operation: "document", changeId, document: name });

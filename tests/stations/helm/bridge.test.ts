@@ -237,6 +237,7 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
     : [];
   const typed: Change = {
     id: source.id,
+    volume: null,
     repository: source.repository ?? "demo",
     slug: "sample",
     ticket: null,
