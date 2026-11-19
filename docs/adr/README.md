@@ -37,3 +37,4 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0015: The change owner turns the watcher on and off](0015-the-change-owner-turns-the-watcher-on-and-off.md) (accepted)
 - [ADR 0016: Commits and branches use the ticket as their scope](0016-commits-and-branches-use-the-ticket-as-their-scope.md) (accepted)
 - [ADR 0017: Module commands are versioned commands on PATH](0017-module-commands-are-versioned-commands-on-path.md) (accepted)
+- [ADR 0018: Merge requests link the approved documents](0018-merge-requests-link-the-approved-documents.md) (accepted)
