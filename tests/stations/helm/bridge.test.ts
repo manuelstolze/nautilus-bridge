@@ -1382,7 +1382,7 @@ function assertMergeRequestPrompt(prompt: string, branch: string, base: string, 
   assert.ok(prompt.includes("If the push, the label creation, or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry."));
   assert.ok(prompt.includes(`When \`gh pr create\` fails, first check with \`gh pr view ${branch}\` whether the merge request exists; if it does, treat the failure as a failed assignment.`));
   assert.ok(prompt.includes("If the username lookup or the assignment fails, keep the merge request, note the failure in your report, and finish normally."));
-  const step = prompt.slice(prompt.indexOf("Before you write the report, open the merge request."));
+  const step = prompt.slice(prompt.indexOf("Before you write the report, open the merge request."), prompt.indexOf("Add the merge request link to your report."));
   assert.ok(step.includes("--draft"));
   assert.doesNotMatch(step, /reviewer|\bready\b/);
   assert.ok(prompt.includes("Add the merge request link to your report."));
