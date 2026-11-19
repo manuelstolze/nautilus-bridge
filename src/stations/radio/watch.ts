@@ -44,8 +44,8 @@ function usage(): string {
     "       bridge watch --once",
     "",
     "Runs in the foreground, in a Herdr pane, until it is interrupted. On every poll it",
-    "refreshes the merge request of every approved change that records a branch, and marks",
-    "a change done when its merge request is merged and its plan and task list are approved.",
+    "refreshes approved changes claimed by this machine or with no claim, and marks a change",
+    "done when its merge request is merged and its plan and task list are approved.",
     "On the machine that holds a done change's worktree, it removes the Herdr workspace, the",
     "worktree, and the local branch, unless they hold uncommitted or unpushed work.",
     "It skips changes in repositories Charts does not list during cleanup and delegation.",
@@ -396,7 +396,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   };
   const steps: PollSteps = parsed.once
     ? { delegate: false, cleanup: herdrProblem === undefined, cleanupLock }
-    : { delegate: true, cleanup: true };
+    : { delegate: true, cleanup: true, ownClaimsOnly: true };
   try {
     try {
       log(WATCH, parsed.once
@@ -498,7 +498,11 @@ type CleanupLock = { take(): boolean; release(): void };
 
 // The steps of a poll after the refresh. A once run turns delegation off, and
 // cleanup without Herdr; it holds the lock only while it cleans up.
-type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock };
+type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock; ownClaimsOnly?: boolean };
+
+function refreshesHere(change: Change, machine: string): boolean {
+  return change.claimedBy === null || change.claimedBy === machine;
+}
 
 async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
@@ -508,7 +512,9 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
   // The list as this poll leaves it, for the delegation step.
   const current = new Map(listed.value.map((change) => [change.id, change]));
-  for (const change of tracked.filter((item) => item.documents.spec === "approved")) {
+  const refreshable = tracked.filter((item) => item.documents.spec === "approved" &&
+    (!steps.ownClaimsOnly || refreshesHere(item, context.machine)));
+  for (const change of refreshable) {
     await yieldToEvents();
     if (context.stopping()) return;
     const result = await refreshChange(context.runner, context.logbook, change);

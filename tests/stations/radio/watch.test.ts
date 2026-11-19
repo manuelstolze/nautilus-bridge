@@ -249,6 +249,8 @@ test("--help prints the usage with the interval", async () => {
     assert.equal(run.code, 0);
     assert.match(run.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
     assert.match(run.stdout, /at least one of gh and glab logged in; it skips changes\non the host of a missing one\./);
+    assert.match(run.stdout, /refreshes approved changes claimed by this machine or with no claim/);
+    assert.doesNotMatch(run.stdout, /refreshes the merge request of every approved change/);
     assert.equal(fixture.runner.calls.length, 0);
   });
 });
@@ -608,6 +610,27 @@ test("refreshes only approved changes with a branch", async () => {
   });
 });
 
+test("the watcher refreshes its own claims and unclaimed changes only", async () => {
+  const own = change({ claimedBy: "laptop-1" });
+  const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", claimedBy: "laptop-2" });
+  const unclaimed = change({ id: "NBR-0008", branch: "feat/NBR-0008-free", claimedBy: null });
+  await withFixture([own, other, unclaimed], async (fixture) => {
+    fixture.runner.host.set(own.branch!, [gh("OPEN")]);
+    fixture.runner.host.set(unclaimed.branch!, [gh("OPEN")]);
+
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      fixture.runner.commands("gh", "pr").map((args) => args[args.indexOf("--head") + 1]),
+      [own.branch, unclaimed.branch],
+    );
+    assert.deepEqual(logbookCallsFor(fixture, other.id), []);
+    assert.deepEqual(changeLines(run, other.id), []);
+    assert.deepEqual(writes(fixture), ["record", "record"]);
+  });
+});
+
 // One missing host tool
 
 const GITLAB = "git@gitlab.example:group/demo.git";
@@ -802,7 +825,7 @@ function assertKept(fixture: Fixture): void {
 }
 
 test("a change done before the start with a clean, pushed worktree is cleaned up on the first poll", async () => {
-  await withFixture([doneChange()], async (fixture) => {
+  await withFixture([doneChange({ claimedBy: "laptop-2" })], async (fixture) => {
     local(fixture);
     const run = await watch(fixture);
     assert.equal(run.code, 0, run.stderr);
@@ -894,7 +917,7 @@ test("a failed remote branch lookup stops the watcher and leaves the ref alone",
 });
 
 test("a change marked done in a poll is cleaned up in the same poll", async () => {
-  await withFixture([change()], async (fixture) => {
+  await withFixture([change({ claimedBy: "laptop-1" })], async (fixture) => {
     local(fixture);
     const run = await watch(fixture);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
@@ -1662,6 +1685,20 @@ async function once(fixture: Fixture, extra: Partial<WatchDependencies> = {}): P
     sleep: async () => assert.fail("a once run does not sleep"),
   });
 }
+
+test("--once refreshes a change claimed by another machine", async () => {
+  const claimed = change({ claimedBy: "laptop-2" });
+  await withFixture([claimed], async (fixture) => {
+    fixture.runner.host.set(claimed.branch!, [gh("OPEN")]);
+
+    const run = await once(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record"]);
+    assert.deepEqual(changeLines(run, claimed.id), [`open ${URL_ONE}`]);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+  });
+});
 
 test("--once marks a merged change done in one poll and delegates nothing", async () => {
   const changes = [
