@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   applyDocumentLoad,
   applyLog,
+  applySyncRefresh,
   cachedDocumentLines,
   parseViewArguments,
   detailLines,
@@ -14,6 +15,7 @@ import {
   applyRefresh,
   handleKey,
   loadRecorded,
+  loadVolumes,
   render,
   loadRows,
   loadUnrecorded,
@@ -1392,6 +1394,44 @@ test("a failing or invalid Logbook list keeps the last rows, shows the error, an
   assert.equal(current.error, undefined);
 });
 
+test("refresh keeps read warnings and prior sync items when volumes fails", async () => {
+  const previous = [{
+    name: "private",
+    sync: { state: "synced" as const, ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
+  }];
+  const logbook = createInMemoryLogbook({
+    changes: [listed("NBR-0001", "demo", "first")],
+    volumeRecords: previous,
+    readWarnings: { list: ["list warning"], volumes: ["volume warning"] },
+  });
+  const source = viewSource(logbook, "/tmp/nautilus-view-test");
+  const rows = await loadRows(source, []);
+  const volumes = await loadVolumes(logbook, []);
+  let current = applySyncRefresh(applyLoad(state(), rows), rows.warnings, volumes);
+
+  assert.deepEqual(current.syncVolumes, previous);
+  assert.equal(current.warning, "list warning; volume warning");
+  assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["list", "volumes"]);
+
+  logbook.failures.volumes = "Logbook volumes failed: unavailable";
+  logbook.readWarnings.list = [];
+  logbook.readWarnings.volumes = [];
+  const nextRows = await loadRows(source, current.records);
+  const failedVolumes = await loadVolumes(logbook, current.syncVolumes ?? []);
+  current = applySyncRefresh(applyLoad(current, nextRows), nextRows.warnings, failedVolumes);
+  assert.deepEqual(current.syncVolumes, previous);
+  assert.equal(current.warning, "Logbook volumes failed: unavailable");
+
+  logbook.failures.volumes = undefined;
+  const recoveredRows = await loadRows(source, current.records);
+  const recoveredVolumes = await loadVolumes(logbook, current.syncVolumes ?? []);
+  current = applySyncRefresh(applyLoad(current, recoveredRows), recoveredRows.warnings, recoveredVolumes);
+  assert.equal(current.warning, undefined);
+  assert.deepEqual(logbook.calls.map(({ operation }) => operation), [
+    "list", "volumes", "list", "volumes", "list", "volumes",
+  ]);
+});
+
 test("a failing unrecorded loader keeps the last unrecorded rows and the recorded rows still load", async () => {
   let fail = false;
   const source: ViewSource = {
@@ -1555,12 +1595,26 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
 test("the reader uses the Logbook document operation and reports its error", async () => {
   const temporary = await temporaryFolder();
   try {
-    const logbook = createInMemoryLogbook({ changes: [listed("NBR-0002", "demo", "outside")] });
+    const logbook = createInMemoryLogbook({
+      changes: [listed("NBR-0002", "demo", "outside")],
+      readWarnings: { document: ["document warning"] },
+    });
     logbook.failures.document = "Logbook show --document failed: document read failed";
     const source = viewSource(logbook, temporary);
     const [row] = await source.recorded();
     const result = await source.readDocument(row, "spec");
-    assert.deepEqual(result, { text: null, error: "Logbook show --document failed: document read failed" });
+    assert.deepEqual(result, {
+      text: null,
+      error: "Logbook show --document failed: document read failed",
+      warnings: ["document warning"],
+    });
+    const withWarning = applyDocumentLoad(
+      state({ records: [row], screen: "reader", selectedId: row.id }),
+      1,
+      { id: 1, selectedId: row.id, documentKind: "spec" },
+      result,
+    );
+    assert.equal(withWarning.warning, "document warning");
     assert.deepEqual(logbook.calls, [
       { operation: "list" },
       { operation: "document", changeId: "NBR-0002", document: "spec" },
@@ -1623,6 +1677,26 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
     process.stderr.write = saved.stderr;
   }
 }
+
+test("each viewer refresh reads volumes and shows Logbook read warnings", async () => {
+  const logbookApi = createInMemoryLogbook({
+    readWarnings: { list: ["list sync warning"], volumes: ["volume sync warning"] },
+    volumeRecords: [{ name: "private", sync: { state: "ahead", ahead: 1, behind: 0, lastFetchSecondsAgo: 12 } }],
+  });
+  const resultPromise = runInTerminal({
+    logbook: { path: LOGBOOK, available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi,
+  }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200));
+
+  const result = await resultPromise;
+
+  assert.equal(result.code, 0);
+  assert.deepEqual(logbookApi.calls.map(({ operation }) => operation), [
+    "check", "list", "volumes", "list", "volumes",
+  ]);
+  assert.match(result.stdout, /(?:⚠ |warning: )list sync warning; volume sync warning/);
+});
 
 test("a stale document load is dropped after the selected document changes", () => {
   const current = state({
@@ -1889,7 +1963,7 @@ test("a volume that is not a Git repository still shows its changes", async () =
       claimedBy: null,
       harnessType: null,
     };
-    assert.deepEqual(rows, { records: [expected], errors: [] });
+    assert.deepEqual(rows, { records: [expected], errors: [], warnings: [] });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

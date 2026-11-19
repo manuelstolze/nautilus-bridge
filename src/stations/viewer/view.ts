@@ -49,10 +49,13 @@ export type ChangeRow = {
   source: RowSource;
 };
 
-export type DocumentResult = { text: string | null; error?: string };
+export type DocumentResult = { text: string | null; error?: string; warnings?: string[] };
+
+export type RecordedRows = { records: ChangeRow[]; warnings: string[]; error?: string };
 
 export type ViewSource = {
   recorded(): Promise<ChangeRow[]>;
+  recordedWithWarnings?(): Promise<RecordedRows>;
   unrecorded(): Promise<ChangeRow[]>;
   readDocument(row: ChangeRow, documentKind: DocumentKind): Promise<DocumentResult>;
 };
@@ -928,10 +931,17 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
 }
 
 // Records without all three document statuses are dropped from the list.
-export async function loadRecorded(logbook: Logbook): Promise<ChangeRow[]> {
+async function loadRecordedWithWarnings(logbook: Logbook): Promise<RecordedRows> {
   const result = await logbook.list();
-  if (!result.ok) throw new Error(result.error);
-  return result.value.flatMap((item) => recordedRow(item) ?? []);
+  return result.ok
+    ? { records: result.value.flatMap((item) => recordedRow(item) ?? []), warnings: result.warnings }
+    : { records: [], warnings: result.warnings, error: result.error };
+}
+
+export async function loadRecorded(logbook: Logbook): Promise<ChangeRow[]> {
+  const result = await loadRecordedWithWarnings(logbook);
+  if (result.error) throw new Error(result.error);
+  return result.records;
 }
 
 // Lists the subfolders of a folder that is the user's own and not a link. A
@@ -982,11 +992,14 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
   const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
   return {
     recorded: () => loadRecorded(logbook),
+    recordedWithWarnings: () => loadRecordedWithWarnings(logbook),
     unrecorded: () => loadUnrecorded(temporaryDirectory),
     async readDocument(row, documentKind) {
       if (row.source.type === "recorded") {
         const result = await logbook.document(row.id, documentKind);
-        return result.ok ? { text: result.value.text } : { text: null, error: result.error };
+        return result.ok
+          ? { text: result.value.text, warnings: result.warnings }
+          : { text: null, error: result.error, warnings: result.warnings };
       }
       const folder = row.source.folder;
       const unsafe = pathIsWithin(temporaryRoot, folder)
@@ -1003,7 +1016,7 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
   };
 }
 
-export type LoadedRows = { records: ChangeRow[]; errors: string[] };
+export type LoadedRows = { records: ChangeRow[]; errors: string[]; warnings: string[] };
 
 // Errors are shown on one header line, so line breaks in a command's output
 // must not break the screen layout.
@@ -1014,19 +1027,53 @@ function errorMessage(error: unknown): string {
 // Loads recorded and unrecorded changes. A source that fails keeps its last
 // rows and reports its error, so the other source is still shown.
 export async function loadRows(source: ViewSource, previous: ChangeRow[]): Promise<LoadedRows> {
-  const results = await Promise.allSettled([source.recorded(), source.unrecorded()]);
+  const recorded: Promise<RecordedRows> = source.recordedWithWarnings
+    ? source.recordedWithWarnings()
+    : source.recorded().then((records) => ({ records, warnings: [] }));
+  const [recordedResult, unrecordedResult] = await Promise.allSettled([recorded, source.unrecorded()]);
   const errors: string[] = [];
-  const records = results.flatMap((result, index) => {
-    if (result.status === "fulfilled") return result.value;
-    errors.push(errorMessage(result.reason));
-    const type = index === 0 ? "recorded" : "unrecorded";
-    return previous.filter((record) => record.source.type === type);
-  });
-  return { records, errors };
+  let warnings: string[] = [];
+  let recordedRows = previous.filter((record) => record.source.type === "recorded");
+  if (recordedResult.status === "fulfilled") {
+    warnings = recordedResult.value.warnings;
+    if (recordedResult.value.error) errors.push(recordedResult.value.error);
+    else recordedRows = recordedResult.value.records;
+  } else {
+    errors.push(errorMessage(recordedResult.reason));
+  }
+  let unrecordedRows = previous.filter((record) => record.source.type === "unrecorded");
+  if (unrecordedResult.status === "fulfilled") unrecordedRows = unrecordedResult.value;
+  else errors.push(errorMessage(unrecordedResult.reason));
+  return { records: [...recordedRows, ...unrecordedRows], errors, warnings };
 }
 
 export function applyLoad(state: ViewState, loaded: LoadedRows): ViewState {
   return { ...applyRefresh(state, loaded.records), error: loaded.errors.join("; ") || undefined };
+}
+
+export type LoadedVolumes = { volumes: LogbookVolume[]; warnings: string[]; error?: string };
+
+export async function loadVolumes(logbook: Logbook, previous: LogbookVolume[]): Promise<LoadedVolumes> {
+  const result = await logbook.volumes();
+  return result.ok
+    ? { volumes: result.value, warnings: result.warnings }
+    : { volumes: previous, warnings: result.warnings, error: result.error };
+}
+
+export function applySyncRefresh(
+  state: ViewState,
+  listWarnings: string[],
+  loaded: LoadedVolumes,
+  extraWarnings: string[] = [],
+): ViewState {
+  const warnings = [...listWarnings, ...loaded.warnings, ...extraWarnings, ...(loaded.error ? [loaded.error] : [])]
+    .map((warning) => errorMessage(warning))
+    .filter(Boolean);
+  return {
+    ...state,
+    syncVolumes: loaded.volumes,
+    warning: warnings.join("; ") || undefined,
+  };
 }
 
 export type DocumentLoad = { id: number; selectedId: string; documentKind: DocumentKind };
@@ -1049,6 +1096,7 @@ export function applyDocumentLoad(
     documentText: result.text,
     documentFor: request.selectedId,
     error: result.error,
+    ...(result.warnings === undefined ? {} : { warning: result.warnings.join("; ") || undefined }),
     scroll: unchanged ? state.scroll : 0,
     pan: unchanged ? state.pan : 0,
   };
@@ -1157,7 +1205,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   }
 
   const source = viewSource(logbook, options.temporaryDirectory);
-  const loaded = await loadRows(source, []);
+  const [loaded, loadedVolumes] = await Promise.all([
+    loadRows(source, []),
+    loadVolumes(logbook, []),
+  ]);
   const now = options.now ?? (() => new Date());
   const watcher = options.startWatcher
     ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
@@ -1198,6 +1249,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     logScroll: 0,
   };
   viewState = applyLoad(viewState, loaded);
+  viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
 
   return new Promise<number>((resolveResult) => {
     let restored = false;
@@ -1301,18 +1353,25 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       try {
         // Each result is applied to the state as it is then, so keys pressed
         // while a load runs are kept.
-        const loaded = await loadRows(source, viewState.records);
+        const [loaded, loadedVolumes] = await Promise.all([
+          loadRows(source, viewState.records),
+          loadVolumes(logbook, viewState.syncVolumes ?? []),
+        ]);
         viewState = applyLoad(viewState, loaded);
+        const documentWarnings: string[] = [];
         // The refresh re-reads the document of the current selection.
         if (showsDocument(viewState) && viewState.selectedId) {
           const request = { id: ++documentLoad, selectedId: viewState.selectedId, documentKind: viewState.documentKind };
           const result = await readDocument(source, viewState);
           const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
+          documentWarnings.push(...(result.warnings ?? []));
           viewState = applyDocumentLoad(viewState, documentLoad, request, {
             text: result.text,
             error: errors.join("; ") || undefined,
+            warnings: result.warnings,
           });
         }
+        viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
         if (viewState.screen === "log") await refreshWatcherLog();
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
