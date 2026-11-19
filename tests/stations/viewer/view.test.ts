@@ -1745,7 +1745,7 @@ test("the log screen reads the new UTC day's file after midnight with --no-watch
   assert.match(result.stdout, /Watcher log 2026-11-21/);
 });
 
-test("a failed startup check returns before the viewer starts its watcher", async () => {
+test("a startup problem returns before the viewer starts its watcher", async () => {
   const logbookApi = createInMemoryLogbook({ checkResult: {
     ok: true,
     errors: [],
