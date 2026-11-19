@@ -6,11 +6,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { discoverModules, isDirectory } from "../../shared/modules.ts";
-import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
+import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook, type LogbookDocumentName } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import { documentLink } from "../../shared/remote.ts";
 import { findRepository, originRemote, recordableRemote, resolveBase } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
@@ -175,6 +176,7 @@ const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
 const CONSTITUTION_HEADING = "# Constitution";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
+const DOCUMENT_LINKS_HEADING = "# Merge request: document links";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
 
 const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
@@ -237,6 +239,39 @@ function mergeRequestSection(template: string, hasRemote: boolean): string {
     return content;
   });
   return hasRemote ? sections[0] : sections[1];
+}
+
+// The `## Nautilus` section that links the approved documents at the end of
+// the merge request body. The section must exist whether or not it is used.
+function documentLinksSection(template: string, changeId: string, links: Record<LogbookDocumentName, string>): string {
+  const content = templateSection(template, DOCUMENT_LINKS_HEADING);
+  if (!content) throw new Error(`prompt template has no content for '${DOCUMENT_LINKS_HEADING}'`);
+  return fillTemplate(content, { change_id: changeId, spec_link: links.spec, plan_link: links.plan, tasks_link: links.tasks });
+}
+
+const NO_DOCUMENT_LINKS = "so the merge request has no document links";
+
+// Reads the change again after its claim, so the links pin the volume commit
+// that holds the claim (ADR 0009). An unrecorded change, a volume without a
+// remote, and a Logbook without `remote_location` give no section and no
+// warning; a remote of unknown form or a failed read gives a warning.
+async function documentLinks(
+  logbook: Logbook,
+  changeId: string,
+  template: string,
+): Promise<{ section: string; warning?: string }> {
+  const shown = await logbook.show(changeId);
+  if (!shown.ok) return { section: "", warning: `${shown.error.replace(/\.$/, "")}, ${NO_DOCUMENT_LINKS}.` };
+  const location = shown.value.remoteLocation;
+  if (!location) return { section: "" };
+  const link = (name: LogbookDocumentName) => documentLink(location.remote, location.commit, location.paths[name]);
+  const spec = link("spec");
+  const plan = link("plan");
+  const tasks = link("tasks");
+  if (!spec || !plan || !tasks) {
+    return { section: "", warning: `The Logbook volume remote ${location.remote} has a form the Bridge cannot read, ${NO_DOCUMENT_LINKS}.` };
+  }
+  return { section: documentLinksSection(template, changeId, { spec, plan, tasks }) };
 }
 
 // The constitution instruction applies only when the target repository has a
@@ -438,6 +473,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
+    // The links need the volume commit after the claim, so the check uses
+    // placeholders and the links are filled after the claim.
+    const placeholder = documentLinksSection(template, options.changeId, { spec: "<link>", plan: "<link>", tasks: "<link>" });
+    promptValues.document_links = options.unrecorded ? "" : placeholder;
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
     promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, resolvedBase.ref));
     // Check every prompt before Herdr is asked about the worktree: the mode and
@@ -479,6 +518,16 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       : { machine });
     if (!claimed.ok) return stop(`${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, baseDetails);
     const warnings = [...claimed.warnings];
+    // Read before the record below: a successful claim is pushed, but the
+    // record may only sync with a warning, and a link to an unpushed commit
+    // would not open. Without an origin remote, the agent opens no merge
+    // request to link from.
+    if (origin !== undefined) {
+      const links = await documentLinks(dependencies.logbook, options.changeId, template);
+      if (links.warning) warnings.push(links.warning);
+      promptValues.document_links = links.section;
+      promptValues.merge_request = fillTemplate(mergeRequestSection(template, true), promptValues);
+    }
     if (addRemote) {
       const recorded = await dependencies.logbook.record(options.changeId, {
         remote: origin,

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { findMergeRequest, hostTool, refreshChange, RefreshError } from "../../../src/stations/radio/refresh.ts";
+import { hostTool } from "../../../src/shared/remote.ts";
+import { findMergeRequest, refreshChange, RefreshError } from "../../../src/stations/radio/refresh.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 const GITHUB = "git@github.com:example/demo.git";

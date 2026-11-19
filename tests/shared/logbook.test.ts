@@ -138,6 +138,33 @@ test("the client reads the volume from list and show, and null without it", asyn
   assert.equal(ok(await logbook.show("NBR-0001")).volume, null);
 });
 
+test("show reads remote_location, keeps null, and treats an absent or malformed one as absent", async () => {
+  const location = {
+    remote: "git@github.com:owner/volume.git",
+    commit: "abc123",
+    paths: { spec: "repo/NBR-0001-sample/spec.md", plan: "repo/NBR-0001-sample/plan.md", tasks: "repo/NBR-0001-sample/tasks.md" },
+  };
+  const outputs = [
+    { ...record, remote_location: location },
+    { ...record, remote_location: null },
+    record,
+    { ...record, remote_location: { ...location, commit: undefined } },
+    { ...record, remote_location: { ...location, paths: "repo/NBR-0001-sample" } },
+    { ...record, remote_location: { ...location, paths: { ...location.paths, tasks: 3 } } },
+    { ...record, remote_location: "git@github.com:owner/volume.git" },
+  ];
+  const logbook = createLogbook(logbookPath, async () => ({ code: 0, stdout: JSON.stringify(outputs.shift()), stderr: "" }));
+
+  assert.deepEqual(ok(await logbook.show("NBR-0001")).remoteLocation, location);
+  const nullLocation = ok(await logbook.show("NBR-0001"));
+  assert.equal(nullLocation.remoteLocation, null);
+  for (let index = 0; index < 5; index += 1) {
+    const shown = ok(await logbook.show("NBR-0001"));
+    assert.equal(shown.remoteLocation, undefined, `output ${index + 2}`);
+    assert.equal("remoteLocation" in shown, false, `output ${index + 2}`);
+  }
+});
+
 test("volumes returns sync data and omits missing or unknown sync states", async () => {
   const results: CommandResult[] = [
     {
