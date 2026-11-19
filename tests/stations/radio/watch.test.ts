@@ -608,6 +608,27 @@ test("refreshes only approved changes with a branch", async () => {
   });
 });
 
+test("the watcher refreshes its own claims and unclaimed changes only", async () => {
+  const own = change({ claimedBy: "laptop-1" });
+  const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", claimedBy: "laptop-2" });
+  const unclaimed = change({ id: "NBR-0008", branch: "feat/NBR-0008-free", claimedBy: null });
+  await withFixture([own, other, unclaimed], async (fixture) => {
+    fixture.runner.host.set(own.branch!, [gh("OPEN")]);
+    fixture.runner.host.set(unclaimed.branch!, [gh("OPEN")]);
+
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      fixture.runner.commands("gh", "pr").map((args) => args[args.indexOf("--head") + 1]),
+      [own.branch, unclaimed.branch],
+    );
+    assert.deepEqual(logbookCallsFor(fixture, other.id), []);
+    assert.deepEqual(changeLines(run, other.id), []);
+    assert.deepEqual(writes(fixture), ["record", "record"]);
+  });
+});
+
 // One missing host tool
 
 const GITLAB = "git@gitlab.example:group/demo.git";

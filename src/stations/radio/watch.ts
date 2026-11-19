@@ -512,7 +512,9 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
   // The list as this poll leaves it, for the delegation step.
   const current = new Map(listed.value.map((change) => [change.id, change]));
-  for (const change of tracked.filter((item) => item.documents.spec === "approved")) {
+  const refreshable = tracked.filter((item) => item.documents.spec === "approved" &&
+    (!steps.ownClaimsOnly || refreshesHere(item, context.machine)));
+  for (const change of refreshable) {
     await yieldToEvents();
     if (context.stopping()) return;
     const result = await refreshChange(context.runner, context.logbook, change);
