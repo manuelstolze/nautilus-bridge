@@ -73,6 +73,7 @@ nautilus-bridge/
 │   │   ├── modules.ts
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
+│   │   ├── remote.ts            # remote parsing and document links
 │   │   ├── scope.ts
 │   │   ├── types.ts
 │   │   └── watcher-files.ts     # watcher lock and daily log files
@@ -112,6 +113,7 @@ nautilus-bridge/
 │   │   ├── logbook.test.ts
 │   │   ├── machine.test.ts
 │   │   ├── prerequisites.test.ts
+│   │   ├── remote.test.ts
 │   │   ├── scope.test.ts
 │   │   └── watcher-files.test.ts
 │   └── stations/
@@ -154,7 +156,7 @@ The tooling follows the setup of the other modules: TypeScript, Node 26 or later
 | Radio | `src/stations/radio/` | `watch` (refresh, cleanup, and queued delegation), `watch --once` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station with its cleanup and queued delegation, because one poll loop runs them in order ([ADR 0013](adr/0013-the-radio-owns-the-watcher.md)).
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station with its cleanup and queued delegation, because one poll loop runs them in order ([ADR 0013](adr/0013-the-radio-owns-the-watcher.md)).
 
 ## Other modules
 

@@ -38,7 +38,7 @@ Solid lines are required. Dashed lines are optional: the Bridge works without `n
 
 ## Stages
 
-A change passes through three stages: specify and plan, tasks, and delegate. `bridge-specify` continues into `bridge-tasks` after the change owner approves the specification and plan. The task list still needs its own approval. See [docs/structure.md](docs/structure.md#stages). Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](docs/delegate.md#delegation-prompt) sets out.
+A change passes through three stages: specify and plan, tasks, and delegate. `bridge-specify` continues into `bridge-tasks` after the change owner approves the specification and plan. The task list still needs its own approval. See [docs/structure.md](docs/structure.md#stages). Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](docs/delegate.md#delegation-prompt) sets out. For a recorded change, its body ends with a `## Nautilus` section that links the approved specification, plan, and task list; see [Document links](docs/delegate.md#document-links).
 
 ## Use
 
