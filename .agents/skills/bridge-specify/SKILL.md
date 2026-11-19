@@ -107,27 +107,30 @@ Only after the owner clearly approves both documents in this session:
 
 ## Offer knowledge to the Library
 
-Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip it when step 6 of "Find the repository" found no Library or no shelves.
+Run this only after the owner has approved the specification and plan and `logbook approve` succeeds for a recorded change, or after the frontmatter approval for an unrecorded change. Skip the offer when step 6 of "Find the repository" found no Library or no shelves, then continue with "Continue with tasks" below.
 
-1. Ask the owner once, in one line, whether to draft Library entries from this change. When they decline, write nothing, show no alert, and stop here.
-2. List a handful of candidate items of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type, lowercase kebab-case ID, and usable shelf from `npm --prefix "$LIBRARY" run -s library -- shelves --json`.
+1. Ask the owner once, in one line, whether to draft Library entries from this change. When they decline, write nothing and show no alert; continue with "Continue with tasks" below.
+2. List every candidate item of lasting knowledge found while clarifying the change, such as facts about the target repository or answers from the owner. Give each a proposed type and lowercase kebab-case ID.
 3. Leave out items that live only in the change documents and items that a Library entry already covers. Check the second against the results of step 6 first, and search again with `npm --prefix "$LIBRARY" run -s library -- find <keyword> --json` only for topics it did not cover, never without text or a filter.
-4. Ask the owner which items to keep and to confirm the shelf for each. When the owner picks nothing, write nothing, show no alert, and stop here.
-5. Draft each picked item. Choose its type and sections yourself. Give it frontmatter with a one-line `summary`, and `repositories: <repository-id>` with the ID from steps 1 to 3 of "Find the repository" when it is about the target repository. Pass the whole entry on stdin. Do not write a temporary file into the target repository:
+4. Draft every remaining candidate on the shelf whose `default` field is `true` in the result of `npm --prefix "$LIBRARY" run -s library -- shelves --json`. Do not ask which candidates to keep or which shelf to use. Choose each entry's type and sections. Give it frontmatter with a one-line `summary`, and `repositories: <repository-id>` with the ID from steps 1 to 3 of "Find the repository" when it is about the target repository. Pass the whole entry on stdin. Do not write a temporary file into the target repository:
 
    ```sh
-   npm --prefix "$LIBRARY" run -s library -- add <type> <id> --shelf <shelf> --json <<'EOF'
+   npm --prefix "$LIBRARY" run -s library -- add <type> <id> --shelf <default-shelf> --json <<'EOF'
    <whole entry>
    EOF
    ```
 
    When `library add` refuses the entry because a section is missing or unknown for its type, fix the sections as its error names them and run it once more. When it still exits non-zero, show its error to the owner, skip that item, and continue with the rest. When the error says the entry was written but not committed, tell the owner that the draft is on the shelf without a commit and leave the fix to them.
-6. Show the owner the drafts that succeeded, and no alert when none did:
+5. Show the owner the drafts that succeeded, and no alert when none did:
 
    `> ℹ️ **Drafted for the Library:** <shelf/id>, … — waiting in the Library's review queue.`
 
 Never approve an entry. Only the owner approves it, in the Library's review.
 
+## Continue with tasks
+
+After the Library offer is done or skipped, load and follow `.agents/skills/bridge-tasks/SKILL.md` for the same recorded change ID or unrecorded change. Skip its "Choose the path" section because the path is already known. Do not ask the owner to start another skill. The task list needs its own approval from the owner in this session. For an unrecorded change, follow the unrecorded steps named in `bridge-tasks/SKILL.md`.
+
 ## Changes after approval
 
-For a recorded change, use `logbook write <change-id> <spec|plan> --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and any task list to `draft`. Read the documents with `logbook show --document`, show them to the owner, and ask for approval again. Then run `logbook approve <change-id> spec plan`. If a task list exists, use `bridge-tasks` to update and approve it after the specification and plan are approved.
+For a recorded change, use `logbook write <change-id> <spec|plan> --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the owner. After the owner agrees, write the new body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and any task list to `draft`. Read the documents with `logbook show --document`, show them to the owner, and ask for approval again. Then run `logbook approve <change-id> spec plan`. After the owner approves the new documents, load and follow `.agents/skills/bridge-tasks/SKILL.md` for the same change; skip "Choose the path" because the path is already known. For an unrecorded change, read "Changes after approval" in `rare-paths.md` in this skill's folder instead.
