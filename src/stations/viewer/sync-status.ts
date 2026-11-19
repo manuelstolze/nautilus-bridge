@@ -10,9 +10,9 @@ const SEPARATOR = " · ";
 function ageLabel(seconds: number | undefined): string {
   if (seconds === undefined) return "?";
   const age = Math.max(0, seconds);
-  if (age < 60) return `${Math.round(age)}s`;
-  if (age < 3600) return `${Math.round(age / 60)}m`;
-  return `${Math.round(age / 3600)}h`;
+  if (age < 60) return "<1m";
+  if (age < 3600) return `${Math.floor(age / 60)}m`;
+  return `${Math.floor(age / 3600)}h`;
 }
 
 function countLabel(value: number | undefined): string {

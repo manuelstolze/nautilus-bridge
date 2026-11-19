@@ -525,9 +525,9 @@ test("sync items use only help-line space that remains after the keys", () => {
     assert.ok(Array.from(help).length <= width, `${width}: ${help}`);
   }
   const wide = plain(renderList(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
-  assert.match(wide, /private ✓ 12s · work ↑1$/);
+  assert.match(wide, /private ✓ <1m · work ↑1$/);
   const split = plain(renderSplit(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
-  assert.match(split, /private ✓ 12s · work ↑1$/);
+  assert.match(split, /private ✓ <1m · work ↑1$/);
 });
 
 test("the warning line is clipped and takes one panel row", () => {
