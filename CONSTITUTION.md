@@ -1,6 +1,14 @@
 <!--
 Sync Impact Report
 
+6.1.1 (2026-11-19)
+- Version: 6.1.0 → 6.1.1
+- Changed rules: I. An approval of a recorded change is committed in the change's
+  Logbook volume instead of the Logbook's `changes/` repository. The Logbook now keeps
+  recorded changes in volumes (NLO-0015); the rule's meaning stays the same (NBR-0036).
+- Affected guidance: docs/overview.md, docs/structure.md, README.md, and GLOSSARY.md.
+- Open follow-up: none. ADR 0006 and ADR 0009 keep `changes/` as records of their time.
+
 6.1.0 (2026-11-19)
 - Version: 6.0.0 → 6.1.0
 - Changed rules: IV. The read-only viewer may start and stop the watcher on its
@@ -125,7 +133,7 @@ Sync Impact Report
 
 # nautilus-bridge Constitution
 
-Version 6.1.0
+Version 6.1.1
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -135,7 +143,7 @@ These are the mandatory rules for the Bridge. They bind every change to this rep
 
 Agents draft and edit documents, but never approve them. An agent sets `approved` only after the change owner's explicit approval in the current session, and never on its own judgment. Approval from an earlier session or request does not carry over.
 
-Every approval of a recorded change is committed in the Logbook's `changes/` repository with this message:
+Every approval of a recorded change is committed in the change's Logbook volume with this message:
 
 ```text
 📝 docs(logbook): approve <change-id> <documents>
