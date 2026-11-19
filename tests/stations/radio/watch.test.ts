@@ -823,7 +823,7 @@ function assertKept(fixture: Fixture): void {
 }
 
 test("a change done before the start with a clean, pushed worktree is cleaned up on the first poll", async () => {
-  await withFixture([doneChange()], async (fixture) => {
+  await withFixture([doneChange({ claimedBy: "laptop-2" })], async (fixture) => {
     local(fixture);
     const run = await watch(fixture);
     assert.equal(run.code, 0, run.stderr);
@@ -915,7 +915,7 @@ test("a failed remote branch lookup stops the watcher and leaves the ref alone",
 });
 
 test("a change marked done in a poll is cleaned up in the same poll", async () => {
-  await withFixture([change()], async (fixture) => {
+  await withFixture([change({ claimedBy: "laptop-1" })], async (fixture) => {
     local(fixture);
     const run = await watch(fixture);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
