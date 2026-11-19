@@ -33,6 +33,8 @@ nautilus-bridge/
 │       ├── grill-with-docs/
 │       ├── grilling/
 │       └── update-constitution/
+├── .claude/skills/bridge-charts # tracked link to the skill for Claude Code
+├── brand/                       # logos and icons
 ├── docs/
 │   ├── adr/                     # architecture decision records, see README.md
 │   │   ├── README.md
@@ -56,7 +58,7 @@ nautilus-bridge/
 │   ├── overview.md              # all Nautilus modules
 │   ├── structure.md             # this document
 │   ├── view.md                  # the viewer
-│   └── watch.md                 # merge-request and the watcher
+│   └── watch.md                 # watch and watch --once
 ├── scripts/
 │   ├── bridge.ts                # command entry
 │   └── start-agent.sh           # harness picker
@@ -128,8 +130,14 @@ nautilus-bridge/
 │           ├── panels.test.ts
 │           ├── view.test.ts
 │           └── watcher.test.ts
+├── .gitignore
+├── CONSTITUTION.md
+├── CONTRIBUTING.md
 ├── GLOSSARY.md
-└── package.json
+├── README.md
+├── package-lock.json
+├── package.json
+└── tsconfig.json
 ```
 
 The tooling follows the setup of the other modules: TypeScript, Node 26 or later, ES modules, `tsx`, `tsc --noEmit`, and `node:test`. See the [Toolchain section](overview.md#toolchain) for the shared versions. `npm run check` runs the type check and the tests.
