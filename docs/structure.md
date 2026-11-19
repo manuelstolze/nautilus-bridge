@@ -2,14 +2,14 @@
 
 The Bridge is where work is ordered. It guides a change from the first idea to a delegated implementation: it drafts the specification and plan with the change owner, drafts the task list, and delegates the approved change to one agent in a separate worktree. Any coding agent can run the Bridge, for example Pi or Claude.
 
-The Bridge owns the process. The documents and their format belong to `nautilus-logbook`. An [unrecorded change](#unrecorded-changes) is the exception: its documents stay in a temporary folder.
+The Bridge owns the process. After the owner approves the specification and plan, `bridge-specify` continues into `bridge-tasks` in the same session. The task list needs its own approval, and `bridge-tasks` can start alone. The documents and their format belong to `nautilus-logbook`. An [unrecorded change](#unrecorded-changes) is the exception: its documents stay in a temporary folder.
 
 ## Stages
 
 | Stage | Skill | Result |
 | --- | --- | --- |
-| Specify and plan | `bridge-specify` | Approved `spec.md` and `plan.md` in the Logbook. |
-| Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook. |
+| Specify and plan | `bridge-specify` | Approved `spec.md` and `plan.md` in the Logbook; then starts `bridge-tasks`. |
+| Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook; then one queue confirmation line. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
 The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](#delegation-prompt) sets out. After the merge, [`bridge watch`](#watch) marks a recorded change done and cleans up its worktree. [`bridge merge-request`](#merge-request) is the one-shot fallback when no watcher runs.
@@ -19,8 +19,12 @@ The implementation agent ends with a **Code review**, when it is Claude, and can
 ```
 nautilus-bridge/
 ├── .agents/skills/
-│   ├── bridge-specify/SKILL.md
-│   ├── bridge-tasks/SKILL.md
+│   ├── bridge-specify/
+│   │   ├── SKILL.md
+│   │   └── rare-paths.md
+│   ├── bridge-tasks/
+│   │   ├── SKILL.md
+│   │   └── rare-paths.md
 │   ├── bridge-delegate/SKILL.md
 │   ├── bridge-charts/SKILL.md
 │   └── engineering/             # grilling, domain modeling, and related skills
@@ -93,7 +97,7 @@ The tooling follows the setup of the other modules: TypeScript, Node 26 or later
 
 | Station | Code folder | Commands | Skills |
 | --- | --- | --- | --- |
-| Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` |
+| Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
 | Helm | `src/stations/helm/` | `delegate` | `bridge-delegate` |
 | Watch | No code folder yet | Not built | None yet |
 | Radio | `src/stations/radio/` | `watch`, `merge-request` | None |
@@ -110,7 +114,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing entry, key, or local path. | A direct `bridge-charts` request stops without a change. `bridge-specify` asks the owner for the repository ID, local path, and key, and continues without registration. |
+| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) adds repository entries only; use Charts' own `charts` skill for systems and external services. | Without Charts, `bridge-charts` cannot add a repository. `bridge-specify` asks the owner for the repository ID, local path, and key, and continues without registration. |
 | `nautilus-library` | The Bridge looks up related knowledge on all shelves and offers to draft knowledge found while specifying. | The Bridge skips the knowledge lookup and the offer, and says so once. |
 
 ### Calling them
@@ -119,7 +123,7 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 `src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, radio, and viewer use typed change values through this interface. Its npm transport builds the command arguments. Tests use an in-memory version of the same interface.
 
-The Bridge adds Charts entries only through `bridge-charts` and `charts add`; [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
+The Bridge adds repository entries to Charts only through `bridge-charts` and `charts add`. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
 ## Unrecorded changes
 
@@ -161,15 +165,18 @@ The `bridge-specify` skill:
 4. Clarifies the change with the owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has an optional ticket.
 5. For a recorded change, creates the draft with `logbook new`, reads its templates with `logbook show --document`, and drafts the specification and plan with `logbook write`. It passes an optional ticket to `new` when the owner names one.
 6. Presents both documents and asks for approval. On approval, it records the approval with `logbook approve <change-id> spec plan`.
-7. Only after approval, offers a short list of knowledge found while clarifying that is worth keeping beyond the change. The owner picks entries and confirms the shelf for each. It drafts each with `library add --shelf`, shows an info alert with the drafts, and never approves them; they wait in the Library's review queue. It skips the offer without the Library or without shelves.
+7. After approval, offers lasting knowledge found while clarifying the change. If the owner says yes, it drafts every candidate that passes its filters on the Library's default shelf. It does not ask which candidates to keep or which shelf to use. It shows an info alert with successful drafts, and never approves them; they wait in the Library's review queue. It skips the offer when the owner says no, or when the Library or its shelves are missing.
+8. After the Library offer is done or skipped, continues with `bridge-tasks` for the same change. The owner approves the task list separately. For an unrecorded change, the skill follows the steps in its `rare-paths.md`.
 
 For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). It writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the owner; it never overwrites them. On approval, it sets the frontmatter and does not commit. Step 7 then runs as for a recorded change.
 
 ## Tasks
 
-The `bridge-tasks` skill runs after the specification and plan are approved. It reads them with `logbook show --document`, writes ordered tasks with `logbook write`, and reads the draft through the same command. Each task has an observable check, and the task list covers every acceptance criterion. After the owner approves, the skill records approval with `logbook approve <change-id> tasks`. It then offers to [queue](#queue) the change, with a branch and harness type the owner confirms.
+The `bridge-tasks` skill can start alone, or `bridge-specify` can start it after the owner approves the specification and plan. For a recorded change, it runs `logbook check` before drafting. `logbook write` checks the task list and refuses a body that adds errors. The skill shows the body it wrote and asks the owner to approve it. `logbook approve` checks and records that approval. The skill runs no extra checks and does not read the task list back after `write` or `approve`.
 
-For an unrecorded change, it stops when the temporary folder is missing or when `spec.md` and `plan.md` are not both `approved` in their frontmatter. It writes `tasks.md` in that folder and, on approval, sets its frontmatter without a commit.
+For an unrecorded change, `bridge-tasks` follows the named sections in its `rare-paths.md`. It stops when the temporary folder is missing or when `spec.md` and `plan.md` are not both `approved`. It writes `tasks.md` there and, on approval, sets its frontmatter without a commit.
+
+After the task list is approved, `bridge-tasks` proposes queuing in one confirmation line with the change ID, branch, and harness type. `yes` queues the change; `change` lets the owner edit the branch or harness and asks again; `no` or no answer queues nothing. The owner can ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never offered the queue.
 
 ## Queue
 
@@ -177,6 +184,8 @@ For an unrecorded change, it stops when the temporary folder is missing or when 
 npm run -s bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] [--json]
 npm run -s bridge -- unqueue <change-id> [--json]
 ```
+
+`bridge-tasks` proposes queuing by default after task approval, in one confirmation line with the change ID, branch, and harness type. Only the owner's `yes` runs `bridge queue`. `change` lets the owner edit the branch or harness and shows the line again. `no` or no answer queues nothing. The owner may ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never queued.
 
 `bridge queue` makes a recorded change a queued change, which a [watcher](#watch) delegates once it is ready. Queuing is the change owner's request to delegate ([rule II](../CONSTITUTION.md#ii-delegate-only-on-direct-request)). The command refuses with exit code 1, and writes nothing, when the change is not in the Logbook; when `spec.md`, `plan.md`, or `tasks.md` is not approved; when the change is `done` or `abandoned`; when it is claimed; when the branch is not a valid Git branch name (`git check-ref-format --branch`); or when the change already records a different branch. An unknown harness type is a usage error with exit code 2.
 
