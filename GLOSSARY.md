@@ -21,8 +21,16 @@ A recorded change that must be done before another recorded change may be delega
 _Avoid_: Dependency, blocker, linked change
 
 **Ticket**:
-An issue in an external tracker that a change refers to. A change has at most one ticket, and many changes have none.
+An issue in an external tracker that a change refers to. A change has at most one ticket, and many changes have none; when present, the ticket is the change's scope and uses its repository's ticket key when one applies.
 _Avoid_: Issue, story
+
+**Ticket key**:
+The tracker key Charts resolves for tickets in a repository, using the repository's value before the system's value.
+_Avoid_: Project key, repository key
+
+**Scope**:
+The value used for a change in commit headers and default branch names. It is the ticket when set; otherwise `<ticket key>-0` when the repository has a ticket key, or the change ID.
+_Avoid_: Ticket number, branch name
 
 **Unrecorded change**:
 A change that is not recorded in the Logbook. It is identified as `<repository-id>/<slug>`, and its documents last only until the computer restarts.
