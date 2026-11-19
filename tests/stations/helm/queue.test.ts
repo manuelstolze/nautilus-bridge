@@ -14,6 +14,7 @@ const BRANCH = "feat/NBR-0006-sample";
 class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
   origin?: string = ORIGIN;
+  ticketKey: string | null = null;
   constructor(private readonly repository: string) {}
 
   run(command: string, args: string[]): CommandResult {
@@ -31,7 +32,11 @@ class FakeRunner implements Runner {
         : { code: 0, stdout: `${this.origin}\n`, stderr: "" };
     }
     if (command === "npm" && args.includes("charts")) {
-      return { code: 0, stdout: JSON.stringify({ local_path: this.repository, local_path_status: "ok" }), stderr: "" };
+      return { code: 0, stdout: JSON.stringify({
+        local_path: this.repository,
+        local_path_status: "ok",
+        resolved_ticket_key: this.ticketKey,
+      }), stderr: "" };
     }
     return { code: 2, stdout: "", stderr: `unexpected command: ${command} ${args.join(" ")}` };
   }
@@ -100,6 +105,33 @@ test("queue records the branch, harness type, and remote of an approved change, 
     { operation: "queue", changeId: "NBR-0006" },
   ]);
   assert.match(result.stdout, /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi\./);
+});
+
+test("queue refuses tickets that do not match the repository ticket key before writing", async () => {
+  const changeId = "ABC-0049";
+  const branch = "feat/ABC-0049-sample";
+  for (const ticket of ["XYZ-77", "ABCD-1"]) {
+    const args = [changeId, "--branch", branch, "--harness-type", "pi"];
+    const result = await run("queue", args, [change({ id: changeId, ticket })], (runner) => { runner.ticketKey = "ABC"; });
+
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, new RegExp(`ticket ${ticket} does not match ticket key ABC; expected ABC-<number>`));
+    assert.match(result.stderr, /Nothing was queued\./);
+    assert.deepEqual(writes(result.logbook), []);
+    assert.equal(result.runner.calls.some((call) => call.command === "git" && call.args.includes("remote")), false);
+  }
+});
+
+test("queue accepts tickets that match the repository ticket key", async () => {
+  const changeId = "ABC-0049";
+  const branch = "feat/ABC-0049-sample";
+  for (const ticket of ["ABC-0", "ABC-1234"]) {
+    const args = [changeId, "--branch", branch, "--harness-type", "pi"];
+    const result = await run("queue", args, [change({ id: changeId, ticket })], (runner) => { runner.ticketKey = "ABC"; });
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(writes(result.logbook).map((call) => call.operation), ["record", "queue"]);
+  }
 });
 
 test("queue without an origin remote records the branch and harness type only", async () => {

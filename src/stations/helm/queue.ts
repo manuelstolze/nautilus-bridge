@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createLogbook, npmTransport, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
 import { discoverModules } from "../../shared/modules.ts";
+import { ticketMismatch } from "../../shared/scope.ts";
 import { CHANGE_ID, type Environment, type Runner } from "../../shared/types.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
 import { findRepository, originRemote, recordableRemote } from "./repository.ts";
@@ -161,6 +162,8 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
 
   const repository = findRepository(runner, modules, change.repository.trim(), parsed.repoPath);
   if (!repository.ok) return refuse(repository.error);
+  const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: repository.ticketKey });
+  if (mismatch) return refuse(mismatch);
   const origin = originRemote(runner, repository.path);
   const remote = origin !== undefined && recordableRemote(origin) ? origin : undefined;
 
