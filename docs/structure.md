@@ -19,27 +19,57 @@ The implementation agent ends with a **Code review**, when it is Claude, and can
 ```
 nautilus-bridge/
 ├── .agents/skills/
+│   ├── bridge-charts/SKILL.md
+│   ├── bridge-delegate/SKILL.md
 │   ├── bridge-specify/
 │   │   ├── SKILL.md
 │   │   └── rare-paths.md
 │   ├── bridge-tasks/
 │   │   ├── SKILL.md
 │   │   └── rare-paths.md
-│   ├── bridge-delegate/SKILL.md
-│   ├── bridge-charts/SKILL.md
-│   └── engineering/             # grilling, domain modeling, and related skills
-├── docs/herdr-setup.md          # Herdr and harness picker setup
+│   └── engineering/             # shared engineering skills, see CONTRIBUTING.md
+│       ├── domain-modeling/     # with ADR-FORMAT.md and GLOSSARY-FORMAT.md
+│       ├── grill-me/
+│       ├── grill-with-docs/
+│       ├── grilling/
+│       └── update-constitution/
+├── docs/
+│   ├── adr/                     # architecture decision records, see README.md
+│   │   ├── README.md
+│   │   ├── 0001-unrecorded-changes-in-tmpdir.md
+│   │   ├── 0002-only-workflow-modules-call-other-modules.md
+│   │   ├── 0003-change-ids-use-a-repository-key.md
+│   │   ├── 0004-the-change-viewer-lives-in-the-bridge.md
+│   │   ├── 0005-the-agent-opens-the-merge-request.md
+│   │   ├── 0006-modules-reach-each-other-only-through-their-commands.md
+│   │   ├── 0007-modules-stay-in-separate-repositories.md
+│   │   ├── 0008-the-bridge-is-organized-in-stations.md
+│   │   ├── 0009-a-pushed-logbook-commit-claims-a-change.md
+│   │   ├── 0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md
+│   │   ├── 0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md
+│   │   ├── 0012-the-viewer-starts-and-stops-the-watcher.md
+│   │   └── 0013-the-radio-owns-the-watcher.md
+│   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
+│   ├── herdr-setup.md           # Herdr and harness picker setup
+│   ├── overview.md              # all Nautilus modules
+│   ├── structure.md             # this document
+│   ├── view.md                  # the viewer
+│   └── watch.md                 # merge-request and the watcher
+├── scripts/
+│   ├── bridge.ts                # command entry
+│   └── start-agent.sh           # harness picker
 ├── src/
 │   ├── shared/
+│   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── frontmatter.ts
 │   │   ├── json.ts
-│   │   ├── logbook.ts
+│   │   ├── logbook.ts           # the only Logbook interface
 │   │   ├── machine.ts           # machine name for claims
 │   │   ├── modules.ts
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
 │   │   ├── types.ts
-│   │   └── watcher-files.ts # watcher lock and daily log files
+│   │   └── watcher-files.ts     # watcher lock and daily log files
 │   └── stations/
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr side of a delegation
@@ -59,9 +89,6 @@ nautilus-bridge/
 │           ├── panels.ts
 │           ├── view.ts
 │           └── watcher.ts       # starts and stops the watcher child
-├── scripts/
-│   ├── bridge.ts                # command entry
-│   └── start-agent.sh           # harness picker
 ├── templates/herdr-plus-worktree.toml
 ├── tests/
 │   ├── fixtures/
@@ -69,16 +96,25 @@ nautilus-bridge/
 │   │   ├── pane-read-picker.txt
 │   │   ├── viewer-invalid.mmd
 │   │   ├── viewer-markdown.md
-│   │   ├── viewer-plan.mmd
-│   │   └── viewer-plain.mmd
-│   ├── shared/import-rules.test.ts
-│   ├── shared/watcher-files.test.ts
+│   │   ├── viewer-plain.mmd
+│   │   └── viewer-plan.mmd
+│   ├── shared/
+│   │   ├── charts.test.ts
+│   │   ├── import-rules.test.ts
+│   │   ├── in-memory-logbook.test.ts
+│   │   ├── in-memory-logbook.ts # Logbook model for tests
+│   │   ├── logbook.test.ts
+│   │   ├── machine.test.ts
+│   │   ├── prerequisites.test.ts
+│   │   └── watcher-files.test.ts
 │   └── stations/
 │       ├── helm/
 │       │   ├── agent-pane.test.ts
 │       │   ├── bridge.test.ts
-│       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
 │       │   ├── in-memory-herdr.test.ts
+│       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
+│       │   ├── queue.test.ts
+│       │   ├── repository.test.ts
 │       │   └── start-agent.test.ts
 │       ├── radio/
 │       │   ├── cli.test.ts

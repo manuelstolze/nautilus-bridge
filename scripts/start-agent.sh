@@ -3,7 +3,7 @@
 # and replaces itself with it. See docs/herdr-setup.md.
 
 # One entry per harness type as <key>:<command>. The first entry is the Enter
-# default. Keep in sync with HARNESS_TYPES in src/stations/helm/helm.ts.
+# default. Keep in sync with HARNESS_TYPES in src/stations/helm/harness-types.ts.
 HARNESS_TYPES="p:pi c:claude"
 
 prompt="Nautilus harness type?"
