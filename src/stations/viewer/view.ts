@@ -1022,7 +1022,7 @@ export function viewUsage(): string {
     "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
     "",
     "Shows recorded and unrecorded changes in a read-only terminal viewer.",
-    "It starts and stops the watcher unless --no-watch is set.",
+    "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
     "",
     "Options:",
     "  --no-watch            Do not start the watcher.",

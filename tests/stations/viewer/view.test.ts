@@ -143,6 +143,7 @@ test("view arguments accept watcher settings and reject invalid combinations", (
     ["--max-agents", "2.5"],
   ]) assert.equal("error" in parseViewArguments(args), true, args.join(" "));
   assert.match(viewUsage(), /--no-watch/);
+  assert.match(viewUsage(), /press w on the log screen to start or stop it/);
 });
 
 test("an empty Logbook shows the empty list state", () => {

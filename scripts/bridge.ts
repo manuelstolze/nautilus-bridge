@@ -39,7 +39,7 @@ function helpText(): string {
     "       bridge watch --once",
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
-    "It starts and stops the watcher unless --no-watch is set.",
+    "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
     "queue records a recorded change's branch and harness type and queues it for the watcher;",
     "unqueue removes the queue flag. Run bridge queue --help for its options.",
     "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
