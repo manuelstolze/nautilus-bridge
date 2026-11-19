@@ -50,6 +50,7 @@ nautilus-bridge/
 │   │   ├── 0012-the-viewer-starts-and-stops-the-watcher.md
 │   │   ├── 0013-the-radio-owns-the-watcher.md
 │   │   └── 0014-the-bridge-applies-the-shared-style-at-its-boundaries.md
+│   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr and harness picker setup
 │   ├── overview.md              # all Nautilus modules
