@@ -101,12 +101,11 @@ The tooling follows the setup of the other modules: TypeScript, Node 26 or later
 | Station | Code folder | Commands | Skills |
 | --- | --- | --- | --- |
 | Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
-| Helm | `src/stations/helm/` | `delegate` | `bridge-delegate` |
-| Watch | No code folder yet | Not built | None yet |
-| Radio | `src/stations/radio/` | `watch`, `watch --once` | None |
+| Helm | `src/stations/helm/` | `delegate`, `queue`, `unqueue` | `bridge-delegate` |
+| Radio | `src/stations/radio/` | `watch` (refresh, cleanup, and queued delegation), `watch --once` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station, because so far it only tracks merge requests. Queued delegation will go in the watch station when it is built.
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station with its cleanup and queued delegation, because one poll loop runs them in order ([ADR 0013](adr/0013-the-radio-owns-the-watcher.md)).
 
 ## Other modules
 
