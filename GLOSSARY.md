@@ -110,6 +110,18 @@ _Avoid_: Step, todo, subtask
 A task's number in its task list, for example `T03`. It is unique only within its change, so it stands alone only next to the change ID.
 _Avoid_: Task number
 
+**Requirement ID**:
+An ID for a requirement in a specification, such as `R1`. It stays the same after approval; removed items leave gaps.
+_Avoid_: Requirement number
+
+**Acceptance criterion ID**:
+An ID for an acceptance criterion, such as `AC1`, that names the requirement IDs it shows.
+_Avoid_: Acceptance test ID
+
+**Covers line**:
+A task-list line that names the requirement and acceptance criterion IDs a task covers.
+_Avoid_: Scope line
+
 **Approval**:
 The change owner's explicit confirmation of a document in the current session. Only the change owner approves; agents draft and edit, but never approve.
 

@@ -7,6 +7,8 @@ This delegation approves implementing the change, editing files in the worktree,
 
 {{document_reading}}
 
+Read all three documents in full before you start. Before each task, re-read the requirements, acceptance criteria, and plan area that its `Covers:` and `Plan:` lines name. A task without these lines is implemented as before.
+
 Implement {{remaining}} in order.
 Before running checks, install the worktree's dependencies as the target repository's
 instructions describe, for example `npm ci` or `mvn install`. If the instructions

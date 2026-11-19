@@ -227,6 +227,10 @@ For an unrecorded change, `bridge-tasks` follows the named sections in its `rare
 
 After the task list is approved, `bridge-tasks` proposes queuing in one confirmation line with the change ID, branch, and harness type. `yes` queues the change; `change` lets the change owner edit the branch or harness and asks again; `no` or no answer queues nothing. The change owner can ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never offered the queue.
 
+## Delegation prompt
+
+The delegation and resume prompts tell the implementation agent to read all three change documents in full. Before each task, it re-reads the requirements, acceptance criteria, and plan area named by that task's `Covers:` and `Plan:` lines. When those lines are missing, it implements the task as before. See [the prompt details](delegate.md#delegation-prompt).
+
 ## Commands
 
 The command references live in their own documents:

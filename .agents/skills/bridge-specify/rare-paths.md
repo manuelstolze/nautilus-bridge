@@ -30,6 +30,8 @@ There is no template to copy, and you do not run `logbook next` or `logbook chec
    - `spec.md`, titled `# Specification: <title>`: Problem and outcome; Scope; Requirements; Acceptance criteria; Context and constraints; Open questions.
    - `plan.md`, titled `# Plan: <title>`: Context and evidence; Approach; Verification; Risks and open points.
 
+   For `spec.md`, give each requirement an `**R<n>** —` ID and each acceptance criterion an `**AC<n>** —` ID that lists the requirement IDs it shows in parentheses. Keep IDs after approval; when an item is removed, leave a gap rather than renumbering later IDs.
+
    The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
 5. Keep both documents at `status: draft`. Do not add approval dates.
 6. Show both documents to the change owner and ask for approval. Do not approve them yourself.
