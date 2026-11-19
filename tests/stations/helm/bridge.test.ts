@@ -34,7 +34,7 @@ type Fixture = {
 };
 type Environment = Record<string, string | undefined>;
 
-const RECORDED_NEXT_STEP = "After the merge, run `npm run bridge -- merge-request NBR-0006` to record the merge request and mark the change done.";
+const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
 const BLOCKED_BY = [
   { id: "NLO-0011", reason: "approved" },
   { id: "NCH-0009", reason: "abandoned" },
@@ -1442,7 +1442,7 @@ test("the unrecorded prompts open a merge request titled with the specification 
         const prompt = sentPrompts(runner)[0];
         assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE);
         assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
-        assert.doesNotMatch(prompt, /merge-request demo|logbook-status/);
+        assert.doesNotMatch(prompt, /watch --once|logbook-status/);
       });
     }
   }
@@ -1460,7 +1460,7 @@ test("without an origin remote, the prompt skips the push and the merge request"
       assert.doesNotMatch(prompt, /Do not push/);
       assert.ok(prompt.includes("Do not merge."));
       assert.ok(prompt.includes("After the merge, mark the change done with the `logbook-status` skill."));
-      assert.doesNotMatch(prompt, /merge-request NBR-0006/);
+      assert.doesNotMatch(prompt, /watch --once/);
     });
   }
 });
