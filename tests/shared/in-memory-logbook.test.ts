@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createLogbook, npmTransport, type Change } from "../../src/shared/logbook.ts";
+import { createLogbook, type Change } from "../../src/shared/logbook.ts";
+import { moduleTransport } from "../../src/shared/modules.ts";
 import type { CommandResult } from "../../src/shared/types.ts";
 import { createInMemoryLogbook } from "./in-memory-logbook.ts";
 
@@ -69,7 +70,10 @@ function scriptedLogbook() {
       sync: { state: "synced", ahead: 0, behind: 0, last_fetch_seconds_ago: 12 },
     }]), stderr: "" },
   ];
-  return createLogbook("/logbook", npmTransport(async () => responses.shift()!));
+  return createLogbook(
+    { command: "logbook", args: [], available: true, overridden: false },
+    moduleTransport(async () => responses.shift()!),
+  );
 }
 
 test("the in-memory Logbook matches parsed operations and returns configured failures", async () => {

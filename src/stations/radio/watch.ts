@@ -1,11 +1,12 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createLogbook, npmTransport, type Change, type Logbook } from "../../shared/logbook.ts";
+import { createLogbook, type Change, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
-import { discoverModules } from "../../shared/modules.ts";
+import { discoverModules, moduleTransport } from "../../shared/modules.ts";
+import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
 import { hostTool, type HostTool } from "../../shared/remote.ts";
 import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
-import type { Environment, Runner } from "../../shared/types.ts";
+import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
@@ -235,7 +236,19 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const machine = machineName(environment, dependencies.hostname);
   if (!machine.ok) return refuse(machine.error);
   const modules = discoverModules(environment, homeDirectory);
-  if (!modules.logbook.available) return refuse(`Logbook is required but was not found at ${modules.logbook.path}.`);
+  if (modules.logbook.available) {
+    const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) => runner.run(command, commandArgs));
+    if (!version.supported) return refuse(logbookVersionMessage(version));
+  }
+  if (!modules.logbook.available) return refuse("Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.");
+  let chartsWarning: string | undefined;
+  if (modules.charts.available) {
+    const version = await checkModuleVersion(modules.charts, "charts", (command, commandArgs) => runner.run(command, commandArgs));
+    if (!version.supported) {
+      chartsWarning = `Charts was skipped because ${version.reason}.`;
+      modules.charts = { ...modules.charts, available: false, unavailableReason: version.reason };
+    }
+  }
   const missing = new Map<HostTool, string>();
   for (const tool of HOST_TOOLS) {
     const problem = hostCheck(runner, tool);
@@ -275,7 +288,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     lock = taken;
   }
 
-  const startupWarnings: string[] = [];
+  const startupWarnings: string[] = chartsWarning ? [chartsWarning] : [];
   const legacyPath = join(directory, "watch.log");
   // A once run leaves watch.log to the watcher.
   if (lock && existsSync(legacyPath)) {
@@ -345,16 +358,18 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   };
 
   const logbook = dependencies.logbook ?? createLogbook(
-    modules.logbook.path,
-    npmTransport((command, commandArgs) => Promise.resolve(runner.run(command, commandArgs))),
+    modules.logbook,
+    moduleTransport((command, commandArgs, env) => Promise.resolve(
+      runner.run(command, commandArgs, env ? { env } : undefined),
+    )),
   );
   let stopping = false;
-  const chartsPath = modules.charts.available ? modules.charts.path : undefined;
+  const chartsModule = modules.charts.available ? modules.charts : undefined;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   const context: PollContext = {
     runner,
     logbook,
-    chartsPath,
+    chartsModule,
     available,
     machine: machine.name,
     maxAgents: parsed.maxAgents,
@@ -452,7 +467,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 type PollContext = {
   runner: Runner;
   logbook: Logbook;
-  chartsPath?: string;
+  chartsModule?: ModuleLocation;
   // The host tools that passed the start check.
   available: ReadonlySet<HostTool>;
   machine: string;

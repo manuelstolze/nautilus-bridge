@@ -5,7 +5,9 @@ import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
-import { createLogbook, npmTransport, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
+import { createLogbook, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
+import { moduleTransport } from "../../shared/modules.ts";
+import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
@@ -1203,7 +1205,7 @@ export async function startupProblem(
   location: ModuleLocation,
   logbook: Logbook,
 ): Promise<string | undefined> {
-  if (!location.available) return `The Logbook was not found at ${location.path}.`;
+  if (!location.available) return "The Logbook command was not found.";
   const result = await logbook.check();
   if (!result.ok) return undefined;
   const noVolume = result.value.warnings.some((warning) => warning.startsWith("no volumes are registered"));
@@ -1225,7 +1227,14 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
 
   const commands = new AbortController();
   const run = options.run ?? commandRunner(commands.signal);
-  const logbook = options.logbookApi ?? createLogbook(options.logbook.path, npmTransport(run));
+  if (!options.logbookApi && options.logbook.available) {
+    const version = await checkModuleVersion(options.logbook, "logbook", run);
+    if (!version.supported) {
+      process.stderr.write(`${logbookVersionMessage(version)}\n`);
+      return 1;
+    }
+  }
+  const logbook = options.logbookApi ?? createLogbook(options.logbook, moduleTransport(run));
   const problem = await startupProblem(options.logbook, logbook);
   if (problem) {
     process.stderr.write(`${problem}\n`);

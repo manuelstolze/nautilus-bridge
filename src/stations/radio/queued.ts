@@ -5,7 +5,7 @@ import { record } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
 import { blockingPrerequisites } from "../../shared/prerequisites.ts";
 import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
-import type { Runner } from "../../shared/types.ts";
+import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The Helm
@@ -23,7 +23,7 @@ export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Pro
 export type DelegationContext = {
   runner: Runner;
   logbook: Logbook;
-  chartsPath?: string;
+  chartsModule?: ModuleLocation;
   machine: string;
   maxAgents: number;
   delegate?: WatchDelegate;
@@ -63,9 +63,9 @@ type RepositoryLookup =
   | { kind: "found"; repository: Repository };
 
 function chartsEntry(context: DelegationContext, change: ChangeSummary): ChartLookup | undefined {
-  if (!context.chartsPath) return undefined;
+  if (!context.chartsModule) return undefined;
   try {
-    return showChart(context.runner, context.chartsPath, change.repository);
+    return showChart(context.runner, context.chartsModule, change.repository);
   } catch (error) {
     throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
   }

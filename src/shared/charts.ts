@@ -1,17 +1,13 @@
 import { parseJson, record, successful } from "./json.ts";
-import { runModuleCommand } from "./modules.ts";
-import type { JsonRecord, Runner } from "./types.ts";
+import { moduleFailure, moduleTransport } from "./modules.ts";
+import type { JsonRecord, ModuleLocation, Runner } from "./types.ts";
 
 export type ChartLookup = { listed: false } | { listed: true; entry: JsonRecord };
 
-function namesUnknownRepository(output: string, repository: string): boolean {
-  return [...output.matchAll(/unknown entry ID:\s*([^\s"'`]+)/g)].some(([, id]) => id === repository);
-}
-
-export function showChart(runner: Runner, chartsPath: string, repository: string): ChartLookup {
+export function showChart(runner: Runner, charts: ModuleLocation, repository: string): ChartLookup {
   const label = "charts show";
-  const result = runModuleCommand(runner, chartsPath, "charts", ["show", repository, "--json"]);
-  if (result.code !== 0 && namesUnknownRepository(`${result.stdout}\n${result.stderr}`, repository)) {
+  const result = moduleTransport((command, args) => runner.run(command, args))(charts, ["show", repository]);
+  if (result.code !== 0 && moduleFailure(result, label).code === "entry-not-found") {
     return { listed: false };
   }
   const entry = record(parseJson(successful(result, label), label));

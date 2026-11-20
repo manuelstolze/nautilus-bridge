@@ -16,7 +16,7 @@ const systemRunner: Runner = {
       cwd: options.cwd,
       encoding: "utf8",
       timeout: options.timeoutMs,
-      env: process.env,
+      env: options.env ?? process.env,
     });
     return {
       code: result.status ?? 1,

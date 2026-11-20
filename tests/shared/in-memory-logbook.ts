@@ -1,8 +1,4 @@
-import {
-  isClaimRefusal,
-  type ClaimFields,
-  type ClaimResult,
-} from "../../src/shared/logbook.ts";
+import type { ClaimFields, ClaimResult } from "../../src/shared/logbook.ts";
 import type {
   Change,
   ChangeSummary,
@@ -148,18 +144,18 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     // machine with another remote or branch, is refused.
     async claim(changeId, fields): Promise<ClaimResult> {
       state.calls.push({ operation: "claim", changeId, claim: copy(fields) });
-      const refuse = (error: string): ClaimResult => ({ ok: false, error, refused: isClaimRefusal(error), warnings: [] });
+      const refuse = (error: string, refused = false): ClaimResult => ({ ok: false, error, refused, warnings: [] });
       if (state.failures.claim) return refuse(state.failures.claim);
       const change = state.changes.find((item) => item.id === changeId);
       if (!change) return refuse(`Logbook claim failed: Change not found: ${changeId}`);
       if (change.claimedBy !== null && change.claimedBy !== fields.machine) {
-        return refuse(`cannot claim ${changeId}: it is claimed by ${change.claimedBy}`);
+        return refuse(`cannot claim ${changeId}: it is claimed by ${change.claimedBy}`, true);
       }
       if (change.claimedBy !== null && (
         (fields.remote !== undefined && fields.remote !== change.remote) ||
         (fields.branch !== undefined && fields.branch !== change.branch)
       )) {
-        return refuse(`cannot claim ${changeId}: ${fields.machine} claimed it with remote ${change.remote ?? "(none)"} and branch ${change.branch ?? "(none)"}`);
+        return refuse(`cannot claim ${changeId}: ${fields.machine} claimed it with remote ${change.remote ?? "(none)"} and branch ${change.branch ?? "(none)"}`, true);
       }
       change.claimedBy = fields.machine;
       if (fields.remote !== undefined) change.remote = fields.remote;

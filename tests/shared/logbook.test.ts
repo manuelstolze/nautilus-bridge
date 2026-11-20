@@ -3,12 +3,12 @@ import test from "node:test";
 import {
   createLogbook,
   logbookShellCommand,
-  npmTransport,
   type LogbookResult,
 } from "../../src/shared/logbook.ts";
-import type { CommandResult } from "../../src/shared/types.ts";
+import { moduleTransport } from "../../src/shared/modules.ts";
+import type { CommandResult, ModuleLocation } from "../../src/shared/types.ts";
 
-const logbookPath = "/nautilus/nautilus-logbook";
+const logbookPath: ModuleLocation = { command: "logbook", args: [], available: true, overridden: false };
 const record = {
   id: "NBR-0001",
   repository: "nautilus-bridge",
@@ -34,7 +34,7 @@ function ok<T>(result: LogbookResult<T>): T {
   return result.value;
 }
 
-test("the npm transport contract covers every operation and the prompt command", async () => {
+test("the module transport covers every operation and the prompt command", async () => {
   const results: CommandResult[] = [
     { code: 0, stdout: JSON.stringify(record), stderr: "" },
     { code: 0, stdout: JSON.stringify([record, { id: "NBR-0002" }]), stderr: "" },
@@ -47,7 +47,7 @@ test("the npm transport contract covers every operation and the prompt command",
     { code: 0, stdout: JSON.stringify({ id: "NBR-0001", sync: { warnings: ["done warning"] } }), stderr: "" },
   ];
   const calls: Array<{ command: string; args: string[] }> = [];
-  const transport = npmTransport(async (command, args) => {
+  const transport = moduleTransport(async (command, args) => {
     calls.push({ command, args });
     return results.shift()!;
   });
@@ -105,24 +105,37 @@ test("the npm transport contract covers every operation and the prompt command",
   assert.deepEqual(done, { ok: true, value: { id: "NBR-0001" }, warnings: ["done warning"] });
 
   assert.deepEqual(calls, [
-    { command: "npm", args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "show", "NBR-0001", "--json"] },
-    { command: "npm", args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"] },
-    { command: "npm", args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "check", "--json"] },
-    { command: "npm", args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "show", "NBR-0001", "--document", "spec", "--json"] },
-    { command: "npm", args: [
-      "--prefix", logbookPath, "run", "-s", "logbook", "--", "record", "NBR-0001",
-      "--remote", record.remote, "--branch", record.branch,
+    { command: "logbook", args: ["show", "NBR-0001", "--json"] },
+    { command: "logbook", args: ["list", "--json"] },
+    { command: "logbook", args: ["check", "--json"] },
+    { command: "logbook", args: ["show", "NBR-0001", "--document", "spec", "--json"] },
+    { command: "logbook", args: [
+      "record", "NBR-0001", "--remote", record.remote, "--branch", record.branch,
       "--merge-request", record.merge_request, "--merge-request-status", record.merge_request_status, "--json",
     ] },
-    { command: "npm", args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "done", "NBR-0001", "--json"] },
+    { command: "logbook", args: ["done", "NBR-0001", "--json"] },
   ]);
 
   for (const name of ["spec", "plan", "tasks"] as const) {
     assert.equal(
       logbookShellCommand(logbookPath, ["show", "NBR-0001", "--document", name]),
-      `npm --prefix "${logbookPath}" run -s logbook -- show NBR-0001 --document ${name} --json`,
+      `logbook show NBR-0001 --document ${name} --json`,
     );
   }
+});
+
+test("prompt commands use the resolved checkout script for an override", () => {
+  const module: ModuleLocation = {
+    command: process.execPath,
+    args: ["/tmp/custom logbook/bin/logbook.js"],
+    available: true,
+    overridden: true,
+  };
+
+  assert.equal(
+    logbookShellCommand(module, ["show", "NBR-0001"]),
+    `${process.execPath} '/tmp/custom logbook/bin/logbook.js' show NBR-0001 --json`,
+  );
 });
 
 test("the client reads the volume from list and show, and null without it", async () => {
@@ -182,7 +195,7 @@ test("volumes returns sync data and omits missing or unknown sync states", async
     { code: 0, stdout: "not json", stderr: "" },
   ];
   const calls: string[][] = [];
-  const logbook = createLogbook(logbookPath, npmTransport(async (_command, args) => {
+  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
     calls.push(args);
     return results.shift()!;
   }));
@@ -204,12 +217,12 @@ test("volumes returns sync data and omits missing or unknown sync states", async
     error: "Logbook volumes returned invalid JSON",
     warnings: [],
   });
-  assert.deepEqual(calls[0], ["--prefix", logbookPath, "run", "-s", "logbook", "--", "volumes", "--json"]);
+  assert.deepEqual(calls[0], ["volumes", "--json"]);
 });
 
 test("list forces the Logbook sync interval only when requested", async () => {
   const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
-  const logbook = createLogbook(logbookPath, npmTransport(async (_command, args, env) => {
+  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args, env) => {
     calls.push({ args, env });
     return { code: 0, stdout: "[]", stderr: "" };
   }));
@@ -217,14 +230,8 @@ test("list forces the Logbook sync interval only when requested", async () => {
   assert.deepEqual(ok(await logbook.list({ syncNow: true })), []);
   assert.deepEqual(ok(await logbook.list()), []);
   assert.deepEqual(calls, [
-    {
-      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
-      env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" },
-    },
-    {
-      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
-      env: undefined,
-    },
+    { args: ["list", "--json"], env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" } },
+    { args: ["list", "--json"], env: undefined },
   ]);
 });
 
@@ -239,9 +246,9 @@ test("read warnings come from WARNING lines on stderr on success and failure", a
   assert.deepEqual(await logbook.list(), { ok: false, error: "read failed", warnings: ["latest warning"] });
 });
 
-test("the npm transport forwards optional environment values and keeps calls without them unchanged", async () => {
+test("the module transport forwards optional environment values", async () => {
   const calls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
-  const transport = npmTransport(async (command, args, env) => {
+  const transport = moduleTransport(async (command, args, env) => {
     calls.push({ command, args, env });
     return { code: 0, stdout: "[]", stderr: "" };
   });
@@ -252,13 +259,13 @@ test("the npm transport forwards optional environment values and keeps calls wit
 
   assert.deepEqual(calls, [
     {
-      command: "npm",
-      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
+      command: "logbook",
+      args: ["list", "--json"],
       env: syncEnv,
     },
     {
-      command: "npm",
-      args: ["--prefix", logbookPath, "run", "-s", "logbook", "--", "list", "--json"],
+      command: "logbook",
+      args: ["list", "--json"],
       env: undefined,
     },
   ]);
@@ -340,13 +347,13 @@ test("failed Logbook calls fall back to command output", async () => {
   });
 });
 
-test("the npm transport contract covers claim, queue, unqueue, and the harness type", async () => {
+test("the module transport covers claim, queue, unqueue, and the harness type", async () => {
   const written = (id: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ id, sync: { warnings: [] } }), stderr: "" });
   const results: CommandResult[] = [
     written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"),
   ];
   const calls: string[][] = [];
-  const logbook = createLogbook(logbookPath, npmTransport(async (_command, args) => {
+  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
     calls.push(args.slice(args.indexOf("--") + 1));
     return results.shift()!;
   }));
@@ -367,41 +374,22 @@ test("the npm transport contract covers claim, queue, unqueue, and the harness t
   ]);
 });
 
-test("a claim tells a refusal apart from a hard error, with the Logbook's message", async () => {
-  const refusal = (error: string): CommandResult => ({ code: 1, stdout: JSON.stringify({ error }), stderr: "" });
+test("a claim does not infer refusal from error wording", async () => {
   const results: CommandResult[] = [
-    refusal("cannot claim NBR-0001: it is claimed by laptop-2"),
-    refusal("no claim was made: the remote of changes/ rejected the push again; run logbook sync"),
-    refusal("cannot reach the remote of changes/ (and the repository exists.)"),
-    refusal("cannot claim NBR-0001: spec.md is not approved"),
-    { code: 1, stdout: "", stderr: "npm ERR! missing script: logbook" },
-    { code: 0, stdout: JSON.stringify({ id: "NBR-0001", sync: { warnings: ["remote slow"] } }), stderr: "" },
+    { code: 1, stdout: JSON.stringify({ error: "cannot claim NBR-0001: it is claimed by laptop-2" }), stderr: "" },
+    { code: 1, stdout: JSON.stringify({ error: { code: "change-not-found", message: "no claim was made" } }), stderr: "" },
+    { code: 1, stdout: JSON.stringify({ error: "cannot reach the remote of changes/" }), stderr: "" },
   ];
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
-  const claim = () => logbook.claim("NBR-0001", { machine: "laptop-1" });
 
-  assert.deepEqual(await claim(), {
-    ok: false, error: "cannot claim NBR-0001: it is claimed by laptop-2", refused: true, warnings: [],
-  });
-  assert.deepEqual(await claim(), {
-    ok: false,
-    error: "no claim was made: the remote of changes/ rejected the push again; run logbook sync",
-    refused: true,
-    warnings: [],
-  });
-  assert.deepEqual(await claim(), {
-    ok: false, error: "cannot reach the remote of changes/ (and the repository exists.)", refused: true, warnings: [],
-  });
-  assert.deepEqual(await claim(), {
-    ok: false, error: "cannot claim NBR-0001: spec.md is not approved", refused: false, warnings: [],
-  });
-  assert.deepEqual(await claim(), {
-    ok: false, error: "Logbook claim failed: npm ERR! missing script: logbook", refused: false, warnings: [],
-  });
-  assert.deepEqual(await claim(), { ok: true, value: { id: "NBR-0001" }, warnings: ["remote slow"] });
+  for (const _ of [1, 2, 3]) {
+    const result = await logbook.claim("NBR-0001", { machine: "laptop-1" });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.refused, false);
+  }
 });
 
-test("claim refusal uses typed codes before checking legacy wording", async () => {
+test("claim refusal uses only typed codes", async () => {
   const message = "cannot claim NBR-0001: it is claimed by laptop-2";
   const codes = ["claim-held", "claim-raced", "push-rejected", "remote-unreachable"];
   const results: CommandResult[] = [

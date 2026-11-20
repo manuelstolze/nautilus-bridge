@@ -1,5 +1,7 @@
 import { parseJson, record, requireObject } from "./json.ts";
-import type { CommandResult, JsonRecord } from "./types.ts";
+import { moduleFailure } from "./modules.ts";
+import type { ModuleRunner } from "./modules.ts";
+import type { CommandResult, JsonRecord, ModuleLocation } from "./types.ts";
 
 export type LogbookResult<T> =
   | { ok: true; value: T; warnings: string[] }
@@ -69,8 +71,8 @@ export type ClaimResult =
   | { ok: true; value: LogbookWriteResult; warnings: string[] }
   | { ok: false; error: string; refused: boolean; warnings: [] };
 export type ClaimFields = { machine: string; remote?: string; branch?: string };
-export type LogbookTransport = (path: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
-export type LogbookRunner = (command: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
+export type LogbookTransport = (module: ModuleLocation, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
+export type LogbookRunner = ModuleRunner<Promise<CommandResult>>;
 export type Logbook = {
   show(changeId: string): Promise<LogbookResult<Change>>;
   list(options?: { syncNow?: true }): Promise<LogbookResult<ChangeSummary[]>>;
@@ -84,16 +86,6 @@ export type Logbook = {
   unqueue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
 };
 
-// Older Logbook errors have no code. Keep these wording rules until the
-// transport change in ADR 0017 removes them.
-const CLAIM_REFUSALS = [
-  /^cannot claim \S+: it is claimed by /,
-  /^cannot claim \S+: \S+ claimed it with /,
-  /^cannot claim \S+: the remote changed its claim/,
-  /^no claim was made: /,
-  /^cannot reach the remote of /,
-];
-
 const CLAIM_REFUSAL_CODES = [
   "claim-held",
   "claim-raced",
@@ -101,22 +93,13 @@ const CLAIM_REFUSAL_CODES = [
   "remote-unreachable",
 ];
 
-export function isClaimRefusal(message: string): boolean {
-  return CLAIM_REFUSALS.some((pattern) => pattern.test(message));
-}
-
-export function npmTransport(run: LogbookRunner): LogbookTransport {
-  return (path, args, env) => run("npm", ["--prefix", path, "run", "-s", "logbook", "--", ...args, "--json"], env);
-}
-
 function shellArgument(value: string): string {
   if (/^[A-Za-z0-9_./:@+-]+$/.test(value)) return value;
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function logbookShellCommand(path: string, args: string[]): string {
-  const quotedPath = `"${path.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-  return `npm --prefix ${quotedPath} run -s logbook -- ${args.map(shellArgument).join(" ")} --json`;
+export function logbookShellCommand(module: ModuleLocation, args: string[]): string {
+  return [module.command, ...module.args, ...args, "--json"].map(shellArgument).join(" ");
 }
 
 function stringValue(value: unknown): string | null {
@@ -238,30 +221,9 @@ function parseWrite(value: unknown, label: string): { value: LogbookWriteResult;
   };
 }
 
-function logbookFailure(result: CommandResult, label: string): { message: string; code?: string } {
-  let error: unknown;
-  try {
-    error = record(JSON.parse(result.stdout))?.error;
-  } catch {
-    // Not JSON; fall back to the command output.
-  }
-
-  if (typeof error === "string" && error.trim()) return { message: error.trim() };
-
-  const failure = record(error);
-  const code = typeof failure?.code === "string" ? failure.code : undefined;
-  if (typeof failure?.message === "string" && failure.message.trim()) {
-    return { message: failure.message.trim(), code };
-  }
-
-  const detail = (result.stderr || result.stdout).trim();
-  const message = detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
-  return { message, code };
-}
-
 async function callLogbook<T>(
   transport: LogbookTransport,
-  path: string,
+  module: ModuleLocation,
   args: string[],
   label: string,
   parse: (value: unknown) => T,
@@ -269,14 +231,14 @@ async function callLogbook<T>(
 ): Promise<LogbookResult<T>> {
   let warnings: string[] = [];
   try {
-    const result = await transport(path, args, options.env);
+    const result = await transport(module, args, options.env);
     if (options.collectStderrWarnings !== false) {
       warnings = result.stderr.split(/\r?\n/)
         .filter((line) => line.startsWith("WARNING: "))
         .map((line) => line.slice("WARNING: ".length).trim());
     }
     if (result.code !== 0) {
-      return { ok: false, error: logbookFailure(result, label).message, warnings };
+      return { ok: false, error: moduleFailure(result, label).message, warnings };
     }
     return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings };
   } catch (error) {
@@ -284,10 +246,10 @@ async function callLogbook<T>(
   }
 }
 
-export function createLogbook(path: string, transport: LogbookTransport): Logbook {
+export function createLogbook(module: ModuleLocation, transport: LogbookTransport): Logbook {
   const write = async (args: string[], label: string): Promise<LogbookResult<LogbookWriteResult>> => {
     const result = await callLogbook(
-      transport, path, args, label, (value) => parseWrite(value, label), { collectStderrWarnings: false },
+      transport, module, args, label, (value) => parseWrite(value, label), { collectStderrWarnings: false },
     );
     return result.ok
       ? { ok: true, value: result.value.value, warnings: result.value.warnings }
@@ -300,14 +262,14 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
   ): Promise<{ result: LogbookResult<LogbookWriteResult>; code?: string }> => {
     let commandResult: CommandResult;
     try {
-      commandResult = await transport(path, args);
+      commandResult = await transport(module, args);
     } catch (error) {
       return {
         result: { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] },
       };
     }
     if (commandResult.code !== 0) {
-      const failure = logbookFailure(commandResult, label);
+      const failure = moduleFailure(commandResult, label);
       return {
         result: { ok: false, error: failure.message, warnings: [] },
         code: failure.code,
@@ -323,10 +285,10 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
     }
   };
   return {
-    show: (changeId) => callLogbook(transport, path, ["show", changeId], "Logbook show", parseChange),
+    show: (changeId) => callLogbook(transport, module, ["show", changeId], "Logbook show", parseChange),
     list: (options) => callLogbook(
       transport,
-      path,
+      module,
       ["list"],
       "Logbook list",
       (value) => {
@@ -338,10 +300,10 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       },
       options?.syncNow ? { env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" } } : {},
     ),
-    check: () => callLogbook(transport, path, ["check"], "Logbook check", parseCheck),
-    volumes: () => callLogbook(transport, path, ["volumes"], "Logbook volumes", parseVolumes),
+    check: () => callLogbook(transport, module, ["check"], "Logbook check", parseCheck),
+    volumes: () => callLogbook(transport, module, ["volumes"], "Logbook volumes", parseVolumes),
     document: (changeId, name) => callLogbook(
-      transport, path, ["show", changeId, "--document", name], "Logbook show --document", parseDocument,
+      transport, module, ["show", changeId, "--document", name], "Logbook show --document", parseDocument,
     ),
     record: async (changeId, fields) => {
       const args = ["record", changeId];
@@ -360,9 +322,7 @@ export function createLogbook(path: string, transport: LogbookTransport): Logboo
       const outcome = await plainWrite(args, "Logbook claim");
       const result = outcome.result;
       if (result.ok) return result;
-      const refused = outcome.code === undefined
-        ? isClaimRefusal(result.error)
-        : CLAIM_REFUSAL_CODES.some((code) => code === outcome.code);
+      const refused = CLAIM_REFUSAL_CODES.some((code) => code === outcome.code);
       return { ok: false, error: result.error, refused, warnings: [] };
     },
     queue: async (changeId) => (await plainWrite(["queue", changeId], "Logbook queue")).result,

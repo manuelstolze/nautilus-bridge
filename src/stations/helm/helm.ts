@@ -5,8 +5,9 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import { discoverModules, isDirectory } from "../../shared/modules.ts";
-import { createLogbook, logbookShellCommand, npmTransport, type Change, type Logbook, type LogbookDocumentName } from "../../shared/logbook.ts";
+import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
+import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
+import { createLogbook, logbookShellCommand, type Change, type Logbook, type LogbookDocumentName } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
@@ -18,7 +19,7 @@ import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
-import { CHANGE_ID, type Environment, type Runner } from "../../shared/types.ts";
+import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
   changeId: string;
@@ -60,6 +61,7 @@ export type Dependencies = {
   logbook: Logbook;
   agentPane: AgentPane;
   temporaryDirectory?: string;
+  modules?: ModuleDiscovery;
   // The host name for the machine name; the system's by default.
   hostname?: () => string;
 };
@@ -182,21 +184,21 @@ const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is not
 const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
 
-function recordedDocumentInstructions(logbookPath: string, changeId: string): string {
+function recordedDocumentInstructions(logbook: ModuleLocation, changeId: string): string {
   return [
     "Read the specification, plan, and task list with these Logbook commands.",
     "Check each result's `frontmatter.status`. Stop and ask the change owner if any status is not `approved`.",
     "",
     "```sh",
     ...(["spec", "plan", "tasks"] as const).map((document) =>
-      logbookShellCommand(logbookPath, ["show", changeId, "--document", document]),
+      logbookShellCommand(logbook, ["show", changeId, "--document", document]),
     ),
     "```",
   ].join("\n");
 }
 
 function reviewDocumentInstructions(
-  logbookPath: string,
+  logbook: ModuleLocation,
   changeId: string,
   unrecordedPaths?: { spec: string; plan: string },
 ): string {
@@ -207,8 +209,8 @@ function reviewDocumentInstructions(
     "Read the approved specification and plan with these Logbook commands:",
     "",
     "```sh",
-    logbookShellCommand(logbookPath, ["show", changeId, "--document", "spec"]),
-    logbookShellCommand(logbookPath, ["show", changeId, "--document", "plan"]),
+    logbookShellCommand(logbook, ["show", changeId, "--document", "spec"]),
+    logbookShellCommand(logbook, ["show", changeId, "--document", "plan"]),
     "```",
   ].join("\n");
 }
@@ -352,7 +354,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop("Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", baseDetails);
   }
 
-  const modules = discoverModules(environment, homeDirectory);
+  const modules = dependencies.modules ?? discoverModules(environment, homeDirectory);
   let repositoryId: string;
   let recordedChange: Change | undefined;
   let machine = "";
@@ -384,7 +386,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     }
   } else {
     if (!modules.logbook.available) {
-      return stop(`Logbook is required but was not found at ${modules.logbook.path}. For an unrecorded change, pass --unrecorded.`, baseDetails);
+      return stop("Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", baseDetails);
     }
 
     const showResult = await dependencies.logbook.show(options.changeId);
@@ -415,6 +417,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
   if (!repository.ok) return stop(repository.error, baseDetails);
   const repositoryPath = repository.path;
+  if (repository.warning) baseDetails.warnings = [repository.warning];
   if (recordedChange) {
     const mismatch = ticketMismatch({ ticket: recordedChange.ticket, ticketKey: repository.ticketKey });
     if (mismatch) return stop(mismatch, baseDetails);
@@ -460,14 +463,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       change_id: options.unrecorded ? "" : options.changeId,
       scope,
       change_trailer: changeTrailer,
-      logbook_path: modules.logbook.path,
       document_reading: options.unrecorded
         ? `Read these change documents at their absolute paths:\n\n- Specification: \`${unrecordedPaths!.spec}\`\n- Plan: \`${unrecordedPaths!.plan}\`\n- Tasks: \`${unrecordedPaths!.tasks}\``
-        : recordedDocumentInstructions(modules.logbook.path, options.changeId),
-      review_documents: reviewDocumentInstructions(modules.logbook.path, options.changeId, reviewPaths),
+        : recordedDocumentInstructions(modules.logbook, options.changeId),
+      review_documents: reviewDocumentInstructions(modules.logbook, options.changeId, reviewPaths),
       spec_reference: options.unrecorded
         ? `at \`${unrecordedPaths!.spec}\``
-        : `with \`${logbookShellCommand(modules.logbook.path, ["show", options.changeId, "--document", "spec"])}\``,
+        : `with \`${logbookShellCommand(modules.logbook, ["show", options.changeId, "--document", "spec"])}\``,
       finish: `. ${nextStep}`,
       done: `: "${nextStep}"`,
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
@@ -517,7 +519,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       ? { machine, remote: origin, branch: options.branch }
       : { machine });
     if (!claimed.ok) return stop(`${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, baseDetails);
-    const warnings = [...claimed.warnings];
+    const warnings = [...(baseDetails.warnings ?? []), ...claimed.warnings];
     // Read before the record below: a successful claim is pushed, but the
     // record may only sync with a warning, and a link to an unpushed commit
     // would not open. Without an origin remote, the agent opens no merge
@@ -638,8 +640,23 @@ export async function runDelegateCommand(
   if (options === "help") return { kind: "help", code: 0 };
 
   const modules = discoverModules(environment, homedir());
-  const asyncRunner = (command: string, commandArgs: string[]) => Promise.resolve(runner.run(command, commandArgs));
-  const logbook = logbookOverride ?? createLogbook(modules.logbook.path, npmTransport(asyncRunner));
+  const run = (command: string, commandArgs: string[]) => runner.run(command, commandArgs);
+  if (!options.unrecorded && modules.logbook.available) {
+    const version = await checkModuleVersion(modules.logbook, "logbook", run);
+    if (!version.supported) {
+      const details = { change: options.changeId, branch: options.branch, base: options.base, agent: options.harnessType };
+      return { kind: "report", code: 1, report: stop(logbookVersionMessage(version), details), json: options.json };
+    }
+  }
+  if (modules.charts.available) {
+    const version = await checkModuleVersion(modules.charts, "charts", run);
+    if (!version.supported) {
+      modules.charts = { ...modules.charts, available: false, unavailableReason: version.reason };
+    }
+  }
+  const asyncRunner = (command: string, commandArgs: string[], env?: NodeJS.ProcessEnv) =>
+    Promise.resolve(runner.run(command, commandArgs, env ? { env } : undefined));
+  const logbook = logbookOverride ?? createLogbook(modules.logbook, moduleTransport(asyncRunner));
   const report = await delegate(options, {
     runner,
     environment,
@@ -648,6 +665,7 @@ export async function runDelegateCommand(
     runtime: realRuntime,
     temporaryDirectory: tmpdir(),
     logbook,
+    modules,
     agentPane: agentPaneOverride ?? createAgentPane({ runner, runtime: realRuntime }),
   });
   return { kind: "report", code: report.ok ? 0 : 1, report, json: options.json };

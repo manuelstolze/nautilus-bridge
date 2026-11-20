@@ -30,10 +30,8 @@ const REPOSITORY_ROOT = { command: "git", args: ["-C", "/tmp", "rev-parse", "--s
 
 function modules(chartsAvailable: boolean): ModuleDiscovery {
   return {
-    home: "/tmp/nautilus",
-    logbook: { path: "/tmp/nautilus/nautilus-logbook", available: false, overridden: false },
-    charts: { path: "/tmp/nautilus/nautilus-charts", available: chartsAvailable, overridden: false },
-    library: { path: "/tmp/nautilus/nautilus-library", available: false, overridden: false },
+    logbook: { command: "logbook", args: [], available: false, overridden: false },
+    charts: { command: "charts", args: [], available: chartsAvailable, overridden: false },
   };
 }
 
@@ -65,7 +63,7 @@ test("findRepository returns the resolved ticket key from its Charts lookup", ()
     ticketKey: "ABC",
   });
   assert.deepEqual(runner.calls, [
-    { command: "npm", args: ["--prefix", "/tmp/nautilus/nautilus-charts", "run", "-s", "charts", "--", "show", "sample", "--json"] },
+    { command: "charts", args: ["show", "sample", "--json"] },
     REPOSITORY_ROOT,
   ]);
 });
@@ -97,7 +95,7 @@ test("findRepository returns no ticket key for an unlisted repository or Charts 
       ticketKey: null,
     });
     assert.deepEqual(runner.calls, [
-      { command: "npm", args: ["--prefix", "/tmp/nautilus/nautilus-charts", "run", "-s", "charts", "--", "show", "sample", "--json"] },
+      { command: "charts", args: ["show", "sample", "--json"] },
       REPOSITORY_ROOT,
     ]);
   }
