@@ -1,7 +1,11 @@
 {
   "name": "nautilus-bridge",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "bridge": "bin/bridge.js"
+  },
   "engines": {
     "node": ">=26"
   },
