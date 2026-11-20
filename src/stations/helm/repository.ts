@@ -70,7 +70,7 @@ export function findRepository(
     ok: true,
     path: resolve(rootResult.stdout.trim()),
     ticketKey,
-    ...(chartsProblem ? { warning: chartsProblem } : {}),
+    ...(modules.charts.unavailableReason && chartsProblem ? { warning: chartsProblem } : {}),
   };
 }
 
