@@ -693,12 +693,12 @@ test("a resume fetches the base before its claim", async () => {
   });
 });
 
-test("delegate skips unsupported Charts and uses --repo-path", async () => {
+test("delegate uses Charts 2.0.0", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.chartsVersion = "2.0.0";
     const result = await runDelegateCommand(
-      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--repo-path", fixture.repository],
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       runner,
       environment(fixture),
       logbookFor(runner),
@@ -708,8 +708,8 @@ test("delegate skips unsupported Charts and uses --repo-path", async () => {
     assert.equal(result.kind, "report");
     if (result.kind !== "report") return;
     assert.equal(result.code, 0, result.report.message);
-    assert.ok(result.report.warnings?.some((warning) => /Charts was skipped because version 2\.0\.0 is outside supported range \^1\.0/.test(warning)));
-    assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js") && call.args[1] === "show"), false);
+    assert.ok(!result.report.warnings?.some((warning) => /Charts was skipped/.test(warning)));
+    assert.ok(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js") && call.args[1] === "show"));
   });
 });
 

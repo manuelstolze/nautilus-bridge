@@ -3,7 +3,7 @@ import type { CommandResult, ModuleLocation } from "./types.ts";
 
 export const MODULE_VERSION_RANGES = {
   logbook: "^1.0",
-  charts: "^1.0",
+  charts: "^1.0 || ^2.0",
 } as const;
 
 export type ModuleName = keyof typeof MODULE_VERSION_RANGES;
@@ -27,10 +27,8 @@ function compare(left: Version, right: Version): number {
   return left.major - right.major || left.minor - right.minor || left.patch - right.patch;
 }
 
-export function supportsVersion(versionValue: unknown, range: string): boolean {
-  const version = parseVersion(versionValue);
-  const minimum = parseCaretRange(range);
-  if (!version || !minimum || compare(version, minimum) < 0) return false;
+function supportsCaretRange(version: Version, minimum: Version): boolean {
+  if (compare(version, minimum) < 0) return false;
 
   const upperBound = minimum.major > 0
     ? { major: minimum.major + 1, minor: 0, patch: 0 }
@@ -38,6 +36,15 @@ export function supportsVersion(versionValue: unknown, range: string): boolean {
       ? { major: 0, minor: minimum.minor + 1, patch: 0 }
       : { major: 0, minor: 0, patch: minimum.patch + 1 };
   return compare(version, upperBound) < 0;
+}
+
+export function supportsVersion(versionValue: unknown, range: string): boolean {
+  const version = parseVersion(versionValue);
+  if (!version) return false;
+
+  const minimums = range.split("||").map((part) => parseCaretRange(part.trim()));
+  if (minimums.length === 0 || minimums.some((minimum) => minimum === undefined)) return false;
+  return minimums.some((minimum) => minimum !== undefined && supportsCaretRange(version, minimum));
 }
 
 export async function checkModuleVersion(
