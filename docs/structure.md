@@ -18,6 +18,8 @@ The implementation agent ends with a **Code review**, when it is Claude, and can
 
 ```
 nautilus-bridge/
+├── bin/
+│   └── bridge.js               # PATH command and Node version check
 ├── .agents/skills/
 │   ├── bridge-charts/SKILL.md
 │   ├── bridge-delegate/SKILL.md
@@ -76,6 +78,7 @@ nautilus-bridge/
 │   │   ├── remote.ts            # remote parsing and document links
 │   │   ├── scope.ts
 │   │   ├── types.ts
+│   │   ├── versions.ts          # supported module version ranges
 │   │   └── watcher-files.ts     # watcher lock and daily log files
 │   └── stations/
 │       ├── helm/
@@ -106,6 +109,7 @@ nautilus-bridge/
 │   │   ├── viewer-plain.mmd
 │   │   └── viewer-plan.mmd
 │   ├── shared/
+│   │   ├── bridge-bin.test.ts
 │   │   ├── charts.test.ts
 │   │   ├── import-rules.test.ts
 │   │   ├── in-memory-logbook.test.ts
@@ -115,6 +119,7 @@ nautilus-bridge/
 │   │   ├── prerequisites.test.ts
 │   │   ├── remote.test.ts
 │   │   ├── scope.test.ts
+│   │   ├── versions.test.ts
 │   │   └── watcher-files.test.ts
 │   └── stations/
 │       ├── helm/
@@ -145,7 +150,7 @@ nautilus-bridge/
 └── tsconfig.json
 ```
 
-The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. `npm run check` runs the type check and the tests.
+The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs the type check and the tests.
 
 ## Stations
 
@@ -172,9 +177,9 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 
 ### Calling them
 
-The Bridge reaches other modules only through their commands, with text in and out and no path into their stores ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). For recorded changes, the Bridge uses Logbook commands to create and write documents, record approvals and implementation fields, read document text, and mark changes done. It uses no Logbook store paths. The [skills](../.agents/skills/) describe the commands for each stage.
+The Bridge reaches other modules only through their commands, with text in and out and no path into their stores ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). Before it uses Logbook or Charts, it checks that the command reports a supported version. For recorded changes, the Bridge uses Logbook commands to create and write documents, record approvals and implementation fields, read document text, and mark changes done. It uses no Logbook store paths. The [skills](../.agents/skills/) describe the commands for each stage.
 
-`src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, radio, and viewer use typed change values through this interface. Its npm transport builds the command arguments. Tests use an in-memory version of the same interface.
+`src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, radio, and viewer use typed change values through this interface. `src/shared/modules.ts` resolves commands and adds JSON arguments. `src/shared/versions.ts` checks module versions. Tests use an in-memory version of the Logbook interface.
 
 The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add` and `charts set` and never replaces a key. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
