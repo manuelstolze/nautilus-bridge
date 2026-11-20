@@ -307,6 +307,19 @@ test("queuing a queued change with a new harness type records only the harness t
   assert.equal(report.harness_type, "claude");
 });
 
+test("unqueue uses usage and not-found category exit codes", async () => {
+  const usage = await run("unqueue", ["--bogus"], [change()]);
+  assert.equal(usage.code, 1);
+  assert.match(usage.stderr, /unknown option: --bogus/);
+
+  const missing = await run("unqueue", ["NBR-0007", "--json"], [change()]);
+  assert.equal(missing.code, 2);
+  const output = JSON.parse(missing.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+  assert.equal(output.error.code, "change-not-found");
+  assert.equal(output.error.message, "Change not found: NBR-0007");
+  assert.deepEqual(output.error.details, { change: "NBR-0007" });
+});
+
 test("unqueue removes the queue flag", async () => {
   const result = await run("unqueue", ["NBR-0006"], [change({ queued: true })]);
   assert.equal(result.code, 0, result.stderr);

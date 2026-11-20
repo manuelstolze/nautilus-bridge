@@ -54,13 +54,11 @@ test("bridge watch dispatches to the watcher", async () => {
   assert.match(once.stderr, /--once cannot be combined with --interval or --max-agents/);
 });
 
-test("merge-request is an unknown command that prints the general help and exits 2", async () => {
+test("unknown commands use the usage error code", async () => {
   for (const args of [["merge-request"], ["merge-request", "NBR-0006"], ["merge-request", "--help"]]) {
     const result = await capture(() => main(args, noCommands, {}));
-    assert.equal(result.code, 2, args.join(" "));
+    assert.equal(result.code, 1, args.join(" "));
     assert.equal(result.stdout, "");
-    assert.match(result.stderr, /^Usage: bridge view/);
-    assert.match(result.stderr, /bridge watch --once/);
-    assert.doesNotMatch(result.stderr, /merge-request/);
+    assert.equal(result.stderr, "unknown command: merge-request\n");
   }
 });

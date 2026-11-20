@@ -17,6 +17,7 @@ export type QueueDependencies = {
   logbook?: Logbook;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
+  renderError?: (error: BridgeError, json: boolean) => number;
 };
 
 type QueueReport = {
@@ -104,7 +105,8 @@ function output(dependencies: QueueDependencies, json: boolean, report: QueueOut
   const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
   const stderr = dependencies.stderr ?? ((text: string) => void process.stderr.write(text));
   if ("error" in report) {
-    if (json) stdout(`${JSON.stringify(bridgeErrorOutput(report.error))}\n`);
+    if (dependencies.renderError) dependencies.renderError(report.error, json);
+    else if (json) stdout(`${JSON.stringify(bridgeErrorOutput(report.error))}\n`);
     else stderr(`${report.error.message}\n`);
   } else if (json) stdout(`${JSON.stringify(report)}\n`);
   else stdout(`${report.message}\n`);

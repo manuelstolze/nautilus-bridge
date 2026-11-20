@@ -117,6 +117,7 @@ class FakeRunner implements Runner {
     }
 
     if (command === "git") {
+      if (args[0] === "check-ref-format") return this.result(0, `${args[1]}\n`);
       if (args[2] === "ls-remote") {
         return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? "abc123\trefs/heads/main\n" : "", this.remoteBranchError);
       }
@@ -625,7 +626,7 @@ test("stops a blocked delegation before reading the spec, recording, or calling 
     ];
     runner.origin = "https://github.com/example/demo.git";
 
-    const { code, output } = await captureStdout(() => main([
+    const { code, output } = await captureStderr(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
     ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
 
@@ -652,12 +653,13 @@ test("returns blocked_by in JSON and refuses a blocked resume before Logbook wri
     ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
 
     assert.equal(code, 3);
-    const report = JSON.parse(output) as { ok: boolean; message: string; blocked_by: unknown[]; error: { code: string; details: { blocked_by: unknown[] } } };
-    assert.equal(report.ok, false);
-    assert.equal(report.message, BLOCKED_MESSAGE);
+    const report = JSON.parse(output) as { error: { code: string; message: string; details: { blocked_by: unknown[]; change: string; branch: string } } };
+    assert.deepEqual(Object.keys(report), ["error"]);
     assert.equal(report.error.code, "prerequisites-open");
+    assert.equal(report.error.message, BLOCKED_MESSAGE);
+    assert.equal(report.error.details.change, "NBR-0006");
+    assert.equal(report.error.details.branch, "feat/NBR-0006-sample");
     assert.deepEqual(report.error.details.blocked_by, BLOCKED_BY);
-    assert.deepEqual(report.blocked_by, BLOCKED_BY);
     assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
     assert.equal(preparedPane(runner), false);
   });
@@ -812,7 +814,7 @@ test("a failed base lookup uses the external exit code before claiming or prepar
         runner.fetchResult = { code: failure.code, stdout: "", stderr: failure.stderr };
       }
       const logbook = logbookFor(runner);
-      const { code, output } = await captureStdout(() => main([
+      const { code, output } = await captureStderr(() => main([
         "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
       ], runner, environment(fixture), logbook, paneFor(runner)));
 
@@ -1302,9 +1304,10 @@ test("rejects an unknown --harness-type before any command runs", async () => {
     "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "codex", "--json",
   ], runner, { HERDR_ENV: "1" }));
   assert.equal(code, 1);
-  const report = JSON.parse(output) as { ok: boolean; message: string };
-  assert.equal(report.ok, false);
-  assert.equal(report.message, "--harness-type must be one of: pi, claude");
+  const report = JSON.parse(output) as { error: { code: string; message: string; details: Record<string, unknown> } };
+  assert.deepEqual(Object.keys(report), ["error"]);
+  assert.equal(report.error.code, "usage");
+  assert.equal(report.error.message, "--harness-type must be one of: pi, claude");
   assert.equal(runner.calls.length, 0);
 });
 
@@ -1314,7 +1317,8 @@ test("refuses --agent as an unknown option", async () => {
     "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--agent", "claude", "--json",
   ], runner, { HERDR_ENV: "1" }));
   assert.equal(code, 1);
-  assert.equal((JSON.parse(output) as { message: string }).message, "unknown option: --agent");
+  assert.equal((JSON.parse(output) as { error: { code: string; message: string } }).error.code, "usage");
+  assert.equal((JSON.parse(output) as { error: { message: string } }).error.message, "unknown option: --agent");
   assert.equal(runner.calls.length, 0);
 });
 
@@ -1371,8 +1375,8 @@ test("usage output describes the delegate options", async () => {
 async function parseFailure(args: string[]): Promise<{ code: number; message: string; calls: number }> {
   const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
   const { code, output } = await captureStdout(() => main(["delegate", ...args, "--json"], runner, { HERDR_ENV: "1" }));
-  const report = JSON.parse(output) as { message: string };
-  return { code, message: report.message, calls: runner.calls.length };
+  const report = JSON.parse(output) as { error: { message: string } };
+  return { code, message: report.error.message, calls: runner.calls.length };
 }
 
 test("rejects a four-digit slug for an unrecorded change", async () => {
@@ -2036,7 +2040,7 @@ test("an invalid machine name stops with exit code 1 before any Logbook write", 
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/x.git";
-    const { code, output } = await captureStdout(() => main([
+    const { code, output } = await captureStderr(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
     ], runner, { ...environment(fixture), NAUTILUS_MACHINE: "My_Box" }, logbookFor(runner), paneFor(runner)));
     assert.equal(code, 1);
@@ -2077,6 +2081,98 @@ async function captureStderr(run: () => Promise<number>): Promise<{ code: number
     process.stderr.write = originalWrite;
   }
 }
+
+async function captureStreams(run: () => Promise<number>): Promise<{ code: number; stdout: string; stderr: string }> {
+  let stdout = "";
+  let stderr = "";
+  const originalStdout = process.stdout.write;
+  const originalStderr = process.stderr.write;
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    stdout += String(chunk);
+    return true;
+  }) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += String(chunk);
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const code = await run();
+    return { code, stdout, stderr };
+  } finally {
+    process.stdout.write = originalStdout;
+    process.stderr.write = originalStderr;
+  }
+}
+
+test("queue, unqueue, and delegate use one typed error renderer", async () => {
+  for (const json of [true, false]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.change.documents.spec.status = "draft";
+      const args = ["queue", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--harness-type", "pi", ...(json ? ["--json"] : [])];
+      const result = await captureStreams(() => main(args, runner, environment(fixture), logbookFor(runner)));
+      const message = "spec.md must be approved before NBR-0006 is queued. Nothing was queued.";
+      assert.equal(result.code, 3);
+      if (json) {
+        assert.equal(result.stderr, "");
+        const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+        assert.deepEqual(Object.keys(output), ["error"]);
+        assert.deepEqual(Object.keys(output.error).sort(), ["code", "details", "message"]);
+        assert.equal(output.error.code, "not-approved");
+        assert.equal(output.error.message, message);
+        assert.deepEqual(output.error.details.documents, ["spec"]);
+        assert.equal(output.error.details.change, "NBR-0006");
+      } else {
+        assert.equal(result.stdout, "");
+        assert.equal(result.stderr, `${message}\n`);
+      }
+    });
+
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.change.queued = true;
+      runner.change.claimed_by = "laptop-2";
+      const args = ["unqueue", "NBR-0006", ...(json ? ["--json"] : [])];
+      const result = await captureStreams(() => main(args, runner, environment(fixture), logbookFor(runner)));
+      const message = "cannot unqueue NBR-0006: it is claimed by laptop-2";
+      assert.equal(result.code, 3);
+      if (json) {
+        assert.equal(result.stderr, "");
+        const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+        assert.deepEqual(Object.keys(output.error).sort(), ["code", "details", "message"]);
+        assert.equal(output.error.code, "claim-held");
+        assert.equal(output.error.message, message);
+        assert.deepEqual(output.error.details, { change: "NBR-0006", claimed_by: "laptop-2" });
+      } else {
+        assert.equal(result.stdout, "");
+        assert.equal(result.stderr, `${message}\n`);
+      }
+    });
+
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.change.documents.tasks.status = "draft";
+      const args = ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...(json ? ["--json"] : [])];
+      const result = await captureStreams(() => main(args, runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+      const message = "tasks.md must be approved before delegation.";
+      assert.equal(result.code, 3);
+      if (json) {
+        assert.equal(result.stderr, "");
+        const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+        assert.deepEqual(Object.keys(output), ["error"]);
+        assert.deepEqual(Object.keys(output.error).sort(), ["code", "details", "message"]);
+        assert.equal(output.error.code, "not-approved");
+        assert.equal(output.error.message, message);
+        assert.deepEqual(output.error.details.documents, ["tasks"]);
+        assert.equal(output.error.details.change, "NBR-0006");
+        assert.equal(output.error.details.branch, "feat/NBR-0006-sample");
+      } else {
+        assert.equal(result.stdout, "");
+        assert.equal(result.stderr, `${message}\n`);
+      }
+    });
+  }
+});
 
 test("view without an interactive terminal exits with code 2", async () => {
   const inputTTY = process.stdin.isTTY;

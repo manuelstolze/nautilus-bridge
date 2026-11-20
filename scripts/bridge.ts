@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { bridgeError, bridgeErrorOutput, errorExitCode } from "../src/shared/errors.ts";
+import type { BridgeError } from "../src/shared/errors.ts";
 import { discoverModules } from "../src/shared/modules.ts";
 import { stateDirectory } from "../src/shared/watcher-files.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
@@ -57,6 +59,12 @@ function helpText(): string {
     "  --json                 Print the compact result as JSON.",
     "  -h, --help             Show this help.",
   ].join("\n");
+}
+
+export function renderError(error: BridgeError, json: boolean): number {
+  if (json) process.stdout.write(`${JSON.stringify(bridgeErrorOutput(error))}\n`);
+  else process.stderr.write(`${error.message}\n`);
+  return errorExitCode(error);
 }
 
 function printText(report: DelegateReport): string {
@@ -131,12 +139,15 @@ export async function main(
   }
   if (command === "queue" || command === "unqueue") {
     const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
-    const dependencies = { runner, environment, homeDirectory: homedir(), logbook };
+    const dependencies = { runner, environment, homeDirectory: homedir(), logbook, renderError };
     return command === "queue" ? runQueue(args, dependencies) : runUnqueue(args, dependencies);
   }
   if (command !== "delegate") {
-    process.stderr.write(`${helpText()}\n`);
-    return command ? 2 : 0;
+    if (!command) {
+      process.stderr.write(`${helpText()}\n`);
+      return 0;
+    }
+    return renderError(bridgeError("usage", `unknown command: ${command}`), args.includes("--json"));
   }
 
   const result = await runDelegateCommand(args, runner, environment, logbook, agentPane);
@@ -144,8 +155,8 @@ export async function main(
     process.stdout.write(`${helpText()}\n`);
     return 0;
   }
+  if (!result.report.ok) return renderError(result.report.error!, result.json);
   if (result.json) process.stdout.write(`${JSON.stringify(result.report)}\n`);
-  else if (result.code === 2) process.stderr.write(`${result.report.message}\n${helpText()}\n`);
   else process.stdout.write(printText(result.report));
   return result.code;
 }
