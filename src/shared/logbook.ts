@@ -1,3 +1,4 @@
+import { bridgeError, type BridgeError } from "./errors.ts";
 import { parseJson, record, requireObject } from "./json.ts";
 import { moduleFailure } from "./modules.ts";
 import type { ModuleRunner } from "./modules.ts";
@@ -5,7 +6,7 @@ import type { CommandResult, JsonRecord, ModuleLocation } from "./types.ts";
 
 export type LogbookResult<T> =
   | { ok: true; value: T; warnings: string[] }
-  | { ok: false; error: string; warnings: string[] };
+  | { ok: false; error: string; failure?: BridgeError; warnings: string[] };
 
 export type LogbookDocument = {
   text: string;
@@ -69,7 +70,7 @@ export type LogbookWriteResult = { id?: string };
 // Any other failure is a hard error with refused false.
 export type ClaimResult =
   | { ok: true; value: LogbookWriteResult; warnings: string[] }
-  | { ok: false; error: string; refused: boolean; warnings: [] };
+  | { ok: false; error: string; refused: boolean; failure?: BridgeError; warnings: [] };
 export type ClaimFields = { machine: string; remote?: string; branch?: string };
 export type LogbookTransport = (module: ModuleLocation, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
 export type LogbookRunner = ModuleRunner<Promise<CommandResult>>;
@@ -238,11 +239,13 @@ async function callLogbook<T>(
         .map((line) => line.slice("WARNING: ".length).trim());
     }
     if (result.code !== 0) {
-      return { ok: false, error: moduleFailure(result, label).message, warnings };
+      const failure = moduleFailure(result, label);
+      return { ok: false, error: failure.message, failure, warnings };
     }
     return { ok: true, value: parse(parseJson(result.stdout.trim(), label)), warnings };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error), warnings };
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: message, failure: bridgeError("external", message), warnings };
   }
 }
 
@@ -259,29 +262,24 @@ export function createLogbook(module: ModuleLocation, transport: LogbookTranspor
   const plainWrite = async (
     args: string[],
     label: string,
-  ): Promise<{ result: LogbookResult<LogbookWriteResult>; code?: string }> => {
+  ): Promise<{ result: LogbookResult<LogbookWriteResult> }> => {
     let commandResult: CommandResult;
     try {
       commandResult = await transport(module, args);
     } catch (error) {
-      return {
-        result: { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] },
-      };
+      const message = error instanceof Error ? error.message : String(error);
+      return { result: { ok: false, error: message, failure: bridgeError("external", message), warnings: [] } };
     }
     if (commandResult.code !== 0) {
       const failure = moduleFailure(commandResult, label);
-      return {
-        result: { ok: false, error: failure.message, warnings: [] },
-        code: failure.code,
-      };
+      return { result: { ok: false, error: failure.message, failure, warnings: [] } };
     }
     try {
       const parsed = parseWrite(parseJson(commandResult.stdout.trim(), label), label);
       return { result: { ok: true, value: parsed.value, warnings: parsed.warnings } };
     } catch (error) {
-      return {
-        result: { ok: false, error: error instanceof Error ? error.message : String(error), warnings: [] },
-      };
+      const message = error instanceof Error ? error.message : String(error);
+      return { result: { ok: false, error: message, failure: bridgeError("external", message), warnings: [] } };
     }
   };
   return {
@@ -322,8 +320,9 @@ export function createLogbook(module: ModuleLocation, transport: LogbookTranspor
       const outcome = await plainWrite(args, "Logbook claim");
       const result = outcome.result;
       if (result.ok) return result;
-      const refused = CLAIM_REFUSAL_CODES.some((code) => code === outcome.code);
-      return { ok: false, error: result.error, refused, warnings: [] };
+      const failure = result.failure;
+      const refused = CLAIM_REFUSAL_CODES.some((code) => code === failure?.code);
+      return { ok: false, error: result.error, refused, failure, warnings: [] };
     },
     queue: async (changeId) => (await plainWrite(["queue", changeId], "Logbook queue")).result,
     unqueue: async (changeId) => (await plainWrite(["unqueue", changeId], "Logbook unqueue")).result,

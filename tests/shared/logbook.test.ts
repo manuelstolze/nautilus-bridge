@@ -210,11 +210,13 @@ test("volumes returns sync data and omits missing or unknown sync states", async
   assert.deepEqual(await logbook.volumes(), {
     ok: false,
     error: "Logbook volumes returned no volume list",
+    failure: { code: "external", category: "external", message: "Logbook volumes returned no volume list", details: {} },
     warnings: [],
   });
   assert.deepEqual(await logbook.volumes(), {
     ok: false,
     error: "Logbook volumes returned invalid JSON",
+    failure: { code: "external", category: "external", message: "Logbook volumes returned invalid JSON", details: {} },
     warnings: [],
   });
   assert.deepEqual(calls[0], ["volumes", "--json"]);
@@ -243,7 +245,12 @@ test("read warnings come from WARNING lines on stderr on success and failure", a
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
 
   assert.deepEqual(await logbook.list(), { ok: true, value: [], warnings: ["first warning", "second warning"] });
-  assert.deepEqual(await logbook.list(), { ok: false, error: "read failed", warnings: ["latest warning"] });
+  assert.deepEqual(await logbook.list(), {
+    ok: false,
+    error: "read failed",
+    failure: { code: "external", category: "external", message: "read failed", details: {} },
+    warnings: ["latest warning"],
+  });
 });
 
 test("the module transport forwards optional environment values", async () => {
@@ -283,21 +290,25 @@ test("Logbook operations keep command and parse errors", async () => {
   assert.deepEqual(await logbook.show("NBR-0001"), {
     ok: false,
     error: "Logbook show failed: Change not found: NBR-0001",
+    failure: { code: "external", category: "external", message: "Logbook show failed: Change not found: NBR-0001", details: {} },
     warnings: [],
   });
   assert.deepEqual(await logbook.show("NBR-0001"), {
     ok: false,
     error: "Logbook show returned invalid JSON",
+    failure: { code: "external", category: "external", message: "Logbook show returned invalid JSON", details: {} },
     warnings: [],
   });
   assert.deepEqual(await logbook.show("NBR-0001"), {
     ok: false,
     error: "Logbook show returned no documents",
+    failure: { code: "external", category: "external", message: "Logbook show returned no documents", details: {} },
     warnings: [],
   });
   assert.deepEqual(await logbook.list(), {
     ok: false,
     error: "Logbook list returned no change list",
+    failure: { code: "external", category: "external", message: "Logbook list returned no change list", details: {} },
     warnings: [],
   });
 });
@@ -340,10 +351,16 @@ test("failed Logbook calls fall back to command output", async () => {
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
 
   assert.deepEqual(await logbook.show("NBR-0001"), {
-    ok: false, error: "Logbook show failed: not JSON", warnings: [],
+    ok: false,
+    error: "Logbook show failed: not JSON",
+    failure: { code: "external", category: "external", message: "Logbook show failed: not JSON", details: {} },
+    warnings: [],
   });
   assert.deepEqual(await logbook.show("NBR-0001"), {
-    ok: false, error: "Logbook show failed with exit code 1", warnings: [],
+    ok: false,
+    error: "Logbook show failed with exit code 1",
+    failure: { code: "external", category: "external", message: "Logbook show failed with exit code 1", details: {} },
+    warnings: [],
   });
 });
 
@@ -407,20 +424,33 @@ test("claim refusal uses only typed codes", async () => {
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
 
   for (const code of codes) {
+    const category = code === "remote-unreachable" ? "external" : "refused";
     assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
-      ok: false, error: message, refused: true, warnings: [],
+      ok: false,
+      error: message,
+      refused: true,
+      failure: { code, category, message, details: {} },
+      warnings: [],
     }, `${code} should be refused`);
   }
   assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
-    ok: false, error: message, refused: false, warnings: [],
+    ok: false,
+    error: message,
+    refused: false,
+    failure: { code: "change-not-found", category: "not-found", message, details: {} },
+    warnings: [],
   });
 });
 
 test("unqueue passes the Logbook's refusal through", async () => {
+  const message = "cannot unqueue NBR-0001: it is claimed by laptop-2";
   const logbook = createLogbook(logbookPath, async () => ({
-    code: 1, stdout: JSON.stringify({ error: "cannot unqueue NBR-0001: it is claimed by laptop-2" }), stderr: "",
+    code: 1, stdout: JSON.stringify({ error: { code: "claim-held", message } }), stderr: "",
   }));
   assert.deepEqual(await logbook.unqueue("NBR-0001"), {
-    ok: false, error: "cannot unqueue NBR-0001: it is claimed by laptop-2", warnings: [],
+    ok: false,
+    error: message,
+    failure: { code: "claim-held", category: "refused", message, details: {} },
+    warnings: [],
   });
 });

@@ -1,8 +1,10 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { bridgeError, bridgeErrorOutput, errorExitCode } from "../../shared/errors.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { createLogbook, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
+import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { ticketMismatch } from "../../shared/scope.ts";
 import { CHANGE_ID, type Environment, type ModuleLocation, type Runner } from "../../shared/types.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
@@ -18,7 +20,7 @@ export type QueueDependencies = {
 };
 
 type QueueReport = {
-  ok: boolean;
+  ok: true;
   message: string;
   change?: string;
   branch?: string;
@@ -26,6 +28,7 @@ type QueueReport = {
   remote?: string | null;
   queued?: boolean;
 };
+type QueueOutput = QueueReport | { error: BridgeError };
 
 const HARNESS_TYPES: string[] = HARNESS_PICKER.map((harness) => harness.name);
 
@@ -97,12 +100,14 @@ function parseQueue(args: string[]): ParsedQueue | "help" {
   };
 }
 
-function output(dependencies: QueueDependencies, json: boolean, report: QueueReport): void {
+function output(dependencies: QueueDependencies, json: boolean, report: QueueOutput): void {
   const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
   const stderr = dependencies.stderr ?? ((text: string) => void process.stderr.write(text));
-  if (json) stdout(`${JSON.stringify(report)}\n`);
-  else if (report.ok) stdout(`${report.message}\n`);
-  else stderr(`${report.message}\n`);
+  if ("error" in report) {
+    if (json) stdout(`${JSON.stringify(bridgeErrorOutput(report.error))}\n`);
+    else stderr(`${report.error.message}\n`);
+  } else if (json) stdout(`${JSON.stringify(report)}\n`);
+  else stdout(`${report.message}\n`);
 }
 
 function logbookFor(dependencies: QueueDependencies, module: ModuleLocation): Logbook {
@@ -121,9 +126,13 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   try {
     parsed = parseQueue(args);
   } catch (error) {
-    const stderr = dependencies.stderr ?? ((text: string) => void process.stderr.write(text));
-    stderr(`${error instanceof Error ? error.message : String(error)}\n${queueUsage()}\n`);
-    return 2;
+    const message = error instanceof Error ? error.message : String(error);
+    const typed = bridgeError("usage", message);
+    output(dependencies, args.includes("--json"), { error: typed });
+    if (!args.includes("--json")) {
+      (dependencies.stderr ?? ((text: string) => void process.stderr.write(text)))(`${queueUsage()}\n`);
+    }
+    return errorExitCode(typed);
   }
   if (parsed === "help") {
     (dependencies.stdout ?? ((text: string) => void process.stdout.write(text)))(`${queueUsage()}\n`);
@@ -131,9 +140,10 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   }
   const { changeId, branch, harnessType, json } = parsed;
   const details = { change: changeId, branch, harness_type: harnessType };
-  const refuse = (message: string): number => {
-    output(dependencies, json, { ok: false, message: `${message} Nothing was queued.`, ...details });
-    return 1;
+  const refuse = (code: string, message: string, extraDetails: Record<string, unknown> = {}): number => {
+    const typed = bridgeError(code, `${message} Nothing was queued.`, { ...details, ...extraDetails });
+    output(dependencies, json, { error: typed });
+    return errorExitCode(typed);
   };
 
   const { runner } = dependencies;
@@ -141,13 +151,17 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   // such as @{-1} to another branch.
   if (branch.startsWith("-") || branch.includes("@{") ||
     runner.run("git", ["check-ref-format", `refs/heads/${branch}`]).code !== 0) {
-    return refuse(`'${branch}' is not a valid Git branch name.`);
+    return refuse("usage", `'${branch}' is not a valid Git branch name.`);
   }
 
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
   if (modules.logbook.available) {
     const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) => runner.run(command, commandArgs));
-    if (!version.supported) return refuse(logbookVersionMessage(version));
+    if (!version.supported) return refuse("module-version-unsupported", logbookVersionMessage(version), {
+      module: "logbook",
+      version: version.version ?? "unknown",
+      supported_range: MODULE_VERSION_RANGES.logbook,
+    });
   }
   if (modules.charts.available) {
     const version = await checkModuleVersion(modules.charts, "charts", (command, commandArgs) => runner.run(command, commandArgs));
@@ -156,27 +170,27 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     }
   }
   if (!dependencies.logbook && !modules.logbook.available) {
-    return refuse("Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.");
+    return refuse("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.");
   }
   const logbook = logbookFor(dependencies, modules.logbook);
   const shown = await logbook.show(changeId);
-  if (!shown.ok) return refuse(shown.error);
+  if (!shown.ok) return refuse(shown.failure?.code ?? "external", shown.error, shown.failure?.details);
   const change = shown.value;
   if (change.documents.spec === "done" || change.documents.spec === "abandoned") {
-    return refuse(`${changeId} is ${change.documents.spec}.`);
+    return refuse("refused", `${changeId} is ${change.documents.spec}.`);
   }
   for (const name of ["spec", "plan", "tasks"] as const) {
-    if (change.documents[name] !== "approved") return refuse(`${name}.md must be approved before ${changeId} is queued.`);
+    if (change.documents[name] !== "approved") return refuse("not-approved", `${name}.md must be approved before ${changeId} is queued.`, { documents: [name] });
   }
-  if (change.claimedBy !== null) return refuse(`${changeId} is claimed by ${change.claimedBy}.`);
+  if (change.claimedBy !== null) return refuse("refused", `${changeId} is claimed by ${change.claimedBy}.`);
   if (change.branch !== null && change.branch !== branch) {
-    return refuse(`${changeId} already records branch ${change.branch}.`);
+    return refuse("branch-mismatch", `${changeId} already records branch ${change.branch}.`);
   }
 
   const repository = findRepository(runner, modules, change.repository.trim(), parsed.repoPath);
-  if (!repository.ok) return refuse(repository.error);
+  if (!repository.ok) return refuse("repository-unavailable", repository.error);
   const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: repository.ticketKey });
-  if (mismatch) return refuse(mismatch);
+  if (mismatch) return refuse("ticket-mismatch", mismatch);
   const origin = originRemote(runner, repository.path);
   const remote = origin !== undefined && recordableRemote(origin) ? origin : undefined;
 
@@ -188,15 +202,12 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   const warnings: string[] = repository.warning ? [repository.warning] : [];
   if (Object.keys(fields).length > 0) {
     const recorded = await logbook.record(changeId, fields);
-    if (!recorded.ok) return refuse(recorded.error);
+    if (!recorded.ok) return refuse(recorded.failure?.code ?? "external", recorded.error, recorded.failure?.details);
     warnings.push(...recorded.warnings);
   }
   if (!change.queued) {
     const queued = await logbook.queue(changeId);
-    if (!queued.ok) {
-      output(dependencies, json, { ok: false, message: queued.error, ...details });
-      return 1;
-    }
+    if (!queued.ok) return refuse(queued.failure?.code ?? "external", queued.error, queued.failure?.details);
     warnings.push(...queued.warnings);
   }
 
@@ -234,26 +245,39 @@ export async function runUnqueue(args: string[], dependencies: QueueDependencies
     : rest.length !== 1 ? "unqueue requires <KEY>-<NNNN>"
     : !CHANGE_ID.test(rest[0]) ? "change ID must be <KEY>-<NNNN>, for example NBR-0006" : undefined;
   if (usageError) {
-    stderr(`${usageError}\n${unqueueUsage()}\n`);
-    return 2;
+    const typed = bridgeError("usage", usageError, rest.length ? { change: rest[0] } : {});
+    output(dependencies, json, { error: typed });
+    if (!json) stderr(`${unqueueUsage()}\n`);
+    return errorExitCode(typed);
   }
   const changeId = rest[0];
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
   if (modules.logbook.available) {
     const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) => dependencies.runner.run(command, commandArgs));
     if (!version.supported) {
-      output(dependencies, json, { ok: false, message: logbookVersionMessage(version), change: changeId });
-      return 1;
+      const typed = bridgeError("module-version-unsupported", logbookVersionMessage(version), {
+        change: changeId,
+        module: "logbook",
+        version: version.version ?? "unknown",
+        supported_range: MODULE_VERSION_RANGES.logbook,
+      });
+      output(dependencies, json, { error: typed });
+      return errorExitCode(typed);
     }
   }
   if (!dependencies.logbook && !modules.logbook.available) {
-    output(dependencies, json, { ok: false, message: "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.", change: changeId });
-    return 1;
+    const typed = bridgeError("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.", { change: changeId });
+    output(dependencies, json, { error: typed });
+    return errorExitCode(typed);
   }
   const result = await logbookFor(dependencies, modules.logbook).unqueue(changeId);
   if (!result.ok) {
-    output(dependencies, json, { ok: false, message: result.error, change: changeId });
-    return 1;
+    const typed = bridgeError(result.failure?.code ?? "external", result.error, {
+      change: changeId,
+      ...result.failure?.details,
+    });
+    output(dependencies, json, { error: typed });
+    return errorExitCode(typed);
   }
   output(dependencies, json, { ok: true, message: `Unqueued ${changeId}.`, change: changeId, queued: false });
   return 0;

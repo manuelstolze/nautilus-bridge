@@ -5,6 +5,8 @@ import { bridgeError, errorExitCode, ERROR_CODES } from "../../src/shared/errors
 const expectedCodes = [
   "usage",
   "not-found",
+  "volume-not-found",
+  "entry-not-found",
   "change-not-found",
   "unrecorded-change-not-found",
   "refused",
@@ -19,6 +21,11 @@ const expectedCodes = [
   "not-in-herdr",
   "unsupported-runtime",
   "claim-held",
+  "claim-raced",
+  "push-rejected",
+  "invalid-document",
+  "approval-order",
+  "remote-unreachable",
 ];
 
 test("lists every Bridge error code with its category, exit code, and meaning", () => {

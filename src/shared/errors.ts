@@ -4,6 +4,8 @@ import type { JsonRecord } from "./types.ts";
 export const ERROR_CODES = {
   usage: { category: "usage", exitCode: 1, meaning: "the command, an argument, or an option is invalid" },
   "not-found": { category: "not-found", exitCode: 2, meaning: "the requested item does not exist" },
+  "volume-not-found": { category: "not-found", exitCode: 2, meaning: "no volume with this name is registered" },
+  "entry-not-found": { category: "not-found", exitCode: 2, meaning: "no entry has this repository ID" },
   "change-not-found": { category: "not-found", exitCode: 2, meaning: "no change has this change ID" },
   "unrecorded-change-not-found": { category: "not-found", exitCode: 2, meaning: "the unrecorded change does not exist" },
   refused: { category: "refused", exitCode: 3, meaning: "a rule refuses the command" },
@@ -18,6 +20,11 @@ export const ERROR_CODES = {
   "not-in-herdr": { category: "external", exitCode: 4, meaning: "the command is not running inside Herdr" },
   "unsupported-runtime": { category: "external", exitCode: 4, meaning: "the Node.js runtime is not supported" },
   "claim-held": { category: "refused", exitCode: 3, meaning: "another machine holds the change claim" },
+  "claim-raced": { category: "refused", exitCode: 3, meaning: "the remote changed during the claim" },
+  "push-rejected": { category: "refused", exitCode: 3, meaning: "the remote rejected the claim push" },
+  "invalid-document": { category: "refused", exitCode: 3, meaning: "a document fails validation" },
+  "approval-order": { category: "refused", exitCode: 3, meaning: "a document must be approved first" },
+  "remote-unreachable": { category: "external", exitCode: 4, meaning: "the change volume remote cannot be reached" },
 } as const satisfies Record<string, {
   category: ErrorCategory;
   exitCode: number;
@@ -40,6 +47,12 @@ export function bridgeError(code: string, message: string, details: unknown = {}
     message,
     details: record(details) ?? {},
   };
+}
+
+export function bridgeErrorOutput(error: Pick<BridgeError, "code" | "message" | "details">): {
+  error: { code: string; message: string; details: JsonRecord };
+} {
+  return { error: { code: error.code, message: error.message, details: error.details } };
 }
 
 export function errorExitCode(error: Pick<BridgeError, "category">): number {

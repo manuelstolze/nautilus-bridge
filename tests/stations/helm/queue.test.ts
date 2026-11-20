@@ -131,7 +131,7 @@ test("queue checks the Logbook version before its first Logbook call", async () 
     runner.chartsVersion = "2.0.0";
   }, false);
 
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
   assert.match(result.stderr, /\^1\.0/);
   assert.match(result.stderr, /git pull && npm ci/);
@@ -145,7 +145,7 @@ test("queue checks the Logbook version before its first Logbook call", async () 
 test("unqueue checks the Logbook version before its first Logbook call", async () => {
   const result = await run("unqueue", ["NBR-0006"], [change()], (runner) => { runner.logbookVersion = "2.0.0"; }, false);
 
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
   assert.match(result.stderr, /\^1\.0/);
   assert.match(result.stderr, /git pull && npm ci/);
@@ -163,7 +163,7 @@ test("queue refuses tickets that do not match the repository ticket key before w
     const args = [changeId, "--branch", branch, "--harness-type", "pi"];
     const result = await run("queue", args, [change({ id: changeId, ticket })], (runner) => { runner.ticketKey = "ABC"; });
 
-    assert.equal(result.code, 1);
+    assert.equal(result.code, 3);
     assert.match(result.stderr, new RegExp(`ticket ${ticket} does not match ticket key ABC; expected ABC-<number>`));
     assert.match(result.stderr, /Nothing was queued\./);
     assert.deepEqual(writes(result.logbook), []);
@@ -191,30 +191,98 @@ test("queue without an origin remote records the branch and harness type only", 
   });
 });
 
-test("queue refuses with exit code 1 and writes nothing", async () => {
-  const cases: Array<{ name: string; changes: Change[]; args?: string[]; message: RegExp }> = [
-    { name: "unapproved tasks", changes: [change({ documents: { spec: "approved", plan: "approved", tasks: "draft" } })], message: /tasks\.md must be approved/ },
-    { name: "a done change", changes: [change({ documents: { spec: "done", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is done/ },
-    { name: "an abandoned change", changes: [change({ documents: { spec: "abandoned", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is abandoned/ },
-    { name: "a claimed change", changes: [change({ claimedBy: "laptop-2" })], message: /claimed by laptop-2/ },
-    { name: "an invalid branch", changes: [change()], args: ["NBR-0006", "--branch", "bad..name", "--harness-type", "pi"], message: /not a valid Git branch name/ },
-    { name: "a reflog form", changes: [change()], args: ["NBR-0006", "--branch", "@{-1}", "--harness-type", "pi"], message: /not a valid Git branch name/ },
-    { name: "a leading dash", changes: [change()], args: ["NBR-0006", "--branch", "-x", "--harness-type", "pi"], message: /not a valid Git branch name/ },
-    { name: "a different recorded branch", changes: [change({ branch: "feat/other" })], message: /already records branch feat\/other/ },
-    { name: "an unrecorded change", changes: [], message: /Change not found: NBR-0006/ },
+test("queue refusals use category exit codes and write nothing", async () => {
+  const cases: Array<{ name: string; changes: Change[]; args?: string[]; message: RegExp; code: number }> = [
+    { name: "unapproved tasks", changes: [change({ documents: { spec: "approved", plan: "approved", tasks: "draft" } })], message: /tasks\.md must be approved/, code: 3 },
+    { name: "a done change", changes: [change({ documents: { spec: "done", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is done/, code: 3 },
+    { name: "an abandoned change", changes: [change({ documents: { spec: "abandoned", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is abandoned/, code: 3 },
+    { name: "a claimed change", changes: [change({ claimedBy: "laptop-2" })], message: /claimed by laptop-2/, code: 3 },
+    { name: "an invalid branch", changes: [change()], args: ["NBR-0006", "--branch", "bad..name", "--harness-type", "pi"], message: /not a valid Git branch name/, code: 1 },
+    { name: "a reflog form", changes: [change()], args: ["NBR-0006", "--branch", "@{-1}", "--harness-type", "pi"], message: /not a valid Git branch name/, code: 1 },
+    { name: "a leading dash", changes: [change()], args: ["NBR-0006", "--branch", "-x", "--harness-type", "pi"], message: /not a valid Git branch name/, code: 1 },
+    { name: "a different recorded branch", changes: [change({ branch: "feat/other" })], message: /already records branch feat\/other/, code: 3 },
+    { name: "an unrecorded change", changes: [], message: /Change not found: NBR-0006/, code: 2 },
   ];
   for (const item of cases) {
     const result = await run("queue", item.args ?? queueArgs(), item.changes);
-    assert.equal(result.code, 1, item.name);
+    assert.equal(result.code, item.code, item.name);
     assert.match(result.stderr, item.message, item.name);
     assert.match(result.stderr, /Nothing was queued\./, item.name);
     assert.deepEqual(writes(result.logbook), [], item.name);
   }
 });
 
+test("queue JSON failures include typed codes and details", async () => {
+  const cases: Array<{
+    name: string;
+    changes: Change[];
+    args?: string[];
+    configure?: (runner: FakeRunner) => void;
+    code: number;
+    category: string;
+    details: Record<string, unknown>;
+  }> = [
+    {
+      name: "not-approved",
+      changes: [change({ documents: { spec: "draft", plan: "approved", tasks: "approved" } })],
+      code: 3,
+      category: "refused",
+      details: { documents: ["spec"] },
+    },
+    {
+      name: "branch-mismatch",
+      changes: [change({ branch: "feat/other" })],
+      code: 3,
+      category: "refused",
+      details: {},
+    },
+    {
+      name: "ticket-mismatch",
+      changes: [change({ ticket: "XYZ-77" })],
+      configure: (runner) => { runner.ticketKey = "ABC"; },
+      code: 3,
+      category: "refused",
+      details: {},
+    },
+    {
+      name: "change-not-found",
+      changes: [],
+      code: 2,
+      category: "not-found",
+      details: {},
+    },
+    {
+      name: "usage",
+      changes: [change()],
+      args: ["NBR-0006", "--branch", "bad..name", "--harness-type", "pi", "--json"],
+      code: 1,
+      category: "usage",
+      details: {},
+    },
+    {
+      name: "module-version-unsupported",
+      changes: [change()],
+      configure: (runner) => { runner.logbookVersion = "2.0.0"; },
+      code: 4,
+      category: "external",
+      details: { module: "logbook", version: "2.0.0", supported_range: "^1.0" },
+    },
+  ];
+  for (const item of cases) {
+    const result = await run("queue", item.args ?? queueArgs(["--json"]), item.changes, item.configure);
+    assert.equal(result.code, item.code, item.name);
+    const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+    assert.equal(output.error.code, item.name);
+    for (const [key, value] of Object.entries(item.details)) {
+      assert.deepEqual(output.error.details[key], value, `${item.name}: ${key}`);
+    }
+    assert.equal(output.error.details.change, "NBR-0006", item.name);
+  }
+});
+
 test("queue with an unknown harness type is a usage error", async () => {
   const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--harness-type", "codex"], [change()]);
-  assert.equal(result.code, 2);
+  assert.equal(result.code, 1);
   assert.match(result.stderr, /--harness-type must be one of: pi, claude/);
   assert.deepEqual(result.logbook.calls, []);
 });
@@ -245,9 +313,12 @@ test("unqueue removes the queue flag", async () => {
   assert.equal(result.logbook.changes[0].queued, false);
 });
 
-test("unqueue on a claimed change exits with code 1 and the Logbook's message", async () => {
-  const result = await run("unqueue", ["NBR-0006"], [change({ queued: true, claimedBy: "laptop-2" })]);
-  assert.equal(result.code, 1);
-  assert.equal(result.stderr, "cannot unqueue NBR-0006: it is claimed by laptop-2\n");
+test("unqueue on a claimed change keeps the typed Logbook error", async () => {
+  const result = await run("unqueue", ["NBR-0006", "--json"], [change({ queued: true, claimedBy: "laptop-2" })]);
+  assert.equal(result.code, 3);
+  const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+  assert.equal(output.error.code, "claim-held");
+  assert.equal(output.error.message, "cannot unqueue NBR-0006: it is claimed by laptop-2");
+  assert.deepEqual(output.error.details, { change: "NBR-0006", claimed_by: "laptop-2" });
   assert.equal(result.logbook.changes[0].queued, true);
 });
