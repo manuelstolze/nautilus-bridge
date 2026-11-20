@@ -85,9 +85,18 @@ test("runs PATH and checkout commands with JSON arguments and reads typed failur
     ]);
     assert.deepEqual(moduleFailure({
       code: 1,
-      stdout: JSON.stringify({ error: { code: "claim-held", message: "another machine holds the claim" } }),
+      stdout: JSON.stringify({ error: {
+        code: "claim-held",
+        message: "another machine holds the claim",
+        details: { change: "NBR-0001" },
+      } }),
       stderr: "",
-    }, "logbook claim"), { message: "another machine holds the claim", code: "claim-held" });
+    }, "logbook claim"), {
+      code: "claim-held",
+      category: "refused",
+      message: "another machine holds the claim",
+      details: { change: "NBR-0001" },
+    });
   });
 });
 

@@ -1,0 +1,52 @@
+import { record } from "./json.ts";
+import type { JsonRecord } from "./types.ts";
+
+export const ERROR_CODES = {
+  usage: { category: "usage", exitCode: 1, meaning: "the command, an argument, or an option is invalid" },
+  "not-found": { category: "not-found", exitCode: 2, meaning: "the requested item does not exist" },
+  "change-not-found": { category: "not-found", exitCode: 2, meaning: "no change has this change ID" },
+  "unrecorded-change-not-found": { category: "not-found", exitCode: 2, meaning: "the unrecorded change does not exist" },
+  refused: { category: "refused", exitCode: 3, meaning: "a rule refuses the command" },
+  "not-approved": { category: "refused", exitCode: 3, meaning: "a required document is not approved" },
+  "prerequisites-open": { category: "refused", exitCode: 3, meaning: "one or more prerequisites are not done" },
+  "branch-mismatch": { category: "refused", exitCode: 3, meaning: "the recorded branch does not match" },
+  "ticket-mismatch": { category: "refused", exitCode: 3, meaning: "the ticket does not match the repository" },
+  external: { category: "external", exitCode: 4, meaning: "an external command or resource failed" },
+  "logbook-unavailable": { category: "external", exitCode: 4, meaning: "the Logbook command is not available" },
+  "module-version-unsupported": { category: "external", exitCode: 4, meaning: "a required module version is not supported" },
+  "repository-unavailable": { category: "external", exitCode: 4, meaning: "the target repository is not available" },
+  "not-in-herdr": { category: "external", exitCode: 4, meaning: "the command is not running inside Herdr" },
+  "unsupported-runtime": { category: "external", exitCode: 4, meaning: "the Node.js runtime is not supported" },
+  "claim-held": { category: "refused", exitCode: 3, meaning: "another machine holds the change claim" },
+} as const satisfies Record<string, {
+  category: ErrorCategory;
+  exitCode: number;
+  meaning: string;
+}>;
+
+export type ErrorCategory = "usage" | "not-found" | "refused" | "external";
+export type BridgeError = {
+  code: string;
+  category: ErrorCategory;
+  message: string;
+  details: JsonRecord;
+};
+
+export function bridgeError(code: string, message: string, details: unknown = {}): BridgeError {
+  const known = ERROR_CODES[code as keyof typeof ERROR_CODES];
+  return {
+    code,
+    category: known?.category ?? "external",
+    message,
+    details: record(details) ?? {},
+  };
+}
+
+export function errorExitCode(error: Pick<BridgeError, "category">): number {
+  switch (error.category) {
+    case "usage": return 1;
+    case "not-found": return 2;
+    case "refused": return 3;
+    case "external": return 4;
+  }
+}

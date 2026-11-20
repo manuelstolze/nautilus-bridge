@@ -1,7 +1,9 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { bridgeError } from "./errors.ts";
 import { record } from "./json.ts";
+import type { BridgeError } from "./errors.ts";
 import type { CommandResult, Environment, ModuleDiscovery, ModuleLocation } from "./types.ts";
 
 function expandPath(value: string, homeDirectory: string): string {
@@ -86,7 +88,7 @@ export function moduleTransport<Result extends CommandResult | Promise<CommandRe
   return (module, args, env) => run(module.command, [...module.args, ...args, "--json"], env);
 }
 
-export function moduleFailure(result: CommandResult, label: string): { message: string; code?: string } {
+export function moduleFailure(result: CommandResult, label: string): BridgeError {
   let value: unknown;
   try {
     value = JSON.parse(result.stdout);
@@ -95,17 +97,17 @@ export function moduleFailure(result: CommandResult, label: string): { message: 
   }
 
   const failureValue = record(value)?.error ?? value;
-  if (typeof failureValue === "string" && failureValue.trim()) {
-    return { message: failureValue.trim() };
-  }
-
   const failure = record(failureValue);
-  const code = typeof failure?.code === "string" ? failure.code : undefined;
+  const code = typeof failure?.code === "string" ? failure.code : "external";
+  const details = record(failure?.details) ?? {};
+  if (typeof failureValue === "string" && failureValue.trim()) {
+    return bridgeError("external", failureValue.trim());
+  }
   if (typeof failure?.message === "string" && failure.message.trim()) {
-    return { message: failure.message.trim(), code };
+    return bridgeError(code, failure.message.trim(), details);
   }
 
   const detail = (result.stderr || result.stdout).trim();
   const message = detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
-  return { message, code };
+  return bridgeError(code, message, details);
 }
