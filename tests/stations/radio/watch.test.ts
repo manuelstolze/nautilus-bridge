@@ -16,6 +16,11 @@ const URL_ONE = "https://github.com/example/demo/pull/7";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z (watch|[A-Z][A-Z0-9]{1,4}-\d{4}) \S.*$/;
 
+function chartsCommand(command: string, args: string[]): boolean {
+  return (command === "charts" && args[0] === "show") ||
+    (command === process.execPath && args[0]?.endsWith("/charts.js") === true && args[1] === "show");
+}
+
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 const failed = (stderr: string): CommandResult => ({ code: 1, stdout: "", stderr });
 
@@ -53,6 +58,12 @@ class FakeRunner implements Runner {
       const output = this.host.get(args[args.indexOf(command === "gh" ? "--head" : "--source-branch") + 1]) ?? [];
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
     }
+    if (command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version") {
+      return ok(JSON.stringify({ module: "logbook", version: "1.0.0" }));
+    }
+    if (command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version") {
+      return ok(JSON.stringify({ module: "charts", version: "1.0.0" }));
+    }
     if (command === "herdr") {
       if (joined === "workspace list") return ok(JSON.stringify({ result: { workspaces: this.workspaces } }));
       if (args[0] === "worktree" && args[1] === "list") {
@@ -65,11 +76,12 @@ class FakeRunner implements Runner {
       if (args[0] === "worktree" && args[1] === "open") return ok(JSON.stringify({ result: { workspace: { workspace_id: "wOpened" } } }));
       if (args[0] === "worktree" && args[1] === "remove") return ok(JSON.stringify({ result: { type: "worktree_removed" } }));
     }
-    if (command === "npm" && args.includes("charts")) {
-      const id = args[args.indexOf("show") + 1];
+    if (chartsCommand(command, args)) {
+      const commandArgs = command === process.execPath ? args.slice(1) : args;
+      const id = commandArgs[commandArgs.indexOf("show") + 1];
       const chart = this.charts.get(id);
       // The real `charts show` answers an unlisted ID on stdout with exit code 2.
-      return chart ? ok(JSON.stringify(chart)) : { code: 2, stdout: `${JSON.stringify({ error: `unknown entry ID: ${id}` }, null, 2)}\n`, stderr: "" };
+      return chart ? ok(JSON.stringify(chart)) : { code: 2, stdout: `${JSON.stringify({ error: { code: "entry-not-found", message: `No entry for ${id}` } }, null, 2)}\n`, stderr: "" };
     }
     if (command === "git") {
       const path = args[1];
@@ -142,16 +154,23 @@ type Fixture = {
 
 type Run = { code: number; stdout: string; stderr: string; lines: string[] };
 
+function makeChartsAvailable(fixture: Fixture): void {
+  mkdirSync(join(fixture.chartsPath, "bin"), { recursive: true });
+  writeFileSync(join(fixture.chartsPath, "bin", "charts.js"), "process.exit(0);\n");
+}
+
 async function withFixture(changes: Change[], body: (fixture: Fixture) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "bridge-watch-"));
   const logbookPath = join(root, "logbook");
-  mkdirSync(logbookPath);
+  const chartsPath = join(root, "charts");
+  mkdirSync(join(logbookPath, "bin"), { recursive: true });
+  writeFileSync(join(logbookPath, "bin", "logbook.js"), "process.exit(0);\n");
   try {
     await body({
       root,
       state: join(root, "state", "nautilus-bridge"),
       logbookPath,
-      chartsPath: join(root, "charts"),
+      chartsPath,
       logbook: createInMemoryLogbook({ changes }),
       runner: new FakeRunner(),
       alive: new Set(),
@@ -302,6 +321,25 @@ test("with both tools available, no warning follows the started line", async () 
     assert.equal(run.code, 0, run.stderr);
     assert.match(run.lines[0], / watch started, /);
     assert.match(run.lines[1], / watch stopped$/);
+  });
+});
+
+test("watch checks the Logbook version before its first Logbook call", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command, args) =>
+      command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version"
+        ? ok(JSON.stringify({ module: "logbook", version: "2.0.0" }))
+        : undefined;
+    const run = await watch(fixture, [], 1, { logbook: undefined });
+
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /2\.0\.0/);
+    assert.match(run.stderr, /\^1\.0/);
+    assert.match(run.stderr, /git pull && npm ci/);
+    const calls = fixture.runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args.slice(1), ["--version", "--json"]);
+    assert.deepEqual(fixture.logbook.calls, []);
   });
 });
 
@@ -785,7 +823,7 @@ function doneChange(overrides: Partial<Change> = {}): Change {
 
 // A done change whose worktree is on this machine, found through Charts.
 function local(fixture: Fixture, worktree: Partial<Worktree> = {}): void {
-  mkdirSync(fixture.chartsPath, { recursive: true });
+  makeChartsAvailable(fixture);
   fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok" });
   fixture.runner.worktrees.set(REPO, [
     { branch: "main", path: REPO, linked: false, workspace: "w1" },
@@ -1007,7 +1045,7 @@ test("the repository is found through Herdr when Charts has no ok path", async (
   for (const charts of ["missing status", "no Charts"]) {
     await withFixture([doneChange()], async (fixture) => {
       if (charts === "missing status") {
-        mkdirSync(fixture.chartsPath);
+        makeChartsAvailable(fixture);
         fixture.runner.charts.set("demo", { id: "demo", local_path: "/elsewhere", local_path_status: "missing" });
       }
       fixture.runner.workspaces.push(
@@ -1054,11 +1092,11 @@ test("a repository Charts does not list leaves the cleanup of a listed one in th
   });
 });
 
-test("an unknown entry other than the change's repository still stops the watcher", async () => {
+test("a non-entry-not-found Charts code is not treated as an unknown entry", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);
-    fixture.runner.override = (command) =>
-      (command === "npm" ? { code: 2, stdout: JSON.stringify({ error: "unknown entry ID: other" }), stderr: "" } : undefined);
+    fixture.runner.override = (command, args) =>
+      (chartsCommand(command, args) ? { code: 2, stdout: JSON.stringify({ error: { code: "charts-error", message: "unknown entry ID: other" } }), stderr: "" } : undefined);
     const run = await watch(fixture);
     assert.equal(run.code, 1);
     assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
@@ -1117,7 +1155,7 @@ test("only done changes with a merged merge request are cleaned up", async () =>
 test("a failing removal, Charts call, or Git call stops the watcher", async () => {
   const cases: Array<[string, (command: string, args: string[]) => CommandResult | undefined]> = [
     ["herdr worktree remove", (command, args) => (command === "herdr" && args[1] === "remove" ? failed("dirty_worktree_requires_force") : undefined)],
-    ["charts show", (command) => (command === "npm" ? failed("charts broke") : undefined)],
+    ["charts show", (command, args) => (chartsCommand(command, args) ? failed("charts broke") : undefined)],
     ["git status", (command, args) => (command === "git" && args[2] === "status" ? failed("not a git repository") : undefined)],
   ];
   for (const [label, override] of cases) {
@@ -1215,7 +1253,7 @@ test("Charts and Herdr are asked once per repository in a poll", async () => {
     local(fixture);
     const run = await watch(fixture, [], 2);
     assert.equal(run.code, 0, run.stderr);
-    assert.equal(fixture.runner.commands("npm").length, 2);
+    assert.equal(fixture.runner.calls.filter(({ command, args }) => chartsCommand(command, args)).length, 2);
     assert.equal(fixture.runner.commands("herdr", "worktree", "list").length, 2);
   });
 });
@@ -1237,7 +1275,7 @@ function approvedTasks(fixture: Fixture, id: string, approved: string): void {
 function charted(fixture: Fixture, entry: Record<string, unknown> = {}): string {
   const path = join(fixture.root, "demo");
   mkdirSync(path, { recursive: true });
-  mkdirSync(fixture.chartsPath, { recursive: true });
+  makeChartsAvailable(fixture);
   fixture.runner.charts.set("demo", { local_path: path, local_path_status: "ok", ...entry });
   return path;
 }
@@ -1496,9 +1534,9 @@ test("a repository without an ok local path is not claimed and is logged once", 
 
 test("an unlisted repository is skipped once over two polls without a claim", async () => {
   await withFixture([queued({ repository: "unlisted" })], async (fixture) => {
-    mkdirSync(fixture.chartsPath, { recursive: true });
-    fixture.runner.override = (command, args) => command === "npm" && args.includes("charts")
-      ? { code: 2, stdout: JSON.stringify({ error: "unknown entry ID: unlisted" }), stderr: "" }
+    makeChartsAvailable(fixture);
+    fixture.runner.override = (command, args) => chartsCommand(command, args)
+      ? { code: 2, stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }), stderr: "" }
       : undefined;
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 2, fakeDelegate(delegated));
@@ -1514,8 +1552,8 @@ test("an unlisted repository does not block a listed change in the same poll", a
   const listed = queued({ id: "NBR-0007", branch: "feat/NBR-0007" });
   await withFixture([unlisted, listed], async (fixture) => {
     const path = charted(fixture);
-    fixture.runner.override = (command, args) => command === "npm" && args.includes("charts") && args.includes("unlisted")
-      ? { code: 2, stdout: JSON.stringify({ error: "unknown entry ID: unlisted" }), stderr: "" }
+    fixture.runner.override = (command, args) => chartsCommand(command, args) && args.includes("unlisted")
+      ? { code: 2, stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }), stderr: "" }
       : undefined;
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 1, fakeDelegate(delegated));
@@ -1580,12 +1618,12 @@ test("a harness installed while the watcher runs is used from the next poll", as
 test("other Charts failures still stop delegation without a claim", async () => {
   const failures = [
     { stdout: "", stderr: "charts broke" },
-    { stdout: JSON.stringify({ error: "unknown entry ID: demo-other" }), stderr: "" },
+    { stdout: JSON.stringify({ error: { code: "charts-error", message: "unknown entry ID: demo-other" } }), stderr: "" }
   ];
   for (const failure of failures) {
     await withFixture([queued()], async (fixture) => {
-      mkdirSync(fixture.chartsPath, { recursive: true });
-      fixture.runner.override = (command, args) => command === "npm" && args.includes("charts")
+      makeChartsAvailable(fixture);
+      fixture.runner.override = (command, args) => chartsCommand(command, args)
         ? { code: 2, ...failure }
         : undefined;
       const delegated: Delegated[] = [];

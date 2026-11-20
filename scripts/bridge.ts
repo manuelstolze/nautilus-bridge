@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,7 +17,7 @@ const systemRunner: Runner = {
       cwd: options.cwd,
       encoding: "utf8",
       timeout: options.timeoutMs,
-      env: process.env,
+      env: options.env ?? process.env,
     });
     return {
       code: result.status ?? 1,
@@ -85,6 +86,13 @@ export async function main(
   agentPane?: AgentPane,
 ): Promise<number> {
   const [command, ...args] = argv;
+  if (command === "--version") {
+    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string };
+    process.stdout.write(args.includes("--json")
+      ? `${JSON.stringify({ module: "bridge", version: manifest.version })}\n`
+      : `bridge ${manifest.version}\n`);
+    return 0;
+  }
   if (command === "--help" || command === "-h" || command === "help") {
     process.stdout.write(`${helpText()}\n`);
     return 0;

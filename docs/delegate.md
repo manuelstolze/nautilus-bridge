@@ -5,9 +5,11 @@ This document describes the `queue`, `unqueue`, and `delegate` commands and the 
 ## Queue
 
 ```bash
-npm run -s bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] [--json]
-npm run -s bridge -- unqueue <change-id> [--json]
+bridge queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] [--json]
+bridge unqueue <change-id> [--json]
 ```
+
+Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^1.0`. Before it calls Charts, it reads `charts --version --json` once and requires `^1.0`. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
 
 `bridge-tasks` proposes queuing by default after task approval, in one confirmation line with the change ID, branch, and harness type. Only the change owner's `yes` runs `bridge queue`. `change` lets the change owner edit the branch or harness and shows the line again. `no` or no answer queues nothing. The change owner may ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never queued.
 
@@ -22,8 +24,8 @@ Otherwise it finds the target repository as `delegate` does, through Charts, els
 The `bridge-delegate` skill agrees the branch, base, and harness type with the change owner, then runs:
 
 ```bash
-npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
-npm run -s bridge -- delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+bridge delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
 ```
 
 A watcher delegates a queued change the same way, with the recorded branch and harness type; see [Watch](watch.md#watch). `bridge delegate` stays the fallback, and delegating a queued change by hand is allowed: its claim makes the watcher skip the change.
@@ -127,7 +129,7 @@ The end of the prompt depends on the implementation agent. The template keeps it
 
 Both sections end with the next step for the change owner, which `delegate` fills in:
 
-- A recorded change with a recorded branch: “After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.” See [Watch](watch.md#watch) and [Once](watch.md#once).
+- A recorded change with a recorded branch: “After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.” See [Watch](watch.md#watch) and [Once](watch.md#once).
 - A recorded change without a recorded branch, because the repository has no `origin` or one the Logbook cannot record: after the merge, mark the change done with the Logbook's `logbook-status` skill.
 - An unrecorded change: it is not in the Logbook, so there is nothing to mark done.
 

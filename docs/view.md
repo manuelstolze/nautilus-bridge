@@ -5,16 +5,16 @@ This document describes the `view` command. The Bridge's design is in [docs/stru
 ## View
 
 ```bash
-npm run bridge -- view [--no-watch] [--interval <seconds>] [--max-agents <n>]
+bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]
 ```
 
 `bridge view` opens a read-only viewer of the changes. It needs an interactive terminal and exits with code 2 otherwise. The options `--interval` and `--max-agents` use the same value rules as [`bridge watch`](watch.md#watch). `--no-watch` cannot be used with either option. Unknown options and invalid values are usage errors with exit code 2. `-h` and `--help` show the view options.
 
 ### Startup checks
 
-The viewer needs the Logbook and at least one volume. Before it draws the screen:
+The viewer needs the Logbook and at least one volume. Before it draws the screen, it runs `logbook --version --json` and requires version `^1.0`. An old or unreadable version stops the viewer and says to run `git pull && npm ci` in the Logbook checkout.
 
-- Without the Logbook, found as in [Finding them](structure.md#finding-them), it prints `The Logbook was not found at <logbook>.` and exits with code 1.
+- Without the Logbook command, found as in [Finding them](structure.md#finding-them), it reports that the command is not available on `PATH` or through `NAUTILUS_LOGBOOK` and exits with code 1.
 - It runs `logbook check --json` once. When a warning says no volume is registered, it prints ``The Logbook has no volume. Create one with `logbook init <name>`.`` and exits with code 1.
 
 Other warnings and errors in the Logbook's content do not stop it. If `check` cannot run, the viewer starts and the refresh shows any `list` errors. After these startup checks pass, the viewer starts `bridge watch` as a silent, detached child unless `--no-watch` is set or a live `watch.lock` already exists. The detached child does not receive the viewer terminal's SIGHUP. The viewer itself writes nothing to the Logbook, Charts, or a target repository. It does not stop a watcher that it did not start. If the watcher it starts cannot start or stops with an error, the viewer stays open and shows the reason on the log screen. The viewer does not restart a failed watcher by itself; press `w` on the log screen to start one again.

@@ -1713,7 +1713,7 @@ test("each viewer refresh reads volumes and shows Logbook read warnings", async 
     volumeRecords: [{ name: "private", sync: { state: "ahead", ahead: 1, behind: 0, lastFetchSecondsAgo: 12 } }],
   });
   const resultPromise = runInTerminal({
-    logbook: { path: LOGBOOK, available: true, overridden: false },
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi,
   }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200));
@@ -1748,7 +1748,7 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
   try {
     const result = await runInTerminal({
-      logbook: { path: LOGBOOK, available: true, overridden: false },
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
       temporaryDirectory: "/nowhere/tmp",
       logbookApi,
     });
@@ -1820,7 +1820,7 @@ test("a forced sync runs once without blocking keys", async () => {
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
   let forced = false;
   const resultPromise = runInTerminal({
-    logbook: { path: LOGBOOK, available: true, overridden: false },
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi,
   }, () => {
@@ -1984,15 +1984,34 @@ test("tabs and control characters in a document cannot move the panel borders", 
   }
 });
 
-test("without the Logbook the viewer exits with code 1, names the path, and draws no screen", async () => {
+test("view checks the Logbook version before its first Logbook call", async () => {
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const result = await runInTerminal({
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    run: async (command, args) => {
+      calls.push({ command, args });
+      return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "2.0.0" }), stderr: "" };
+    },
+  });
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /2\.0\.0/);
+  assert.match(result.stderr, /\^1\.0/);
+  assert.match(result.stderr, /git pull && npm ci/);
+  assert.deepEqual(calls, [{ command: "logbook", args: ["--version", "--json"] }]);
+  assert.equal(result.stdout, "");
+});
+
+test("without the Logbook the viewer exits with code 1, names the command, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook();
   const result = await runInTerminal({
-    logbook: { path: "/nowhere/nautilus-logbook", available: false, overridden: false },
+    logbook: { command: "logbook", args: [], available: false, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi,
   });
   assert.equal(result.code, 1);
-  assert.equal(result.stderr, "The Logbook was not found at /nowhere/nautilus-logbook.\n");
+  assert.equal(result.stderr, "The Logbook command was not found.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
   assert.deepEqual(logbookApi.calls, []);
@@ -2005,7 +2024,7 @@ test("quitting waits for the watcher and ignores another quit key and SIGHUP", a
   const child = new Child();
   let kills = 0;
   const resultPromise = runInTerminal({
-    logbook: { path: LOGBOOK, available: true, overridden: false },
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi: createInMemoryLogbook(),
     startWatcher: {
@@ -2040,7 +2059,7 @@ test("the log screen reads the new UTC day's file after midnight with --no-watch
   let currentDate = new Date("2026-11-20T23:59:59Z");
   const requested: string[] = [];
   const resultPromise = runInTerminal({
-    logbook: { path: LOGBOOK, available: true, overridden: false },
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi: createInMemoryLogbook(),
     now: () => currentDate,
@@ -2077,7 +2096,7 @@ test("a startup problem returns before the viewer starts its watcher", async () 
   } });
   let spawns = 0;
   const result = await runInTerminal({
-    logbook: { path: LOGBOOK, available: true, overridden: false },
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi,
     startWatcher: {
@@ -2099,7 +2118,7 @@ test("without a Logbook volume the viewer exits with code 1, names logbook init,
     warnings: ["no volumes are registered. Create one with: logbook init <name>"],
   } });
   const result = await runInTerminal({
-    logbook: { path: LOGBOOK, available: true, overridden: false },
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi,
   });
@@ -2111,7 +2130,7 @@ test("without a Logbook volume the viewer exits with code 1, names logbook init,
 });
 
 test("the viewer starts with an old changes/ folder, other warnings, Logbook errors, or when check cannot run", async () => {
-  const location = { path: LOGBOOK, available: true, overridden: false };
+  const location = { command: "logbook", args: [], available: true, overridden: false };
   for (const checkResult of [
     { ok: true, errors: [], warnings: ["changes/ still exists; move it using docs/migrating-to-volumes.md"] },
     { ok: true, errors: [], warnings: ["volume 'work' is not a Git repository", "volume 'private' is not available"] },
@@ -2131,7 +2150,7 @@ test("a volume that is not a Git repository still shows its changes", async () =
       changes: [listed("NBR-0001", "demo", "first")],
       checkResult: { ok: true, errors: [], warnings: ["volume 'work' is not a Git repository"] },
     });
-    assert.equal(await startupProblem({ path: LOGBOOK, available: true, overridden: false }, logbook), undefined);
+    assert.equal(await startupProblem({ command: "logbook", args: [], available: true, overridden: false }, logbook), undefined);
     const rows = await loadRows(viewSource(logbook, temporary), []);
     const expected = {
       ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null, mergeRequest: null, branch: null, remote: null,

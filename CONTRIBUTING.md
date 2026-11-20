@@ -10,6 +10,16 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 - Check changes with commands or examples suited to the files changed.
 - Do not commit credentials, secrets, personal settings, or machine-specific paths.
 
+## Versions
+
+The Bridge version describes its commands and their contract. Check it with `bridge --version`; use the `major.minor.patch` format. The executable checks Node against `engines.node`, and the Bridge checks Logbook and Charts against `^1.0` before use.
+
+- **Major:** a command, option, output field, or error code is removed or changes its meaning.
+- **Minor:** a command, option, output field, or error code is added.
+- **Patch:** a change callers cannot see, such as a fix or a documentation change.
+
+Set the version in `package.json` in the merge request. After the merge, tag the merge commit with `v<version>`, for example `git tag v1.0.0 && git push origin v1.0.0`.
+
 ## Branches and merge requests
 
 Use a branch for changes that will be shared for review. Use this branch format:
@@ -76,7 +86,7 @@ Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [do
 `.agents/skills/engineering/` in the Bridge is the source of the engineering skills that Charts, the Library, and the Logbook copy. Change them in the Bridge first, then copy the folder unchanged into each module, in a change to that module:
 
 ```bash
-rsync -a --delete .agents/skills/engineering/ "$NAUTILUS_HOME/nautilus-<module>/.agents/skills/engineering/"
+rsync -a --delete .agents/skills/engineering/ "$HOME/work/nautilus/nautilus-<module>/.agents/skills/engineering/"
 ```
 
 `grill-me` and `grill-with-docs` are shortcuts for the change owner: `grill-me` calls `grilling`, and `grill-with-docs` calls `grilling` with `domain-modeling`. Agents cannot invoke them.
@@ -110,7 +120,7 @@ Install dependencies with `npm ci`. Run the TypeScript check and tests with:
 
 ```bash
 npm run check
-npm run -s bridge -- delegate --help
+bridge delegate --help
 git diff --check
 ```
 

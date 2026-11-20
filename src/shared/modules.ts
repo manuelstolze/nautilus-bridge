@@ -1,7 +1,8 @@
+import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { statSync } from "node:fs";
-import type { Environment, ModuleDiscovery, ModuleLocation, Runner, CommandResult } from "./types.ts";
+import { delimiter, join, resolve } from "node:path";
+import { record } from "./json.ts";
+import type { CommandResult, Environment, ModuleDiscovery, ModuleLocation } from "./types.ts";
 
 function expandPath(value: string, homeDirectory: string): string {
   if (value === "~") return homeDirectory;
@@ -17,27 +18,94 @@ export function isDirectory(path: string): boolean {
   }
 }
 
+function isExecutableFile(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findOnPath(name: string, pathValue: string | undefined): boolean {
+  if (!pathValue) return false;
+  return pathValue.split(delimiter).some((folder) => folder !== "" && isExecutableFile(join(folder, name)));
+}
+
+function locateModule(
+  name: "logbook" | "charts",
+  environment: Environment,
+  homeDirectory: string,
+): ModuleLocation {
+  const override = environment[`NAUTILUS_${name.toUpperCase()}`]?.trim();
+  if (override) {
+    const script = join(expandPath(override, homeDirectory), "bin", `${name}.js`);
+    let available = false;
+    try {
+      available = statSync(script).isFile();
+    } catch {
+      // A set override with no command is unavailable.
+    }
+    return { command: process.execPath, args: [script], available, overridden: true };
+  }
+
+  return {
+    command: name,
+    args: [],
+    available: findOnPath(name, environment.PATH),
+    overridden: false,
+  };
+}
+
 export function discoverModules(
   environment: Environment = process.env,
   homeDirectory = homedir(),
 ): ModuleDiscovery {
-  const homeValue = environment.NAUTILUS_HOME?.trim() || join(homeDirectory, "work", "nautilus");
-  const home = expandPath(homeValue, homeDirectory);
-  const locate = (name: "logbook" | "charts" | "library"): ModuleLocation => {
-    const override = environment[`NAUTILUS_${name.toUpperCase()}`]?.trim();
-    const path = override
-      ? expandPath(override, homeDirectory)
-      : resolve(home, `nautilus-${name}`);
-    return { path, available: isDirectory(path), overridden: Boolean(override) };
+  return {
+    logbook: locateModule("logbook", environment, homeDirectory),
+    charts: locateModule("charts", environment, homeDirectory),
   };
-  return { home, logbook: locate("logbook"), charts: locate("charts"), library: locate("library") };
 }
 
-export function runModuleCommand(
-  runner: Runner,
-  modulePath: string,
-  script: string,
+export type ModuleRunner<Result extends CommandResult | Promise<CommandResult>> = (
+  command: string,
   args: string[],
-): CommandResult {
-  return runner.run("npm", ["--prefix", modulePath, "run", "-s", script, "--", ...args]);
+  env?: NodeJS.ProcessEnv,
+) => Result;
+
+export type ModuleTransport<Result extends CommandResult | Promise<CommandResult>> = (
+  module: ModuleLocation,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+) => Result;
+
+export function moduleTransport<Result extends CommandResult | Promise<CommandResult>>(
+  run: ModuleRunner<Result>,
+): ModuleTransport<Result> {
+  return (module, args, env) => run(module.command, [...module.args, ...args, "--json"], env);
+}
+
+export function moduleFailure(result: CommandResult, label: string): { message: string; code?: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(result.stdout);
+  } catch {
+    // Use command output when it is not JSON.
+  }
+
+  const failureValue = record(value)?.error ?? value;
+  if (typeof failureValue === "string" && failureValue.trim()) {
+    return { message: failureValue.trim() };
+  }
+
+  const failure = record(failureValue);
+  const code = typeof failure?.code === "string" ? failure.code : undefined;
+  if (typeof failure?.message === "string" && failure.message.trim()) {
+    return { message: failure.message.trim(), code };
+  }
+
+  const detail = (result.stderr || result.stdout).trim();
+  const message = detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
+  return { message, code };
 }

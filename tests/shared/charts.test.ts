@@ -11,7 +11,10 @@ function lookup(result: CommandResult): { answer: ReturnType<typeof showChart>; 
       return result;
     },
   };
-  return { answer: showChart(runner, "/charts", "demo"), calls };
+  return {
+    answer: showChart(runner, { command: "charts", args: [], available: true, overridden: false }, "demo"),
+    calls,
+  };
 }
 
 test("returns the record for a listed repository", () => {
@@ -19,28 +22,28 @@ test("returns the record for a listed repository", () => {
   const result = lookup({ code: 0, stdout: JSON.stringify(entry), stderr: "" });
   assert.deepEqual(result.answer, { listed: true, entry });
   assert.deepEqual(result.calls, [{
-    command: "npm",
-    args: ["--prefix", "/charts", "run", "-s", "charts", "--", "show", "demo", "--json"],
+    command: "charts",
+    args: ["show", "demo", "--json"],
   }]);
 });
 
-test("returns not listed when stdout names the requested repository", () => {
+test("returns not listed for the entry-not-found code in stdout", () => {
   assert.deepEqual(lookup({
     code: 2,
-    stdout: JSON.stringify({ error: "unknown entry ID: demo" }),
+    stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }),
     stderr: "",
   }).answer, { listed: false });
 });
 
-test("returns not listed when stderr names the requested repository", () => {
+test("does not depend on the error message for entry-not-found", () => {
   assert.deepEqual(lookup({
     code: 2,
-    stdout: "",
+    stdout: JSON.stringify({ error: { code: "entry-not-found", message: "different wording" } }),
     stderr: "unknown entry ID: demo",
   }).answer, { listed: false });
 });
 
-test("throws when the unknown entry names a repository with the requested ID as a prefix", () => {
+test("does not treat an unknown-entry message as entry-not-found without its code", () => {
   assert.throws(() => lookup({
     code: 2,
     stdout: "unknown entry ID: demo-other",

@@ -12,6 +12,7 @@ import { main, watcherLaunch } from "../../../scripts/bridge.ts";
 import {
   HARNESS_TYPES,
   delegate,
+  runDelegateCommand,
   type DelegateOptions,
   type Dependencies,
   type Runtime,
@@ -20,7 +21,6 @@ import type { AgentPane, PaneFailure, PrepareOptions, ReadyPane } from "../../..
 import { HERDR_AGENT_NAME } from "../../../src/stations/helm/harness-types.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { createLogbook, type Change, type LogbookDocument } from "../../../src/shared/logbook.ts";
-import { discoverModules } from "../../../src/shared/modules.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 
 type Fixture = {
@@ -34,7 +34,7 @@ type Fixture = {
 };
 type Environment = Record<string, string | undefined>;
 
-const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
+const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
 const TASK_TRACEABILITY_INSTRUCTION = "Read all three documents in full before you start. Before each task, re-read the requirements, acceptance criteria, and plan area that its `Covers:` and `Plan:` lines name.";
 const TASK_WITHOUT_TRACE_LINES = "A task without these lines is implemented as before.";
 const BLOCKED_BY = [
@@ -81,6 +81,8 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   change = structuredClone(APPROVED);
   chartStatus = "ok";
+  logbookVersion = "1.0.0";
+  chartsVersion = "1.0.0";
   resolvedTicketKey: string | null = null;
   gitRootError = false;
   // The target repository's `origin` remote, or undefined when it has none.
@@ -97,17 +99,21 @@ class FakeRunner implements Runner {
 
   run(command: string, args: string[]) {
     this.calls.push({ command, args });
-    if (command === "npm") {
-      const script = args[args.indexOf("-s") + 1];
-      const commandArgs = args.slice(args.indexOf("--") + 1);
-      if (script === "charts" && commandArgs[0] === "show") {
-        return this.result(0, JSON.stringify({
-          local_path: this.repositoryPath,
-          local_path_status: this.chartStatus,
-          resolved_ticket_key: this.resolvedTicketKey,
-        }));
-      }
-      return this.result(2, "unexpected npm script");
+    const scriptModule = command === process.execPath && args[0]?.endsWith("/logbook.js")
+      ? "logbook"
+      : command === process.execPath && args[0]?.endsWith("/charts.js") ? "charts" : undefined;
+    const moduleArgs = scriptModule ? args.slice(1) : args;
+    if (scriptModule && moduleArgs[0] === "--version") {
+      const version = scriptModule === "logbook" ? this.logbookVersion : this.chartsVersion;
+      return this.result(0, JSON.stringify({ module: scriptModule, version }));
+    }
+    const chartArgs = command === process.execPath && args[0]?.endsWith("/charts.js") ? args.slice(1) : args;
+    if ((command === "charts" || (command === process.execPath && args[0]?.endsWith("/charts.js"))) && chartArgs[0] === "show") {
+      return this.result(0, JSON.stringify({
+        local_path: this.repositoryPath,
+        local_path_status: this.chartStatus,
+        resolved_ticket_key: this.resolvedTicketKey,
+      }));
     }
 
     if (command === "git") {
@@ -190,6 +196,11 @@ async function makeFixture(): Promise<Fixture> {
   };
   for (const path of [fixture.home, join(fixture.logbook, "changes"), fixture.charts, fixture.library, fixture.repository, fixture.worktree]) {
     await mkdir(path, { recursive: true });
+  }
+  for (const [module, name] of [[fixture.logbook, "logbook"], [fixture.charts, "charts"]]) {
+    const bin = join(module, "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, `${name}.js`), "process.exit(0);\n");
   }
   return fixture;
 }
@@ -365,8 +376,9 @@ function assertPiWarningPrompt(prompt: string): void {
 }
 
 function assertRecordedDocumentCommands(prompt: string, logbookPath: string, changeId: string): void {
+  const command = `${process.execPath} ${join(logbookPath, "bin", "logbook.js")}`;
   for (const document of ["spec", "plan", "tasks"]) {
-    assert.ok(prompt.includes(`npm --prefix "${logbookPath}" run -s logbook -- show ${changeId} --document ${document} --json`), `${document} command missing`);
+    assert.ok(prompt.includes(`${command} show ${changeId} --document ${document} --json`), `${document} command missing`);
   }
   assert.match(prompt, /Check each result's `frontmatter\.status`\. Stop and ask the change owner if any status is not `approved`\./);
   assert.ok(prompt.includes("Never change these documents."));
@@ -407,37 +419,26 @@ function resumeExisting(runner: FakeRunner, harnessType: ReadyPane["harnessType"
   pane.sendResult = { ok: true, status: "working", workspace: "workspace-old" };
 }
 
-test("discovers modules from NAUTILUS_HOME and accepts per-module overrides", async () => {
+test("delegate checks the Logbook version before its first Logbook call", async () => {
   await withFixture(async (fixture) => {
-    const defaultLogbook = join(fixture.home, "nautilus-logbook");
-    const defaultCharts = join(fixture.home, "nautilus-charts");
-    const defaultLibrary = join(fixture.home, "nautilus-library");
-    await Promise.all([defaultLogbook, defaultCharts, defaultLibrary].map((path) => mkdir(path)));
-    const discovered = discoverModules({ NAUTILUS_HOME: fixture.home }, fixture.root);
-    assert.equal(discovered.home, resolve(fixture.home));
-    assert.equal(discovered.logbook.available, true);
-    assert.equal(discovered.charts.available, true);
-    assert.equal(discovered.library.available, true);
+    const runner = new FakeRunner(fixture);
+    runner.logbookVersion = "2.0.0";
+    const result = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+      runner,
+      environment(fixture),
+    );
 
-    const overrides = {
-      NAUTILUS_LOGBOOK: join(fixture.root, "custom-logbook"),
-      NAUTILUS_CHARTS: join(fixture.root, "custom-charts"),
-      NAUTILUS_LIBRARY: join(fixture.root, "custom-library"),
-    };
-    await Promise.all(Object.values(overrides).map((path) => mkdir(path)));
-    const overridden = discoverModules({ NAUTILUS_HOME: fixture.home, ...overrides }, fixture.root);
-    assert.equal(overridden.logbook.path, resolve(overrides.NAUTILUS_LOGBOOK));
-    assert.equal(overridden.logbook.overridden, true);
-    assert.equal(overridden.charts.path, resolve(overrides.NAUTILUS_CHARTS));
-    assert.equal(overridden.library.path, resolve(overrides.NAUTILUS_LIBRARY));
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.code, 1);
+    assert.match(result.report.message, /2\.0\.0/);
+    assert.match(result.report.message, /\^1\.0/);
+    assert.match(result.report.message, /git pull && npm ci/);
+    const calls = runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args.slice(1), ["--version", "--json"]);
   });
-});
-
-test("uses ~/work/nautilus as the default module home", async () => {
-  const found = discoverModules({}, "/tmp/bridge-home");
-  assert.equal(found.home, "/tmp/bridge-home/work/nautilus");
-  assert.equal(found.logbook.path, "/tmp/bridge-home/work/nautilus/nautilus-logbook");
-  assert.equal(found.logbook.available, false);
 });
 
 test("stops with a clear error when the required Logbook is missing", async () => {
@@ -552,10 +553,8 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
     assert.equal(result.ok, true, result.message);
 
     assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document", "claim"]);
-    const chartsShow = runner.calls.find((call) => call.command === "npm" && call.args.includes("charts"));
-    assert.deepEqual(chartsShow?.args, [
-      "--prefix", fixture.charts, "run", "-s", "charts", "--", "show", "demo", "--json",
-    ]);
+    const chartsShow = runner.calls.find((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js"));
+    assert.deepEqual(chartsShow?.args, [join(fixture.charts, "bin", "charts.js"), "show", "demo", "--json"]);
     assert.equal(paneFor(runner).prepared[0].herdrName, "nbr-0006");
   });
 });
@@ -568,7 +567,7 @@ test("stops when the Logbook record has no repository", async () => {
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.equal(result.message, "Logbook show returned no repository");
-    assert.equal(runner.calls.some((call) => call.command === "npm" && call.args.includes("charts")), false);
+    assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")), false);
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -694,6 +693,26 @@ test("a resume fetches the base before its claim", async () => {
   });
 });
 
+test("delegate skips unsupported Charts and uses --repo-path", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.chartsVersion = "2.0.0";
+    const result = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--repo-path", fixture.repository],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.code, 0, result.report.message);
+    assert.ok(result.report.warnings?.some((warning) => /Charts was skipped because version 2\.0\.0 is outside supported range \^1\.0/.test(warning)));
+    assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js") && call.args[1] === "show"), false);
+  });
+});
+
 test("requires --repo-path when Charts is missing", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
@@ -714,7 +733,7 @@ test("uses --repo-path when Charts is missing", async () => {
     env.NAUTILUS_CHARTS = join(fixture.root, "missing-charts");
     const result = await delegate(options({ repoPath: fixture.repository }), dependencies(fixture, runner, env));
     assert.equal(result.ok, true, result.message);
-    assert.equal(runner.calls.some((call) => call.command === "npm" && call.args.includes("charts")), false);
+    assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")), false);
   });
 });
 
@@ -902,7 +921,7 @@ test("resumes with the resume prompt when the agent pane resumes", async () => {
     assertWorktreePrompt(fixture, sentPrompts(runner)[0]);
     assertPlanDeviationPrompt(sentPrompts(runner)[0]);
     assertPiWarningPrompt(sentPrompts(runner)[0]);
-    assert.ok(sentPrompts(runner)[0].includes(`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json`));
+    assert.ok(sentPrompts(runner)[0].includes(`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json`));
     assert.equal(sentPrompts(runner)[0].includes(join(fixture.logbook, "changes")), false);
   });
 });
@@ -1342,7 +1361,7 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
       assert.ok(prompt.includes(TASK_TRACEABILITY_INSTRUCTION));
       assert.ok(prompt.includes(TASK_WITHOUT_TRACE_LINES));
-      assert.ok(prompt.includes(`Check the result against the approved specification with \`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
+      assert.ok(prompt.includes(`Check the result against the approved specification with \`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
       const headerRule = prompt.indexOf("`<emoji> <type>(NBR-0006): <subject>`");
       const bodyRule = prompt.indexOf("a body of one to three lines");
       const trailerRule = prompt.indexOf("End every commit message with one `Task: <task-id>` trailer");
@@ -1411,8 +1430,8 @@ test("the Claude prompts review the branch for a new delegation and a resume", a
       assertPlanDeviationPrompt(prompt);
       assertClaudeReviewPrompt(prompt);
       assert.ok(prompt.includes("the changes from `main` to `HEAD`"));
-      assert.ok(prompt.includes(`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document spec --json`));
-      assert.ok(prompt.includes(`npm --prefix "${fixture.logbook}" run -s logbook -- show NBR-0006 --document plan --json`));
+      assert.ok(prompt.includes(`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json`));
+      assert.ok(prompt.includes(`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document plan --json`));
       assert.equal(prompt.includes(join(fixture.logbook, "changes")), false);
       assert.ok(prompt.includes(`End the report with the next step for the change owner: "${RECORDED_NEXT_STEP}"`));
       assert.doesNotMatch(prompt, /logbook-status/);
@@ -2052,7 +2071,7 @@ test("every rendered prompt matches its pinned text", async () => {
                 result = await delegate(unrecordedOptions(modeOptions), setup.deps);
               }
               assert.equal(result.ok, true, `${name}: ${result.message}`);
-              const prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>");
+              const prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>").split(process.execPath).join("<node>");
               assert.equal(prompt, PINNED_PROMPTS[name], name);
             });
           }

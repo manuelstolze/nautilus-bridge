@@ -9,16 +9,16 @@ Use this skill only for repository entries. If the change owner asks for a syste
 
 ## Find Charts
 
-1. Find Charts at `NAUTILUS_CHARTS`, else `$NAUTILUS_HOME/nautilus-charts`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`, as `bridge-specify` does.
+1. Find the `charts` command on `PATH`. When `NAUTILUS_CHARTS` names a checkout, use `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable.
 2. If Charts or its `charts` command is unavailable, explain this and stop without a change.
-3. Run its `charts` command through the npm script. Use `-s` and `--json` for results. If a `find` command fails, report the error and do not add an entry:
+3. Run its `charts` command directly, with `--json` for results. If a `find` command fails, report the error and do not add an entry:
 
    ```sh
-   npm --prefix "$CHARTS" run -s charts -- find <text> --json
-   npm --prefix "$CHARTS" run -s charts -- add repository <id> --data '<JSON>' [--local-path <path>] --json
-   npm --prefix "$CHARTS" run -s charts -- show <id> --json
-   npm --prefix "$CHARTS" run -s charts -- set <id> --data '<JSON>' [--local-path <path>] --json
-   npm --prefix "$CHARTS" run -s charts -- check --json
+   charts find <text> --json
+   charts add repository <id> --data '<JSON>' [--local-path <path>] --json
+   charts show <id> --json
+   charts set <id> --data '<JSON>' [--local-path <path>] --json
+   charts check --json
    ```
 
    Use `charts find`, `charts show`, `charts add`, `charts set`, and `charts check` for catalog reads, writes, and validation. Do not read or write entry TOML files or `local/paths.toml` directly. These files are local and ignored by Git. Never stage or commit catalog data.
@@ -30,11 +30,11 @@ Use this skill only for repository entries. If the change owner asks for a syste
 3. If a repository key is included, check it against Charts and the Logbook before adding:
 
    ```sh
-   npm --prefix "$CHARTS" run -s charts -- find "$KEY" --json
-   npm --prefix "$LOGBOOK" run -s logbook -- list --json
+   charts find "$KEY" --json
+   logbook list --json
    ```
 
-   Find Logbook using the same module path rules as `bridge-specify`. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the change owner for a different key. If Logbook is unavailable, do not add the key; ask the change owner to omit it or stop.
+   Find the `logbook` command using the same PATH and override rules as `bridge-specify`. A missing command means Logbook is unavailable. Compare exact repository key fields, not text matches. If another repository uses the key in either module, show the conflict and ask the change owner for a different key. If Logbook is unavailable, do not add the key; ask the change owner to omit it or stop.
 
    `ticket-key` names the tracker project key; include it only when the change owner provides or confirms it, skip uniqueness checks against Charts and the Logbook because keys may be shared, and let `charts add` check its form; report any rejection as a failure.
 
@@ -43,8 +43,8 @@ Use this skill only for repository entries. If the change owner asks for a syste
 6. Search for the ID and the intended name before adding:
 
    ```sh
-   npm --prefix "$CHARTS" run -s charts -- find "$ID" --json
-   npm --prefix "$CHARTS" run -s charts -- find "$NAME" --json
+   charts find "$ID" --json
+   charts find "$NAME" --json
    ```
 
    If `name` is not supplied, search the ID as the name. Check returned records by their ID and name. If any entry has the same ID, show its type and name, then ask the change owner for a different ID. Charts IDs are unique across all entry types. If an entry may already be the requested repository, show its type, ID, and name, then ask the change owner whether to stop or continue with a distinct ID. Wait for that answer before adding.
@@ -62,11 +62,11 @@ Use this skill only for repository entries. If the change owner asks for a syste
 2. Build the JSON object only from supported fields and values the change owner provides or confirms. Pass a repository's local path with `--local-path` only when the change owner provides or confirms it. Example:
 
    ```sh
-   npm --prefix "$CHARTS" run -s charts -- add repository "$ID" \
+   charts add repository "$ID" \
      --data '{"description":"Purpose of this repository."}' \
      --local-path "$LOCAL_PATH" --json
    ```
-3. Check the `charts add` exit status and result. If it fails, report the error as a failure and stop. After success, run `charts check --json` through the Charts npm script. If the check fails, report the add result and check errors, then stop without claiming overall success. If it passes, run `charts show <id> --json`. If `show` fails or does not return the added ID and type, report failure and stop. On success, report the registered repository ID, key if present, catalog file path returned by `charts add`, and its validation result. If `resolved_ticket_key` from `charts show --json` is not `null`, also report `ticket key <resolved_ticket_key> (from <ticket_key_source>)`, for example `ticket key ABC (from system)`. If `--local-path` was passed, report that absolute local path separately. If no local path was passed, say that no local path was set. Do not edit catalog files to repair a failed command.
+3. Check the `charts add` exit status and result. If it fails, report the error as a failure and stop. After success, run `charts check --json`. If the check fails, report the add result and check errors, then stop without claiming overall success. If it passes, run `charts show <id> --json`. If `show` fails or does not return the added ID and type, report failure and stop. On success, report the registered repository ID, key if present, catalog file path returned by `charts add`, and its validation result. If `resolved_ticket_key` from `charts show --json` is not `null`, also report `ticket key <resolved_ticket_key> (from <ticket_key_source>)`, for example `ticket key ABC (from system)`. If `--local-path` was passed, report that absolute local path separately. If no local path was passed, say that no local path was set. Do not edit catalog files to repair a failed command.
 
 ## Update an entry
 
@@ -76,9 +76,9 @@ Use this skill only for repository entries. If the change owner asks for a syste
 4. Build the `--data` JSON from only the confirmed fields to change. Pass a confirmed absolute local path with `--local-path`. Run these commands in order:
 
    ```sh
-   npm --prefix "$CHARTS" run -s charts -- set <id> --data '<JSON>' [--local-path <path>] --json
-   npm --prefix "$CHARTS" run -s charts -- check --json
-   npm --prefix "$CHARTS" run -s charts -- show <id> --json
+   charts set <id> --data '<JSON>' [--local-path <path>] --json
+   charts check --json
+   charts show <id> --json
    ```
 
 5. Check each command's exit status and result. If `set` fails, report the error and stop. If `check` fails, report the `set` result and validation errors, then stop without claiming success. If the final `show` fails or does not return the same repository ID and type, report failure and stop. On success, report the fields in `changed` from the `set` result, or that nothing changed, and its `validation` result. Report the absolute local path separately when one was set. Never edit catalog files to repair a failed command.

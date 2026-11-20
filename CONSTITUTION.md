@@ -1,18 +1,19 @@
 <!--
 Sync Impact Report
 
-6.1.1 (2026-11-19)
-- Version: 6.1.0 → 6.1.1
-- Changed rules: I. An approval of a recorded change is committed in the change's
-  Logbook volume instead of the Logbook's `changes/` repository. The Logbook now keeps
-  recorded changes in volumes (NLO-0015); the rule's meaning stays the same (NBR-0036).
-- Affected guidance: docs/overview.md, docs/structure.md, README.md, and GLOSSARY.md.
-- Open follow-up: none. ADR 0006 and ADR 0009 keep `changes/` as records of their time.
+6.2.0 (2026-11-20)
+- Version: 6.1.1 → 6.2.0
+- Changed rules: III. Each module's command runs from `PATH`, and the Bridge checks
+  a module's version before it relies on it (ADR 0006, ADR 0017).
+- Affected guidance: .agents/skills/bridge-*, README.md, CONTRIBUTING.md,
+  docs/overview.md, docs/delegate.md, docs/watch.md, docs/view.md, docs/structure.md,
+  docs/herdr-setup.md, and docs/adr/0017-module-commands-are-versioned-commands-on-path.md.
+- Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 6.1.1
+Version 6.2.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -38,7 +39,7 @@ The Bridge delegates or resumes a change only when the change owner directly ask
 
 The Bridge works without the Logbook, Charts, and the Library. Without the Logbook, it offers an unrecorded change (ADR 0001).
 
-It reaches another module only through that module's commands, with text in and out: arguments, standard input, and `--json`. No file path into another module's store crosses between them. Today the commands run as npm scripts with `-s`; the transport may change, the contract does not (ADR 0006). It reads and writes no other module's files and makes no commits in another module's repositories.
+It reaches another module only through that module's commands, with text in and out: arguments, standard input, and `--json`. No file path into another module's store crosses between them. Each module's command runs from `PATH`, and the Bridge checks a module's version before it relies on it (ADR 0006, ADR 0017). It reads and writes no other module's files and makes no commits in another module's repositories.
 
 This binds the workflow, not development. When another module is the target repository of a change, the Bridge agent reads its source like that of any target repository.
 

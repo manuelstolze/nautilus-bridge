@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { showChart } from "../../shared/charts.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { Change } from "../../shared/logbook.ts";
-import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
+import type { CommandResult, JsonRecord, ModuleLocation, Runner } from "../../shared/types.ts";
 import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "./refresh.ts";
 
 // A failure of a command the watcher relies on. The watcher logs it, removes
@@ -38,8 +38,8 @@ export function newPollCache(): PollCache {
 export type CleanupContext = {
   runner: Runner;
   cache: PollCache;
-  // The Charts module path, when Charts is available.
-  chartsPath?: string;
+  // The resolved Charts command, when Charts is available.
+  chartsModule?: ModuleLocation;
   log(subject: string, text: string): void;
   // Logs a kept or skipped reason only when it differs from the last one for
   // the same change.
@@ -127,11 +127,11 @@ function worktrees(context: CleanupContext, subject: string, repository: string)
 }
 
 function chartsPath(context: CleanupContext, change: Change): string | typeof NOT_LISTED | undefined {
-  if (!context.chartsPath) return undefined;
+  if (!context.chartsModule) return undefined;
   if (context.cache.chartsPaths.has(change.repository)) return context.cache.chartsPaths.get(change.repository);
   let chart: JsonRecord;
   try {
-    const answer = showChart(context.runner, context.chartsPath, change.repository);
+    const answer = showChart(context.runner, context.chartsModule, change.repository);
     if (!answer.listed) {
       context.cache.chartsPaths.set(change.repository, NOT_LISTED);
       return NOT_LISTED;

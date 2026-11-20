@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -15,6 +15,8 @@ class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
   origin?: string = ORIGIN;
   ticketKey: string | null = null;
+  logbookVersion = "1.0.0";
+  chartsVersion = "1.0.0";
   private readonly repository: string;
   constructor(repository: string) {
     this.repository = repository;
@@ -34,7 +36,15 @@ class FakeRunner implements Runner {
         ? { code: 2, stdout: "", stderr: "error: No such remote 'origin'" }
         : { code: 0, stdout: `${this.origin}\n`, stderr: "" };
     }
-    if (command === "npm" && args.includes("charts")) {
+    const moduleName = command === process.execPath && args[0]?.endsWith("/logbook.js") ? "logbook"
+      : command === process.execPath && args[0]?.endsWith("/charts.js") ? "charts" : undefined;
+    const moduleArgs = moduleName ? args.slice(1) : args;
+    if (moduleName && moduleArgs[0] === "--version") {
+      const version = moduleName === "logbook" ? this.logbookVersion : this.chartsVersion;
+      return { code: 0, stdout: JSON.stringify({ module: moduleName, version }), stderr: "" };
+    }
+    const chartArgs = command === process.execPath && args[0]?.endsWith("/charts.js") ? args.slice(1) : args;
+    if ((command === "charts" || (command === process.execPath && args[0]?.endsWith("/charts.js"))) && chartArgs[0] === "show") {
       return { code: 0, stdout: JSON.stringify({
         local_path: this.repository,
         local_path_status: "ok",
@@ -72,11 +82,16 @@ async function run(
   args: string[],
   changes: Change[],
   configure: (runner: FakeRunner) => void = () => {},
+  useInMemoryLogbook = true,
 ): Promise<Run> {
   const root = await mkdtemp(join(tmpdir(), "bridge-queue-"));
   try {
     const repository = join(root, "repository");
-    for (const path of [repository, join(root, "logbook"), join(root, "charts")]) await mkdir(path, { recursive: true });
+    const logbookDirectory = join(root, "logbook");
+    const charts = join(root, "charts");
+    for (const path of [repository, join(logbookDirectory, "bin"), join(charts, "bin")]) await mkdir(path, { recursive: true });
+    await writeFile(join(logbookDirectory, "bin", "logbook.js"), "process.exit(0);\n");
+    await writeFile(join(charts, "bin", "charts.js"), "process.exit(0);\n");
     const runner = new FakeRunner(repository);
     configure(runner);
     const logbook = createInMemoryLogbook({ changes });
@@ -84,9 +99,9 @@ async function run(
     let stderr = "";
     const dependencies = {
       runner,
-      environment: { NAUTILUS_HOME: root, NAUTILUS_LOGBOOK: join(root, "logbook"), NAUTILUS_CHARTS: join(root, "charts") },
+      environment: { NAUTILUS_HOME: root, NAUTILUS_LOGBOOK: logbookDirectory, NAUTILUS_CHARTS: charts },
       homeDirectory: root,
-      logbook,
+      ...(useInMemoryLogbook ? { logbook } : {}),
       stdout: (text: string) => { stdout += text; },
       stderr: (text: string) => { stderr += text; },
     };
@@ -108,6 +123,34 @@ test("queue records the branch, harness type, and remote of an approved change, 
     { operation: "queue", changeId: "NBR-0006" },
   ]);
   assert.match(result.stdout, /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi\./);
+});
+
+test("queue checks the Logbook version before its first Logbook call", async () => {
+  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.logbookVersion = "2.0.0"; }, false);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /2\.0\.0/);
+  assert.match(result.stderr, /\^1\.0/);
+  assert.match(result.stderr, /git pull && npm ci/);
+  const calls = result.runner.calls.filter((call) => call.command === process.execPath);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].args[0].endsWith("/logbook.js"));
+  assert.deepEqual(calls[0].args.slice(1), ["--version", "--json"]);
+  assert.deepEqual(result.logbook.calls, []);
+});
+
+test("unqueue checks the Logbook version before its first Logbook call", async () => {
+  const result = await run("unqueue", ["NBR-0006"], [change()], (runner) => { runner.logbookVersion = "2.0.0"; }, false);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /2\.0\.0/);
+  assert.match(result.stderr, /\^1\.0/);
+  assert.match(result.stderr, /git pull && npm ci/);
+  const calls = result.runner.calls.filter((call) => call.command === process.execPath);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].args[0].endsWith("/logbook.js"));
+  assert.deepEqual(calls[0].args.slice(1), ["--version", "--json"]);
+  assert.deepEqual(result.logbook.calls, []);
 });
 
 test("queue refuses tickets that do not match the repository ticket key before writing", async () => {

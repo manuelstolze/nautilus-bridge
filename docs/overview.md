@@ -88,36 +88,27 @@ Solid lines are required. Dashed lines are optional: the module works without th
 
 Only workflow modules (Bridge, Sonar) call other modules. Record modules (Charts, Logbook, Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
 
-The Logbook is only storage: it gives other modules its data through `list`, `show`, `next`, and `check`, and has no viewer. The one change viewer, `npm run bridge -- view`, lives in the Bridge and shows recorded and unrecorded changes. See [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
+The Logbook is only storage: it gives other modules its data through `list`, `show`, `next`, and `check`, and has no viewer. The `bridge view` command lives in the Bridge and shows recorded and unrecorded changes. See [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
 Independence is a design rule: a module must keep working when another one is missing, unless that would cost a lot. Without the Logbook, the Bridge works only with [unrecorded changes](structure.md#unrecorded-changes). See [ADR 0001](adr/0001-unrecorded-changes-in-tmpdir.md).
 
 ### Finding modules
 
-Modules live side by side in the folder that `NAUTILUS_HOME` names:
-
-```
-$NAUTILUS_HOME/
-├── nautilus-charts/
-├── nautilus-logbook/
-├── nautilus-library/
-├── nautilus-bridge/
-└── nautilus-sonar/
-```
-
-A workflow module looks for another module at `$NAUTILUS_HOME/nautilus-<name>`. An environment variable `NAUTILUS_<NAME>`, for example `NAUTILUS_CHARTS`, overrides one module's path, which is useful when testing against a worktree. A missing folder means the module is not available. Record modules call no other module, so they need neither setting.
+Workflow modules find module commands on `PATH`: `charts`, `logbook`, `library`, and `bridge`. `NAUTILUS_LOGBOOK` and `NAUTILUS_CHARTS` can name a checkout instead. The Bridge then runs that checkout's `bin/logbook.js` or `bin/charts.js` with Node. A missing command or override file means the module is not available.
 
 ### Calling modules
 
-Workflow modules call other modules only through their npm scripts. `-s` keeps npm quiet, and `--json` gives machine-readable output:
+Workflow modules call other modules through their commands. Use `--json` when a command supports it:
 
 ```bash
-npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts -- show pi-config --json
-npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- list --status draft
-npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library -- find beads --type how-to
+charts show pi-config --json
+logbook list --status draft --json
+library find beads --type how-to --json
 ```
 
-A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules, so each module stays the only one that defines its format, and a module could later run in its own container. npm is today's transport; the contract does not depend on it. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
+A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules, so each module stays the only one that defines its format, and a module could later run in its own container. npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
+
+Before `watch`, `view`, `delegate`, `queue`, and `unqueue` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.0` for Logbook and Charts. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command.
 
 The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts` skill adds repository entries only; use Charts' own `charts` skill for systems and external services.
 
@@ -183,47 +174,44 @@ At the end of specifying, the Bridge offers to hand knowledge found along the wa
 | `typescript` | `^7.0.2` |
 | `@types/node` | `^26.6.6` |
 
-Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires. Charts, the Logbook, and the Library follow the change to plain Node in their own changes; until then, they also declare and use `tsx`.
+Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires.
 
 ## Getting started
 
 1. Install Node 26 or later. See [Toolchain](#toolchain) for the shared versions.
-2. Set the folder that holds the modules in your shell profile:
+2. Install each module's dependencies. This example uses `$HOME/work/nautilus` as the checkout folder:
 
    ```bash
-   export NAUTILUS_HOME="$HOME/path/to/nautilus"
+   for m in charts logbook library bridge; do (cd "$HOME/work/nautilus/nautilus-$m" && npm ci); done
    ```
 
-3. Install each module's dependencies:
+3. Link the module commands into `~/.local/bin`:
 
    ```bash
-   for m in charts logbook library bridge; do (cd "$NAUTILUS_HOME/nautilus-$m" && npm ci); done
+   mkdir -p "$HOME/.local/bin"
+   for m in charts logbook library bridge; do
+     ln -sfn "$HOME/work/nautilus/nautilus-$m/bin/$m.js" "$HOME/.local/bin/$m"
+   done
    ```
 
-4. Register a Logbook volume, for example `private`, and a Library shelf. There is no default volume, and the first shelf becomes the default shelf:
+   Add `~/.local/bin` to `PATH` in your shell profile, then open a new shell. Change the checkout path in the loop when your modules live elsewhere.
+4. To test a Logbook or Charts checkout, set `NAUTILUS_LOGBOOK` or `NAUTILUS_CHARTS` to its path. The Bridge runs that checkout's `bin/<module>.js` with Node instead of using the command on `PATH`.
+5. Register a Logbook volume, for example `private`, and a Library shelf. There is no default volume, and the first shelf becomes the default shelf:
 
    ```bash
-   npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook -- init <name>
-   npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library -- init <name>
+   logbook init <name>
+   library init <name>
    ```
 
-5. In Charts, create `local/paths.toml` with the local paths of your repositories. Git ignores it.
-6. Make the skills available to your agent. Pi reads `.agents/skills/`. For Claude, link each module's skills into its `.claude/skills/`, as the Setup of [Charts](https://github.com/manuelstolze/nautilus-charts#setup), [the Logbook](https://github.com/manuelstolze/nautilus-logbook#setup), [the Library](https://github.com/manuelstolze/nautilus-library#setup), and [the Bridge](../README.md#setup) shows.
-7. Check each module:
+6. In Charts, create `local/paths.toml` with the local paths of your repositories. Git ignores it.
+7. Make the skills available to your agent. Pi reads `.agents/skills/`. For Claude, link each module's skills into its `.claude/skills/`, as the Setup of [Charts](https://github.com/manuelstolze/nautilus-charts#setup), [the Logbook](https://github.com/manuelstolze/nautilus-logbook#setup), [the Library](https://github.com/manuelstolze/nautilus-library#setup), and [the Bridge](../README.md#setup) shows.
+8. Check each module:
 
    ```bash
-   for m in charts logbook library bridge; do npm --prefix "$NAUTILUS_HOME/nautilus-$m" run -s check; done
+   for m in charts logbook library bridge; do (cd "$HOME/work/nautilus/nautilus-$m" && npm run -s check); done
    ```
 
-8. To delegate, install [Herdr](https://herdr.dev) and run your agent session inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
-
-Optional aliases for direct use:
-
-```bash
-alias charts='npm --prefix "$NAUTILUS_HOME/nautilus-charts" run -s charts --'
-alias logbook='npm --prefix "$NAUTILUS_HOME/nautilus-logbook" run -s logbook --'
-alias library='npm --prefix "$NAUTILUS_HOME/nautilus-library" run -s library --'
-```
+9. To delegate, install [Herdr](https://herdr.dev) and run your agent session inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
 
 ## Workflow
 
@@ -252,7 +240,7 @@ Still open: who approves documents if the change owner ever stops doing it, and 
 - **No progress tracking.** There are no run records and no Beads, so the change owner follows the agent in its Herdr pane; see [Not in version 1](structure.md#not-in-version-1).
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
-- **No shared command.** Each module has its own npm script and there is no `nautilus` command yet; see [Not in version 1](structure.md#not-in-version-1).
+- **No shared `nautilus` command.** Each module owns its command; see [Not in version 1](structure.md#not-in-version-1).
 - **The change owner still starts each change.** The watcher delegates only changes the change owner has queued, and the change owner still approves every document and merges every change, as rules I and II of the [Bridge constitution](../CONSTITUTION.md) require. See [Workflow](#workflow).
 - **Machines share no checkouts.** The watcher delegates from each machine's local checkout as it is, and claims never expire; see [Watch](watch.md#watch).
 - **The watcher stops on errors.** A host outage, a lost login, or any failing command stops `bridge watch`, and nothing is refreshed until the change owner starts it again; see [Watch](watch.md#watch).

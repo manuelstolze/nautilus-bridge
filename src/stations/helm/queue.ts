@@ -1,9 +1,10 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { createLogbook, npmTransport, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
-import { discoverModules } from "../../shared/modules.ts";
+import { createLogbook, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
+import { discoverModules, moduleTransport } from "../../shared/modules.ts";
+import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
 import { ticketMismatch } from "../../shared/scope.ts";
-import { CHANGE_ID, type Environment, type Runner } from "../../shared/types.ts";
+import { CHANGE_ID, type Environment, type ModuleLocation, type Runner } from "../../shared/types.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
 import { findRepository, originRemote, recordableRemote } from "./repository.ts";
 
@@ -104,10 +105,12 @@ function output(dependencies: QueueDependencies, json: boolean, report: QueueRep
   else stderr(`${report.message}\n`);
 }
 
-function logbookFor(dependencies: QueueDependencies, path: string): Logbook {
+function logbookFor(dependencies: QueueDependencies, module: ModuleLocation): Logbook {
   return dependencies.logbook ?? createLogbook(
-    path,
-    npmTransport((command, commandArgs) => Promise.resolve(dependencies.runner.run(command, commandArgs))),
+    module,
+    moduleTransport((command, commandArgs, env) => Promise.resolve(
+      dependencies.runner.run(command, commandArgs, env ? { env } : undefined),
+    )),
   );
 }
 
@@ -142,10 +145,20 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   }
 
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
-  if (!dependencies.logbook && !modules.logbook.available) {
-    return refuse(`Logbook is required but was not found at ${modules.logbook.path}.`);
+  if (modules.logbook.available) {
+    const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) => runner.run(command, commandArgs));
+    if (!version.supported) return refuse(logbookVersionMessage(version));
   }
-  const logbook = logbookFor(dependencies, modules.logbook.path);
+  if (modules.charts.available) {
+    const version = await checkModuleVersion(modules.charts, "charts", (command, commandArgs) => runner.run(command, commandArgs));
+    if (!version.supported) {
+      modules.charts = { ...modules.charts, available: false, unavailableReason: version.reason };
+    }
+  }
+  if (!dependencies.logbook && !modules.logbook.available) {
+    return refuse("Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.");
+  }
+  const logbook = logbookFor(dependencies, modules.logbook);
   const shown = await logbook.show(changeId);
   if (!shown.ok) return refuse(shown.error);
   const change = shown.value;
@@ -172,7 +185,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   if (change.harnessType !== harnessType) fields.harnessType = harnessType;
   // A recorded remote stays; delegate checks it against the worktree's origin.
   if (change.remote === null && remote !== undefined) fields.remote = remote;
-  const warnings: string[] = [];
+  const warnings: string[] = repository.warning ? [repository.warning] : [];
   if (Object.keys(fields).length > 0) {
     const recorded = await logbook.record(changeId, fields);
     if (!recorded.ok) return refuse(recorded.error);
@@ -226,11 +239,18 @@ export async function runUnqueue(args: string[], dependencies: QueueDependencies
   }
   const changeId = rest[0];
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
+  if (modules.logbook.available) {
+    const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) => dependencies.runner.run(command, commandArgs));
+    if (!version.supported) {
+      output(dependencies, json, { ok: false, message: logbookVersionMessage(version), change: changeId });
+      return 1;
+    }
+  }
   if (!dependencies.logbook && !modules.logbook.available) {
-    output(dependencies, json, { ok: false, message: `Logbook is required but was not found at ${modules.logbook.path}.`, change: changeId });
+    output(dependencies, json, { ok: false, message: "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.", change: changeId });
     return 1;
   }
-  const result = await logbookFor(dependencies, modules.logbook.path).unqueue(changeId);
+  const result = await logbookFor(dependencies, modules.logbook).unqueue(changeId);
   if (!result.ok) {
     output(dependencies, json, { ok: false, message: result.error, change: changeId });
     return 1;

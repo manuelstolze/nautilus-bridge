@@ -1,6 +1,6 @@
 # Herdr setup
 
-`bridge delegate` runs inside [Herdr](https://herdr.dev) and starts the implementation agent in a new Herdr worktree. This guide explains how to set up Herdr so the change owner can choose the harness type, Pi or Claude, that runs the implementation agent, for each delegation and for worktrees opened by hand.
+`bridge delegate` runs inside [Herdr](https://herdr.dev) and starts the implementation agent in a new Herdr worktree. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started). This guide explains how to set up Herdr so the change owner can choose the harness type, Pi or Claude, that runs the implementation agent, for each delegation and for worktrees opened by hand.
 
 ## Install Herdr
 
