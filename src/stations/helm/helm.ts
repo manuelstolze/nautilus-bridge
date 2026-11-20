@@ -181,7 +181,7 @@ const NO_REMOTE_HEADING = "# Merge request: no remote";
 const DOCUMENT_LINKS_HEADING = "# Merge request: document links";
 const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
 
-const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
+const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
 
 function recordedDocumentInstructions(logbook: ModuleLocation, changeId: string): string {

@@ -34,7 +34,7 @@ type Fixture = {
 };
 type Environment = Record<string, string | undefined>;
 
-const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `npm run bridge -- watch --once`.";
+const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
 const TASK_TRACEABILITY_INSTRUCTION = "Read all three documents in full before you start. Before each task, re-read the requirements, acceptance criteria, and plan area that its `Covers:` and `Plan:` lines name.";
 const TASK_WITHOUT_TRACE_LINES = "A task without these lines is implemented as before.";
 const BLOCKED_BY = [
@@ -2071,7 +2071,7 @@ test("every rendered prompt matches its pinned text", async () => {
                 result = await delegate(unrecordedOptions(modeOptions), setup.deps);
               }
               assert.equal(result.ok, true, `${name}: ${result.message}`);
-              const prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>");
+              const prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>").split(process.execPath).join("<node>");
               assert.equal(prompt, PINNED_PROMPTS[name], name);
             });
           }

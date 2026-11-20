@@ -11,17 +11,17 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
 
 ## Choose the path
 
-1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
+1. Find the `logbook` command on `PATH`. When `NAUTILUS_LOGBOOK` names a checkout, use `node "$NAUTILUS_LOGBOOK/bin/logbook.js"` instead. A missing command means the Logbook is unavailable.
 2. Take the unrecorded path when the change owner asks for an unrecorded change, even when the Logbook is available.
 3. When the Logbook is missing, tell the change owner where you looked and ask them to confirm an unrecorded change. Stop if they do not confirm.
 4. Otherwise, take the recorded path. Never decide the path from the form of a change ID.
 
 ## Check approval and repository details
 
-1. Run `logbook show` through its npm script:
+1. Run `logbook show`:
 
    ```sh
-   npm --prefix "$LOGBOOK" run -s logbook -- show <change-id> --json
+   logbook show <change-id> --json
    ```
 
    Stop unless `spec.md`, `plan.md`, and `tasks.md` are all approved. Before asking for a branch, base, or harness type, check `prerequisites` from this result. A missing or empty list does not block. Any prerequisite status other than `done` blocks; show its ID and status as the reason, except `null`, which has the reason `not in the Logbook`. Keep the recorded order. If any prerequisite blocks, show all blockers and stop without asking for a branch, base, or harness type. The `delegate` command checks again before it claims or creates anything.
@@ -29,7 +29,7 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
    If `claimed_by` names another machine, tell the change owner that machine holds the change and stop. Only the change owner releases a claim, with the Logbook's `logbook-status` skill.
 
    For an unrecorded change `<repository-id>/<slug>`, skip `logbook show`. The command reads `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/` and checks approval itself. Unrecorded changes have no prerequisites.
-2. Find the target repository path through Charts when available. Run `charts show <repository-id> --json` through its npm script and use `local_path` only when `local_path_status` is `ok`. Keep `resolved_ticket_key` from the result. If Charts is missing or has no usable local path, ask the change owner for the path and pass it with `--repo-path`.
+2. Find the target repository path through Charts when available. Run `charts show <repository-id> --json` and use `local_path` only when `local_path_status` is `ok`. When `NAUTILUS_CHARTS` names a checkout, run `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Keep `resolved_ticket_key` from the result. If Charts is missing or has no usable local path, ask the change owner for the path and pass it with `--repo-path`.
 3. Read the target repository's branch rules first. If the Logbook already records a branch, keep it. Otherwise, follow those rules. If there are no rules, use `<type>/<scope>-<slug>` for a recorded change. Use the Logbook ticket and Charts `resolved_ticket_key`, when present, to get the scope from [Ticket scope](../../../docs/delegate.md#ticket-scope). For example, use `feat/ABC-1234-<slug>` when the scope is `ABC-1234`. For an unrecorded change, use `<type>/<slug>`. Ask the change owner to confirm the type.
 4. With Charts, use its `default-branch`; use `main` when that field is absent. Without Charts, use the repository's `origin/HEAD`, then `main` if it is not set.
 5. Ask the change owner for the harness type that runs the implementation agent: Pi (preselected) or Claude. When the change records `harness_type`, preselect it instead. For a resume, the worktree keeps its agent; leave out `--harness-type` unless the change owner names one.
@@ -41,7 +41,7 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
 2. Run inside Herdr from the Bridge repository root:
 
    ```sh
-   npm run -s bridge -- delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+   bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
    ```
 
    A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`.

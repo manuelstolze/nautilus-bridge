@@ -9,9 +9,9 @@ Create an ordered task list that covers the approved plan. Do not implement the 
 
 ## Choose the path
 
-1. Find `nautilus-logbook` with `NAUTILUS_LOGBOOK`, else `$NAUTILUS_HOME/nautilus-logbook`. When `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`.
+1. Find the `logbook` command on `PATH`. When `NAUTILUS_LOGBOOK` names a checkout, use `node "$NAUTILUS_LOGBOOK/bin/logbook.js"` instead. A missing command means the Logbook is unavailable.
 2. For an unrecorded change the change owner asks for, read "Check the change" in `rare-paths.md` in this skill's folder, even when the Logbook is available.
-3. When the Logbook is missing, tell the change owner where you looked and ask them to confirm an unrecorded change. If they confirm, read "Check the change" in `rare-paths.md`; otherwise stop.
+3. When the Logbook command is unavailable, tell the change owner and ask them to confirm an unrecorded change. If they confirm, read "Check the change" in `rare-paths.md`; otherwise stop.
 4. When the Logbook is available and the change owner did not ask for an unrecorded change, take the recorded path. Never decide the path from the form of a change ID.
 
 ## Check the change
@@ -21,7 +21,7 @@ For a recorded change:
 1. Read its status through the Logbook command:
 
    ```sh
-   npm --prefix "$LOGBOOK" run -s logbook -- show <change-id> --json
+   logbook show <change-id> --json
    ```
 
 2. Stop unless `spec.md` and `plan.md` are both `approved`. Ask the change owner if the change ID is unclear.
@@ -35,10 +35,10 @@ Before showing a task-list draft, check that every acceptance criterion appears 
 
 For a recorded change:
 
-1. Run `logbook check --json` through the Logbook npm script before drafting. Show its warnings. If a Logbook command fails, show its error and stop:
+1. Run `logbook check --json` before drafting. Show its warnings. If a Logbook command fails, show its error and stop:
 
    ```sh
-   npm --prefix "$LOGBOOK" run -s logbook -- check --json
+   logbook check --json
    ```
 2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task a clear outcome and an observable check. Include important failure and boundary cases.
 3. Write the task list with `logbook write <change-id> tasks --json`. Send the body on standard input, starting with `# Tasks: <title>` and using the `Task list` and `Verification` sections. Do not copy a template or add frontmatter; the Logbook creates and manages it. The `write` command checks the change and refuses a body that adds errors.
@@ -53,7 +53,7 @@ Only after the change owner clearly approves `tasks.md` in this session:
 1. Record the approval through the Logbook command:
 
    ```sh
-   npm --prefix "$LOGBOOK" run -s logbook -- approve <change-id> tasks --json
+   logbook approve <change-id> tasks --json
    ```
 2. Report the statuses and any sync warnings from the `approve` result. Do not run `logbook check` or read the task list back.
 
@@ -65,10 +65,10 @@ If the approved specification or plan does not support a required task, stop and
 
 This step is only for a recorded change. After the task list is approved, propose queuing it so a watcher delegates it when ready. Queuing is the change owner's request to delegate ([rule II](../../../CONSTITUTION.md#ii-delegate-only-on-direct-request)). Do not queue without the change owner's `yes` on the confirm line.
 
-1. Use the `repository` field from the opening Logbook result to find the target repository in Charts. Find Charts with `NAUTILUS_CHARTS`, else `$NAUTILUS_HOME/nautilus-charts`; when `NAUTILUS_HOME` is unset, use the default module home from `discoverModules` in `src/shared/modules.ts`. Read the repository entry with:
+1. Use the `repository` field from the opening Logbook result to find the target repository in Charts. Find the `charts` command on `PATH`. When `NAUTILUS_CHARTS` names a checkout, use `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Read the repository entry with:
 
    ```sh
-   npm --prefix "$CHARTS" run -s charts -- show <repository-id> --json
+   charts show <repository-id> --json
    ```
 
    When `local_path_status` is `ok`, read the target repository's instructions for its branch rules. If Charts has no usable path but the change owner gave a path for this change, read the rules there. If neither gives a usable path, use the default branch pattern below; do not ask for a path.
@@ -78,11 +78,11 @@ This step is only for a recorded change. After the task list is approved, propos
 5. Only after the change owner answers `yes`, run the queue step from the Bridge repository root:
 
    ```sh
-   npm run -s bridge -- queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] --json
+   bridge queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] --json
    ```
 
    If a selected branch or harness differs from the values already in the opening Logbook result, first update those values through `logbook record <change-id> [--branch <branch>] [--harness-type <pi|claude>] --json`. Do this only after `yes`, then run `bridge queue`. Pass `--repo-path` only when Charts has no usable local path for the target repository and the change owner gave one.
-6. Report the result. If a command refuses, show its message and stop; do not retry with other values unless the change owner asks. To take a queued change out of the queue later, the change owner runs `npm run -s bridge -- unqueue <change-id>`.
+6. Report the result. If a command refuses, show its message and stop; do not retry with other values unless the change owner asks. To take a queued change out of the queue later, the change owner runs `bridge unqueue <change-id>`.
 
 ## Changes after approval
 
