@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { atLeast, enginesRange, minimumNodeVersion, runtimeError } from "../../bin/bridge.js";
@@ -34,18 +34,22 @@ test("prints the Bridge version in text and JSON", () => {
   assert.equal(json.stdout, '{"module":"bridge","version":"1.0.0"}\n');
 });
 
-test("a symlinked bridge command shows the same help as the npm script", async () => {
+test("a symlinked bridge command on PATH matches the npm script", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bridge-bin-test-"));
   try {
     const link = join(folder, "bridge");
+    const environment = { ...process.env, PATH: [folder, process.env.PATH ?? ""].join(delimiter) };
     await symlink(BRIDGE, link);
 
-    const linked = spawnSync(process.execPath, [link, "--help"], { cwd: folder, encoding: "utf8" });
+    const linked = spawnSync("bridge", ["--help"], { cwd: folder, encoding: "utf8", env: environment });
     const npm = spawnSync("npm", ["run", "-s", "bridge", "--", "--help"], { cwd: ROOT, encoding: "utf8" });
+    const version = spawnSync("bridge", ["--version", "--json"], { cwd: folder, encoding: "utf8", env: environment });
 
     assert.equal(linked.status, 0, linked.stderr);
     assert.equal(npm.status, 0, npm.stderr);
     assert.deepEqual({ stdout: linked.stdout, stderr: linked.stderr }, { stdout: npm.stdout, stderr: npm.stderr });
+    assert.equal(version.status, 0, version.stderr);
+    assert.equal(version.stdout, '{"module":"bridge","version":"1.0.0"}\n');
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
