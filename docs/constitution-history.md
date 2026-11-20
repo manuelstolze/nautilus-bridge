@@ -5,6 +5,14 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+6.1.1 (2026-11-19)
+- Version: 6.1.0 → 6.1.1
+- Changed rules: I. An approval of a recorded change is committed in the change's
+  Logbook volume instead of the Logbook's `changes/` repository. The Logbook now keeps
+  recorded changes in volumes (NLO-0015); the rule's meaning stays the same (NBR-0036).
+- Affected guidance: docs/overview.md, docs/structure.md, README.md, and GLOSSARY.md.
+- Open follow-up: none. ADR 0006 and ADR 0009 keep `changes/` as records of their time.
+
 6.1.0 (2026-11-19)
 - Version: 6.0.0 → 6.1.0
 - Changed rules: IV. The read-only viewer may start and stop the watcher on its
