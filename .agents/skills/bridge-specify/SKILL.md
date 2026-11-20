@@ -48,7 +48,7 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
      With one volume, use it and ask nothing. With several, show their names and ask the change owner to choose one. With none, show the Logbook's setup hint, `logbook init <name>`, create nothing, and stop specifying.
 6. Read the target repository's instructions, its `CONSTITUTION.md` when it has one, and only the files needed to understand the request.
 7. Look up related knowledge in the Library:
-   1. Find the `library` command on `PATH`. When `NAUTILUS_LIBRARY` names a checkout, use `node "$NAUTILUS_LIBRARY/bin/library.js"` instead. A missing command means the Library is unavailable. Use only `library …` commands; never read or write a shelf path.
+   1. Find the `library` command on `PATH`. A missing command means the Library is unavailable. Use only `library …` commands; never read or write a shelf path.
    2. Run `library shelves --json`. A shelf is usable when its `status` is `ok`. When `shelves` is empty or no shelf is usable, the Library has no shelves.
 
       When the Library command is missing, its commands fail, or it has no shelves, show the matching alert from sub-step 5, skip sub-steps 3 and 4 and "Offer knowledge to the Library" below, and continue specifying.
