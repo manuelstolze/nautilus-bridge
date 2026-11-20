@@ -126,7 +126,10 @@ test("queue records the branch, harness type, and remote of an approved change, 
 });
 
 test("queue checks the Logbook version before its first Logbook call", async () => {
-  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.logbookVersion = "2.0.0"; }, false);
+  const result = await run("queue", queueArgs(), [change()], (runner) => {
+    runner.logbookVersion = "2.0.0";
+    runner.chartsVersion = "2.0.0";
+  }, false);
 
   assert.equal(result.code, 1);
   assert.match(result.stderr, /2\.0\.0/);
