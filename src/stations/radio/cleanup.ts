@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { showChart } from "../../shared/charts.ts";
+import { defaultBranchOf, fastForwardDefaultBranch, gitError } from "../../shared/default-branch.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { Change } from "../../shared/logbook.ts";
 import type { CommandResult, JsonRecord, ModuleLocation, Runner } from "../../shared/types.ts";
@@ -25,8 +26,10 @@ const NOT_LISTED = Symbol("not listed");
 
 // Answers that stay the same within one poll, so every done change does not
 // ask Charts and Herdr again.
+type ChartRepository = { path?: string; entry: JsonRecord; defaultBranch?: string };
+
 export type PollCache = {
-  chartsPaths: Map<string, string | typeof NOT_LISTED | undefined>;
+  chartsPaths: Map<string, ChartRepository | typeof NOT_LISTED | undefined>;
   worktrees: Map<string, Worktree[]>;
   linkedRoots?: string[];
 };
@@ -79,10 +82,22 @@ function run(
   return output(context, subject, label, runResult(context, subject, command, args, options));
 }
 
-function refreshRemoteRefs(context: CleanupContext, id: string, repository: string, base: string, branch: string): void {
-  run(context, id, "git fetch", "git", [
-    "-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`,
-  ], { timeoutMs: HOST_TIMEOUT_MS });
+function refreshRemoteRefs(
+  context: CleanupContext,
+  id: string,
+  repository: string,
+  base: string,
+  branch: string,
+): CommandResult | undefined {
+  let fetched: CommandResult;
+  try {
+    fetched = context.runner.run("git", [
+      "-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`,
+    ], { timeoutMs: HOST_TIMEOUT_MS });
+  } catch (error) {
+    fetched = { code: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+  }
+  if (fetched.code !== 0) return fetched;
 
   const remoteBranch = runResult(context, id, "git", [
     "-C", repository, "ls-remote", "--exit-code", "--heads", "origin", branch,
@@ -94,6 +109,7 @@ function refreshRemoteRefs(context: CleanupContext, id: string, repository: stri
     return;
   }
   output(context, id, "git ls-remote", remoteBranch);
+  return undefined;
 }
 
 function herdrResult(subject: string, output: string, label: string): JsonRecord {
@@ -126,23 +142,23 @@ function worktrees(context: CleanupContext, subject: string, repository: string)
   return list;
 }
 
-function chartsPath(context: CleanupContext, change: Change): string | typeof NOT_LISTED | undefined {
+function chartsRepository(context: CleanupContext, change: Change): ChartRepository | typeof NOT_LISTED | undefined {
   if (!context.chartsModule) return undefined;
   if (context.cache.chartsPaths.has(change.repository)) return context.cache.chartsPaths.get(change.repository);
-  let chart: JsonRecord;
   try {
     const answer = showChart(context.runner, context.chartsModule, change.repository);
     if (!answer.listed) {
       context.cache.chartsPaths.set(change.repository, NOT_LISTED);
       return NOT_LISTED;
     }
-    chart = answer.entry;
+    const entry = answer.entry;
+    const path = entry.local_path_status === "ok" && typeof entry.local_path === "string" ? entry.local_path : undefined;
+    const chart = { ...(path ? { path } : {}), entry };
+    context.cache.chartsPaths.set(change.repository, chart);
+    return chart;
   } catch (error) {
     throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
   }
-  const path = chart.local_path_status === "ok" && typeof chart.local_path === "string" ? chart.local_path : undefined;
-  context.cache.chartsPaths.set(change.repository, path);
-  return path;
 }
 
 // Without a Charts path, the repository is the one of an open Herdr workspace
@@ -224,12 +240,12 @@ function openWorkspace(context: CleanupContext, id: string, repository: string, 
 export function cleanUp(context: CleanupContext, change: Change): void {
   const { id, branch } = change;
   if (typeof branch !== "string") return;
-  const chartsAnswer = chartsPath(context, change);
+  const chartsAnswer = chartsRepository(context, change);
   if (chartsAnswer === NOT_LISTED) {
     context.note(id, `skipped: Charts does not list ${change.repository}`);
     return;
   }
-  const repository = chartsAnswer ?? herdrRepository(context, change, branch);
+  const repository = chartsAnswer?.path ?? herdrRepository(context, change, branch);
   if (!repository) return;
   const worktree = worktrees(context, id, repository).find((item) => item.branch === branch);
   if (!worktree) return;
@@ -248,5 +264,22 @@ export function cleanUp(context: CleanupContext, change: Change): void {
   context.cache.linkedRoots = undefined;
   run(context, id, "git branch -D", "git", ["-C", repository, "branch", "-D", branch]);
   context.log(id, `cleaned up ${worktree.path}`);
-  refreshRemoteRefs(context, id, repository, decision.base, branch);
+  const remotes = runResult(context, id, "git", ["-C", repository, "remote"]);
+  if (remotes.code !== 0) {
+    throw new WatchStop(id, `git remote failed: ${remotes.stderr.trim() || remotes.stdout.trim() || `exit code ${remotes.code}`}`);
+  }
+  const refreshFailure = remotes.stdout.split(/\r?\n/).includes("origin")
+    ? refreshRemoteRefs(context, id, repository, decision.base, branch)
+    : undefined;
+  const defaultBranch = chartsAnswer?.defaultBranch ?? defaultBranchOf(context.runner, repository, chartsAnswer?.entry);
+  if (chartsAnswer) chartsAnswer.defaultBranch = defaultBranch;
+  if (refreshFailure) {
+    if (decision.base === defaultBranch) {
+      context.log(id, `kept local ${defaultBranch}: could not fetch ${defaultBranch} from origin: ${gitError(refreshFailure)}`);
+      return;
+    }
+    throw new WatchStop(id, `git fetch failed: ${refreshFailure.stderr.trim() || refreshFailure.stdout.trim() || `exit code ${refreshFailure.code}`}`);
+  }
+  const warning = fastForwardDefaultBranch(context.runner, repository, defaultBranch, decision.base === defaultBranch);
+  if (warning) context.log(id, warning);
 }

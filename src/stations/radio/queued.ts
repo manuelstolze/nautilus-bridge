@@ -4,6 +4,7 @@ import { showChart, type ChartLookup } from "../../shared/charts.ts";
 import { record } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
 import { blockingPrerequisites } from "../../shared/prerequisites.ts";
+import { defaultBranchOf } from "../../shared/default-branch.ts";
 import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
@@ -18,7 +19,11 @@ export type QueuedDelegation = {
   harnessType: string;
   repoPath: string;
 };
-export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<{ ok: boolean; message: string }>;
+export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<{
+  ok: boolean;
+  message: string;
+  default_branch_warning?: string;
+}>;
 
 export type DelegationContext = {
   runner: Runner;
@@ -71,8 +76,7 @@ function chartsEntry(context: DelegationContext, change: ChangeSummary): ChartLo
   }
 }
 
-// The Charts local path with status ok, and the base: the Charts default
-// branch, else the repository's origin/HEAD, else main.
+// The Charts local path with status ok, and the default branch as the base.
 function repository(context: DelegationContext, change: ChangeSummary): RepositoryLookup {
   const chart = chartsEntry(context, change);
   if (chart && !chart.listed) return { kind: "not-listed" };
@@ -82,13 +86,8 @@ function repository(context: DelegationContext, change: ChangeSummary): Reposito
   }
   const path = entry.local_path;
   const ticketKey = ticketKeyOf(entry);
-  const charted = entry.default_branch ?? entry["default-branch"];
-  if (typeof charted === "string" && charted.trim()) {
-    return { kind: "found", repository: { path, base: charted.trim(), ticketKey } };
-  }
-  const head = context.runner.run("git", ["-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-  const branch = head.code === 0 ? head.stdout.trim().replace(/^origin\//, "") : "";
-  return { kind: "found", repository: { path, base: branch || "main", ticketKey } };
+  const base = defaultBranchOf(context.runner, path, entry);
+  return { kind: "found", repository: { path, base, ticketKey } };
 }
 
 // Whether the harness type's command, which scripts/start-agent.sh runs, is
@@ -175,7 +174,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     for (const warning of claim.warnings) context.log(id, `warning: ${warning}`);
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
-    let result: { ok: boolean; message: string };
+    let result: { ok: boolean; message: string; default_branch_warning?: string };
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.repository.base, harnessType, repoPath: target.repository.path,
@@ -187,6 +186,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       throw new WatchStop(id, `delegation failed after the claim, which is kept: ${result.message} ` +
         `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`);
     }
+    if (result.default_branch_warning) context.log(id, result.default_branch_warning);
     context.log(id, `delegated ${branch} with harness type ${harnessType}`);
     held += 1;
   }

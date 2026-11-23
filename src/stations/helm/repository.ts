@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { showChart } from "../../shared/charts.ts";
+import { defaultBranchOf, gitError } from "../../shared/default-branch.ts";
 import { ticketKeyOf } from "../../shared/scope.ts";
 import { isDirectory } from "../../shared/modules.ts";
 import type { ModuleDiscovery, Runner } from "../../shared/types.ts";
@@ -20,7 +21,7 @@ export function withoutUserInfo(url: string): string {
 }
 
 export type RepositoryLookup =
-  | { ok: true; path: string; ticketKey: string | null; warning?: string }
+  | { ok: true; path: string; ticketKey: string | null; defaultBranch: string; warning?: string }
   | { ok: false; error: string };
 
 // Finds the target repository's Git root: the Charts local path when its
@@ -33,6 +34,7 @@ export function findRepository(
 ): RepositoryLookup {
   let repositoryPath: string | undefined;
   let ticketKey: string | null = null;
+  let chartEntry: Record<string, unknown> | undefined;
   let chartsProblem: string | undefined;
   if (modules.charts.available) {
     try {
@@ -41,6 +43,7 @@ export function findRepository(
         chartsProblem = `Charts does not list ${repositoryId}.`;
       } else {
         const chart = result.entry;
+        chartEntry = chart;
         ticketKey = ticketKeyOf(chart);
         if (chart.local_path_status === "ok" && typeof chart.local_path === "string") {
           repositoryPath = resolve(chart.local_path);
@@ -70,6 +73,7 @@ export function findRepository(
     ok: true,
     path: resolve(rootResult.stdout.trim()),
     ticketKey,
+    defaultBranch: defaultBranchOf(runner, resolve(rootResult.stdout.trim()), chartEntry),
     ...(modules.charts.unavailableReason && chartsProblem ? { warning: chartsProblem } : {}),
   };
 }
@@ -84,13 +88,6 @@ export function originRemote(runner: Runner, repositoryPath: string): string | u
 }
 
 export type BaseResolution = { ok: true; ref: string } | { ok: false; error: string };
-
-function gitError(result: ReturnType<Runner["run"]>): string {
-  const output = result.stderr.trim() || result.stdout.trim();
-  return output
-    ? output.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s'"]*@/gi, "$1")
-    : `Git exited with code ${result.code}`;
-}
 
 function baseFetchFailure(base: string, repositoryPath: string, result: ReturnType<Runner["run"]>): BaseResolution {
   return {

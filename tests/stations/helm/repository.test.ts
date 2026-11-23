@@ -53,7 +53,7 @@ function fetchCall(): Call {
 
 test("findRepository returns the resolved ticket key from its Charts lookup", () => {
   const runner = new FakeRunner([
-    { code: 0, stdout: JSON.stringify({ local_path: "/tmp", local_path_status: "ok", resolved_ticket_key: "ABC" }), stderr: "" },
+    { code: 0, stdout: JSON.stringify({ local_path: "/tmp", local_path_status: "ok", resolved_ticket_key: "ABC", default_branch: "develop" }), stderr: "" },
     { code: 0, stdout: "/tmp\n", stderr: "" },
   ]);
 
@@ -61,6 +61,7 @@ test("findRepository returns the resolved ticket key from its Charts lookup", ()
     ok: true,
     path: "/tmp",
     ticketKey: "ABC",
+    defaultBranch: "develop",
   });
   assert.deepEqual(runner.calls, [
     { command: "charts", args: ["show", "sample", "--json"] },
@@ -69,14 +70,21 @@ test("findRepository returns the resolved ticket key from its Charts lookup", ()
 });
 
 test("findRepository returns no ticket key when Charts is unavailable", () => {
-  const runner = new FakeRunner([{ code: 0, stdout: "/tmp\n", stderr: "" }]);
+  const runner = new FakeRunner([
+    { code: 0, stdout: "/tmp\n", stderr: "" },
+    { code: 0, stdout: "origin/trunk\n", stderr: "" },
+  ]);
 
   assert.deepEqual(findRepository(runner, modules(false), "sample", "/tmp"), {
     ok: true,
     path: "/tmp",
     ticketKey: null,
+    defaultBranch: "trunk",
   });
-  assert.deepEqual(runner.calls, [REPOSITORY_ROOT]);
+  assert.deepEqual(runner.calls, [REPOSITORY_ROOT, {
+    command: "git",
+    args: ["-C", "/tmp", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+  }]);
 });
 
 test("findRepository returns no ticket key for an unlisted repository or Charts error", () => {
@@ -87,16 +95,19 @@ test("findRepository returns no ticket key for an unlisted repository or Charts 
     const runner = new FakeRunner([
       chartResult,
       { code: 0, stdout: "/tmp\n", stderr: "" },
+      { code: 1, stdout: "", stderr: "no origin/HEAD" },
     ]);
 
     assert.deepEqual(findRepository(runner, modules(true), "sample", "/tmp"), {
       ok: true,
       path: "/tmp",
       ticketKey: null,
+      defaultBranch: "main",
     });
     assert.deepEqual(runner.calls, [
       { command: "charts", args: ["show", "sample", "--json"] },
       REPOSITORY_ROOT,
+      { command: "git", args: ["-C", "/tmp", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"] },
     ]);
   }
 });
