@@ -2235,7 +2235,7 @@ test("usage output lists the view command", async () => {
   const { code, output } = await captureStdout(() => main(["--help"]));
   assert.equal(code, 0);
   assert.match(output, /Usage: bridge view \[--no-watch\]/);
-  assert.match(output, /view shows recorded and unrecorded changes/);
+  assert.match(output, /view: Shows recorded and unrecorded changes/);
   assert.match(output, /press w on the log screen to start or stop it/);
 });
 

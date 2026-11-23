@@ -37,17 +37,15 @@ function helpText(): string {
     const prefix = index === 0 && usageIndex === 0 ? "Usage: bridge" : "       bridge";
     return `${prefix} ${command.name}${usage ? ` ${usage}` : ""}`;
   }));
+  const summaries = BRIDGE_COMMANDS.map(({ name, summary }) => `${name}: ${summary}`);
   return [
     ...usages,
     "",
-    "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    ...summaries,
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
-    "queue records a recorded change's branch and harness type and queues it for the watcher;",
-    "unqueue removes the queue flag. Run bridge queue --help for its options.",
-    "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
-    "cleans up their worktrees. watch --once runs one poll without delegation, for when no",
+    "Run bridge queue --help for its options.",
+    "watch --once runs one poll without delegation, for when no",
     "watcher runs. Run bridge watch --help for its options.",
-    "describe prints the Bridge's commands and error codes as JSON.",
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
