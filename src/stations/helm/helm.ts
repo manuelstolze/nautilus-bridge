@@ -427,7 +427,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
-  if (!repository.ok) return stop("repository-unavailable", repository.error, baseDetails);
+  if (!repository.ok) return stop(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
   const repositoryPath = repository.path;
   if (repository.warning) baseDetails.warnings = [repository.warning];
   if (recordedChange) {

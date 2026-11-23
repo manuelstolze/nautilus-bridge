@@ -194,7 +194,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   }
 
   const repository = findRepository(runner, modules, change.repository.trim(), parsed.repoPath);
-  if (!repository.ok) return refuse("repository-unavailable", repository.error);
+  if (!repository.ok) return refuse(repository.failure?.code ?? "repository-unavailable", repository.error, repository.failure?.details);
   const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: repository.ticketKey });
   if (mismatch) return refuse("ticket-mismatch", mismatch);
   const origin = originRemote(runner, repository.path);

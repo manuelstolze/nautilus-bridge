@@ -68,6 +68,26 @@ test("findRepository returns the resolved ticket key from its Charts lookup", ()
   ]);
 });
 
+test("findRepository keeps a typed Charts error when no path can replace it", () => {
+  const runner = new FakeRunner([{
+    code: 1,
+    stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down", details: { repository: "sample" } } }),
+    stderr: "",
+  }]);
+
+  assert.deepEqual(findRepository(runner, modules(true), "sample", undefined), {
+    ok: false,
+    error: "charts show failed: Charts is down Pass --repo-path <path> to set it.",
+    failure: {
+      code: "charts-error",
+      category: "external",
+      message: "Charts is down",
+      details: { repository: "sample" },
+    },
+  });
+  assert.deepEqual(runner.calls, [{ command: "charts", args: ["show", "sample", "--json"] }]);
+});
+
 test("findRepository returns no ticket key when Charts is unavailable", () => {
   const runner = new FakeRunner([{ code: 0, stdout: "/tmp\n", stderr: "" }]);
 

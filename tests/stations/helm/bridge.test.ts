@@ -547,6 +547,19 @@ test("delegate errors keep their specific codes, details, and category exit code
       details: { change: "NBR-0006" },
     },
     {
+      name: "not-found",
+      args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+      code: 2,
+      errorCode: "not-found",
+      configure: (runner) => {
+        const run = runner.run.bind(runner);
+        runner.run = (command, args) => command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "show"
+          ? { code: 2, stdout: JSON.stringify({ error: { code: "not-found", message: "entry lookup failed", details: { repository: "demo" } } }), stderr: "" }
+          : run(command, args);
+      },
+      details: { repository: "demo" },
+    },
+    {
       name: "not-in-herdr",
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 4,
