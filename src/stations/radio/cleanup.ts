@@ -1,4 +1,6 @@
 import { resolve } from "node:path";
+import { bridgeError } from "../../shared/errors.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { showChart } from "../../shared/charts.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { Change } from "../../shared/logbook.ts";
@@ -9,10 +11,12 @@ import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "./refresh.ts";
 // its lock, and exits with the external error code.
 export class WatchStop extends Error {
   readonly subject: string;
+  readonly failure: BridgeError;
 
-  constructor(subject: string, message: string) {
+  constructor(subject: string, message: string, failure = bridgeError("external", message)) {
     super(message);
     this.subject = subject;
+    this.failure = failure;
   }
 }
 

@@ -411,7 +411,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     take: () => {
       const taken = takeLock(lockPath, processId, isAlive);
       if ("refused" in taken) {
-        if (taken.owner === undefined) throw new WatchStop(WATCH, taken.refused);
+        if (taken.owner === undefined) throw new WatchStop(WATCH, taken.refused, bridgeError(taken.code, taken.refused));
         log(WATCH, `cleanup skipped: the running watcher with process ID ${taken.owner} does the cleanup`);
         return false;
       }
@@ -461,7 +461,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         const subject = error instanceof WatchStop ? error.subject : WATCH;
         finalLog(subject, `error: ${errorMessage(error)}`);
         finalLog(WATCH, "stopped on an error");
-        return 4;
+        return error instanceof WatchStop ? errorExitCode(error.failure) : errorExitCode(bridgeError("external", errorMessage(error)));
       }
       notes = notedThisPoll;
       notedThisPoll = new Map();
@@ -512,7 +512,7 @@ function logRefresh(context: PollContext, result: RefreshResult): void {
         context.note(id, `skipped: ${result.message}`);
         return;
       }
-      throw new WatchStop(id, result.message ?? `refresh ${result.outcome}`);
+      throw new WatchStop(id, result.message ?? `refresh ${result.outcome}`, result.failure);
     default:
   }
 }
@@ -538,7 +538,7 @@ function refreshesHere(change: Change, machine: string): boolean {
 
 async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
-  if (!listed.ok) throw new WatchStop(WATCH, listed.error);
+  if (!listed.ok) throw new WatchStop(WATCH, listed.error, listed.failure);
   // Changes on the host of a missing tool are skipped without a line.
   const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
