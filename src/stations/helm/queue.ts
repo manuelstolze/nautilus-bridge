@@ -121,8 +121,7 @@ function logbookFor(dependencies: QueueDependencies, module: ModuleLocation): Lo
   );
 }
 
-// Runs `bridge queue` and returns its exit code: 0 when the change is queued,
-// 1 when it is refused, 2 for a usage error.
+// Runs `bridge queue` and returns 0 on success or the shared error code.
 export async function runQueue(args: string[], dependencies: QueueDependencies): Promise<number> {
   let parsed: ParsedQueue | "help";
   try {
@@ -230,8 +229,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   return 0;
 }
 
-// Runs `bridge unqueue` and returns its exit code: 0 when the queue flag is
-// removed, 1 when the Logbook refuses, 2 for a usage error.
+// Runs `bridge unqueue` and returns 0 on success or the shared error code.
 export async function runUnqueue(args: string[], dependencies: QueueDependencies): Promise<number> {
   const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
   const stderr = dependencies.stderr ?? ((text: string) => void process.stderr.write(text));
