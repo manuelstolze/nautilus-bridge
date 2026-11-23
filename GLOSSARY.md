@@ -13,8 +13,16 @@ The repository key followed by a number that the Logbook counts per repository, 
 _Avoid_: Change number, ticket number
 
 **Change viewer**:
-The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, and shows the watcher log.
+The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, and shows the watcher log. It shows the last agent readiness result and can start a readiness check, but writes nothing itself.
 _Avoid_: Logbook viewer, dashboard, TUI
+
+**Agent readiness**:
+A status that shows whether a repository has the agreed files and guidance an agent needs to work there.
+_Avoid_: AI readiness, AI ready, repository health
+
+**Readiness check**:
+A check of one part of a repository's agent readiness. Unlike a prerequisite, it does not block a change.
+_Avoid_: prerequisite, requirement, rule
 
 **Prerequisite**:
 A recorded change that must be done before another recorded change may be delegated or resumed. It is recorded only on the change it blocks, and it may belong to another target repository. A prerequisite that is abandoned keeps blocking until the change owner removes it from the specification. Unrecorded changes neither have nor are prerequisites.
