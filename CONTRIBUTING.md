@@ -18,7 +18,7 @@ The Bridge version describes its commands and their contract. Check it with `bri
 - **Minor:** a command, option, output field, or error code is added.
 - **Patch:** a change callers cannot see, such as a fix or a documentation change.
 
-Set the version in `package.json` in the merge request. After the merge, tag the merge commit with `v<version>`, for example `git tag v1.0.0 && git push origin v1.0.0`.
+Set the version in `package.json` in the merge request. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`; do not tag by hand.
 
 ## Branches and merge requests
 
