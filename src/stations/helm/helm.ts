@@ -72,6 +72,12 @@ export type Dependencies = {
 const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-prompt.md");
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+export const DELEGATE_OPTIONS = [
+  "--branch", "--base", "--repo-path", "--harness-type", "--timeout",
+  "--resume", "--json", "--unrecorded", "--help", "-h",
+] as const;
+const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout"] as const;
+
 const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
@@ -84,10 +90,13 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   let resume = false;
   let json = false;
   let unrecorded = false;
-  const flags = new Set(["--branch", "--base", "--repo-path", "--harness-type", "--timeout"]);
+  const flags = new Set<string>(DELEGATE_VALUE_OPTIONS);
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
+    if (argument.startsWith("-") && !DELEGATE_OPTIONS.includes(argument as typeof DELEGATE_OPTIONS[number])) {
+      throw new Error(`unknown option: ${argument}`);
+    }
     if (argument === "--resume") {
       resume = true;
       continue;

@@ -40,6 +40,7 @@ export type WatchDependencies = {
 const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--once", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
@@ -87,6 +88,9 @@ function parseArguments(args: string[]): WatchArguments | { help: true } | { err
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
+    if (argument.startsWith("-") && !WATCH_OPTIONS.includes(argument as typeof WATCH_OPTIONS[number])) {
+      return { error: `unknown option: ${argument}` };
+    }
     if (argument === "--once") {
       once = true;
       continue;

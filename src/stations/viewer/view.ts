@@ -1153,6 +1153,7 @@ export type ParsedViewArguments = {
 const DEFAULT_VIEW_INTERVAL_SECONDS = 300;
 const MINIMUM_VIEW_INTERVAL_SECONDS = 60;
 const DEFAULT_VIEW_MAX_AGENTS = 3;
+export const VIEW_OPTIONS = ["--no-watch", "--interval", "--max-agents", "--help", "-h"] as const;
 
 export function viewUsage(): string {
   return [
@@ -1176,6 +1177,9 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
+    if (argument.startsWith("-") && !VIEW_OPTIONS.includes(argument as typeof VIEW_OPTIONS[number])) {
+      return { error: `unknown option: ${argument}` };
+    }
     if (argument === "--no-watch") {
       noWatch = true;
       continue;

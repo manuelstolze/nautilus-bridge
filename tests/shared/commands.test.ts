@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { main } from "../../scripts/bridge.ts";
+import { ERROR_CODES } from "../../src/shared/errors.ts";
+import {
+  BRIDGE_COMMANDS,
+  DESCRIBE_OPTIONS,
+  describeBridge,
+} from "../../src/shared/commands.ts";
+import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
+import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
+import { WATCH_OPTIONS } from "../../src/stations/radio/watch.ts";
+import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
+import type { Runner } from "../../src/shared/types.ts";
+
+const noCommands: Runner = {
+  run(command, args) {
+    throw new Error(`unexpected command ${command} ${args.join(" ")}`);
+  },
+};
+
+async function capture(run: () => Promise<number>): Promise<{ code: number; stdout: string; stderr: string }> {
+  let stdout = "";
+  let stderr = "";
+  const originalStdout = process.stdout.write;
+  const originalStderr = process.stderr.write;
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    stdout += String(chunk);
+    return true;
+  }) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += String(chunk);
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    return { code: await run(), stdout, stderr };
+  } finally {
+    process.stdout.write = originalStdout;
+    process.stderr.write = originalStderr;
+  }
+}
+
+function commandOptions(name: string): string[] {
+  const command = BRIDGE_COMMANDS.find((item) => item.name === name);
+  assert.ok(command, `missing command ${name}`);
+  const schema = command.options as { properties?: Record<string, unknown> };
+  assert.ok(schema.properties, `${name} has no options schema`);
+  return Object.keys(schema.properties).sort();
+}
+
+function normalizeOption(option: string): string {
+  return option === "--help" || option === "-h" ? "help" : option.replace(/^--/, "");
+}
+
+test("describes each command with summary, schemas, output fields, and error codes", () => {
+  const description = describeBridge("2.0.0");
+  assert.equal(description.module, "bridge");
+  assert.equal(description.version, "2.0.0");
+  assert.deepEqual(description.errors.map((error) => error.code), Object.keys(ERROR_CODES));
+  assert.deepEqual(description.errors.map(({ code, category, exit_code, meaning }) => ({
+    code,
+    category,
+    exit_code,
+    meaning,
+  })), Object.entries(ERROR_CODES).map(([code, value]) => ({
+    code,
+    category: value.category,
+    exit_code: value.exitCode,
+    meaning: value.meaning,
+  })));
+  assert.deepEqual(description.commands.map((command) => command.name), BRIDGE_COMMANDS.map((command) => command.name));
+  for (const command of description.commands) {
+    assert.ok(command.summary.trim(), `${command.name} has no summary`);
+    assert.equal(command.arguments.type, "array", `${command.name} has no argument schema`);
+    assert.equal(command.options.type, "object", `${command.name} has no option schema`);
+    assert.ok(command.errors.length > 0, `${command.name} has no error codes`);
+    assert.ok(command.errors.every((code) => Object.hasOwn(ERROR_CODES, code)), `${command.name} lists an unknown error code`);
+    assert.equal("usage" in command, false, `${command.name} must not expose internal help data`);
+  }
+});
+
+test("command option schemas match the options accepted by each station parser", () => {
+  const parserOptions: Record<string, readonly string[]> = {
+    view: VIEW_OPTIONS,
+    watch: WATCH_OPTIONS,
+    delegate: DELEGATE_OPTIONS,
+    queue: QUEUE_OPTIONS,
+    unqueue: UNQUEUE_OPTIONS,
+    describe: DESCRIBE_OPTIONS,
+  };
+  for (const [command, options] of Object.entries(parserOptions)) {
+    const parsedOptions = [...new Set(options.map(normalizeOption))].sort();
+    assert.deepEqual(commandOptions(command), parsedOptions, command);
+  }
+});
+
+test("describe JSON and top-level help list the same commands", async () => {
+  const versionResult = await capture(() => main(["--version", "--json"], noCommands, {}));
+  const version = (JSON.parse(versionResult.stdout) as { version: string }).version;
+  const described = await capture(() => main(["describe", "--json"], noCommands, {}));
+  assert.equal(described.code, 0);
+  assert.equal(described.stderr, "");
+  const description = JSON.parse(described.stdout) as ReturnType<typeof describeBridge>;
+
+  const help = await capture(() => main(["--help"], noCommands, {}));
+  const helpNames = [...new Set(help.stdout.split(/\r?\n/).flatMap((line) => {
+    const match = /^(?:Usage: )?\s*bridge\s+([a-z][a-z-]*)\b/.exec(line);
+    return match ? [match[1]] : [];
+  }))];
+
+  assert.equal(description.version, version);
+  assert.deepEqual(description.commands.map((command) => command.name), helpNames);
+  assert.deepEqual(helpNames, BRIDGE_COMMANDS.map((command) => command.name));
+});
+
+test("describe requires JSON output and rejects unknown options", async () => {
+  const missingJson = await capture(() => main(["describe"], noCommands, {}));
+  assert.equal(missingJson.code, 1);
+  assert.equal(missingJson.stdout, "");
+  assert.equal(missingJson.stderr, "describe requires --json\n");
+
+  const unknownOption = await capture(() => main(["describe", "--json", "--bogus"], noCommands, {}));
+  assert.equal(unknownOption.code, 1);
+  assert.equal(unknownOption.stdout, "");
+  assert.equal(unknownOption.stderr, "unknown option: --bogus\n");
+});

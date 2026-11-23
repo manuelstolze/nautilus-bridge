@@ -32,6 +32,8 @@ type QueueReport = {
 type QueueOutput = QueueReport | { error: BridgeError };
 
 const HARNESS_TYPES: string[] = HARNESS_PICKER.map((harness) => harness.name);
+export const QUEUE_OPTIONS = ["--branch", "--harness-type", "--repo-path", "--json", "--help", "-h"] as const;
+export const UNQUEUE_OPTIONS = ["--json", "--help", "-h"] as const;
 
 function queueUsage(): string {
   return [
@@ -68,6 +70,9 @@ function parseQueue(args: string[]): ParsedQueue | "help" {
   let json = false;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
+    if (argument.startsWith("-") && !QUEUE_OPTIONS.includes(argument as typeof QUEUE_OPTIONS[number])) {
+      throw new Error(`unknown option: ${argument}`);
+    }
     if (argument === "--json") {
       json = true;
       continue;
@@ -239,7 +244,7 @@ export async function runUnqueue(args: string[], dependencies: QueueDependencies
   }
   const json = args.includes("--json");
   const rest = args.filter((argument) => argument !== "--json");
-  const unknown = rest.find((argument) => argument.startsWith("-"));
+  const unknown = rest.find((argument) => argument.startsWith("-") && !UNQUEUE_OPTIONS.includes(argument as typeof UNQUEUE_OPTIONS[number]));
   const usageError = unknown
     ? `unknown option: ${unknown}`
     : rest.length !== 1 ? "unqueue requires <KEY>-<NNNN>"

@@ -6,6 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bridgeError, bridgeErrorOutput, errorExitCode } from "../src/shared/errors.ts";
+import { BRIDGE_COMMANDS, describeBridge, DESCRIBE_OPTIONS } from "../src/shared/commands.ts";
 import type { BridgeError } from "../src/shared/errors.ts";
 import { discoverModules } from "../src/shared/modules.ts";
 import { stateDirectory } from "../src/shared/watcher-files.ts";
@@ -32,14 +33,12 @@ const systemRunner: Runner = {
 function helpText(): string {
   const harnessTypes = HARNESS_TYPES.map((harness) => harness.name);
   const defaultHarnessType = HARNESS_TYPES[0].name;
+  const usages = BRIDGE_COMMANDS.flatMap((command, index) => command.usage.map((usage, usageIndex) => {
+    const prefix = index === 0 && usageIndex === 0 ? "Usage: bridge" : "       bridge";
+    return `${prefix} ${command.name}${usage ? ` ${usage}` : ""}`;
+  }));
   return [
-    "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
-    "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
-    "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
-    "       bridge queue <change-id> --branch <branch> --harness-type <type> [--repo-path <path>] [--json]",
-    "       bridge unqueue <change-id> [--json]",
-    "       bridge watch [--interval <seconds>] [--max-agents <n>]",
-    "       bridge watch --once",
+    ...usages,
     "",
     "view shows recorded and unrecorded changes in a read-only terminal viewer.",
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
@@ -48,6 +47,7 @@ function helpText(): string {
     "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
     "cleans up their worktrees. watch --once runs one poll without delegation, for when no",
     "watcher runs. Run bridge watch --help for its options.",
+    "describe prints the Bridge's commands and error codes as JSON.",
     "",
     "Options:",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
@@ -99,6 +99,20 @@ export async function main(
     process.stdout.write(args.includes("--json")
       ? `${JSON.stringify({ module: "bridge", version: manifest.version })}\n`
       : `bridge ${manifest.version}\n`);
+    return 0;
+  }
+  if (command === "describe") {
+    const describeUsage = "Usage: bridge describe --json\n";
+    if (args.includes("--help") || args.includes("-h")) {
+      process.stdout.write(describeUsage);
+      return 0;
+    }
+    const unknown = args.find((argument) => !DESCRIBE_OPTIONS.includes(argument as typeof DESCRIBE_OPTIONS[number]));
+    if (unknown || !args.includes("--json")) {
+      return renderError(bridgeError("usage", unknown ? `unknown option: ${unknown}` : "describe requires --json"), false);
+    }
+    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string };
+    process.stdout.write(`${JSON.stringify(describeBridge(manifest.version))}\n`);
     return 0;
   }
   if (command === "--help" || command === "-h" || command === "help") {
