@@ -35,7 +35,7 @@ Before showing a task-list draft, check that every acceptance criterion appears 
 
 For a recorded change:
 
-1. Run `logbook check --json` before drafting. Show its warnings. If a Logbook command fails, show its error and stop:
+1. Run `logbook check --json` before drafting. Show its warnings. If a Logbook command fails, read `error.message`, show it, and stop. Use `error.code` for a decision; do not infer a code from the message:
 
    ```sh
    logbook check --json
@@ -82,7 +82,7 @@ This step is only for a recorded change. After the task list is approved, propos
    ```
 
    If a selected branch or harness differs from the values already in the opening Logbook result, first update those values through `logbook record <change-id> [--branch <branch>] [--harness-type <pi|claude>] --json`. Do this only after `yes`, then run `bridge queue`. Pass `--repo-path` only when Charts has no usable local path for the target repository and the change owner gave one.
-6. Report the result. If a command refuses, show its message and stop; do not retry with other values unless the change owner asks. To take a queued change out of the queue later, the change owner runs `bridge unqueue <change-id>`.
+6. Report the result. For a failed JSON command, read `error.message` and branch on `error.code`. When `error.code` is `not-approved`, read `error.details.documents`; when it is `claim-held`, tell the change owner that the claim is held. In either case, stop and do not retry unless the change owner asks. To take a queued change out of the queue later, the change owner runs `bridge unqueue <change-id>`.
 
 ## Changes after approval
 
