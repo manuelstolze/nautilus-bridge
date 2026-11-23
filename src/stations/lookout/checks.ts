@@ -1,3 +1,4 @@
+import { READINESS_CHECK_NAMES } from "../../shared/readiness-file.ts";
 import type { CheckKind, ReadinessCheck, ReadinessStatus } from "../../shared/readiness-file.ts";
 export type { CheckKind, ReadinessCheck, ReadinessStatus } from "../../shared/readiness-file.ts";
 export type RepositoryContents = {
@@ -18,29 +19,27 @@ export type ReadinessEvaluation = {
 type CheckInput = { name: string; kind: CheckKind; passed: (contents: RepositoryContents) => boolean };
 
 const checkInputs: readonly CheckInput[] = [
-  { name: "README.md", kind: "required", passed: ({ files }) => nonEmpty(files, "README.md") },
-  { name: "CONTRIBUTING.md", kind: "required", passed: ({ files }) => nonEmpty(files, "CONTRIBUTING.md") },
+  { name: READINESS_CHECK_NAMES[0], kind: "required", passed: ({ files }) => nonEmpty(files, "README.md") },
+  { name: READINESS_CHECK_NAMES[1], kind: "required", passed: ({ files }) => nonEmpty(files, "CONTRIBUTING.md") },
   {
-    name: "AGENTS.md or CLAUDE.md",
+    name: READINESS_CHECK_NAMES[2],
     kind: "required",
     passed: ({ files }) => nonEmpty(files, "AGENTS.md") || nonEmpty(files, "CLAUDE.md"),
   },
   {
-    name: "## Agent skills heading",
+    name: READINESS_CHECK_NAMES[3],
     kind: "required",
     passed: ({ files }) => ["AGENTS.md", "CLAUDE.md"].some((file) =>
       (files.get(file) ?? "").split(/\r?\n/).some((line) => line.trimEnd() === "## Agent skills")),
   },
   {
-    name: "GLOSSARY.md or GLOSSARY-MAP.md",
+    name: READINESS_CHECK_NAMES[4],
     kind: "recommended",
     passed: ({ files }) => nonEmpty(files, "GLOSSARY.md") || nonEmpty(files, "GLOSSARY-MAP.md"),
   },
-  { name: "docs/adr/ contains a file", kind: "recommended", passed: ({ adrFiles }) => adrFiles.length > 0 },
-  { name: "CONSTITUTION.md", kind: "recommended", passed: ({ files }) => nonEmpty(files, "CONSTITUTION.md") },
+  { name: READINESS_CHECK_NAMES[5], kind: "recommended", passed: ({ adrFiles }) => adrFiles.length > 0 },
+  { name: READINESS_CHECK_NAMES[6], kind: "recommended", passed: ({ files }) => nonEmpty(files, "CONSTITUTION.md") },
 ];
-
-export const READINESS_CHECK_NAMES = checkInputs.map(({ name }) => name);
 
 function nonEmpty(files: ReadonlyMap<string, string>, name: string): boolean {
   return (files.get(name) ?? "").trim().length > 0;

@@ -1,11 +1,11 @@
 import { ChartCommandError, listCharts } from "../../shared/charts.ts";
 import { bridgeError, bridgeErrorOutput, errorExitCode } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
-import { writeReadiness, type ReadinessReport, type ReadinessTotals } from "../../shared/readiness-file.ts";
+import { READINESS_CHECK_NAMES, writeReadiness, type ReadinessReport, type ReadinessTotals } from "../../shared/readiness-file.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import { stateDirectory as defaultStateDirectory } from "../../shared/watcher-files.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
-import { checkReadiness, READINESS_CHECK_NAMES } from "./checks.ts";
+import { checkReadiness } from "./checks.ts";
 import { readRepositories, type ReaderDependencies } from "./readers.ts";
 
 export const READINESS_OPTIONS = ["--json", "--help", "-h"] as const;

@@ -7,6 +7,15 @@ export type ReadinessCheck = { name: string; kind: CheckKind; passed: boolean };
 
 export const READINESS_FILE_NAME = "readiness.json";
 export const READINESS_TOTAL = 7;
+export const READINESS_CHECK_NAMES = [
+  "README.md",
+  "CONTRIBUTING.md",
+  "AGENTS.md or CLAUDE.md",
+  "## Agent skills heading",
+  "GLOSSARY.md or GLOSSARY-MAP.md",
+  "docs/adr/ contains a file",
+  "CONSTITUTION.md",
+] as const;
 
 export type ReadinessTotals = {
   ready: number;
