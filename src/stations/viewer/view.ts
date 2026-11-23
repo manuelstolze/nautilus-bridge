@@ -1369,12 +1369,16 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         pending = Promise.reject(stopError);
       }
       draw();
+      let exitCode = code;
       try {
         await pending;
       } catch (stopError) {
-        if (error === undefined) error = stopError;
+        if (error === undefined) {
+          error = stopError;
+          exitCode = 4;
+        }
       }
-      finish(code, error);
+      finish(exitCode, error);
     };
 
     const refreshWatcherLog = async (): Promise<void> => {
@@ -1453,9 +1457,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
             viewState = { ...viewState, logNotice: "The watcher runs elsewhere; the viewer does not stop it." };
           }
           draw();
-          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(1, error); });
+          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(4, error); });
         } catch (error) {
-          void requestStop(1, error);
+          void requestStop(4, error);
         }
         return;
       }
@@ -1464,7 +1468,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         forceSyncPending = true;
         void refresh();
       }
-      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
+      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
       if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
     };
 
@@ -1472,7 +1476,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     // when the viewer starts or a resize reaches the split layout.
     const syncDocument = () => {
       if (stopping || !showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
-      void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
+      void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
     };
 
     const onResize = () => {
@@ -1483,7 +1487,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const onSigint = () => { void requestStop(130); };
     const onSigterm = () => { void requestStop(143); };
     const onSighup = () => { void requestStop(129); };
-    const onUncaught = (error: unknown) => { void requestStop(1, error); };
+    const onUncaught = (error: unknown) => { void requestStop(4, error); };
 
     try {
       emitKeypressEvents(input);
@@ -1502,7 +1506,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       syncDocument();
       interval = setInterval(() => void refresh(), 2_000);
     } catch (error) {
-      void requestStop(1, error);
+      void requestStop(4, error);
     }
   });
 }
