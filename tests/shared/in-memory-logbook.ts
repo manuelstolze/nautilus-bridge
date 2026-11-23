@@ -1,3 +1,4 @@
+import { bridgeError } from "../../src/shared/errors.ts";
 import type { ClaimFields, ClaimResult } from "../../src/shared/logbook.ts";
 import type {
   Change,
@@ -46,8 +47,8 @@ function result<T>(value: T, warnings: string[] = []): LogbookResult<T> {
   return { ok: true, value, warnings };
 }
 
-function failure<T>(error: string, warnings: string[] = []): LogbookResult<T> {
-  return { ok: false, error, warnings };
+function failure<T>(error: string, warnings: string[] = [], typed?: ReturnType<typeof bridgeError>): LogbookResult<T> {
+  return { ok: false, error, warnings, ...(typed ? { failure: typed } : {}) };
 }
 
 function copy<T>(value: T): T {
@@ -94,7 +95,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       const change = state.changes.find((item) => item.id === changeId);
       return change
         ? result(copy(change), copy(state.readWarnings.show ?? []))
-        : failure(`Logbook show failed: Change not found: ${changeId}`, copy(state.readWarnings.show ?? []));
+        : failure(`Logbook show failed: Change not found: ${changeId}`, copy(state.readWarnings.show ?? []), bridgeError("change-not-found", `Logbook show failed: Change not found: ${changeId}`, { change: changeId }));
     },
     async list(options) {
       state.calls.push({ operation: "list", ...(options?.syncNow ? { syncNow: true } : {}) });
@@ -124,7 +125,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       state.calls.push({ operation: "record", changeId, fields: copy(fields) });
       if (state.failures.record) return failure(state.failures.record);
       const change = state.changes.find((item) => item.id === changeId);
-      if (!change) return failure(`Logbook record failed: Change not found: ${changeId}`);
+      if (!change) return failure(`Logbook record failed: Change not found: ${changeId}`, [], bridgeError("change-not-found", `Logbook record failed: Change not found: ${changeId}`, { change: changeId }));
       if (fields.remote !== undefined) change.remote = fields.remote;
       if (fields.branch !== undefined) change.branch = fields.branch;
       if (fields.mergeRequest !== undefined) change.mergeRequest = fields.mergeRequest;
@@ -136,7 +137,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       state.calls.push({ operation: "done", changeId });
       if (state.failures.done) return failure(state.failures.done);
       const change = state.changes.find((item) => item.id === changeId);
-      if (!change) return failure(`Logbook done failed: Change not found: ${changeId}`);
+      if (!change) return failure(`Logbook done failed: Change not found: ${changeId}`, [], bridgeError("change-not-found", `Logbook done failed: Change not found: ${changeId}`, { change: changeId }));
       change.documents.spec = "done";
       return result<LogbookWriteResult>({ id: changeId }, copy(state.syncWarnings.done ?? []));
     },
@@ -144,18 +145,22 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     // machine with another remote or branch, is refused.
     async claim(changeId, fields): Promise<ClaimResult> {
       state.calls.push({ operation: "claim", changeId, claim: copy(fields) });
-      const refuse = (error: string, refused = false): ClaimResult => ({ ok: false, error, refused, warnings: [] });
+      const refuse = (error: string, refused = false, typed?: ReturnType<typeof bridgeError>): ClaimResult => ({
+        ok: false, error, refused, ...(typed ? { failure: typed } : {}), warnings: [],
+      });
       if (state.failures.claim) return refuse(state.failures.claim);
       const change = state.changes.find((item) => item.id === changeId);
-      if (!change) return refuse(`Logbook claim failed: Change not found: ${changeId}`);
+      if (!change) return refuse(`Logbook claim failed: Change not found: ${changeId}`, false, bridgeError("change-not-found", `Logbook claim failed: Change not found: ${changeId}`, { change: changeId }));
       if (change.claimedBy !== null && change.claimedBy !== fields.machine) {
-        return refuse(`cannot claim ${changeId}: it is claimed by ${change.claimedBy}`, true);
+        const message = `cannot claim ${changeId}: it is claimed by ${change.claimedBy}`;
+        return refuse(message, true, bridgeError("claim-held", message, { change: changeId, claimed_by: change.claimedBy }));
       }
       if (change.claimedBy !== null && (
         (fields.remote !== undefined && fields.remote !== change.remote) ||
         (fields.branch !== undefined && fields.branch !== change.branch)
       )) {
-        return refuse(`cannot claim ${changeId}: ${fields.machine} claimed it with remote ${change.remote ?? "(none)"} and branch ${change.branch ?? "(none)"}`, true);
+        const message = `cannot claim ${changeId}: ${fields.machine} claimed it with remote ${change.remote ?? "(none)"} and branch ${change.branch ?? "(none)"}`;
+        return refuse(message, true, bridgeError("claim-held", message, { change: changeId, claimed_by: fields.machine }));
       }
       change.claimedBy = fields.machine;
       if (fields.remote !== undefined) change.remote = fields.remote;
@@ -168,7 +173,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       state.calls.push({ operation: "queue", changeId });
       if (state.failures.queue) return failure(state.failures.queue);
       const change = state.changes.find((item) => item.id === changeId);
-      if (!change) return failure(`Change not found: ${changeId}`);
+      if (!change) return failure(`Change not found: ${changeId}`, [], bridgeError("change-not-found", `Change not found: ${changeId}`, { change: changeId }));
       change.queued = true;
       return result<LogbookWriteResult>({ id: changeId });
     },
@@ -176,8 +181,11 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       state.calls.push({ operation: "unqueue", changeId });
       if (state.failures.unqueue) return failure(state.failures.unqueue);
       const change = state.changes.find((item) => item.id === changeId);
-      if (!change) return failure(`Change not found: ${changeId}`);
-      if (change.claimedBy !== null) return failure(`cannot unqueue ${changeId}: it is claimed by ${change.claimedBy}`);
+      if (!change) return failure(`Change not found: ${changeId}`, [], bridgeError("change-not-found", `Change not found: ${changeId}`, { change: changeId }));
+      if (change.claimedBy !== null) {
+        const message = `cannot unqueue ${changeId}: it is claimed by ${change.claimedBy}`;
+        return failure(message, [], bridgeError("claim-held", message, { change: changeId, claimed_by: change.claimedBy }));
+      }
       change.queued = false;
       return result<LogbookWriteResult>({ id: changeId });
     },

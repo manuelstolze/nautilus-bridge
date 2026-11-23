@@ -68,6 +68,8 @@ nautilus-bridge/
 ├── src/
 │   ├── shared/
 │   │   ├── charts.ts            # Charts repository lookup
+│   │   ├── commands.ts          # command schemas and descriptions
+│   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── frontmatter.ts
 │   │   ├── json.ts
 │   │   ├── logbook.ts           # the only Logbook interface
@@ -110,6 +112,7 @@ nautilus-bridge/
 │   │   └── viewer-plan.mmd
 │   ├── shared/
 │   │   ├── bridge-bin.test.ts
+│   │   ├── commands.test.ts
 │   │   ├── charts.test.ts
 │   │   ├── import-rules.test.ts
 │   │   ├── in-memory-logbook.test.ts
@@ -181,6 +184,10 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 `src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, radio, and viewer use typed change values through this interface. `src/shared/modules.ts` resolves commands and adds JSON arguments. `src/shared/versions.ts` checks module versions. Tests use an in-memory version of the Logbook interface.
 
+### Command errors
+
+A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `bridge describe --json` lists the commands and error codes.
+
 The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add` and `charts set` and never replaces a key. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
 ## Unrecorded changes
@@ -247,6 +254,7 @@ The command references live in their own documents:
 - [docs/delegate.md](delegate.md): `queue`, `unqueue`, `delegate`, and the delegation prompt.
 - [docs/watch.md](watch.md): `watch` and `watch --once`.
 - [docs/view.md](view.md): `view`, including the `w` key on the watcher log screen.
+- `bridge describe --json`: command schemas and error codes.
 
 ## Not in version 1
 

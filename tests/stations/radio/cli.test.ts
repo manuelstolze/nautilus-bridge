@@ -46,21 +46,26 @@ test("bridge watch dispatches to the watcher", async () => {
   assert.match(help.stdout, /--interval <seconds>/);
 
   const usage = await capture(() => main(["watch", "--interval", "5"], noCommands, {}));
-  assert.equal(usage.code, 2);
+  assert.equal(usage.code, 1);
   assert.match(usage.stderr, /at least 60/);
 
   const once = await capture(() => main(["watch", "--once", "--interval", "60"], noCommands, {}));
-  assert.equal(once.code, 2);
+  assert.equal(once.code, 1);
   assert.match(once.stderr, /--once cannot be combined with --interval or --max-agents/);
 });
 
-test("merge-request is an unknown command that prints the general help and exits 2", async () => {
+test("watch reports a missing Logbook with the external exit code", async () => {
+  const result = await capture(() => main(["watch"], noCommands, { PATH: "" }));
+  assert.equal(result.code, 4);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr, "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.\n");
+});
+
+test("unknown commands use the usage error code", async () => {
   for (const args of [["merge-request"], ["merge-request", "NBR-0006"], ["merge-request", "--help"]]) {
     const result = await capture(() => main(args, noCommands, {}));
-    assert.equal(result.code, 2, args.join(" "));
+    assert.equal(result.code, 1, args.join(" "));
     assert.equal(result.stdout, "");
-    assert.match(result.stderr, /^Usage: bridge view/);
-    assert.match(result.stderr, /bridge watch --once/);
-    assert.doesNotMatch(result.stderr, /merge-request/);
+    assert.equal(result.stderr, "unknown command: merge-request\n");
   }
 });

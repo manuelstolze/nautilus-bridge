@@ -1,9 +1,11 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { createLogbook, type Change, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
+import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { hostTool, type HostTool } from "../../shared/remote.ts";
 import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
@@ -32,11 +34,13 @@ export type WatchDependencies = {
   hostname?: () => string;
   // Delegates a claimed change as `bridge delegate` would.
   delegate?: WatchDelegate;
+  renderError?: (error: BridgeError) => number;
 };
 
 const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--once", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
@@ -84,6 +88,9 @@ function parseArguments(args: string[]): WatchArguments | { help: true } | { err
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
+    if (argument.startsWith("-") && !WATCH_OPTIONS.includes(argument as typeof WATCH_OPTIONS[number])) {
+      return { error: `unknown option: ${argument}` };
+    }
     if (argument === "--once") {
       once = true;
       continue;
@@ -153,7 +160,7 @@ function errorMessage(error: unknown): string {
 
 type Lock = { path: string; processId: number; takenOver?: number };
 // `owner` is set only when a live watcher holds the lock.
-type LockRefusal = { refused: string; owner?: number };
+type LockRefusal = { refused: string; code: "refused" | "external"; owner?: number };
 
 function readLock(path: string): string {
   return readFileSync(path, "utf8").trim();
@@ -168,10 +175,10 @@ function takeLock(path: string, processId: number, isAlive: (processId: number) 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       writeFileSync(path, `${processId}\n`, { flag: "wx" });
-      if (readLock(path) !== String(processId)) return { refused: `another watcher took the lock ${path} at the same time` };
+      if (readLock(path) !== String(processId)) return { refused: `another watcher took the lock ${path} at the same time`, code: "refused" };
       return { path, processId, takenOver };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return { refused: `cannot take the lock ${path}: ${errorMessage(error)}` };
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return { refused: `cannot take the lock ${path}: ${errorMessage(error)}`, code: "external" };
     }
     let owner: number | undefined;
     let text: string;
@@ -179,20 +186,20 @@ function takeLock(path: string, processId: number, isAlive: (processId: number) 
       text = readLock(path);
       owner = /^\d+$/.test(text) ? Number(text) : undefined;
     } catch (error) {
-      return { refused: `cannot read the lock ${path}: ${errorMessage(error)}` };
+      return { refused: `cannot read the lock ${path}: ${errorMessage(error)}`, code: "external" };
     }
     if (owner !== undefined && owner !== processId && isAlive(owner)) {
-      return { refused: `another watcher runs on this machine with process ID ${owner} (lock ${path})`, owner };
+      return { refused: `another watcher runs on this machine with process ID ${owner} (lock ${path})`, code: "refused", owner };
     }
     takenOver = owner ?? 0;
     try {
-      if (readLock(path) !== text) return { refused: `another watcher took the lock ${path} at the same time` };
+      if (readLock(path) !== text) return { refused: `another watcher took the lock ${path} at the same time`, code: "refused" };
       rmSync(path, { force: true });
     } catch (error) {
-      return { refused: `cannot replace the lock ${path}: ${errorMessage(error)}` };
+      return { refused: `cannot replace the lock ${path}: ${errorMessage(error)}`, code: "external" };
     }
   }
-  return { refused: `cannot take the lock ${path}` };
+  return { refused: `cannot take the lock ${path}`, code: "external" };
 }
 
 function releaseLock(lock: Lock): void {
@@ -211,10 +218,8 @@ function hostCheck(runner: Runner, tool: HostTool): string | undefined {
   return (result.stderr || result.stdout).trim().split(/\r?\n/)[0] || `exit code ${result.code}`;
 }
 
-// Runs `bridge watch` and returns its exit code: 0 after an interrupt, 1 when a
-// start check fails or a command fails while it runs, 2 for a usage error.
-// With --once, it runs one poll and returns 0 when the poll succeeds, and 1
-// when it is interrupted before the poll ends.
+// Runs `bridge watch` and returns its shared error code, or 0 on success.
+// With --once, it runs one poll and returns 4 when a failure or interrupt stops it.
 export async function runWatch(args: string[], dependencies: WatchDependencies): Promise<number> {
   const { runner, environment, homeDirectory } = dependencies;
   const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
@@ -225,22 +230,31 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     return 0;
   }
   if ("error" in parsed) {
-    stderr(`${parsed.error}\n${usage()}\n`);
-    return 2;
+    const error = bridgeError("usage", parsed.error);
+    const code = dependencies.renderError?.(error) ?? errorExitCode(error);
+    if (!dependencies.renderError) stderr(`${parsed.error}\n${usage()}\n`);
+    else stderr(`${usage()}\n`);
+    return code;
   }
-  const refuse = (message: string): number => {
+  const refuse = (code: string, message: string, details: object = {}): number => {
+    const error = bridgeError(code, message, details);
+    if (dependencies.renderError) return dependencies.renderError(error);
     stderr(`bridge watch: ${message}\n`);
-    return 1;
+    return errorExitCode(error);
   };
 
   const machine = machineName(environment, dependencies.hostname);
-  if (!machine.ok) return refuse(machine.error);
+  if (!machine.ok) return refuse("usage", machine.error);
   const modules = discoverModules(environment, homeDirectory);
   if (modules.logbook.available) {
     const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) => runner.run(command, commandArgs));
-    if (!version.supported) return refuse(logbookVersionMessage(version));
+    if (!version.supported) return refuse("module-version-unsupported", logbookVersionMessage(version), {
+      module: "logbook",
+      version: version.version ?? "unknown",
+      supported_range: MODULE_VERSION_RANGES.logbook,
+    });
   }
-  if (!modules.logbook.available) return refuse("Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.");
+  if (!modules.logbook.available) return refuse("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.");
   let chartsWarning: string | undefined;
   if (modules.charts.available) {
     const version = await checkModuleVersion(modules.charts, "charts", (command, commandArgs) => runner.run(command, commandArgs));
@@ -256,14 +270,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   }
   if (missing.size === HOST_TOOLS.length) {
     const details = HOST_TOOLS.map((tool) => `${tool}: ${missing.get(tool)}`).join("; ");
-    return refuse(`neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
+    return refuse("external", `neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
   }
   // A once run starts without Herdr and only skips the cleanup.
   const herdr = runner.run("herdr", ["workspace", "list"]);
   const herdrProblem = herdr.code === 0
     ? undefined
     : `herdr does not answer: ${(herdr.stderr || herdr.stdout).trim() || `exit code ${herdr.code}`}`;
-  if (herdrProblem !== undefined && !parsed.once) return refuse(herdrProblem);
+  if (herdrProblem !== undefined && !parsed.once) return refuse("not-in-herdr", herdrProblem);
 
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
@@ -274,7 +288,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     startLogExisted = existsSync(startLogPath);
     closeSync(openSync(startLogPath, "a"));
   } catch (error) {
-    return refuse(`cannot open the log ${startLogPath}: ${errorMessage(error)}`);
+    return refuse("external", `cannot open the log ${startLogPath}: ${errorMessage(error)}`);
   }
   const processId = dependencies.processId ?? process.pid;
   const lockPath = watcherLockPath(directory);
@@ -284,7 +298,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   let lock: Lock | undefined;
   if (!parsed.once) {
     const taken = takeLock(lockPath, processId, isAlive);
-    if ("refused" in taken) return refuse(taken.refused);
+    if ("refused" in taken) return refuse(taken.code, taken.refused);
     lock = taken;
   }
 
@@ -397,7 +411,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     take: () => {
       const taken = takeLock(lockPath, processId, isAlive);
       if ("refused" in taken) {
-        if (taken.owner === undefined) throw new WatchStop(WATCH, taken.refused);
+        if (taken.owner === undefined) throw new WatchStop(WATCH, taken.refused, bridgeError(taken.code, taken.refused));
         log(WATCH, `cleanup skipped: the running watcher with process ID ${taken.owner} does the cleanup`);
         return false;
       }
@@ -428,8 +442,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       }
       if (parsed.once && herdrProblem !== undefined) log(WATCH, `cleanup skipped: ${herdrProblem}`);
     } catch (error) {
-      stderr(`bridge watch: ${errorMessage(error)}\n`);
-      return 1;
+      const message = errorMessage(error);
+      if (dependencies.renderError) dependencies.renderError(bridgeError("external", message));
+      else stderr(`bridge watch: ${message}\n`);
+      return 4;
     }
     // A once run that is interrupted before its poll ends has not refreshed
     // every change.
@@ -445,7 +461,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         const subject = error instanceof WatchStop ? error.subject : WATCH;
         finalLog(subject, `error: ${errorMessage(error)}`);
         finalLog(WATCH, "stopped on an error");
-        return 1;
+        return error instanceof WatchStop ? errorExitCode(error.failure) : errorExitCode(bridgeError("external", errorMessage(error)));
       }
       notes = notedThisPoll;
       notedThisPoll = new Map();
@@ -454,7 +470,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     }
     if (parsed.once && !polled) {
       finalLog(WATCH, "stopped before the poll ended");
-      return 1;
+      return 4;
     }
     finalLog(WATCH, "stopped");
     return 0;
@@ -496,7 +512,7 @@ function logRefresh(context: PollContext, result: RefreshResult): void {
         context.note(id, `skipped: ${result.message}`);
         return;
       }
-      throw new WatchStop(id, result.message ?? `refresh ${result.outcome}`);
+      throw new WatchStop(id, result.message ?? `refresh ${result.outcome}`, result.failure);
     default:
   }
 }
@@ -522,7 +538,7 @@ function refreshesHere(change: Change, machine: string): boolean {
 
 async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
-  if (!listed.ok) throw new WatchStop(WATCH, listed.error);
+  if (!listed.ok) throw new WatchStop(WATCH, listed.error, listed.failure);
   // Changes on the host of a missing tool are skipped without a line.
   const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");

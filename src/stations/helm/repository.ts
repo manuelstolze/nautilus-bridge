@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
-import { showChart } from "../../shared/charts.ts";
+import { ChartCommandError, showChart } from "../../shared/charts.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { defaultBranchOf, gitError } from "../../shared/default-branch.ts";
 import { ticketKeyOf } from "../../shared/scope.ts";
 import { isDirectory } from "../../shared/modules.ts";
@@ -22,7 +23,7 @@ export function withoutUserInfo(url: string): string {
 
 export type RepositoryLookup =
   | { ok: true; path: string; ticketKey: string | null; defaultBranch: string; warning?: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; failure?: BridgeError };
 
 // Finds the target repository's Git root: the Charts local path when its
 // status is ok, else the owner-given repository path.
@@ -36,6 +37,7 @@ export function findRepository(
   let ticketKey: string | null = null;
   let chartEntry: Record<string, unknown> | undefined;
   let chartsProblem: string | undefined;
+  let chartsFailure: BridgeError | undefined;
   if (modules.charts.available) {
     try {
       const result = showChart(runner, modules.charts, repositoryId);
@@ -52,6 +54,7 @@ export function findRepository(
         }
       }
     } catch (error) {
+      chartsFailure = error instanceof ChartCommandError ? error.failure : undefined;
       chartsProblem = error instanceof Error ? error.message : String(error);
     }
   } else {
@@ -62,7 +65,11 @@ export function findRepository(
 
   if (!repositoryPath && repoPath) repositoryPath = repoPath;
   if (!repositoryPath) {
-    return { ok: false, error: `${chartsProblem ?? "Charts did not provide a local path."} Pass --repo-path <path> to set it.` };
+    return {
+      ok: false,
+      error: `${chartsProblem ?? "Charts did not provide a local path."} Pass --repo-path <path> to set it.`,
+      ...(chartsFailure ? { failure: chartsFailure } : {}),
+    };
   }
   if (!isDirectory(repositoryPath)) return { ok: false, error: `Repository path is not a folder: ${repositoryPath}.` };
   const rootResult = runner.run("git", ["-C", repositoryPath, "rev-parse", "--show-toplevel"]);

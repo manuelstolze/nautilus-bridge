@@ -1,4 +1,5 @@
 import { parseJson, record, successful } from "../../shared/json.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import type { Change, Logbook } from "../../shared/logbook.ts";
 import { remoteLocation, toolForHost } from "../../shared/remote.ts";
 import type { JsonRecord, Runner } from "../../shared/types.ts";
@@ -20,6 +21,7 @@ export type RefreshResult = {
   warnings: string[];
   errorKind?: RefreshErrorKind;
   message?: string;
+  failure?: BridgeError;
 };
 
 // A host that does not answer must not block the refresh of other changes.
@@ -159,7 +161,7 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
   const result = (
     outcome: RefreshOutcome,
     found?: FoundMergeRequest,
-    problem?: { kind: RefreshErrorKind; message: string },
+    problem?: { kind: RefreshErrorKind; message: string; failure?: BridgeError },
   ): RefreshResult => ({
     change: id,
     outcome,
@@ -168,7 +170,11 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
     url: found?.url ?? null,
     status: found?.status ?? null,
     warnings,
-    ...(problem ? { errorKind: problem.kind, message: problem.message } : {}),
+    ...(problem ? {
+      errorKind: problem.kind,
+      message: problem.message,
+      ...(problem.failure ? { failure: problem.failure } : {}),
+    } : {}),
   });
   const { remote, branch } = change;
   if (typeof branch !== "string" || typeof remote !== "string") {
@@ -195,17 +201,17 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
   let recorded = false;
   if (Object.keys(fields).length) {
     const write = await logbook.record(id, fields);
-    if (!write.ok) return result("error", found, { kind: "logbook", message: write.error });
+    if (!write.ok) return result("error", found, { kind: "logbook", message: write.error, failure: write.failure });
     warnings.push(...write.warnings);
     recorded = true;
   }
   if (shouldMarkDone) {
     // `logbook done` refuses a change that is already done, so read it again.
     const current = await logbook.show(id);
-    if (!current.ok) return result("error", found, { kind: "logbook", message: current.error });
+    if (!current.ok) return result("error", found, { kind: "logbook", message: current.error, failure: current.failure });
     if (current.value.documents.spec === "done") return result(recorded ? "recorded" : "unchanged", found);
     const done = await logbook.done(id);
-    if (!done.ok) return result("error", found, { kind: "logbook", message: done.error });
+    if (!done.ok) return result("error", found, { kind: "logbook", message: done.error, failure: done.failure });
     warnings.push(...done.warnings);
     return result("done", found);
   }

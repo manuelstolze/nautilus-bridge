@@ -44,17 +44,18 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
    bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
    ```
 
-   A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`.
+   A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`. Pass `--json` so a failure includes `error.code`, `error.message`, and `error.details`.
 
 3. The command checks the recorded document statuses with `logbook show --json`.
 
    - With `--unrecorded`, it reads approval from document frontmatter, does not check for uncommitted edits, and stops if the folder is missing because unrecorded changes do not survive a restart.
    - For a recorded change, it computes the machine name and claims the change with `logbook claim --machine <name>`, with `--remote` and `--branch` when the target repository has an `origin` remote, after the approval and prerequisite checks and before any Herdr call. It reports sync warnings and continues. A resume on the claiming machine claims again, which changes nothing.
    - If the machine name is not valid, it stops and names the value and `NAUTILUS_MACHINE`. Ask the change owner to set `NAUTILUS_MACHINE` to a valid name.
-   - If another machine holds the claim, it stops with the Logbook's message, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` Show the message and stop; do not retry. If the claim fails for another reason, show the Logbook error and stop.
-   - If the saved `remote` or `branch` differs, it stops and names both values. Show them to the change owner and ask how to continue.
+   - A failed `bridge delegate --json` command returns `error.code`, `error.message`, and `error.details`. Read `error.message` for the explanation and use `error.code` to choose a branch; do not infer a code from the wording.
+   - If `error.code` is `prerequisites-open`, read `error.details.blocked_by`, show every prerequisite ID and reason in order, and stop. If `error.code` is `not-approved`, read `error.details.documents`, show the documents and `error.message`, and stop.
+   - If `error.code` is `claim-held`, show `error.message` and the machine in `error.details` when present, then stop; do not retry. If another claim error occurs, show `error.message` and stop.
+   - If `error.code` is `branch-mismatch`, show `error.message`, which names the recorded and requested values. Stop and ask how to continue.
    - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the change owner to that guide.
-   - If the command reports `blocked_by`, show every prerequisite ID and reason from its output, in order. Stop and ask nothing else for that change. Do not ask for a branch, base, or harness type.
 4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the change owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
 
 The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.

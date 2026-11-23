@@ -5,6 +5,9 @@ import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { bridgeError, bridgeErrorOutput, errorExitCode } from "../src/shared/errors.ts";
+import { BRIDGE_COMMANDS, describeBridge, DESCRIBE_OPTIONS } from "../src/shared/commands.ts";
+import type { BridgeError } from "../src/shared/errors.ts";
 import { discoverModules } from "../src/shared/modules.ts";
 import { stateDirectory } from "../src/shared/watcher-files.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
@@ -30,21 +33,18 @@ const systemRunner: Runner = {
 function helpText(): string {
   const harnessTypes = HARNESS_TYPES.map((harness) => harness.name);
   const defaultHarnessType = HARNESS_TYPES[0].name;
+  const usages = BRIDGE_COMMANDS.flatMap((command, index) => command.usage.map((usage, usageIndex) => {
+    const prefix = index === 0 && usageIndex === 0 ? "Usage: bridge" : "       bridge";
+    return `${prefix} ${command.name}${usage ? ` ${usage}` : ""}`;
+  }));
+  const summaries = BRIDGE_COMMANDS.map(({ name, summary }) => `${name}: ${summary}`);
   return [
-    "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
-    "       bridge delegate <change-id> --branch <branch> --base <ref> [options]",
-    "       bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
-    "       bridge queue <change-id> --branch <branch> --harness-type <type> [--repo-path <path>] [--json]",
-    "       bridge unqueue <change-id> [--json]",
-    "       bridge watch [--interval <seconds>] [--max-agents <n>]",
-    "       bridge watch --once",
+    ...usages,
     "",
-    "view shows recorded and unrecorded changes in a read-only terminal viewer.",
+    ...summaries,
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
-    "queue records a recorded change's branch and harness type and queues it for the watcher;",
-    "unqueue removes the queue flag. Run bridge queue --help for its options.",
-    "watch runs in a Herdr pane, records merge requests, marks merged changes done, and",
-    "cleans up their worktrees. watch --once runs one poll without delegation, for when no",
+    "Run bridge queue --help for its options.",
+    "watch --once runs one poll without delegation, for when no",
     "watcher runs. Run bridge watch --help for its options.",
     "",
     "Options:",
@@ -57,6 +57,12 @@ function helpText(): string {
     "  --json                 Print the compact result as JSON.",
     "  -h, --help             Show this help.",
   ].join("\n");
+}
+
+export function renderError(error: BridgeError, json: boolean): number {
+  if (json) process.stdout.write(`${JSON.stringify(bridgeErrorOutput(error))}\n`);
+  else process.stderr.write(`${error.message}\n`);
+  return errorExitCode(error);
 }
 
 function printText(report: DelegateReport): string {
@@ -93,6 +99,20 @@ export async function main(
       : `bridge ${manifest.version}\n`);
     return 0;
   }
+  if (command === "describe") {
+    const describeUsage = "Usage: bridge describe --json\n";
+    if (args.includes("--help") || args.includes("-h")) {
+      process.stdout.write(describeUsage);
+      return 0;
+    }
+    const unknown = args.find((argument) => !DESCRIBE_OPTIONS.includes(argument as typeof DESCRIBE_OPTIONS[number]));
+    if (unknown || !args.includes("--json")) {
+      return renderError(bridgeError("usage", unknown ? `unknown option: ${unknown}` : "describe requires --json"), false);
+    }
+    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string };
+    process.stdout.write(`${JSON.stringify(describeBridge(manifest.version))}\n`);
+    return 0;
+  }
   if (command === "--help" || command === "-h" || command === "help") {
     process.stdout.write(`${helpText()}\n`);
     return 0;
@@ -105,8 +125,9 @@ export async function main(
       return 0;
     }
     if ("error" in parsed) {
-      process.stderr.write(`${parsed.error}\n${viewUsage()}\n`);
-      return 2;
+      const code = renderError(bridgeError("usage", parsed.error), false);
+      process.stderr.write(`${viewUsage()}\n`);
+      return code;
     }
     const launch = watcherLaunch(parsed.interval, parsed.maxAgents);
     return runViewer({
@@ -117,6 +138,7 @@ export async function main(
         directory: stateDirectory(environment, homedir()),
         enabled: !parsed.noWatch,
       },
+      renderError: (error) => renderError(error, false),
     });
   }
   if (command === "watch") {
@@ -127,16 +149,20 @@ export async function main(
       environment,
       homeDirectory: homedir(),
       delegate: (request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory: homedir() }),
+      renderError: (error) => renderError(error, false),
     });
   }
   if (command === "queue" || command === "unqueue") {
     const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
-    const dependencies = { runner, environment, homeDirectory: homedir(), logbook };
+    const dependencies = { runner, environment, homeDirectory: homedir(), logbook, renderError };
     return command === "queue" ? runQueue(args, dependencies) : runUnqueue(args, dependencies);
   }
   if (command !== "delegate") {
-    process.stderr.write(`${helpText()}\n`);
-    return command ? 2 : 0;
+    if (!command) {
+      process.stderr.write(`${helpText()}\n`);
+      return 0;
+    }
+    return renderError(bridgeError("usage", `unknown command: ${command}`), args.includes("--json"));
   }
 
   const result = await runDelegateCommand(args, runner, environment, logbook, agentPane);
@@ -144,8 +170,8 @@ export async function main(
     process.stdout.write(`${helpText()}\n`);
     return 0;
   }
+  if (!result.report.ok) return renderError(result.report.error!, result.json);
   if (result.json) process.stdout.write(`${JSON.stringify(result.report)}\n`);
-  else if (result.code === 2) process.stderr.write(`${result.report.message}\n${helpText()}\n`);
   else process.stdout.write(printText(result.report));
   return result.code;
 }

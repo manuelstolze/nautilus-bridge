@@ -1984,7 +1984,7 @@ test("tabs and control characters in a document cannot move the panel borders", 
   }
 });
 
-test("view checks the Logbook version before its first Logbook call", async () => {
+test("view reports an unsupported Logbook version with the external exit code", async () => {
   const calls: Array<{ command: string; args: string[] }> = [];
   const result = await runInTerminal({
     logbook: { command: "logbook", args: [], available: true, overridden: false },
@@ -1995,7 +1995,7 @@ test("view checks the Logbook version before its first Logbook call", async () =
     },
   });
 
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
   assert.match(result.stderr, /\^1\.0/);
   assert.match(result.stderr, /git pull && npm ci/);
@@ -2003,14 +2003,14 @@ test("view checks the Logbook version before its first Logbook call", async () =
   assert.equal(result.stdout, "");
 });
 
-test("without the Logbook the viewer exits with code 1, names the command, and draws no screen", async () => {
+test("without the Logbook the viewer exits with code 4, names the command, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook();
   const result = await runInTerminal({
     logbook: { command: "logbook", args: [], available: false, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
     logbookApi,
   });
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 4);
   assert.equal(result.stderr, "The Logbook command was not found.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
@@ -2106,12 +2106,12 @@ test("a startup problem returns before the viewer starts its watcher", async () 
       spawn: () => { spawns += 1; throw new Error("must not spawn"); },
     },
   });
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 3);
   assert.equal(spawns, 0);
   assert.equal(result.stdout, "");
 });
 
-test("without a Logbook volume the viewer exits with code 1, names logbook init, and draws no screen", async () => {
+test("without a Logbook volume the viewer exits with code 3, names logbook init, and draws no screen", async () => {
   const logbookApi = createInMemoryLogbook({ checkResult: {
     ok: true,
     errors: [],
@@ -2122,7 +2122,7 @@ test("without a Logbook volume the viewer exits with code 1, names logbook init,
     temporaryDirectory: "/nowhere/tmp",
     logbookApi,
   });
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 3);
   assert.equal(result.stderr, "The Logbook has no volume. Create one with `logbook init <name>`.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);

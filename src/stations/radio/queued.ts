@@ -1,5 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { bridgeError } from "../../shared/errors.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { showChart, type ChartLookup } from "../../shared/charts.ts";
 import { record } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
@@ -19,11 +21,13 @@ export type QueuedDelegation = {
   harnessType: string;
   repoPath: string;
 };
-export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<{
+export type WatchDelegateResult = {
   ok: boolean;
   message: string;
+  error?: BridgeError;
   default_branch_warning?: string;
-}>;
+};
+export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<WatchDelegateResult>;
 
 export type DelegationContext = {
   runner: Runner;
@@ -101,7 +105,7 @@ export function harnessInstalled(runner: Runner, harnessType: string): boolean {
 // The `approved` date of the change's task list, or undefined without one.
 async function tasksApproved(context: DelegationContext, change: ChangeSummary): Promise<string | undefined> {
   const tasks = await context.logbook.document(change.id, "tasks");
-  if (!tasks.ok) throw new WatchStop(change.id, tasks.error);
+  if (!tasks.ok) throw new WatchStop(change.id, tasks.error, tasks.failure);
   const approved = tasks.value.frontmatter.approved;
   return typeof approved === "string" && approved.trim() ? approved.trim() : undefined;
 }
@@ -168,23 +172,28 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       branch,
     });
     if (!claim.ok) {
-      if (!claim.refused) throw new WatchStop(id, claim.error);
+      if (!claim.refused) throw new WatchStop(id, claim.error, claim.failure);
       context.note(id, `not claimed: ${claim.error}`, key);
       continue;
     }
     for (const warning of claim.warnings) context.log(id, `warning: ${warning}`);
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
-    let result: { ok: boolean; message: string; default_branch_warning?: string };
+    let result: WatchDelegateResult;
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.repository.base, harnessType, repoPath: target.repository.path,
       }, context.logbook);
     } catch (error) {
-      result = { ok: false, message: error instanceof Error ? error.message : String(error) };
+      const message = error instanceof Error ? error.message : String(error);
+      result = { ok: false, message, error: bridgeError("external", message) };
     }
     if (!result.ok) {
-      throw new WatchStop(id, `delegation failed after the claim, which is kept: ${result.message} ` +
-        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`);
+      const message = `delegation failed after the claim, which is kept: ${result.message} ` +
+        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`;
+      const failure = result.error
+        ? bridgeError(result.error.code, message, result.error.details)
+        : bridgeError("external", message);
+      throw new WatchStop(id, message, failure);
     }
     if (result.default_branch_warning) context.log(id, result.default_branch_warning);
     context.log(id, `delegated ${branch} with harness type ${harnessType}`);

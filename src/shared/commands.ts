@@ -1,0 +1,208 @@
+import { ERROR_CODES } from "./errors.ts";
+
+export type BridgeCommand = {
+  name: string;
+  usage: string[];
+  summary: string;
+  arguments: Record<string, unknown>;
+  options: Record<string, unknown>;
+  output?: { type: string; fields: Record<string, string> };
+  errors: string[];
+};
+
+const noArguments = {
+  type: "array",
+  prefixItems: [],
+  items: false,
+  minItems: 0,
+  maxItems: 0,
+};
+
+const changeIdArguments = {
+  type: "array",
+  prefixItems: [{
+    type: "string",
+    title: "change-id",
+    description: "a recorded change ID in the form <KEY>-<NNNN>",
+    pattern: "^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$",
+  }],
+  items: false,
+  minItems: 1,
+  maxItems: 1,
+};
+
+const jsonObject = (properties: Record<string, unknown>, required: string[] = []) => ({
+  type: "object",
+  properties: { help: { type: "boolean", description: "show this help" }, ...properties },
+  required,
+  additionalProperties: false,
+});
+
+export const DESCRIBE_OPTIONS = ["--json", "--help", "-h"] as const;
+
+export const BRIDGE_COMMANDS: BridgeCommand[] = [
+  {
+    name: "view",
+    usage: ["[--no-watch] [--interval <seconds>] [--max-agents <n>]"],
+    summary: "Shows recorded and unrecorded changes in a read-only terminal viewer.",
+    arguments: noArguments,
+    options: jsonObject({
+      "no-watch": { type: "boolean", description: "do not start a watcher" },
+      interval: { type: "integer", minimum: 60, description: "seconds between watcher polls" },
+      "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
+    }),
+    errors: ["usage", "refused", "external", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
+  },
+  {
+    name: "watch",
+    usage: ["[--interval <seconds>] [--max-agents <n>]", "--once"],
+    summary: "Runs the watcher in the foreground and checks queued changes.",
+    arguments: noArguments,
+    options: jsonObject({
+      interval: { type: "integer", minimum: 60, description: "seconds between polls" },
+      "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
+      once: { type: "boolean", description: "run one poll without delegation" },
+    }),
+    errors: ["usage", "refused", "external", "not-in-herdr", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
+  },
+  {
+    name: "delegate",
+    usage: [
+      "<change-id> --branch <branch> --base <ref> [options]",
+      "<repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+    ],
+    summary: "Sends an approved change to an agent in a Herdr worktree.",
+    arguments: {
+      type: "array",
+      prefixItems: [{
+        type: "string",
+        title: "change-id",
+        description: "a recorded change ID or an unrecorded <repository-id>/<slug>",
+        pattern: "^(?:[A-Z][A-Z0-9]{1,4}-[0-9]{4}|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)$",
+      }],
+      items: false,
+      minItems: 1,
+      maxItems: 1,
+    },
+    options: jsonObject({
+      branch: { type: "string", description: "the implementation branch" },
+      base: { type: "string", description: "the target branch or ref" },
+      "repo-path": { type: "string", description: "local path to the target repository" },
+      "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
+      resume: { type: "boolean", description: "resume an existing worktree" },
+      timeout: { type: "integer", minimum: 1, description: "seconds to wait for an agent" },
+      unrecorded: { type: "boolean", description: "read an unrecorded change from the temporary folder" },
+      json: { type: "boolean", description: "print the result as JSON" },
+    }, ["branch", "base"]),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether the delegation prompt was sent",
+        outcome: "delegated or resumed",
+        message: "the result message",
+        change: "the change ID",
+        workspace: "the Herdr workspace ID",
+        worktree: "the worktree path",
+        branch: "the implementation branch",
+        base: "the branch used as the base",
+        agent: "the agent harness",
+        agent_status: "the agent status after sending the prompt",
+        warnings: "non-blocking warnings",
+      },
+    },
+    errors: [
+      "usage", "not-found", "volume-not-found", "change-not-found", "unrecorded-change-not-found", "refused",
+      "not-approved", "prerequisites-open", "branch-mismatch", "ticket-mismatch", "external",
+      "logbook-unavailable", "module-version-unsupported", "repository-unavailable", "not-in-herdr",
+      "unsupported-runtime", "claim-held", "claim-raced", "push-rejected", "invalid-document",
+      "approval-order", "remote-unreachable",
+    ],
+  },
+  {
+    name: "queue",
+    usage: ["<change-id> --branch <name> --harness-type <type> [--repo-path <path>] [--json]"],
+    summary: "Queues an approved change for the watcher.",
+    arguments: changeIdArguments,
+    options: jsonObject({
+      branch: { type: "string", description: "the implementation branch" },
+      "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
+      "repo-path": { type: "string", description: "local path to the target repository" },
+      json: { type: "boolean", description: "print the result as JSON" },
+    }, ["branch", "harness-type"]),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether the change is queued",
+        message: "the result message",
+        change: "the change ID",
+        branch: "the implementation branch",
+        harness_type: "the agent harness",
+        remote: "the target repository's origin remote, or null",
+        queued: "whether the change is queued",
+      },
+    },
+    errors: [
+      "usage", "not-found", "volume-not-found", "change-not-found", "refused", "external",
+      "logbook-unavailable", "module-version-unsupported", "unsupported-runtime", "not-approved",
+      "branch-mismatch", "ticket-mismatch", "repository-unavailable", "claim-held", "push-rejected",
+      "invalid-document", "approval-order", "remote-unreachable",
+    ],
+  },
+  {
+    name: "unqueue",
+    usage: ["<change-id> [--json]"],
+    summary: "Removes the queue flag of a change that is not claimed.",
+    arguments: changeIdArguments,
+    options: jsonObject({ json: { type: "boolean", description: "print the result as JSON" } }),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether the change was removed from the queue",
+        message: "the result message",
+        change: "the change ID",
+        queued: "whether the change is queued",
+      },
+    },
+    errors: [
+      "usage", "not-found", "volume-not-found", "change-not-found", "refused", "external",
+      "logbook-unavailable", "module-version-unsupported", "unsupported-runtime", "claim-held",
+      "claim-raced", "push-rejected", "invalid-document", "approval-order", "remote-unreachable",
+    ],
+  },
+  {
+    name: "describe",
+    usage: ["--json"],
+    summary: "Describes the module, its error codes, and its commands; use --json.",
+    arguments: noArguments,
+    options: jsonObject({ json: { type: "boolean", description: "print the description as JSON" } }, ["json"]),
+    output: {
+      type: "object",
+      fields: {
+        module: "the module name",
+        version: "the module version",
+        errors: "every error code with its category, exit code, and meaning",
+        commands: "each command with its summary, schemas, output fields, and error codes",
+      },
+    },
+    errors: ["usage"],
+  },
+];
+
+export function describeBridge(version: string): {
+  module: string;
+  version: string;
+  errors: Array<{ code: string; category: string; exit_code: number; meaning: string }>;
+  commands: Array<Omit<BridgeCommand, "usage">>;
+} {
+  return {
+    module: "bridge",
+    version,
+    errors: Object.entries(ERROR_CODES).map(([code, value]) => ({
+      code,
+      category: value.category,
+      exit_code: value.exitCode,
+      meaning: value.meaning,
+    })),
+    commands: BRIDGE_COMMANDS.map(({ usage: _usage, ...command }) => command),
+  };
+}

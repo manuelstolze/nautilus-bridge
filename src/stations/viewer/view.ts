@@ -3,11 +3,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
+import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
 import { createLogbook, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
+import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
@@ -1139,6 +1141,7 @@ export type ViewerOptions = {
   startWatcher?: WatcherControllerOptions;
   now?: () => Date;
   readWatcherLog?: (date: Date) => Promise<string | undefined>;
+  renderError?: (error: BridgeError) => number;
 };
 
 export type ParsedViewArguments = {
@@ -1150,6 +1153,7 @@ export type ParsedViewArguments = {
 const DEFAULT_VIEW_INTERVAL_SECONDS = 300;
 const MINIMUM_VIEW_INTERVAL_SECONDS = 60;
 const DEFAULT_VIEW_MAX_AGENTS = 3;
+export const VIEW_OPTIONS = ["--no-watch", "--interval", "--max-agents", "--help", "-h"] as const;
 
 export function viewUsage(): string {
   return [
@@ -1173,6 +1177,9 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
+    if (argument.startsWith("-") && !VIEW_OPTIONS.includes(argument as typeof VIEW_OPTIONS[number])) {
+      return { error: `unknown option: ${argument}` };
+    }
     if (argument === "--no-watch") {
       noWatch = true;
       continue;
@@ -1204,12 +1211,14 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
 export async function startupProblem(
   location: ModuleLocation,
   logbook: Logbook,
-): Promise<string | undefined> {
-  if (!location.available) return "The Logbook command was not found.";
+): Promise<BridgeError | undefined> {
+  if (!location.available) return bridgeError("logbook-unavailable", "The Logbook command was not found.");
   const result = await logbook.check();
   if (!result.ok) return undefined;
   const noVolume = result.value.warnings.some((warning) => warning.startsWith("no volumes are registered"));
-  return noVolume ? "The Logbook has no volume. Create one with `logbook init <name>`." : undefined;
+  return noVolume
+    ? bridgeError("refused", "The Logbook has no volume. Create one with `logbook init <name>`.")
+    : undefined;
 }
 
 // Draws a frame over the previous one without clearing the screen first,
@@ -1220,9 +1229,13 @@ export function frameOutput(lines: string[]): string {
 }
 
 export async function runViewer(options: ViewerOptions): Promise<number> {
+  const fail = (error: BridgeError): number => {
+    if (options.renderError) return options.renderError(error);
+    process.stderr.write(`${error.message}\n`);
+    return errorExitCode(error);
+  };
   if (!process.stdin.isTTY || !process.stdout.isTTY || typeof process.stdin.setRawMode !== "function") {
-    process.stderr.write("view needs an interactive terminal\n");
-    return 2;
+    return fail(bridgeError("external", "view needs an interactive terminal"));
   }
 
   const commands = new AbortController();
@@ -1230,16 +1243,16 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   if (!options.logbookApi && options.logbook.available) {
     const version = await checkModuleVersion(options.logbook, "logbook", run);
     if (!version.supported) {
-      process.stderr.write(`${logbookVersionMessage(version)}\n`);
-      return 1;
+      return fail(bridgeError("module-version-unsupported", logbookVersionMessage(version), {
+        module: "logbook",
+        version: version.version ?? "unknown",
+        supported_range: MODULE_VERSION_RANGES.logbook,
+      }));
     }
   }
   const logbook = options.logbookApi ?? createLogbook(options.logbook, moduleTransport(run));
   const problem = await startupProblem(options.logbook, logbook);
-  if (problem) {
-    process.stderr.write(`${problem}\n`);
-    return 1;
-  }
+  if (problem) return fail(problem);
 
   const source = viewSource(logbook, options.temporaryDirectory);
   const [loaded, loadedVolumes] = await Promise.all([
@@ -1356,12 +1369,16 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         pending = Promise.reject(stopError);
       }
       draw();
+      let exitCode = code;
       try {
         await pending;
       } catch (stopError) {
-        if (error === undefined) error = stopError;
+        if (error === undefined) {
+          error = stopError;
+          exitCode = 4;
+        }
       }
-      finish(code, error);
+      finish(exitCode, error);
     };
 
     const refreshWatcherLog = async (): Promise<void> => {
@@ -1440,9 +1457,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
             viewState = { ...viewState, logNotice: "The watcher runs elsewhere; the viewer does not stop it." };
           }
           draw();
-          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(1, error); });
+          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(4, error); });
         } catch (error) {
-          void requestStop(1, error);
+          void requestStop(4, error);
         }
         return;
       }
@@ -1451,7 +1468,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         forceSyncPending = true;
         void refresh();
       }
-      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
+      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
       if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
     };
 
@@ -1459,7 +1476,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     // when the viewer starts or a resize reaches the split layout.
     const syncDocument = () => {
       if (stopping || !showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
-      void loadCurrentDocument().catch((error) => { void requestStop(1, error); });
+      void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
     };
 
     const onResize = () => {
@@ -1470,7 +1487,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const onSigint = () => { void requestStop(130); };
     const onSigterm = () => { void requestStop(143); };
     const onSighup = () => { void requestStop(129); };
-    const onUncaught = (error: unknown) => { void requestStop(1, error); };
+    const onUncaught = (error: unknown) => { void requestStop(4, error); };
 
     try {
       emitKeypressEvents(input);
@@ -1489,7 +1506,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       syncDocument();
       interval = setInterval(() => void refresh(), 2_000);
     } catch (error) {
-      void requestStop(1, error);
+      void requestStop(4, error);
     }
   });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { showChart } from "../../src/shared/charts.ts";
+import { ChartCommandError, showChart } from "../../src/shared/charts.ts";
 import type { CommandResult, Runner } from "../../src/shared/types.ts";
 
 function lookup(result: CommandResult): { answer: ReturnType<typeof showChart>; calls: Array<{ command: string; args: string[] }> } {
@@ -49,6 +49,24 @@ test("does not treat an unknown-entry message as entry-not-found without its cod
     stdout: "unknown entry ID: demo-other",
     stderr: "",
   }), /charts show failed: unknown entry ID: demo-other/);
+});
+
+test("keeps typed Charts failure codes and details", () => {
+  const result = {
+    code: 1,
+    stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down", details: { repository: "demo" } } }),
+    stderr: "",
+  };
+  assert.throws(() => lookup(result), (error) => {
+    assert.ok(error instanceof ChartCommandError);
+    assert.deepEqual(error.failure, {
+      code: "charts-error",
+      category: "external",
+      message: "Charts is down",
+      details: { repository: "demo" },
+    });
+    return true;
+  });
 });
 
 test("throws the existing Charts error for another command failure", () => {

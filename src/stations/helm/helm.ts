@@ -4,9 +4,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
+import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { createLogbook, logbookShellCommand, type Change, type Logbook, type LogbookDocumentName } from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { machineName } from "../../shared/machine.ts";
@@ -36,8 +38,9 @@ export type DelegateOptions = {
 };
 type Report = {
   ok: boolean;
-  outcome: "delegated" | "resumed" | "stopped";
+  outcome?: "delegated" | "resumed";
   message: string;
+  error?: BridgeError;
   change?: string;
   workspace?: string;
   worktree?: string;
@@ -71,6 +74,12 @@ export type Dependencies = {
 const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-prompt.md");
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+export const DELEGATE_OPTIONS = [
+  "--branch", "--base", "--repo-path", "--harness-type", "--timeout",
+  "--resume", "--json", "--unrecorded", "--help", "-h",
+] as const;
+const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout"] as const;
+
 const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
@@ -83,10 +92,13 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   let resume = false;
   let json = false;
   let unrecorded = false;
-  const flags = new Set(["--branch", "--base", "--repo-path", "--harness-type", "--timeout"]);
+  const flags = new Set<string>(DELEGATE_VALUE_OPTIONS);
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
+    if (argument.startsWith("-") && !DELEGATE_OPTIONS.includes(argument as typeof DELEGATE_OPTIONS[number])) {
+      throw new Error(`unknown option: ${argument}`);
+    }
     if (argument === "--resume") {
       resume = true;
       continue;
@@ -329,17 +341,17 @@ function oneLinePrompt(prompt: string): string {
   return prompt.replace(/\s+/g, " ").trim();
 }
 
-function stop(message: string, details: Partial<Report> = {}): Report {
-  return { ok: false, outcome: "stopped", message, ...details };
+function stop(code: string, message: string, details: object = {}): Report {
+  const error = bridgeError(code, message, details);
+  return { ok: false, message, error, ...details } as Report;
 }
 
 function reportStatus(
-  ok: boolean,
-  outcome: "delegated" | "resumed" | "stopped",
+  outcome: "delegated" | "resumed",
   message: string,
   details: Partial<Report>,
 ): Report {
-  return { ok, outcome, message, ...details };
+  return { ok: true, outcome, message, ...details };
 }
 
 export async function delegate(options: DelegateOptions, dependencies: Dependencies): Promise<Report> {
@@ -353,7 +365,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   };
 
   if (environment.HERDR_ENV !== "1") {
-    return stop("Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", baseDetails);
+    return stop("not-in-herdr", "Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", baseDetails);
   }
 
   const modules = dependencies.modules ?? discoverModules(environment, homeDirectory);
@@ -367,14 +379,14 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     repositoryId = options.changeId.split("/")[0];
     const changePath = resolve(temporaryRoot, options.changeId);
     if (!pathIsWithin(temporaryRoot, changePath)) {
-      return stop("The unrecorded change path is outside the temporary folder.", baseDetails);
+      return stop("refused", "The unrecorded change path is outside the temporary folder.", baseDetails);
     }
     if (!isDirectory(changePath)) {
-      return stop(`The unrecorded change was not found at ${changePath}. Unrecorded changes do not survive a restart.`, baseDetails);
+      return stop("unrecorded-change-not-found", `The unrecorded change was not found at ${changePath}. Unrecorded changes do not survive a restart.`, baseDetails);
     }
     const unsafe = unsafeUnrecordedPath(temporaryRoot, changePath);
     if (unsafe) {
-      return stop(`The unrecorded change folder is not safe to read: ${unsafe}.`, baseDetails);
+      return stop("refused", `The unrecorded change folder is not safe to read: ${unsafe}.`, baseDetails);
     }
     unrecordedPaths = {
       spec: join(changePath, "spec.md"),
@@ -383,46 +395,46 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     };
     for (const name of ["spec", "plan", "tasks"] as const) {
       if (readFrontmatter(unrecordedPaths[name])?.status !== "approved") {
-        return stop(`${name}.md must be approved before delegation.`, baseDetails);
+        return stop("not-approved", `${name}.md must be approved before delegation.`, { ...baseDetails, documents: [name] });
       }
     }
   } else {
     if (!modules.logbook.available) {
-      return stop("Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", baseDetails);
+      return stop("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", baseDetails);
     }
 
     const showResult = await dependencies.logbook.show(options.changeId);
-    if (!showResult.ok) return stop(showResult.error, baseDetails);
+    if (!showResult.ok) return stop(showResult.failure?.code ?? "external", showResult.error, { ...baseDetails, ...showResult.failure?.details });
     const change = showResult.value;
     repositoryId = change.repository.trim();
     for (const name of ["spec", "plan", "tasks"] as const) {
       if (change.documents[name] !== "approved") {
-        return stop(`${name}.md must be approved before delegation.`, baseDetails);
+        return stop("not-approved", `${name}.md must be approved before delegation.`, { ...baseDetails, documents: [name] });
       }
     }
     const blockedBy = blockingPrerequisites(change.prerequisites);
     if (blockedBy.length > 0) {
-      return stop(blockedMessage(options.changeId, blockedBy), { ...baseDetails, blocked_by: blockedBy });
+      return stop("prerequisites-open", blockedMessage(options.changeId, blockedBy), { ...baseDetails, blocked_by: blockedBy });
     }
     const name = machineName(environment, dependencies.hostname);
-    if (!name.ok) return stop(name.error, baseDetails);
+    if (!name.ok) return stop("usage", name.error, baseDetails);
     machine = name.name;
     const specification = await dependencies.logbook.document(options.changeId, "spec");
-    if (!specification.ok) return stop(specification.error, baseDetails);
+    if (!specification.ok) return stop(specification.failure?.code ?? "external", specification.error, { ...baseDetails, ...specification.failure?.details });
     if (specification.value.status !== "approved") {
-      return stop("spec.md must be approved before delegation.", baseDetails);
+      return stop("not-approved", "spec.md must be approved before delegation.", { ...baseDetails, documents: ["spec"] });
     }
     recordedSpecBody = specification.value.body;
     recordedChange = change;
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
-  if (!repository.ok) return stop(repository.error, baseDetails);
+  if (!repository.ok) return stop(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
   const repositoryPath = repository.path;
   if (repository.warning) baseDetails.warnings = [repository.warning];
   if (recordedChange) {
     const mismatch = ticketMismatch({ ticket: recordedChange.ticket, ticketKey: repository.ticketKey });
-    if (mismatch) return stop(mismatch, baseDetails);
+    if (mismatch) return stop("ticket-mismatch", mismatch, baseDetails);
   }
   const scope = recordedChange
     ? scopeOf({ changeId: options.changeId, ticket: recordedChange.ticket, ticketKey: repository.ticketKey })
@@ -432,7 +444,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     : "";
   const origin = originRemote(runner, repositoryPath);
   const resolvedBase = resolveBase(runner, repositoryPath, options.base, origin !== undefined);
-  if (!resolvedBase.ok) return stop(resolvedBase.error, baseDetails);
+  if (!resolvedBase.ok) return stop("external", resolvedBase.error, baseDetails);
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
   const warning = !options.unrecorded && origin !== undefined && !trackable
     ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and the watcher cannot find the merge request.`
@@ -442,7 +454,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   try {
     template = readFileSync(templatePath, "utf8");
   } catch (error) {
-    return stop(`Could not read the delegation prompt template: ${String(error)}`, baseDetails);
+    return stop("external", `Could not read the delegation prompt template: ${String(error)}`, baseDetails);
   }
   let promptValues: Record<string, string>;
   try {
@@ -491,7 +503,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       }
     }
   } catch (error) {
-    return stop(error instanceof Error ? error.message : String(error), baseDetails);
+    return stop("external", error instanceof Error ? error.message : String(error), baseDetails);
   }
 
   const warnings = [...(baseDetails.warnings ?? [])];
@@ -509,6 +521,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       (recordedBranch !== undefined && recordedBranch !== options.branch)
     )) {
       return stop(
+        "branch-mismatch",
         `the Logbook records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
           `but this delegation uses remote ${origin} and branch ${options.branch}. No prompt was sent.`,
         baseDetails,
@@ -522,7 +535,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const claimed = await dependencies.logbook.claim(options.changeId, trackable && !addRemote
       ? { machine, remote: origin, branch: options.branch }
       : { machine });
-    if (!claimed.ok) return stop(`${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, baseDetails);
+    if (!claimed.ok) return stop(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...claimed.failure?.details });
     warnings.push(...claimed.warnings);
     // Read before the record below: a successful claim is pushed, but the
     // record may only sync with a warning, and a link to an unpushed commit
@@ -539,7 +552,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         remote: origin,
         ...(recordedBranch === undefined ? { branch: options.branch } : {}),
       });
-      if (!recorded.ok) return stop(recorded.error, baseDetails);
+      if (!recorded.ok) return stop(recorded.failure?.code ?? "external", recorded.error, { ...baseDetails, ...recorded.failure?.details });
       warnings.push(...recorded.warnings);
     }
   }
@@ -568,7 +581,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
   });
-  if (!prepared.ok) return stop(prepared.message, { ...baseDetails, ...prepared.details });
+  if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
   baseDetails.agent = ready.harnessType;
   const paneDetails = { workspace: ready.workspace, worktree: ready.worktreePath, agent_status: ready.status };
@@ -580,13 +593,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       worktree_path: ready.worktreePath,
     });
   } catch (error) {
-    return stop(error instanceof Error ? error.message : String(error), { ...baseDetails, ...paneDetails });
+    return stop("external", error instanceof Error ? error.message : String(error), { ...baseDetails, ...paneDetails });
   }
 
   const sent = await ready.send(oneLinePrompt(rendered));
-  if (!sent.ok) return stop(sent.message, { ...baseDetails, ...sent.details });
+  if (!sent.ok) return stop("external", sent.message, { ...baseDetails, ...sent.details });
 
-  return reportStatus(true, ready.mode, `${ready.mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent."}${warning}`, {
+  return reportStatus(ready.mode, `${ready.mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent."}${warning}`, {
     ...baseDetails,
     workspace: sent.workspace,
     worktree: ready.worktreePath,
@@ -608,7 +621,7 @@ export type QueuedContext = {
 // the recorded branch and harness type. It never resumes.
 export async function delegateQueued(request: QueuedRequest, logbook: Logbook, context: QueuedContext): Promise<Report> {
   if (!isHarnessType(request.harnessType)) {
-    return stop(`the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
+    return stop("usage", `the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
       change: request.changeId,
     });
   }
@@ -647,12 +660,8 @@ export async function runDelegateCommand(
   try {
     options = parseDelegateOptions(args);
   } catch (error) {
-    const report: Report = {
-      ok: false,
-      outcome: "stopped",
-      message: error instanceof Error ? error.message : String(error),
-    };
-    return { kind: "report", code: 2, report, json: args.includes("--json") };
+    const report: Report = stop("usage", error instanceof Error ? error.message : String(error));
+    return { kind: "report", code: errorExitCode(report.error!), report, json: args.includes("--json") };
   }
   if (options === "help") return { kind: "help", code: 0 };
 
@@ -662,7 +671,13 @@ export async function runDelegateCommand(
     const version = await checkModuleVersion(modules.logbook, "logbook", run);
     if (!version.supported) {
       const details = { change: options.changeId, branch: options.branch, base: options.base, agent: options.harnessType };
-      return { kind: "report", code: 1, report: stop(logbookVersionMessage(version), details), json: options.json };
+      const report = stop("module-version-unsupported", logbookVersionMessage(version), {
+        ...details,
+        module: "logbook",
+        version: version.version ?? "unknown",
+        supported_range: MODULE_VERSION_RANGES.logbook,
+      });
+      return { kind: "report", code: errorExitCode(report.error!), report, json: options.json };
     }
   }
   if (modules.charts.available) {
@@ -685,5 +700,5 @@ export async function runDelegateCommand(
     modules,
     agentPane: agentPaneOverride ?? createAgentPane({ runner, runtime: realRuntime }),
   });
-  return { kind: "report", code: report.ok ? 0 : 1, report, json: options.json };
+  return { kind: "report", code: report.ok ? 0 : errorExitCode(report.error!), report, json: options.json };
 }
