@@ -15,6 +15,7 @@ import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { documentLink } from "../../shared/remote.ts";
+import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
 import { findRepository, originRemote, recordableRemote, resolveBase } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
@@ -48,6 +49,7 @@ type Report = {
   agent?: string;
   agent_status?: AgentStatus;
   warnings?: string[];
+  default_branch_warning?: string;
   blocked_by?: BlockingPrerequisite[];
 };
 
@@ -504,6 +506,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop("external", error instanceof Error ? error.message : String(error), baseDetails);
   }
 
+  const warnings = [...(baseDetails.warnings ?? [])];
+
   // Claim the change for this machine, with where the merge request will come
   // from, before any Herdr call (ADR 0009). Another machine's claim, a
   // mismatch, or a failed claim stops before a worktree exists. A later stop
@@ -532,7 +536,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       ? { machine, remote: origin, branch: options.branch }
       : { machine });
     if (!claimed.ok) return stop(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...claimed.failure?.details });
-    const warnings = [...(baseDetails.warnings ?? []), ...claimed.warnings];
+    warnings.push(...claimed.warnings);
     // Read before the record below: a successful claim is pushed, but the
     // record may only sync with a warning, and a link to an unpushed commit
     // would not open. Without an origin remote, the agent opens no merge
@@ -551,8 +555,21 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       if (!recorded.ok) return stop(recorded.failure?.code ?? "external", recorded.error, { ...baseDetails, ...recorded.failure?.details });
       warnings.push(...recorded.warnings);
     }
-    if (warnings.length) baseDetails.warnings = warnings;
   }
+
+  if (!options.resume) {
+    const defaultBranchWarning = fastForwardDefaultBranch(
+      runner,
+      repositoryPath,
+      repository.defaultBranch,
+      resolvedBase.ref === `origin/${repository.defaultBranch}`,
+    );
+    if (defaultBranchWarning) {
+      warnings.push(defaultBranchWarning);
+      baseDetails.default_branch_warning = defaultBranchWarning;
+    }
+  }
+  if (warnings.length) baseDetails.warnings = warnings;
 
   const prepared = await dependencies.agentPane.prepare({
     repositoryPath,

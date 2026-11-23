@@ -70,12 +70,13 @@ flowchart TD
     Machine -->|yes| Path
     Path --> Resolve[Fetch remote base when available]
     Resolve --> Origin{Recorded change?}
-    Origin -->|no| Worktree{Worktree for<br/>the branch?}
+    Origin -->|no| DefaultBranch
     Origin -->|yes| Recorded{remote and branch<br/>match?}
     Recorded -->|different| Stop
     Recorded -->|match or missing| Claim[logbook claim --machine]
     Claim -->|another machine or error| Stop
-    Claim -->|success or warning| Worktree
+    Claim -->|success or warning| DefaultBranch
+    DefaultBranch[Fast-forward local default branch<br/>for a new delegation only] --> Worktree
     Worktree -->|none| Create[Create worktree, prepare agent,<br/>send delegation prompt]
     Worktree -->|agent working or blocked| Stop
     Worktree -->|agent idle, done, or missing| Resume{--resume?}
@@ -93,12 +94,13 @@ flowchart TD
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store a path that the change owner gives, so they give it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
 5. When `origin` exists, it checks for the exact remote branch with `git ls-remote --exit-code --heads origin refs/heads/<base>`. When the branch exists, it fetches only that branch into `origin/<base>`, then uses that ref for the constitution check and for a new worktree. When the branch does not exist, or there is no `origin`, it uses the base as given without a warning. A different lookup or fetch failure, including a timeout, stops before the claim and any Herdr call. The error names the repository, base, and Git error. The base as given stays the report's base and the merge request target.
 6. For a recorded change, it claims the change for this machine with `logbook claim <change-id> --machine <name>` before any Herdr call ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). With a recordable `origin` remote, the claim also records `--remote` and `--branch`; it removes credentials from the remote first. If a recorded remote or branch differs, it stops before the claim with `error.code: branch-mismatch`. When this machine already holds the claim without a remote, for example from the watcher for a change queued without one, it claims again without new fields and records the remote after it. A resume on the claiming machine claims again, which changes nothing. When another machine holds the claim, it stops with `error.code: claim-held` and the Logbook's `error.message`, which names that machine, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` The exit code is 3. Nothing is created. Any other claim failure also stops before Herdr and shows `error.message`. A sync warning is shown, and delegation continues. A later stop keeps the claim. A repository without `origin`, or an origin the Logbook cannot record, claims with the machine name only; delegation continues with a warning when the origin cannot be recorded. An unrecorded change runs no claim. After a successful claim with an `origin` remote, and before it records the remote, it reads the change again with `logbook show <change-id> --json` and builds the [document links](#document-links) from `remote_location`, so they pin the pushed claim commit.
-7. Prepares the agent pane, which looks for an existing Herdr worktree for the branch:
+7. For a new delegation, after any claim and before it prepares the agent, it tries to fast-forward the main checkout's local default branch to `origin/<default branch>`. The default branch is the Charts value, else the branch `origin/HEAD` points to, else `main`. This does not change the change's base or its merge request target. When the base fetch already fetched this branch, it does not fetch it again. It keeps the local branch and files unchanged when there is no `origin` remote or no matching remote branch; the fetch fails or times out; there is no local branch; the local branch has commits that `origin` does not contain; the default branch is checked out in another worktree; the default branch is checked out in the main checkout with uncommitted tracked-file changes; or Git refuses the fast-forward. It reports one `kept local <branch>: <reason>` warning and continues with the usual exit code. A resume does not fetch or update the default branch.
+8. Prepares the agent pane, which looks for an existing Herdr worktree for the branch:
    - **None**: creates a worktree-backed workspace from the base, prepares the requested agent in its first pane, waits until the agent is ready, and sends the delegation prompt.
    - **Exists, agent working or blocked**: stops and reports the workspace and agent status. It never starts a second agent.
    - **Exists, agent idle, done, or missing**: stops unless `--resume` is given. The skill asks the change owner before adding it. With `--resume`, it keeps the agent already in the worktree and sends the resume prompt. It stops if `--harness-type` names a different agent, or if Herdr does not name the worktree's agent as one it knows and `--harness-type` is not given. A worktree without an agent is reopened and prepared like a new one.
-8. Renders the prompt for the agent pane's mode and harness type, and sends it through the agent pane.
-9. Prints the workspace, worktree, branch, agent, and agent status.
+9. Renders the prompt for the agent pane's mode and harness type, and sends it through the agent pane.
+10. Prints the workspace, worktree, branch, agent, and agent status.
 
 Inside the helm, the agent pane (`src/stations/helm/agent-pane.ts`) holds the Herdr side of a delegation behind two steps. `prepare` finds or creates the worktree and its pane, applies the resume rules, and gets the agent ready. `send` sends the prompt and reads the final status. Each returns a failure with its message and report details instead of stopping, and `delegate` turns it into the report. It is the only helm file that runs `herdr`. Its tests run against an in-memory Herdr, and the `delegate` tests use a fake agent pane.
 

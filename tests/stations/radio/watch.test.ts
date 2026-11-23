@@ -42,6 +42,10 @@ class FakeRunner implements Runner {
   refreshFetchFails = false;
   lsRemoteCode = 0;
   updateRefFails = false;
+  originMissing = false;
+  localDefaultSha = SHA;
+  remoteDefaultSha = SHA;
+  mergeBaseCode = 0;
   override?: (command: string, args: string[]) => CommandResult | undefined;
 
   run(command: string, args: string[], options?: { timeoutMs?: number }): CommandResult {
@@ -87,6 +91,19 @@ class FakeRunner implements Runner {
       const path = args[1];
       const verb = args[2];
       if (verb === "status") return ok(this.status.get(path) ?? "");
+      if (verb === "remote") {
+        if (args[3] === "get-url") return this.originMissing ? failed("error: No such remote 'origin'") : ok(`${GITHUB}\n`);
+        return ok(this.originMissing ? "" : "origin\n");
+      }
+      if (verb === "symbolic-ref") return failed("fatal: ref refs/remotes/origin/HEAD is not a symbolic ref");
+      if (verb === "rev-parse") {
+        if (args[5] === "refs/heads/main") return ok(`${this.localDefaultSha}\n`);
+        if (args[5] === "refs/remotes/origin/main") return ok(`${this.remoteDefaultSha}\n`);
+        return ok(`${REPO}\n`);
+      }
+      if (verb === "merge-base") return { code: this.mergeBaseCode, stdout: "", stderr: this.mergeBaseCode > 1 ? "fatal: merge-base failed" : "" };
+      if (verb === "worktree") return ok(`worktree ${REPO}\nHEAD ${SHA}\nbranch refs/heads/feature-x\n\n`);
+      if (verb === "merge") return ok();
       if (verb === "ls-remote") {
         const requested = args.at(-1) ?? "";
         if (requested.startsWith("refs/heads/")) return ok(`${SHA}\t${requested}\n`);
@@ -874,7 +891,7 @@ test("a change done before the start with a clean, pushed worktree is cleaned up
     assert.deepEqual(fixture.runner.calls[deletion].args, ["-C", REPO, "branch", "-D", BRANCH]);
     assert.ok(remove < deletion);
     assert.deepEqual(fixture.runner.commands("git").map((args) => args[2]), [
-      "status", "cat-file", "rev-list", "branch", "fetch", "ls-remote",
+      "status", "cat-file", "rev-list", "branch", "remote", "fetch", "ls-remote", "symbolic-ref", "remote", "rev-parse", "rev-parse",
     ]);
     assert.deepEqual(fixture.runner.commands("git", "-C", WORKTREE, "rev-list"), [["-C", WORKTREE, "rev-list", "--count", `${SHA}..HEAD`]]);
     assert.deepEqual(writes(fixture), []);
@@ -892,7 +909,9 @@ test("refreshes the base, then removes a deleted branch ref after cleanup", asyn
 
     const git = fixture.runner.commands("git");
     const deletion = git.findIndex((args) => args[2] === "branch");
-    assert.deepEqual(git.slice(deletion + 1).map((args) => args[2]), ["fetch", "ls-remote", "update-ref"]);
+    assert.deepEqual(git.slice(deletion + 1).map((args) => args[2]), [
+      "remote", "fetch", "ls-remote", "update-ref", "symbolic-ref", "remote", "rev-parse", "rev-parse",
+    ]);
     assert.deepEqual(remoteRefCalls(fixture), [
       ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
       ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", BRANCH],
@@ -912,14 +931,106 @@ test("fetches another target branch and keeps its remote ref when the host still
     assert.deepEqual(remoteRefCalls(fixture), [
       ["-C", REPO, "fetch", "origin", "refs/heads/develop:refs/remotes/origin/develop"],
       ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", BRANCH],
+      ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", "refs/heads/main"],
+      ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
     ]);
-    assert.deepEqual(remoteRefTimeouts(fixture), [HOST_TIMEOUT_MS, HOST_TIMEOUT_MS]);
+    assert.deepEqual(remoteRefTimeouts(fixture), [HOST_TIMEOUT_MS, HOST_TIMEOUT_MS, 60_000, 60_000]);
   });
 });
 
-test("a failed base fetch stops the watcher after removing the worktree and branch", async () => {
+test("fetches the default branch after a cleanup fetches a different base", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "main" });
+    fixture.runner.host.set(BRANCH, [gh("MERGED", SHA, "feature-x")]);
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.deepEqual(remoteRefCalls(fixture), [
+      ["-C", REPO, "fetch", "origin", "refs/heads/feature-x:refs/remotes/origin/feature-x"],
+      ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", BRANCH],
+      ["-C", REPO, "ls-remote", "--exit-code", "--heads", "origin", "refs/heads/main"],
+      ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
+    ]);
+    assert.deepEqual(remoteRefTimeouts(fixture), [HOST_TIMEOUT_MS, HOST_TIMEOUT_MS, 60_000, 60_000]);
+  });
+});
+
+test("cleanup continues and warns when the repository has no origin remote", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "main" });
+    fixture.runner.originMissing = true;
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `cleaned up ${WORKTREE}`,
+      "kept local main: the repository has no origin remote",
+    ]);
+    assert.deepEqual(remoteRefCalls(fixture), []);
+  });
+});
+
+test("a failed fetch of the cleanup base warns and continues when it is the default branch", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "main" });
+    fixture.runner.refreshFetchFails = true;
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `cleaned up ${WORKTREE}`,
+      "kept local main: could not fetch main from origin: fatal: couldn't find remote ref",
+    ]);
+    assert.deepEqual(remoteRefCalls(fixture), [
+      ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
+    ]);
+  });
+});
+
+test("a default-branch warning does not stop cleanup", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "main" });
+    fixture.runner.localDefaultSha = "local-main";
+    fixture.runner.remoteDefaultSha = "remote-main";
+    fixture.runner.mergeBaseCode = 1;
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `cleaned up ${WORKTREE}`,
+      "kept local main: it has commits that origin/main does not contain",
+    ]);
+  });
+});
+
+test("logs a default-branch warning for each cleanup", async () => {
+  const secondBranch = "feat/NBR-0007-sample";
+  await withFixture([doneChange(), doneChange({ id: "NBR-0007", branch: secondBranch })], async (fixture) => {
+    local(fixture);
+    fixture.runner.worktrees.get(REPO)!.push({ branch: secondBranch, path: `${WORKTREE}-two`, linked: true, workspace: "wK2" });
+    fixture.runner.host.set(secondBranch, [gh("MERGED")]);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "main" });
+    fixture.runner.localDefaultSha = "local-main";
+    fixture.runner.remoteDefaultSha = "remote-main";
+    fixture.runner.mergeBaseCode = 1;
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    const warning = "kept local main: it has commits that origin/main does not contain";
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`, warning]);
+    assert.deepEqual(changeLines(run, "NBR-0007"), [`cleaned up ${WORKTREE}-two`, warning]);
+  });
+});
+
+test("a failed fetch of a non-default cleanup base stops the watcher", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "develop" });
     fixture.runner.refreshFetchFails = true;
     const run = await watch(fixture);
     assert.equal(run.code, 4);
@@ -1280,7 +1391,10 @@ function charted(fixture: Fixture, entry: Record<string, unknown> = {}): string 
   return path;
 }
 
-function fakeDelegate(delegated: Delegated[], result = { ok: true, message: "Delegation prompt sent." }): Partial<WatchDependencies> {
+function fakeDelegate(
+  delegated: Delegated[],
+  result: { ok: boolean; message: string; default_branch_warning?: string } = { ok: true, message: "Delegation prompt sent." },
+): Partial<WatchDependencies> {
   return {
     delegate: async (request) => {
       delegated.push({ ...request });
@@ -1336,6 +1450,51 @@ test("only queued, approved, unclaimed, unblocked changes with a branch and a ha
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     const claim = fixture.logbook.calls.find(({ operation }) => operation === "claim");
     assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: GITHUB, branch: "feat/NBR-0006-sample" });
+  });
+});
+
+test("logs a default-branch warning before a successful delegation", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const path = charted(fixture, { default_branch: "develop" });
+    const delegated: Delegated[] = [];
+    const warning = "kept local develop: the main checkout has uncommitted changes";
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated, {
+      ok: true,
+      message: "Delegation prompt sent.",
+      default_branch_warning: warning,
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(delegated, [{
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path,
+    }]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      warning,
+      "delegated feat/NBR-0006-sample with harness type pi",
+    ]);
+  });
+});
+
+test("logs a repeated default-branch warning for each successful delegation", async () => {
+  const changes = [queued(), queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" })];
+  await withFixture(changes, async (fixture) => {
+    charted(fixture, { default_branch: "develop" });
+    const delegated: Delegated[] = [];
+    const warning = "kept local develop: the main checkout has uncommitted changes";
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated, {
+      ok: true,
+      message: "Delegation prompt sent.",
+      default_branch_warning: warning,
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(delegated.length, 2);
+    for (const change of changes) {
+      assert.deepEqual(changeLines(run, change.id), [
+        warning,
+        `delegated ${change.branch} with harness type pi`,
+      ]);
+    }
   });
 });
 
@@ -1834,9 +1993,13 @@ test("--once next to a running watcher refreshes, skips cleanup, and leaves the 
   });
 });
 
-test("--once with a free lock and Herdr answering cleans up and releases the lock", async () => {
+test("--once with a free lock logs a default-branch warning and releases the lock", async () => {
   await withFixture([change()], async (fixture) => {
     local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "main" });
+    fixture.runner.localDefaultSha = "local-main";
+    fixture.runner.remoteDefaultSha = "remote-main";
+    fixture.runner.mergeBaseCode = 1;
     const held: Array<[string, boolean]> = [];
     fixture.runner.override = (command, args) => {
       if ((command === "gh" && args[0] === "pr") || (command === "herdr" && args[1] === "remove")) {
@@ -1849,7 +2012,15 @@ test("--once with a free lock and Herdr answering cleans up and releases the loc
     assert.deepEqual(held.slice(0, 1), [["gh pr", false]]);
     assert.deepEqual(held.filter(([call]) => call === "herdr worktree"), [["herdr worktree", true]]);
     assert.equal(run.code, 0, run.stderr);
-    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `merged ${URL_ONE}, marked done`,
+      `cleaned up ${WORKTREE}`,
+      "kept local main: it has commits that origin/main does not contain",
+    ]);
+    const git = fixture.runner.commands("git");
+    const baseFetch = git.findIndex((args) => args[2] === "fetch" && args[4] === "refs/heads/main:refs/remotes/origin/main");
+    const defaultBranchCheck = git.findIndex((args) => args[2] === "rev-parse" && args[5] === "refs/heads/main");
+    assert.ok(baseFetch >= 0 && defaultBranchCheck > baseFetch);
     assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
     assert.equal(run.lines.some((line) => line.includes("cleanup skipped")), false);
     assert.equal(existsSync(lockPath(fixture)), false);

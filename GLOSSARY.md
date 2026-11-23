@@ -29,7 +29,7 @@ The tracker key Charts resolves for tickets in a repository, using the repositor
 _Avoid_: Project key, repository key
 
 **Scope**:
-The value used for a change in commit headers and default branch names. It is the ticket when set; otherwise `<ticket key>-0` when the repository has a ticket key, or the change ID.
+The value used for a change in commit headers and suggested branch names. It is the ticket when set; otherwise `<ticket key>-0` when the repository has a ticket key, or the change ID.
 _Avoid_: Ticket number, branch name
 
 **Unrecorded change**:
@@ -79,6 +79,10 @@ _Avoid_: Step, phase
 The branch a change's branch starts from and its merge request targets. A new delegation starts from the base as the target repository's remote last showed it.
 _Avoid_: Base ref, parent branch, target branch
 
+**Default branch**:
+The branch a repository's Charts entry names as its default, else the one `origin` points to, else `main`. The watcher's delegations use it as their base.
+_Avoid_: main branch, trunk
+
 **Worktree**:
 The separate Git worktree of the target repository that a delegation creates on the change's branch, where the implementation agent works.
 _Avoid_: Workspace, sandbox
@@ -88,7 +92,7 @@ The Herdr pane in a delegation's worktree where the implementation agent runs.
 _Avoid_: Agent window, terminal, session
 
 **Main checkout**:
-The folder at the target repository's local path, from which delegations create worktrees.
+The folder at the target repository's local path, from which delegations create worktrees. Delegations and merged-change cleanups move its default branch forward to the remote's, but only by fast-forward and only when nothing local is in the way.
 _Avoid_: Repository path, main repo
 
 **Code review**:

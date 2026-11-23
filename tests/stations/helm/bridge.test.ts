@@ -87,9 +87,15 @@ class FakeRunner implements Runner {
   gitRootError = false;
   // The target repository's `origin` remote, or undefined when it has none.
   origin?: string;
-  remoteBranchCode = 2;
+  remoteBranchCode = 0;
   remoteBranchError = "";
   fetchResult?: CommandResult;
+  defaultBranch?: string;
+  localDefaultSha = "same-default-branch";
+  remoteDefaultSha = "same-default-branch";
+  checkedOutBranch = "refs/heads/feature-x";
+  mergeBaseCode = 0;
+  worktreeListResult?: CommandResult;
   specBody = "# Specification: Sample change\n\nBody.\n";
 
   constructor(fixture: Fixture) {
@@ -113,25 +119,34 @@ class FakeRunner implements Runner {
         local_path: this.repositoryPath,
         local_path_status: this.chartStatus,
         resolved_ticket_key: this.resolvedTicketKey,
+        ...(this.defaultBranch ? { default_branch: this.defaultBranch } : {}),
       }));
     }
 
     if (command === "git") {
       if (args[0] === "check-ref-format") return this.result(0, `${args[1]}\n`);
       if (args[2] === "ls-remote") {
-        return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? "abc123\trefs/heads/main\n" : "", this.remoteBranchError);
+        const ref = args.at(-1) ?? "refs/heads/main";
+        return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? `abc123\t${ref}\n` : "", this.remoteBranchError);
       }
       if (args[2] === "fetch") return this.fetchResult ?? this.result(0, "");
       if (args[2] === "cat-file") return this.result(1, "", "missing");
+      if (args[2] === "symbolic-ref") return this.result(1, "", "no origin/HEAD");
+      if (args[2] === "merge-base") return this.result(this.mergeBaseCode, "", this.mergeBaseCode > 1 ? "merge-base failed" : "");
+      if (args[2] === "worktree") return this.worktreeListResult ?? this.result(0,
+        `worktree ${this.repositoryPath}\nHEAD abc123\nbranch ${this.checkedOutBranch}\n\n`);
+      if (args[2] === "status") return this.result(0, "");
+      if (args[2] === "merge" || args[2] === "update-ref") return this.result(0, "");
       if (args.includes("remote")) {
         return this.origin === undefined
           ? this.result(2, "", "error: No such remote 'origin'")
           : this.result(0, `${this.origin}\n`);
       }
       if (args.includes("rev-parse")) {
-        return this.gitRootError
-          ? this.result(1, "", "not a Git worktree")
-          : this.result(0, `${this.repositoryPath}\n`);
+        if (this.gitRootError) return this.result(1, "", "not a Git worktree");
+        if (args[5] === "refs/heads/main") return this.result(0, `${this.localDefaultSha}\n`);
+        if (args[5] === "refs/remotes/origin/main") return this.result(0, `${this.remoteDefaultSha}\n`);
+        return this.result(0, `${this.repositoryPath}\n`);
       }
       return this.result(2, "unexpected git command");
     }
@@ -783,6 +798,125 @@ test("fetches the remote base before the claim and uses it only for the worktree
   });
 });
 
+test("fast-forwards the default branch after the claim and before preparing a worktree", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.defaultBranch = "main";
+    runner.remoteBranchCode = 0;
+    runner.localDefaultSha = "old-main";
+    runner.remoteDefaultSha = "new-main";
+    const logbook = logbookFor(runner);
+    const claim = logbook.claim.bind(logbook);
+    let callsAtClaim = -1;
+    logbook.claim = async (...args) => {
+      callsAtClaim = runner.calls.length;
+      return claim(...args);
+    };
+    const pane = paneFor(runner);
+    const prepare = pane.prepare.bind(pane);
+    let callsAtPrepare = -1;
+    pane.prepare = async (request) => {
+      callsAtPrepare = runner.calls.length;
+      return prepare(request);
+    };
+
+    const result = await delegate(options(), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    const updateIndex = runner.calls.findIndex(({ command, args }) => command === "git" && args[2] === "update-ref");
+    assert.ok(updateIndex > callsAtClaim && updateIndex < callsAtPrepare);
+    assert.equal(result.default_branch_warning, undefined);
+    assert.equal(result.warnings?.some((warning) => warning.startsWith("kept local main:")) ?? false, false);
+  });
+});
+
+test("fetches the default branch once when the base differs, and does not fetch it twice when equal", async () => {
+  for (const [base, expectedMainFetches] of [["feature-x", 1], ["main", 1]] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      runner.defaultBranch = "main";
+      runner.remoteBranchCode = 0;
+      const logbook = logbookFor(runner);
+      const claim = logbook.claim.bind(logbook);
+      let callsAtClaim = -1;
+      logbook.claim = async (...args) => {
+        callsAtClaim = runner.calls.length;
+        return claim(...args);
+      };
+      const pane = paneFor(runner);
+      const prepare = pane.prepare.bind(pane);
+      let callsAtPrepare = -1;
+      pane.prepare = async (request) => {
+        callsAtPrepare = runner.calls.length;
+        return prepare(request);
+      };
+
+      const result = await delegate(options({ base }), dependencies(fixture, runner));
+
+      assert.equal(result.ok, true, result.message);
+      const mainLookups = runner.calls.filter(({ command, args }) => command === "git" && args[2] === "ls-remote" && args.at(-1) === "refs/heads/main");
+      const mainFetches = runner.calls.filter(({ command, args }) => command === "git" && args[2] === "fetch" && args.at(-1) === "refs/heads/main:refs/remotes/origin/main");
+      assert.equal(mainLookups.length, expectedMainFetches);
+      assert.equal(mainFetches.length, expectedMainFetches);
+      if (base === "feature-x") {
+        assert.ok(mainLookups[0].args && runner.calls.indexOf(mainLookups[0]) > callsAtClaim);
+        assert.ok(runner.calls.indexOf(mainFetches[0]) < callsAtPrepare);
+      } else {
+        assert.ok(runner.calls.indexOf(mainFetches[0]) < callsAtClaim);
+        assert.equal(runner.calls.slice(callsAtClaim, callsAtPrepare).some(({ args }) => args[2] === "fetch" || args[2] === "ls-remote"), false);
+      }
+    });
+  }
+});
+
+test("a resume does not update or fetch the default branch after its claim", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.defaultBranch = "main";
+    runner.remoteBranchCode = 0;
+    resumeExisting(runner);
+    const logbook = logbookFor(runner);
+    const claim = logbook.claim.bind(logbook);
+    let callsAtClaim = -1;
+    logbook.claim = async (...args) => {
+      callsAtClaim = runner.calls.length;
+      return claim(...args);
+    };
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    const afterClaim = runner.calls.slice(callsAtClaim);
+    assert.equal(afterClaim.some(({ command, args }) => command === "git" && ["ls-remote", "fetch", "merge-base", "worktree", "update-ref"].includes(args[2])), false);
+  });
+});
+
+test("reports a default-branch warning in text and JSON on every delegation", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.defaultBranch = "main";
+    runner.remoteBranchCode = 2;
+    const args = ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "feature-x"];
+    const json = await captureStdout(() => main([
+      "delegate", ...args, "--json",
+    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    assert.equal(json.code, 0);
+    const report = JSON.parse(json.output) as { default_branch_warning?: string; warnings?: string[] };
+    assert.equal(report.default_branch_warning, "kept local main: origin has no branch main");
+    assert.equal(report.warnings?.filter((warning) => warning === report.default_branch_warning).length, 1);
+
+    const text = await captureStdout(() => main([
+      "delegate", ...args,
+    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    assert.equal(text.code, 0);
+    assert.equal((text.output.match(/^warning: kept local main: origin has no branch main$/gm) ?? []).length, 1);
+  });
+});
+
 test("does not fetch without origin and uses the given base", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
@@ -1024,12 +1158,16 @@ test("an agent pane failure without details reports the requested harness type",
           branch: "feat/NBR-0006-sample",
           base: "main",
           agent: "claude",
+          default_branch_warning: "kept local main: the repository has no origin remote",
+          warnings: ["kept local main: the repository has no origin remote"],
         },
       },
       change: "NBR-0006",
       branch: "feat/NBR-0006-sample",
       base: "main",
       agent: "claude",
+      default_branch_warning: "kept local main: the repository has no origin remote",
+      warnings: ["kept local main: the repository has no origin remote"],
     });
   });
 });
@@ -1254,6 +1392,8 @@ test("a refused send stops with its message and details in the report", async ()
           branch: "feat/NBR-0006-sample",
           base: "main",
           agent: "pi",
+          default_branch_warning: "kept local main: the repository has no origin remote",
+          warnings: ["kept local main: the repository has no origin remote"],
           workspace: "workspace-new",
           worktree: fixture.worktree,
           agent_status: "idle",
@@ -1263,6 +1403,8 @@ test("a refused send stops with its message and details in the report", async ()
       branch: "feat/NBR-0006-sample",
       base: "main",
       agent: "pi",
+      default_branch_warning: "kept local main: the repository has no origin remote",
+      warnings: ["kept local main: the repository has no origin remote"],
       workspace: "workspace-new",
       worktree: fixture.worktree,
       agent_status: "idle",
@@ -2334,6 +2476,7 @@ test("the prompt tells the agent to adapt or wait only when the target repositor
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
+      runner.remoteBranchCode = 2;
       if (where === "checkout") await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
       const run = runner.run.bind(runner);
       runner.run = (command, args) => command === "git" && args[2] === "cat-file"
