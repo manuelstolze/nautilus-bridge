@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { showChart } from "../../shared/charts.ts";
+import { gitError } from "../../shared/default-branch.ts";
 import { ticketKeyOf } from "../../shared/scope.ts";
 import { isDirectory } from "../../shared/modules.ts";
 import type { ModuleDiscovery, Runner } from "../../shared/types.ts";
@@ -84,13 +85,6 @@ export function originRemote(runner: Runner, repositoryPath: string): string | u
 }
 
 export type BaseResolution = { ok: true; ref: string } | { ok: false; error: string };
-
-function gitError(result: ReturnType<Runner["run"]>): string {
-  const output = result.stderr.trim() || result.stdout.trim();
-  return output
-    ? output.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s'"]*@/gi, "$1")
-    : `Git exited with code ${result.code}`;
-}
 
 function baseFetchFailure(base: string, repositoryPath: string, result: ReturnType<Runner["run"]>): BaseResolution {
   return {

@@ -4,6 +4,7 @@ import { showChart, type ChartLookup } from "../../shared/charts.ts";
 import { record } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
 import { blockingPrerequisites } from "../../shared/prerequisites.ts";
+import { defaultBranchOf } from "../../shared/default-branch.ts";
 import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
@@ -71,8 +72,7 @@ function chartsEntry(context: DelegationContext, change: ChangeSummary): ChartLo
   }
 }
 
-// The Charts local path with status ok, and the base: the Charts default
-// branch, else the repository's origin/HEAD, else main.
+// The Charts local path with status ok, and the default branch as the base.
 function repository(context: DelegationContext, change: ChangeSummary): RepositoryLookup {
   const chart = chartsEntry(context, change);
   if (chart && !chart.listed) return { kind: "not-listed" };
@@ -82,13 +82,8 @@ function repository(context: DelegationContext, change: ChangeSummary): Reposito
   }
   const path = entry.local_path;
   const ticketKey = ticketKeyOf(entry);
-  const charted = entry.default_branch ?? entry["default-branch"];
-  if (typeof charted === "string" && charted.trim()) {
-    return { kind: "found", repository: { path, base: charted.trim(), ticketKey } };
-  }
-  const head = context.runner.run("git", ["-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-  const branch = head.code === 0 ? head.stdout.trim().replace(/^origin\//, "") : "";
-  return { kind: "found", repository: { path, base: branch || "main", ticketKey } };
+  const base = defaultBranchOf(context.runner, path, entry);
+  return { kind: "found", repository: { path, base, ticketKey } };
 }
 
 // Whether the harness type's command, which scripts/start-agent.sh runs, is
