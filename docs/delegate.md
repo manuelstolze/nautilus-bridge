@@ -11,7 +11,7 @@ bridge unqueue <change-id> [--json]
 
 Failed command output and shared exit codes follow [Command errors](structure.md#command-errors).
 
-Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^1.0`. Before it calls Charts, it reads `charts --version --json` once and requires `^1.0`. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
+Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^1.0`. Before it calls Charts, it reads `charts --version --json` once and requires `^1.0 || ^2.0`. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
 
 `bridge-tasks` proposes queuing by default after task approval, in one confirmation line with the change ID, branch, and harness type. Only the change owner's `yes` runs `bridge queue`. `change` lets the change owner edit the branch or harness and shows the line again. `no` or no answer queues nothing. The change owner may ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never queued.
 
