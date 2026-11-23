@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/tag-version.mjs", import.meta.url));
-const ENV = {
+const ENV: NodeJS.ProcessEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -16,6 +16,10 @@ const ENV = {
   GIT_COMMITTER_NAME: "Bridge Test",
   GIT_COMMITTER_EMAIL: "bridge-test@example.invalid",
 };
+// A Git hook exports these; inherited, they would point Git at the real repository.
+for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) {
+  delete ENV[name];
+}
 
 function git(cwd: string, ...args: string[]): string {
   const result = spawnSync("git", args, { cwd, env: ENV, encoding: "utf8" });
