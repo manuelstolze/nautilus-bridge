@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   applyDocumentLoad,
   applyLog,
+  applyReadinessRefresh,
   applySyncRefresh,
   cachedDocumentLines,
   frameOutput,
@@ -24,7 +25,9 @@ import {
   startupProblem,
   renderList,
   renderLog,
+  renderReadiness,
   renderReader,
+  readinessAge,
   renderSplit,
   statusMarker,
   terminalKey,
@@ -37,6 +40,7 @@ import {
   type ViewState,
 } from "../../../src/stations/viewer/view.ts";
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
+import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../../src/shared/readiness-file.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 
@@ -99,6 +103,9 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     logExists: false,
     logReturn: "list",
     logScroll: 0,
+    readiness: undefined,
+    readinessScroll: 0,
+    readinessReturn: "list",
     records,
     showAll: false,
     filter: "",
@@ -116,6 +123,40 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     color: false,
     ...overrides,
   };
+}
+
+function readinessReport(rows: Array<{ id: string; status: ReadinessStatus; passed?: number; reason?: string }>): ReadinessReport {
+  const totals: ReadinessReport["totals"] = {
+    ready: 0,
+    partly_ready: 0,
+    not_ready: 0,
+    check_failed: 0,
+    not_checked: 0,
+  };
+  const statusKey: Record<ReadinessStatus, keyof ReadinessReport["totals"]> = {
+    ready: "ready",
+    "partly ready": "partly_ready",
+    "not ready": "not_ready",
+    "check failed": "check_failed",
+    "not checked": "not_checked",
+  };
+  const repositories = rows.map((row) => {
+    totals[statusKey[row.status]] += 1;
+    const passed = row.passed ?? (row.status === "ready" ? 4 : row.status === "partly ready" ? 3 : 0);
+    return {
+      id: row.id,
+      status: row.status,
+      passed,
+      total: 7 as const,
+      checks: READINESS_CHECK_NAMES.map((name, index) => ({
+        name,
+        kind: index < 4 ? "required" as const : "recommended" as const,
+        passed: index < passed,
+      })),
+      ...(row.reason ? { reason: row.reason } : {}),
+    };
+  });
+  return { checked_at: new Date().toISOString(), totals, repositories };
 }
 
 function plain(text: string): string {
@@ -285,6 +326,83 @@ test("reader keys switch documents, scroll, and return to the same selection", (
   }
 });
 
+test("r opens readiness from list and reader, and r or Esc returns to the origin", () => {
+  for (const screen of ["list", "reader"] as const) {
+    const opened = handleKey(state({ screen }), "r");
+    assert.equal(opened.state.screen, "readiness");
+    assert.equal(opened.state.readinessReturn, screen);
+    assert.deepEqual(opened.effect, { type: "load-readiness" });
+    for (const key of ["escape", "r"]) assert.equal(handleKey(opened.state, key).state.screen, screen);
+  }
+  const editing = handleKey(state({ filterEditing: true }), "r");
+  assert.equal(editing.state.filter, "r");
+  assert.equal(editing.state.screen, "list");
+  assert.equal(editing.effect, undefined);
+});
+
+test("readiness rendering shows totals, age, status order, and the empty message", () => {
+  const report = readinessReport([
+    { id: "zeta", status: "ready" },
+    { id: "not-ready", status: "not ready" },
+    { id: "partly", status: "partly ready", passed: 5 },
+    { id: "failed", status: "check failed", reason: "offline" },
+    { id: "not-checked", status: "not checked", reason: "no path" },
+    { id: "alpha", status: "ready" },
+  ]);
+  const current = state({ screen: "readiness", width: 160, height: 18, readiness: report });
+  const rendered = renderReadiness(current).map(plain).join("\n");
+  assert.match(rendered, /Agent readiness/);
+  assert.match(rendered, /Last result age: <1m/);
+  assert.match(rendered, /Totals: ready 2, partly ready 1, not ready 1, check failed 1, not checked 1/);
+  const order = ["not-ready | not ready", "partly | partly ready", "alpha | ready", "zeta | ready", "failed | check failed", "not-checked | not checked"]
+    .map((row) => rendered.indexOf(row));
+  assert.ok(order.every((index) => index >= 0));
+  assert.deepEqual(order, [...order].sort((left, right) => left - right));
+  assert.equal(readinessAge("2026-11-23T12:00:00.000Z", new Date("2026-11-23T12:05:00.000Z")), "5m");
+  assert.match(renderReadiness(state({ screen: "readiness" })).map(plain).join("\n"), /No readiness result is stored/);
+  assert.match(renderReadiness(state({ screen: "readiness" })).map(plain).join("\n"), /Press s to start a check/);
+});
+
+test("readiness uses the reader scroll keys and keeps the scroll in range after refresh", () => {
+  const report = readinessReport(Array.from({ length: 25 }, (_, index) => ({
+    id: `repo-${String(index).padStart(2, "0")}`,
+    status: "not ready" as const,
+  })));
+  const current = state({ screen: "readiness", width: 80, height: 8, readiness: report });
+  assert.equal(handleKey(current, "down").state.readinessScroll, 1);
+  assert.equal(handleKey(current, "j").state.readinessScroll, 1);
+  assert.ok(handleKey(current, "pagedown").state.readinessScroll > 1);
+  assert.equal(handleKey(current, "g").state.readinessScroll, 0);
+  const last = handleKey(current, "G").state;
+  assert.ok(last.readinessScroll > 0);
+  assert.equal(handleKey(last, "G").state.readinessScroll, last.readinessScroll);
+  assert.ok(applyReadinessRefresh(last, readinessReport([{ id: "one", status: "ready" }])).readinessScroll < last.readinessScroll);
+});
+
+test("the viewer reads the saved readiness result when opened and on refresh", async () => {
+  const report = readinessReport([{ id: "stored", status: "ready" }]);
+  let reads = 0;
+  const resultPromise = runInTerminal({
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi: createInMemoryLogbook(),
+    readReadiness: () => { reads += 1; return report; },
+  }, () => setTimeout(() => {
+    process.stdin.emit("keypress", "r", { name: "r" });
+    setTimeout(() => {
+      process.stdin.emit("keypress", "\u001b", { name: "escape" });
+      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 50);
+    }, 2_100);
+  }, 0));
+
+  const result = await resultPromise;
+
+  assert.equal(result.code, 0);
+  assert.ok(reads >= 3, `expected initial, open, and refresh reads; got ${reads}`);
+  assert.match(result.stdout, /Agent readiness/);
+  assert.match(result.stdout, /stored \| ready \| 4\/7/);
+});
+
 test("l opens the log from list and reader, and Esc or l returns to the origin", () => {
   for (const screen of ["list", "reader"] as const) {
     const current = state({ screen, logDate: "2026-11-17" });
@@ -432,7 +550,7 @@ test("horizontal arrows pan code in both layouts and leave prose wrapped", () =>
   assert.match(splitOutput, /‹.*›/);
 });
 
-test("r toggles raw Markdown, resets scroll, and stays set across documents and changes", () => {
+test("m toggles raw Markdown, resets scroll, and stays set across documents and changes", () => {
   const fence = "```";
   const current = state({
     screen: "reader",
@@ -441,7 +559,7 @@ test("r toggles raw Markdown, resets scroll, and stays set across documents and 
     scroll: 4,
     pan: 10,
   });
-  const raw = handleKey(current, "r").state;
+  const raw = handleKey(current, "m").state;
   assert.equal(raw.raw, true);
   assert.equal(raw.scroll, 0);
   assert.equal(raw.pan, 10);
@@ -449,13 +567,13 @@ test("r toggles raw Markdown, resets scroll, and stays set across documents and 
   assert.match(rawOutput, /# Source heading/);
   assert.doesNotMatch(rawOutput, /◆ Source heading/);
 
-  const rendered = handleKey(raw, "r").state;
+  const rendered = handleKey(raw, "m").state;
   assert.equal(rendered.raw, false);
   assert.equal(rendered.scroll, 0);
   assert.match(renderReader(rendered).map(plain).join("\n"), /◆ Source heading/);
-  assert.equal(handleKey({ ...raw, width: 80, pan: 100 }, "r").state.pan, 44);
+  assert.equal(handleKey({ ...raw, width: 80, pan: 100 }, "m").state.pan, 44);
 
-  const rawAgain = handleKey(current, "r").state;
+  const rawAgain = handleKey(current, "m").state;
   const nextDocument = handleKey(rawAgain, "2").state;
   assert.equal(nextDocument.raw, true);
   assert.equal(nextDocument.pan, 0);
@@ -481,11 +599,11 @@ test("raw mode ignores pan keys and list focus ignores pan and raw keys", () => 
   const reader = state({ screen: "reader", raw: true, pan: 12, documentText: "raw text" });
   assert.equal(handleKey(reader, "right").state.pan, 12);
   const list = state({ records: splitRecords(), screen: "list" });
-  for (const key of ["left", "right", "r"]) {
+  for (const key of ["left", "right", "m"]) {
     assert.deepEqual(handleKey(list, key).state, list, key);
   }
   const splitList = state({ records: splitRecords(), screen: "list", width: 120 });
-  for (const key of ["left", "right", "r"]) {
+  for (const key of ["left", "right", "m"]) {
     assert.deepEqual(handleKey(splitList, key).state, splitList, key);
   }
 });
@@ -555,13 +673,13 @@ test("both panel help lines list sync, and reader help keeps pan and raw keys", 
     const help = plain(renderReader(state({ screen: "reader", width })).at(-1) ?? "");
     assert.match(help, /s sync/);
     assert.match(help, /←\/→ pan/);
-    assert.match(help, /r raw/);
+    assert.match(help, /m raw/);
   }
   const splitList = plain(renderSplit(state({ screen: "list", width: 120 })).at(-1) ?? "");
   const splitReader = plain(renderSplit(state({ screen: "reader", width: 120 })).at(-1) ?? "");
   for (const help of [splitList, splitReader]) assert.match(help, /s sync/);
   assert.match(splitReader, /←\/→ pan/);
-  assert.match(splitReader, /r raw/);
+  assert.match(splitReader, /m raw/);
 });
 
 test("the rendered document cache uses text, width, color, and raw mode", () => {
