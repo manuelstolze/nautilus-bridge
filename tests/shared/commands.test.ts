@@ -10,6 +10,7 @@ import {
 import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
 import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
 import { WATCH_OPTIONS } from "../../src/stations/radio/watch.ts";
+import { READINESS_OPTIONS } from "../../src/stations/lookout/readiness.ts";
 import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
 import type { Runner } from "../../src/shared/types.ts";
 
@@ -82,6 +83,7 @@ test("describes each command with summary, schemas, output fields, and error cod
 test("command option schemas match the options accepted by each station parser", () => {
   const parserOptions: Record<string, readonly string[]> = {
     view: VIEW_OPTIONS,
+    readiness: READINESS_OPTIONS,
     watch: WATCH_OPTIONS,
     delegate: DELEGATE_OPTIONS,
     queue: QUEUE_OPTIONS,

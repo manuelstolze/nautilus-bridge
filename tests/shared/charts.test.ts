@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ChartCommandError, showChart } from "../../src/shared/charts.ts";
+import { ChartCommandError, listCharts, showChart } from "../../src/shared/charts.ts";
 import type { CommandResult, Runner } from "../../src/shared/types.ts";
 
 function lookup(result: CommandResult): { answer: ReturnType<typeof showChart>; calls: Array<{ command: string; args: string[] }> } {
@@ -75,4 +75,40 @@ test("throws the existing Charts error for another command failure", () => {
 
 test("throws when Charts returns a non-object record", () => {
   assert.throws(() => lookup({ code: 0, stdout: "[]", stderr: "" }), /charts show returned an invalid record/);
+});
+
+test("lists repository entries and reads each local path with charts show", () => {
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const outputs = [
+    JSON.stringify({ entries: [
+      { type: "repository", id: "alpha", remote: "git@example.test:alpha.git" },
+      { type: "system", id: "platform" },
+      { type: "repository", id: "beta", "default-branch": "main" },
+      { type: "repository", id: "gamma" },
+    ] }),
+    JSON.stringify({ id: "alpha", local_path: "/work/alpha", local_path_status: "ok" }),
+    JSON.stringify({ id: "beta", local_path: "/work/beta", local_path_status: "ok" }),
+    JSON.stringify({ id: "gamma", local_path: "/work/gamma", local_path_status: "ok" }),
+  ];
+  const runner: Runner = {
+    run(command, args) {
+      calls.push({ command, args });
+      return { code: 0, stdout: outputs.shift() ?? "", stderr: "" };
+    },
+  };
+  const charts = { command: "charts", args: [], available: true, overridden: false };
+
+  const result = listCharts(runner, charts);
+
+  assert.deepEqual(result.map((entry) => [entry.id, entry.local_path]), [
+    ["alpha", "/work/alpha"],
+    ["beta", "/work/beta"],
+    ["gamma", "/work/gamma"],
+  ]);
+  assert.deepEqual(calls, [
+    { command: "charts", args: ["find", "--json"] },
+    { command: "charts", args: ["show", "alpha", "--json"] },
+    { command: "charts", args: ["show", "beta", "--json"] },
+    { command: "charts", args: ["show", "gamma", "--json"] },
+  ]);
 });

@@ -26,3 +26,21 @@ export function showChart(runner: Runner, charts: ModuleLocation, repository: st
   if (!entry) throw new Error(`${label} returned an invalid record`);
   return { listed: true, entry };
 }
+
+export function listCharts(runner: Runner, charts: ModuleLocation): JsonRecord[] {
+  const label = "charts find";
+  const result = moduleTransport((command, args) => runner.run(command, args))(charts, ["find"]);
+  if (result.code !== 0) throw new ChartCommandError(moduleFailure(result, label), label);
+  const catalog = record(parseJson(successful(result, label), label));
+  if (!catalog || !Array.isArray(catalog.entries)) throw new Error(`${label} returned an invalid entry list`);
+
+  const repositories: JsonRecord[] = [];
+  for (const value of catalog.entries) {
+    const entry = record(value);
+    if (!entry || entry.type !== "repository") continue;
+    if (typeof entry.id !== "string" || !entry.id) throw new Error(`${label} returned a repository without an ID`);
+    const details = showChart(runner, charts, entry.id);
+    repositories.push(details.listed ? { ...entry, ...details.entry } : entry);
+  }
+  return repositories;
+}
