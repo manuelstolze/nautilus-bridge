@@ -1,19 +1,20 @@
 <!--
 Sync Impact Report
 
-6.2.0 (2026-11-20)
-- Version: 6.1.1 → 6.2.0
-- Changed rules: III. Each module's command runs from `PATH`, and the Bridge checks
-  a module's version before it relies on it (ADR 0006, ADR 0017).
-- Affected guidance: .agents/skills/bridge-*, README.md, CONTRIBUTING.md,
-  docs/overview.md, docs/delegate.md, docs/watch.md, docs/view.md, docs/structure.md,
-  docs/herdr-setup.md, and docs/adr/0017-module-commands-are-versioned-commands-on-path.md.
+6.3.0 (2026-11-23)
+- Version: 6.2.0 → 6.3.0
+- Changed rules: IV. The Bridge checks agent readiness of repositories in Charts
+  on their default branches through temporary shallow clones or usable local
+  checkouts, without writing to them. The viewer may show the last readiness
+  result and start a readiness check (ADR 0019).
+- Affected guidance: README.md, GLOSSARY.md, docs/overview.md, docs/structure.md,
+  docs/view.md, docs/readiness.md, docs/adr/README.md, and docs/adr/0019-agent-readiness-lives-in-the-bridge.md.
 - Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 6.2.0
+Version 6.3.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -53,7 +54,8 @@ The Bridge is responsible for:
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass and no code review finding is open.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
-- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine and show its log, but writes nothing itself (ADR 0012).
+- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, and show the last readiness result and start a readiness check, but writes nothing itself (ADR 0012, ADR 0019).
+- Checking the agent readiness of every repository in Charts on its default branch, through a temporary shallow clone or a usable local checkout, without writing to it (ADR 0019).
 - Keeping the overview of all Nautilus modules.
 
 The Bridge is not responsible for:
