@@ -54,12 +54,17 @@ nautilus-bridge/
 │   │   ├── 0012-the-viewer-starts-and-stops-the-watcher.md
 │   │   ├── 0013-the-radio-owns-the-watcher.md
 │   │   ├── 0014-the-bridge-applies-the-shared-style-at-its-boundaries.md
-│   │   └── 0015-the-change-owner-turns-the-watcher-on-and-off.md
+│   │   ├── 0015-the-change-owner-turns-the-watcher-on-and-off.md
+│   │   ├── 0016-commits-and-branches-use-the-ticket-as-their-scope.md
+│   │   ├── 0017-module-commands-are-versioned-commands-on-path.md
+│   │   ├── 0018-merge-requests-link-the-approved-documents.md
+│   │   └── 0019-agent-readiness-lives-in-the-bridge.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr and harness picker setup
 │   ├── overview.md              # all Nautilus modules
 │   ├── structure.md             # this document
+│   ├── readiness.md             # repository readiness checks
 │   ├── view.md                  # the viewer
 │   └── watch.md                 # watch and watch --once
 ├── scripts/
@@ -78,11 +83,16 @@ nautilus-bridge/
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
 │   │   ├── remote.ts            # remote parsing and document links
+│   │   ├── readiness-file.ts    # saved agent readiness report
 │   │   ├── scope.ts
 │   │   ├── types.ts
 │   │   ├── versions.ts          # supported module version ranges
 │   │   └── watcher-files.ts     # watcher lock and daily log files
 │   └── stations/
+│       ├── lookout/             # repository agent readiness
+│       │   ├── checks.ts
+│       │   ├── readers.ts
+│       │   └── readiness.ts
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr side of a delegation
 │       │   ├── delegate-prompt.md
@@ -99,6 +109,7 @@ nautilus-bridge/
 │           ├── diagram.ts
 │           ├── markdown.ts
 │           ├── panels.ts
+│           ├── readiness-check.ts # starts and stops a readiness check child
 │           ├── view.ts
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/herdr-plus-worktree.toml
@@ -121,6 +132,7 @@ nautilus-bridge/
 │   │   ├── machine.test.ts
 │   │   ├── prerequisites.test.ts
 │   │   ├── remote.test.ts
+│   │   ├── readiness-file.test.ts
 │   │   ├── scope.test.ts
 │   │   ├── versions.test.ts
 │   │   └── watcher-files.test.ts
@@ -133,6 +145,10 @@ nautilus-bridge/
 │       │   ├── queue.test.ts
 │       │   ├── repository.test.ts
 │       │   └── start-agent.test.ts
+│       ├── lookout/
+│       │   ├── checks.test.ts
+│       │   ├── readers.test.ts
+│       │   └── readiness.test.ts
 │       ├── radio/
 │       │   ├── cli.test.ts
 │       │   ├── refresh.test.ts
@@ -141,6 +157,8 @@ nautilus-bridge/
 │           ├── diagram.test.ts
 │           ├── markdown.test.ts
 │           ├── panels.test.ts
+│           ├── readiness-check.test.ts
+│           ├── readiness-viewer.test.ts
 │           ├── view.test.ts
 │           └── watcher.test.ts
 ├── .gitignore
@@ -162,9 +180,10 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 | Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
 | Helm | `src/stations/helm/` | `delegate`, `queue`, `unqueue` | `bridge-delegate` |
 | Radio | `src/stations/radio/` | `watch` (refresh, cleanup, and queued delegation), `watch --once` | None |
+| Lookout | `src/stations/lookout/` | `readiness [--json]` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the radio station with its cleanup and queued delegation, because one poll loop runs them in order ([ADR 0013](adr/0013-the-radio-owns-the-watcher.md)).
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the radio station with its cleanup and queued delegation, because one poll loop runs them in order ([ADR 0013](adr/0013-the-radio-owns-the-watcher.md)).
 
 ## Other modules
 
