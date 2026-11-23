@@ -3,11 +3,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
+import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
 import { createLogbook, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage } from "../../shared/versions.ts";
+import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
@@ -1139,6 +1141,7 @@ export type ViewerOptions = {
   startWatcher?: WatcherControllerOptions;
   now?: () => Date;
   readWatcherLog?: (date: Date) => Promise<string | undefined>;
+  renderError?: (error: BridgeError) => number;
 };
 
 export type ParsedViewArguments = {
@@ -1204,12 +1207,14 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
 export async function startupProblem(
   location: ModuleLocation,
   logbook: Logbook,
-): Promise<string | undefined> {
-  if (!location.available) return "The Logbook command was not found.";
+): Promise<BridgeError | undefined> {
+  if (!location.available) return bridgeError("logbook-unavailable", "The Logbook command was not found.");
   const result = await logbook.check();
   if (!result.ok) return undefined;
   const noVolume = result.value.warnings.some((warning) => warning.startsWith("no volumes are registered"));
-  return noVolume ? "The Logbook has no volume. Create one with `logbook init <name>`." : undefined;
+  return noVolume
+    ? bridgeError("refused", "The Logbook has no volume. Create one with `logbook init <name>`.")
+    : undefined;
 }
 
 // Draws a frame over the previous one without clearing the screen first,
@@ -1220,9 +1225,13 @@ export function frameOutput(lines: string[]): string {
 }
 
 export async function runViewer(options: ViewerOptions): Promise<number> {
+  const fail = (error: BridgeError): number => {
+    if (options.renderError) return options.renderError(error);
+    process.stderr.write(`${error.message}\n`);
+    return errorExitCode(error);
+  };
   if (!process.stdin.isTTY || !process.stdout.isTTY || typeof process.stdin.setRawMode !== "function") {
-    process.stderr.write("view needs an interactive terminal\n");
-    return 2;
+    return fail(bridgeError("external", "view needs an interactive terminal"));
   }
 
   const commands = new AbortController();
@@ -1230,16 +1239,16 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   if (!options.logbookApi && options.logbook.available) {
     const version = await checkModuleVersion(options.logbook, "logbook", run);
     if (!version.supported) {
-      process.stderr.write(`${logbookVersionMessage(version)}\n`);
-      return 1;
+      return fail(bridgeError("module-version-unsupported", logbookVersionMessage(version), {
+        module: "logbook",
+        version: version.version ?? "unknown",
+        supported_range: MODULE_VERSION_RANGES.logbook,
+      }));
     }
   }
   const logbook = options.logbookApi ?? createLogbook(options.logbook, moduleTransport(run));
   const problem = await startupProblem(options.logbook, logbook);
-  if (problem) {
-    process.stderr.write(`${problem}\n`);
-    return 1;
-  }
+  if (problem) return fail(problem);
 
   const source = viewSource(logbook, options.temporaryDirectory);
   const [loaded, loadedVolumes] = await Promise.all([

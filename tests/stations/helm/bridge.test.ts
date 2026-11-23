@@ -2174,21 +2174,40 @@ test("queue, unqueue, and delegate use one typed error renderer", async () => {
   }
 });
 
-test("view without an interactive terminal exits with code 2", async () => {
+test("view without an interactive terminal uses the external exit code", async () => {
   const inputTTY = process.stdin.isTTY;
   process.stdin.isTTY = false;
   try {
     const { code, output } = await captureStderr(() => main(["view"]));
-    assert.equal(code, 2);
+    assert.equal(code, 4);
     assert.equal(output, "view needs an interactive terminal\n");
   } finally {
     process.stdin.isTTY = inputTTY;
   }
 });
 
-test("view rejects unknown options with exit code 2 and its usage", async () => {
+test("view reports a missing Logbook with the external exit code", async () => {
+  const inputTTY = process.stdin.isTTY;
+  const outputTTY = process.stdout.isTTY;
+  const setRawMode = process.stdin.setRawMode;
+  process.stdin.isTTY = true;
+  process.stdout.isTTY = true;
+  process.stdin.setRawMode = (() => process.stdin) as typeof process.stdin.setRawMode;
+  try {
+    const result = await captureStreams(() => main(["view"], new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture), { PATH: "" }));
+    assert.equal(result.code, 4);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "The Logbook command was not found.\n");
+  } finally {
+    process.stdin.isTTY = inputTTY;
+    process.stdout.isTTY = outputTTY;
+    process.stdin.setRawMode = setRawMode;
+  }
+});
+
+test("view rejects unknown options with the usage exit code and its usage", async () => {
   const { code, output } = await captureStderr(() => main(["view", "--bogus"]));
-  assert.equal(code, 2);
+  assert.equal(code, 1);
   assert.match(output, /^unknown option: --bogus\nUsage: bridge view \[--no-watch\]/);
 });
 

@@ -113,8 +113,9 @@ export async function main(
       return 0;
     }
     if ("error" in parsed) {
-      process.stderr.write(`${parsed.error}\n${viewUsage()}\n`);
-      return 2;
+      const code = renderError(bridgeError("usage", parsed.error), false);
+      process.stderr.write(`${viewUsage()}\n`);
+      return code;
     }
     const launch = watcherLaunch(parsed.interval, parsed.maxAgents);
     return runViewer({
@@ -125,6 +126,7 @@ export async function main(
         directory: stateDirectory(environment, homedir()),
         enabled: !parsed.noWatch,
       },
+      renderError: (error) => renderError(error, false),
     });
   }
   if (command === "watch") {
@@ -135,6 +137,7 @@ export async function main(
       environment,
       homeDirectory: homedir(),
       delegate: (request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory: homedir() }),
+      renderError: (error) => renderError(error, false),
     });
   }
   if (command === "queue" || command === "unqueue") {

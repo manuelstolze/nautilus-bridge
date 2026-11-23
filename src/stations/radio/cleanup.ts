@@ -6,7 +6,7 @@ import type { CommandResult, JsonRecord, ModuleLocation, Runner } from "../../sh
 import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "./refresh.ts";
 
 // A failure of a command the watcher relies on. The watcher logs it, removes
-// its lock, and exits with code 1.
+// its lock, and exits with the external error code.
 export class WatchStop extends Error {
   readonly subject: string;
 

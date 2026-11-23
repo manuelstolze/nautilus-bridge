@@ -244,7 +244,7 @@ test("a bad interval or an unknown option is a usage error before any check", as
   await withFixture([], async (fixture) => {
     for (const args of [["--interval", "59"], ["--interval", "x"], ["--interval"], ["--interval", "90.5"], ["--every", "60"]]) {
       const run = await watch(fixture, args);
-      assert.equal(run.code, 2, args.join(" "));
+      assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/);
     }
     assert.equal(fixture.runner.calls.length, 0);
@@ -276,9 +276,9 @@ test("--help prints the usage with the interval", async () => {
 
 // Start checks
 
-async function assertRefused(fixture: Fixture, message: RegExp): Promise<void> {
+async function assertRefused(fixture: Fixture, message: RegExp, code = 4): Promise<void> {
   const run = await watch(fixture);
-  assert.equal(run.code, 1);
+  assert.equal(run.code, code);
   assert.match(run.stderr, message);
   assert.equal(run.stdout, "");
   assert.deepEqual(fixture.logbook.calls, []);
@@ -332,7 +332,7 @@ test("watch checks the Logbook version before its first Logbook call", async () 
         : undefined;
     const run = await watch(fixture, [], 1, { logbook: undefined });
 
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.match(run.stderr, /2\.0\.0/);
     assert.match(run.stderr, /\^1\.0/);
     assert.match(run.stderr, /git pull && npm ci/);
@@ -370,7 +370,7 @@ test("refuses to start while another watcher runs, and names its process ID", as
     mkdirSync(fixture.state, { recursive: true });
     writeFileSync(lockPath(fixture), "4242\n");
     fixture.alive.add(4242);
-    await assertRefused(fixture, /process ID 4242/);
+    await assertRefused(fixture, /process ID 4242/, 3);
     assert.equal(readFileSync(lockPath(fixture), "utf8"), "4242\n");
   });
 });
@@ -740,11 +740,11 @@ test("a remote of unknown form is still noted when a tool is missing", async () 
 
 // Errors
 
-test("a failing gh call logs the error, removes the lock, and exits with code 1", async () => {
+test("a failing gh call logs the error, removes the lock, and exits with code 4", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set("feat/NBR-0006-sample", { error: "HTTP 401: Bad credentials" });
     const run = await watch(fixture, [], 5);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: HTTP 401: Bad credentials"]);
     assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
     assert.equal(existsSync(lockPath(fixture)), false);
@@ -756,7 +756,7 @@ test("a failing glab call stops the watcher", async () => {
   await withFixture([change({ remote: "git@gitlab.example:group/demo.git" })], async (fixture) => {
     fixture.runner.override = (command, args) => (command === "glab" && args[0] === "mr" ? failed("401 Unauthorized") : undefined);
     const run = await watch(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["error: glab mr list failed: 401 Unauthorized"]);
     assert.equal(existsSync(lockPath(fixture)), false);
   });
@@ -767,7 +767,7 @@ test("a failing logbook done stops the watcher", async () => {
     fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
     fixture.logbook.failures.done = "Logbook done failed: refused";
     const run = await watch(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook done failed: refused"]);
     assert.equal(existsSync(lockPath(fixture)), false);
   });
@@ -777,7 +777,7 @@ test("a failing logbook list stops the watcher", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.logbook.failures.list = "Logbook list failed: broken";
     const run = await watch(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.ok(run.lines.some((line) => line.endsWith(" watch error: Logbook list failed: broken")));
   });
 });
@@ -922,7 +922,7 @@ test("a failed base fetch stops the watcher after removing the worktree and bran
     local(fixture);
     fixture.runner.refreshFetchFails = true;
     const run = await watch(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
       `cleaned up ${WORKTREE}`, "error: git fetch failed: fatal: couldn't find remote ref",
     ]);
@@ -941,7 +941,7 @@ test("a failed remote branch lookup stops the watcher and leaves the ref alone",
     local(fixture);
     fixture.runner.lsRemoteCode = 128;
     const run = await watch(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
       `cleaned up ${WORKTREE}`, "error: git ls-remote failed: fatal: remote query failed",
     ]);
@@ -1098,7 +1098,7 @@ test("a non-entry-not-found Charts code is not treated as an unknown entry", asy
     fixture.runner.override = (command, args) =>
       (chartsCommand(command, args) ? { code: 2, stdout: JSON.stringify({ error: { code: "charts-error", message: "unknown entry ID: other" } }), stderr: "" } : undefined);
     const run = await watch(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
     assertKept(fixture);
   });
@@ -1163,7 +1163,7 @@ test("a failing removal, Charts call, or Git call stops the watcher", async () =
       local(fixture);
       fixture.runner.override = override;
       const run = await watch(fixture);
-      assert.equal(run.code, 1, label);
+      assert.equal(run.code, 4, label);
       assert.match(changeLines(run, "NBR-0006").join("\n"), new RegExp(`^error: ${label} failed`), label);
       assert.deepEqual(branchDeletions(fixture), [], label);
       assert.equal(existsSync(lockPath(fixture)), false, label);
@@ -1184,7 +1184,7 @@ test("a lock that changes while it is replaced makes the watcher refuse", async 
         return false;
       },
     });
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 3);
     assert.match(run.stderr, /another watcher took the lock/);
     assert.equal(readFileSync(lockPath(fixture), "utf8"), "5151\n");
   });
@@ -1202,7 +1202,7 @@ test("a failing write to the daily log stops the watcher with code 1 and removes
         if (lines === 1) mkdirSync(dailyLogPath(fixture));
       },
     });
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.match(run.stderr, /cannot write the log/);
     assert.equal(existsSync(lockPath(fixture)), false);
   });
@@ -1241,7 +1241,7 @@ test("a rev-list without a count stops the watcher and keeps the worktree", asyn
     local(fixture);
     fixture.runner.override = (command, args) => (command === "git" && args[2] === "rev-list" ? ok("") : undefined);
     const run = await watch(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["error: git rev-list returned no count: empty output"]);
     assertKept(fixture);
   });
@@ -1409,7 +1409,7 @@ test("--max-agents must be a whole number of at least 1", async () => {
   await withFixture([], async (fixture) => {
     for (const args of [["--max-agents", "0"], ["--max-agents", "x"], ["--max-agents"], ["--max-agents", "1.5"]]) {
       const run = await watch(fixture, args);
-      assert.equal(run.code, 2, args.join(" "));
+      assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /--max-agents needs a whole number of at least 1/);
     }
     assert.equal(fixture.runner.calls.length, 0);
@@ -1464,7 +1464,7 @@ test("a claim that fails for another reason stops the watcher", async () => {
     fixture.logbook.failures.claim = "Logbook claim failed: npm ERR! missing script: logbook";
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 1, fakeDelegate(delegated));
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook claim failed: npm ERR! missing script: logbook"]);
     assert.deepEqual(delegated, []);
     assert.equal(existsSync(lockPath(fixture)), false);
@@ -1615,7 +1615,7 @@ test("a harness installed while the watcher runs is used from the next poll", as
   });
 });
 
-test("other Charts failures still stop delegation without a claim", async () => {
+test("other Charts failures use the external exit code before a claim", async () => {
   const failures = [
     { stdout: "", stderr: "charts broke" },
     { stdout: JSON.stringify({ error: { code: "charts-error", message: "unknown entry ID: demo-other" } }), stderr: "" }
@@ -1628,7 +1628,7 @@ test("other Charts failures still stop delegation without a claim", async () => 
         : undefined;
       const delegated: Delegated[] = [];
       const run = await watch(fixture, [], 1, fakeDelegate(delegated));
-      assert.equal(run.code, 1);
+      assert.equal(run.code, 4);
       assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
       assert.deepEqual(claims(fixture), []);
       assert.deepEqual(delegated, []);
@@ -1666,7 +1666,7 @@ test("the claim comes before Herdr, and a Herdr failure after it stops the watch
         runner, environment, homeDirectory: fixture.root, runtime: { now: () => 0, sleep: async () => {} },
       }),
     });
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(herdrBeforeClaim, [0, 0]);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
@@ -1703,7 +1703,7 @@ test("a failed base fetch after the watcher's claim stops delegation and keeps t
       }),
     });
 
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
     assert.ok(lines[0].startsWith(`error: delegation failed after the claim, which is kept: Could not fetch main from origin in ${path}: fatal: couldn't find remote ref. Nothing was delegated.`), lines[0]);
@@ -1874,12 +1874,12 @@ test("--once without Herdr refreshes, skips cleanup with one line, and exits 0",
   });
 });
 
-test("--once refuses without the Logbook or without gh and glab, with the watcher's messages", async () => {
+test("--once uses the external exit code without the Logbook or without gh and glab", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.override = (command, args) => (
       (command === "gh" || command === "glab") && args[0] === "auth" ? failed("not logged in") : undefined);
     const run = await once(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.match(run.stderr, /^bridge watch: neither gh nor glab is available \(gh: not logged in; glab: not logged in\)\. The watcher needs at least one of them logged in\./);
     assert.equal(run.stdout, "");
     assert.deepEqual(fixture.logbook.calls, []);
@@ -1887,18 +1887,18 @@ test("--once refuses without the Logbook or without gh and glab, with the watche
   await withFixture([change()], async (fixture) => {
     await rm(fixture.logbookPath, { recursive: true });
     const run = await once(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.match(run.stderr, /^bridge watch: Logbook is required but was not found/);
     assert.equal(run.stdout, "");
     assert.equal(fixture.runner.calls.length, 0);
   });
 });
 
-test("--once exits 1 when a refresh fails, and 0 when it only notes a data problem", async () => {
+test("--once exits 4 when a refresh fails, and 0 when it only notes a data problem", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set("feat/NBR-0006-sample", { error: "HTTP 401: Bad credentials" });
     const run = await once(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: HTTP 401: Bad credentials"]);
     assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
     assert.equal(existsSync(lockPath(fixture)), false);
@@ -1911,11 +1911,11 @@ test("--once exits 1 when a refresh fails, and 0 when it only notes a data probl
   });
 });
 
-test("--once with --interval or --max-agents is a usage error", async () => {
+test("--once with --interval or --max-agents uses the usage exit code", async () => {
   await withFixture([change()], async (fixture) => {
     for (const args of [["--once", "--interval", "60"], ["--once", "--max-agents", "2"], ["--interval", "60", "--once"]]) {
       const run = await watch(fixture, args);
-      assert.equal(run.code, 2, args.join(" "));
+      assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /^--once cannot be combined with --interval or --max-agents\nUsage: bridge watch/);
     }
     assert.equal(fixture.runner.calls.length, 0);
@@ -2042,12 +2042,12 @@ test("--once asks gh for github.com and glab for every other host", async () => 
   }
 });
 
-test("--once after a failing done call can run again without another record", async () => {
+test("--once after a failing done call uses the external exit code and can run again", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set(BRANCH, [gh("MERGED")]);
     fixture.logbook.failures.done = "Logbook done failed: cannot mark NBR-0006 done";
     const failedRun = await once(fixture);
-    assert.equal(failedRun.code, 1);
+    assert.equal(failedRun.code, 4);
     assert.deepEqual(changeLines(failedRun, "NBR-0006"), ["error: Logbook done failed: cannot mark NBR-0006 done"]);
     assert.deepEqual(writes(fixture), ["record", "done"]);
 
@@ -2059,18 +2059,18 @@ test("--once after a failing done call can run again without another record", as
   });
 });
 
-test("--once exits 1 when a Logbook record fails", async () => {
+test("--once exits 4 when a Logbook record fails", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set(BRANCH, [gh("OPEN")]);
     fixture.logbook.failures.record = "Logbook record failed: Logbook record refused the write";
     const run = await once(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook record failed: Logbook record refused the write"]);
     assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
   });
 });
 
-test("--once interrupted before its poll ends logs it and exits 1", async () => {
+test("--once interrupted before its poll ends logs it and exits 4", async () => {
   const first = change();
   const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
   await withFixture([first, second], async (fixture) => {
@@ -2085,7 +2085,7 @@ test("--once interrupted before its poll ends logs it and exits 1", async () => 
         return () => undefined;
       },
     });
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.equal(fixture.runner.commands("gh", "pr").length, 1);
     assert.match(run.lines.at(-1)!, / watch stopped before the poll ended$/);
     assert.equal(existsSync(lockPath(fixture)), false);
@@ -2116,7 +2116,7 @@ test("--once takes no lock without a change to clean up, and stops when the lock
     local(fixture);
     mkdirSync(lockPath(fixture), { recursive: true });
     const run = await once(fixture);
-    assert.equal(run.code, 1);
+    assert.equal(run.code, 4);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
     assert.match(run.lines.at(-2)!, / watch error: cannot read the lock /);
     assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
