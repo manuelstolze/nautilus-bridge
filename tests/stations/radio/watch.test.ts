@@ -1280,7 +1280,10 @@ function charted(fixture: Fixture, entry: Record<string, unknown> = {}): string 
   return path;
 }
 
-function fakeDelegate(delegated: Delegated[], result = { ok: true, message: "Delegation prompt sent." }): Partial<WatchDependencies> {
+function fakeDelegate(
+  delegated: Delegated[],
+  result: { ok: boolean; message: string; default_branch_warning?: string } = { ok: true, message: "Delegation prompt sent." },
+): Partial<WatchDependencies> {
   return {
     delegate: async (request) => {
       delegated.push({ ...request });
@@ -1336,6 +1339,51 @@ test("only queued, approved, unclaimed, unblocked changes with a branch and a ha
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     const claim = fixture.logbook.calls.find(({ operation }) => operation === "claim");
     assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: GITHUB, branch: "feat/NBR-0006-sample" });
+  });
+});
+
+test("logs a default-branch warning before a successful delegation", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const path = charted(fixture, { default_branch: "develop" });
+    const delegated: Delegated[] = [];
+    const warning = "kept local develop: the main checkout has uncommitted changes";
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated, {
+      ok: true,
+      message: "Delegation prompt sent.",
+      default_branch_warning: warning,
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(delegated, [{
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path,
+    }]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      warning,
+      "delegated feat/NBR-0006-sample with harness type pi",
+    ]);
+  });
+});
+
+test("logs a repeated default-branch warning for each successful delegation", async () => {
+  const changes = [queued(), queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" })];
+  await withFixture(changes, async (fixture) => {
+    charted(fixture, { default_branch: "develop" });
+    const delegated: Delegated[] = [];
+    const warning = "kept local develop: the main checkout has uncommitted changes";
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated, {
+      ok: true,
+      message: "Delegation prompt sent.",
+      default_branch_warning: warning,
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(delegated.length, 2);
+    for (const change of changes) {
+      assert.deepEqual(changeLines(run, change.id), [
+        warning,
+        `delegated ${change.branch} with harness type pi`,
+      ]);
+    }
   });
 });
 

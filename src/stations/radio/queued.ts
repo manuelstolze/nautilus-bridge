@@ -19,7 +19,11 @@ export type QueuedDelegation = {
   harnessType: string;
   repoPath: string;
 };
-export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<{ ok: boolean; message: string }>;
+export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<{
+  ok: boolean;
+  message: string;
+  default_branch_warning?: string;
+}>;
 
 export type DelegationContext = {
   runner: Runner;
@@ -170,7 +174,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     for (const warning of claim.warnings) context.log(id, `warning: ${warning}`);
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
-    let result: { ok: boolean; message: string };
+    let result: { ok: boolean; message: string; default_branch_warning?: string };
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.repository.base, harnessType, repoPath: target.repository.path,
@@ -182,6 +186,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       throw new WatchStop(id, `delegation failed after the claim, which is kept: ${result.message} ` +
         `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`);
     }
+    if (result.default_branch_warning) context.log(id, result.default_branch_warning);
     context.log(id, `delegated ${branch} with harness type ${harnessType}`);
     held += 1;
   }
