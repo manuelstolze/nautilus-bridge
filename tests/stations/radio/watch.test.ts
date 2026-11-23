@@ -973,6 +973,24 @@ test("cleanup continues and warns when the repository has no origin remote", asy
   });
 });
 
+test("a failed fetch of the cleanup base warns and continues when it is the default branch", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "main" });
+    fixture.runner.refreshFetchFails = true;
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `cleaned up ${WORKTREE}`,
+      "kept local main: could not fetch main from origin: fatal: couldn't find remote ref",
+    ]);
+    assert.deepEqual(remoteRefCalls(fixture), [
+      ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
+    ]);
+  });
+});
+
 test("a default-branch warning does not stop cleanup", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);
@@ -1009,9 +1027,10 @@ test("logs a default-branch warning for each cleanup", async () => {
   });
 });
 
-test("a failed base fetch stops the watcher after removing the worktree and branch", async () => {
+test("a failed fetch of a non-default cleanup base stops the watcher", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);
+    fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "develop" });
     fixture.runner.refreshFetchFails = true;
     const run = await watch(fixture);
     assert.equal(run.code, 1);

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { showChart } from "../../shared/charts.ts";
-import { defaultBranchOf, fastForwardDefaultBranch } from "../../shared/default-branch.ts";
+import { defaultBranchOf, fastForwardDefaultBranch, gitError } from "../../shared/default-branch.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { Change } from "../../shared/logbook.ts";
 import type { CommandResult, JsonRecord, ModuleLocation, Runner } from "../../shared/types.ts";
@@ -82,10 +82,22 @@ function run(
   return output(context, subject, label, runResult(context, subject, command, args, options));
 }
 
-function refreshRemoteRefs(context: CleanupContext, id: string, repository: string, base: string, branch: string): void {
-  run(context, id, "git fetch", "git", [
-    "-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`,
-  ], { timeoutMs: HOST_TIMEOUT_MS });
+function refreshRemoteRefs(
+  context: CleanupContext,
+  id: string,
+  repository: string,
+  base: string,
+  branch: string,
+): CommandResult | undefined {
+  let fetched: CommandResult;
+  try {
+    fetched = context.runner.run("git", [
+      "-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`,
+    ], { timeoutMs: HOST_TIMEOUT_MS });
+  } catch (error) {
+    fetched = { code: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+  }
+  if (fetched.code !== 0) return fetched;
 
   const remoteBranch = runResult(context, id, "git", [
     "-C", repository, "ls-remote", "--exit-code", "--heads", "origin", branch,
@@ -97,6 +109,7 @@ function refreshRemoteRefs(context: CleanupContext, id: string, repository: stri
     return;
   }
   output(context, id, "git ls-remote", remoteBranch);
+  return undefined;
 }
 
 function herdrResult(subject: string, output: string, label: string): JsonRecord {
@@ -255,11 +268,18 @@ export function cleanUp(context: CleanupContext, change: Change): void {
   if (remotes.code !== 0) {
     throw new WatchStop(id, `git remote failed: ${remotes.stderr.trim() || remotes.stdout.trim() || `exit code ${remotes.code}`}`);
   }
-  if (remotes.stdout.split(/\r?\n/).includes("origin")) {
-    refreshRemoteRefs(context, id, repository, decision.base, branch);
-  }
+  const refreshFailure = remotes.stdout.split(/\r?\n/).includes("origin")
+    ? refreshRemoteRefs(context, id, repository, decision.base, branch)
+    : undefined;
   const defaultBranch = chartsAnswer?.defaultBranch ?? defaultBranchOf(context.runner, repository, chartsAnswer?.entry);
   if (chartsAnswer) chartsAnswer.defaultBranch = defaultBranch;
+  if (refreshFailure) {
+    if (decision.base === defaultBranch) {
+      context.log(id, `kept local ${defaultBranch}: could not fetch ${defaultBranch} from origin: ${gitError(refreshFailure)}`);
+      return;
+    }
+    throw new WatchStop(id, `git fetch failed: ${refreshFailure.stderr.trim() || refreshFailure.stdout.trim() || `exit code ${refreshFailure.code}`}`);
+  }
   const warning = fastForwardDefaultBranch(context.runner, repository, defaultBranch, decision.base === defaultBranch);
   if (warning) context.log(id, warning);
 }
