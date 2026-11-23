@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { atLeast, enginesRange, minimumNodeVersion, runtimeError } from "../../bin/bridge.js";
+import { ERROR_CODES } from "../../src/shared/errors.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const BRIDGE = join(ROOT, "bin", "bridge.js");
@@ -16,11 +17,13 @@ test("checks Node versions against the engines minimum", () => {
   assert.equal(atLeast("26.0.0", minimum), true);
   assert.equal(atLeast("26.2.1", minimum), true);
   assert.equal(atLeast("25.9.9", minimum), false);
-  assert.deepEqual(runtimeError("25.9.9", enginesRange()), {
+  const error = runtimeError("25.9.9", enginesRange());
+  assert.deepEqual(error, {
     code: "unsupported-runtime",
     message: "bridge needs Node 26.0.0 or later, but this is Node 25.9.9",
     details: { required: "26.0.0", running: "25.9.9" },
   });
+  assert.equal(error && ERROR_CODES[error.code].exitCode, 4);
   assert.equal(runtimeError("26.0.0", enginesRange()), null);
 });
 
