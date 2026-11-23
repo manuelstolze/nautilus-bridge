@@ -26,7 +26,8 @@ async function writeFakeCharts(directory: string, entries: Array<Record<string, 
   await writeFile(script, [
     `const entries = ${JSON.stringify(entries)};`,
     "const [command, id] = process.argv.slice(2);",
-    "if (command === 'find') console.log(JSON.stringify({ entries }));",
+    "if (command === '--version') console.log(JSON.stringify({ module: 'charts', version: '2.0.0' }));",
+    "else if (command === 'find') console.log(JSON.stringify({ entries }));",
     "else if (command === 'show') console.log(JSON.stringify({ ...entries.find((entry) => entry.id === id), local_path: null, local_path_status: 'missing' }));",
     "else process.exit(2);",
   ].join("\n"));

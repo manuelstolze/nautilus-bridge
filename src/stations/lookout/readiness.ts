@@ -4,6 +4,7 @@ import type { BridgeError } from "../../shared/errors.ts";
 import { READINESS_CHECK_NAMES, writeReadiness, type ReadinessReport, type ReadinessTotals } from "../../shared/readiness-file.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import { stateDirectory as defaultStateDirectory } from "../../shared/watcher-files.ts";
+import { checkModuleVersion, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import type { Environment, Runner } from "../../shared/types.ts";
 import { checkReadiness } from "./checks.ts";
 import { readRepositories, type ReaderDependencies } from "./readers.ts";
@@ -84,6 +85,15 @@ export async function runReadiness(args: string[], dependencies: ReadinessDepend
   const charts = discoverModules(dependencies.environment, dependencies.homeDirectory).charts;
   const path = charts.args[0] ?? charts.command;
   if (!charts.available) return fail("external", `Charts is not available at ${path}`, { module: "charts", path });
+  const version = await checkModuleVersion(charts, "charts", (command, commandArgs) =>
+    dependencies.runner.run(command, commandArgs));
+  if (!version.supported) {
+    return fail("module-version-unsupported", `Charts version ${version.version ?? "unknown"} is not supported. ${version.reason ?? ""}`.trim(), {
+      module: "charts",
+      version: version.version ?? "unknown",
+      supported_range: MODULE_VERSION_RANGES.charts,
+    });
+  }
 
   try {
     const entries = listCharts(dependencies.runner, charts);
