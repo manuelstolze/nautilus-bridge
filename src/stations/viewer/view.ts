@@ -18,6 +18,7 @@ import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MI
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
 import { createWatcherController, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
+import { createReadinessCheckController, type ReadinessCheckControllerOptions, type ReadinessCheckState } from "./readiness-check.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -98,6 +99,7 @@ export type ViewState = {
   readiness: ReadinessReport | undefined;
   readinessScroll: number;
   readinessReturn: "list" | "reader";
+  readinessCheck: ReadinessCheckState;
   error?: string;
 };
 
@@ -106,6 +108,7 @@ export type ViewEffect =
   | { type: "load-document"; changeId: string; documentKind: DocumentKind }
   | { type: "load-log" }
   | { type: "load-readiness" }
+  | { type: "start-readiness" }
   | { type: "toggle-watcher" }
   | { type: "force-sync" };
 
@@ -327,6 +330,10 @@ function openReadiness(state: ViewState): KeyResult {
 
 function readinessKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
+  if (lower === "s") {
+    if (state.readinessCheck.status === "checking") return { state };
+    return { state: { ...state, readinessCheck: { status: "checking" } }, effect: { type: "start-readiness" } };
+  }
   if (lower === "escape" || key === "\u001b" || lower === "r" || lower === "q") {
     return { state: { ...state, screen: state.readinessReturn } };
   }
@@ -887,7 +894,10 @@ export function readinessAge(checkedAt: string, now = new Date()): string {
 
 function readinessContent(state: ViewState, width: number): string[] {
   const report = state.readiness;
-  if (!report) return ["No readiness result is stored.", "Press s to start a check."].flatMap((line) => wrapLine(line, width));
+  const error = state.readinessCheck.status === "error"
+    ? [`Readiness check failed: ${state.readinessCheck.reason}`]
+    : [];
+  if (!report) return ["No readiness result is stored.", ...error, "Press s to start a check."].flatMap((line) => wrapLine(line, width));
   const totals = report.totals;
   const rows = [...report.repositories].sort((left, right) =>
     READINESS_STATUS_ORDER[left.status] - READINESS_STATUS_ORDER[right.status] || left.id.localeCompare(right.id));
@@ -903,7 +913,7 @@ function readinessContent(state: ViewState, width: number): string[] {
     `${repository.passed}/${repository.total}`,
     ...repository.checks.map((check) => mark(check.passed)),
   ].join(" | "));
-  return [...headers, ...lines].flatMap((line) => wrapLine(line, width));
+  return [...headers, ...error, ...lines].flatMap((line) => wrapLine(line, width));
 }
 
 function readinessPageSize(state: ViewState): number {
@@ -934,11 +944,14 @@ export function renderReadiness(state: ViewState): string[] {
     focused: true,
     color: state.color,
   });
+  const help = state.readinessCheck.status === "checking"
+    ? "checking… · ↑/↓ or j/k scroll · PgUp/PgDn · g/G"
+    : READINESS_HELP;
   return compose(
     state.width,
     Math.max(1, state.height),
     [{ rect, rows }],
-    stateHelpLine(state, READINESS_HELP, "r/Esc back"),
+    stateHelpLine(state, help, "r/Esc back"),
     warningLine(state),
   );
 }
@@ -1255,6 +1268,7 @@ export type ViewerOptions = {
   readWatcherLog?: (date: Date) => Promise<string | undefined>;
   renderError?: (error: BridgeError) => number;
   readReadiness?: () => ReadinessReport | undefined;
+  readinessCheck?: ReadinessCheckControllerOptions;
 };
 
 export type ParsedViewArguments = {
@@ -1376,6 +1390,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   const watcher = options.startWatcher
     ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
     : undefined;
+  const readinessCheck = createReadinessCheckController(options.readinessCheck);
   const bridgeStateDirectory = stateDirectory(process.env, homedir());
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
   const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
@@ -1415,6 +1430,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     readiness: readReadiness(),
     readinessScroll: 0,
     readinessReturn: "list",
+    readinessCheck: readinessCheck.state(),
   };
   viewState = applyLoad(viewState, loaded);
   viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
@@ -1467,7 +1483,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const draw = () => {
       // A load that ends after quitting must not draw on the restored terminal.
       if (finished) return;
-      viewState = { ...viewState, watcher: watcher?.state() ?? { status: "off" } };
+      viewState = {
+        ...viewState,
+        watcher: watcher?.state() ?? { status: "off" },
+        readinessCheck: readinessCheck.state(),
+      };
       const lines = render(viewState);
       const frame = lines.join("\r\n");
       if (frame === lastFrame) return;
@@ -1481,11 +1501,19 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (interval) clearInterval(interval);
       commands.abort();
       let pending: Promise<void>;
+      let watcherPending: Promise<void> = Promise.resolve();
+      let readinessPending: Promise<void> = Promise.resolve();
       try {
-        pending = watcher?.stop() ?? Promise.resolve();
+        watcherPending = watcher?.stop() ?? Promise.resolve();
       } catch (stopError) {
-        pending = Promise.reject(stopError);
+        watcherPending = Promise.reject(stopError);
       }
+      try {
+        readinessPending = readinessCheck.stop();
+      } catch (stopError) {
+        readinessPending = Promise.reject(stopError);
+      }
+      pending = Promise.all([watcherPending, readinessPending]).then(() => undefined);
       draw();
       let exitCode = code;
       try {
@@ -1585,6 +1613,18 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (result.effect?.type === "load-readiness") {
         viewState = applyReadinessRefresh(viewState, readReadiness());
         draw();
+        return;
+      }
+      if (result.effect?.type === "start-readiness") {
+        const completion = readinessCheck.start();
+        viewState = { ...viewState, readinessCheck: readinessCheck.state() };
+        draw();
+        if (completion) void completion.then(() => {
+          if (finished) return;
+          viewState = { ...viewState, readinessCheck: readinessCheck.state() };
+          viewState = applyReadinessRefresh(viewState, readReadiness());
+          draw();
+        }).catch((error) => { void requestStop(1, error); });
         return;
       }
       draw();

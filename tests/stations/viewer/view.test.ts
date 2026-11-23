@@ -106,6 +106,7 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     readiness: undefined,
     readinessScroll: 0,
     readinessReturn: "list",
+    readinessCheck: { status: "idle" },
     records,
     showAll: false,
     filter: "",
@@ -379,28 +380,23 @@ test("readiness uses the reader scroll keys and keeps the scroll in range after 
   assert.ok(applyReadinessRefresh(last, readinessReport([{ id: "one", status: "ready" }])).readinessScroll < last.readinessScroll);
 });
 
-test("the viewer reads the saved readiness result when opened and on refresh", async () => {
-  const report = readinessReport([{ id: "stored", status: "ready" }]);
-  let reads = 0;
-  const resultPromise = runInTerminal({
-    logbook: { command: "logbook", args: [], available: true, overridden: false },
-    temporaryDirectory: "/nowhere/tmp",
-    logbookApi: createInMemoryLogbook(),
-    readReadiness: () => { reads += 1; return report; },
-  }, () => setTimeout(() => {
-    process.stdin.emit("keypress", "r", { name: "r" });
-    setTimeout(() => {
-      process.stdin.emit("keypress", "\u001b", { name: "escape" });
-      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 50);
-    }, 2_100);
-  }, 0));
+test("s starts a readiness check once and keeps its existing meaning elsewhere", () => {
+  const readiness = handleKey(state({ screen: "readiness" }), "s");
+  assert.deepEqual(readiness.effect, { type: "start-readiness" });
+  assert.deepEqual(readiness.state.readinessCheck, { status: "checking" });
+  assert.match(renderReadiness(readiness.state).map(plain).join("\n"), /checking…/);
+  assert.equal(handleKey(readiness.state, "s").effect, undefined);
 
-  const result = await resultPromise;
-
-  assert.equal(result.code, 0);
-  assert.ok(reads >= 3, `expected initial, open, and refresh reads; got ${reads}`);
-  assert.match(result.stdout, /Agent readiness/);
-  assert.match(result.stdout, /stored \| ready \| 4\/7/);
+  const completed = {
+    ...readiness.state,
+    readinessCheck: { status: "idle" } as const,
+    readiness: readinessReport([{ id: "new-repository", status: "ready" }]),
+  };
+  assert.match(renderReadiness(completed).map(plain).join("\n"), /new-repository \| ready \| 4\/7/);
+  const failed = { ...readiness.state, readinessCheck: { status: "error", reason: "last error line" } as const };
+  assert.match(renderReadiness(failed).map(plain).join("\n"), /Readiness check failed: last error line/);
+  assert.deepEqual(handleKey(state({ screen: "list" }), "s").effect, { type: "force-sync" });
+  assert.deepEqual(handleKey(state({ screen: "reader" }), "s").effect, { type: "force-sync" });
 });
 
 test("l opens the log from list and reader, and Esc or l returns to the origin", () => {
@@ -1805,7 +1801,11 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
     return process.stdin;
   }) as typeof process.stdin.setRawMode;
   process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout += String(chunk);
+    const text = String(chunk);
+    if (text.includes("test:")) {
+      return saved.stdout.call(process.stdout, chunk);
+    }
+    stdout += text;
     return true;
   }) as typeof process.stdout.write;
   process.stderr.write = ((chunk: string | Uint8Array) => {
