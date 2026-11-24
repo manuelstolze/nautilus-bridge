@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0023
 ---
 
 # Module commands are versioned commands on PATH
