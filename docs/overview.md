@@ -44,7 +44,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, checks repository agent readiness, and shows changes and the last readiness result in a viewer. See [the Bridge structure](structure.md). | Version 2.1.0 on `main`, including the workflow and engineering skills |
 | `nautilus-sonar` | Sonar | **Research workspace.** Runs spikes and hands finished results to the Library. | README and CONTRIBUTING only, not committed |
 
-Each module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design. The modules stay in separate repositories so that Nautilus meets the same multi-repository work it supports. See [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md).
+Each module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design. The modules stay in separate repositories so that Nautilus meets the same multi-repository work it supports. See [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md). At Nautilus's first public release, the modules move into one monorepo, and modules then call each other's public package API in process; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
 
 ## How the modules connect
 
@@ -106,9 +106,9 @@ logbook list --status draft --json
 library find beads --type how-to --json
 ```
 
-A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules, so each module stays the only one that defines its format, and a module could later run in its own container. npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
+A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules. The boundary has three reasons: each module alone defines and writes its format; a person can install some modules without the others, and the Bridge keeps working without the Logbook, Charts, and the Library; and the commands save tokens with `--json`, `--section`, compact output, and `describe --json`. See [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md). npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
 
-Before `watch`, `view`, `delegate`, `queue`, and `unqueue` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.0` for Logbook and `^1.0 || ^2.0` for Charts. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command.
+Before `watch`, `view`, `delegate`, `queue`, and `unqueue` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.0` for Logbook and `^1.0 || ^2.0` for Charts. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
 
 The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts` skill adds repository entries only; use Charts' own `charts` skill for systems and external services.
 
@@ -217,7 +217,9 @@ Everything runs on the change owner's machines, one watcher on each, and the Bri
 - **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to the target repository's constitution within the plan deviation limits, or stops and asks, and opens a draft merge request with the label `nautilus`, assigned to the change owner. For a recorded change, the body ends with a `## Nautilus` section that links the approved documents at the volume commit of the claim ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)); see [Document links](delegate.md#document-links). See [Delegation prompt](delegate.md#delegation-prompt) and [Ticket scope](delegate.md#ticket-scope).
 - **Merge and done.** The change owner merges the merge request on the host, and the watcher then marks the change `done` and cleans up its worktree ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)); see [Watch](watch.md#watch).
 
-The change owner keeps writing and approving every document and merging every change. Rule I stays. Every part of this workflow that has been decided is built.
+The watcher moves into a new station, the Conn, which orders the helm and listens to the radio. This is decided in [ADR 0020](adr/0020-the-conn-owns-the-watcher.md) and not built yet; today the radio holds the watcher.
+
+The change owner keeps writing and approving every document and merging every change. Rule I stays. Every other part of this workflow that has been decided is built, except the watcher retries in [Current limitations](#current-limitations).
 
 Not in the target:
 
@@ -237,5 +239,5 @@ Still open: who approves documents if the change owner ever stops doing it, who 
 - **No shared `nautilus` command.** Each module owns its command; see [Not in version 1](structure.md#not-in-version-1).
 - **The change owner still starts each change.** The watcher delegates only changes the change owner has queued, and the change owner still approves every document and merges every change, as rules I and II of the [Bridge constitution](../CONSTITUTION.md) require. See [Workflow](#workflow).
 - **Machines share no checkouts.** The watcher delegates from each machine's local checkout as it is, and claims never expire; see [Watch](watch.md#watch).
-- **The watcher stops on errors.** A host outage, a lost login, or any failing command stops `bridge watch`, and nothing is refreshed until the change owner starts it again; see [Watch](watch.md#watch).
+- **The watcher still stops on errors.** Today a host outage, a lost login, or any failing command stops `bridge watch`, and nothing is refreshed until the change owner starts it again; see [Watch](watch.md#watch). [ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md) decides that the watcher retries external failures with backoff from the poll interval up to 15 minutes, isolates them per change and per host, and stops only on errors that need the change owner. This is not built yet.
 - **Sonar is not designed.** Spike results are not yet moved to the Library automatically.

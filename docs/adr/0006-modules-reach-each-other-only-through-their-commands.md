@@ -1,5 +1,5 @@
 ---
-status: partly superseded by ADR 0017
+status: partly superseded by ADR 0017 and ADR 0023
 ---
 
 # Modules reach each other only through their commands
