@@ -26,11 +26,9 @@ import {
   loadUnrecorded,
   runViewer,
   startupProblem,
-  renderList,
   splitSizes,
   renderLog,
   renderReadiness,
-  renderReader,
   readinessAge,
   statusMarker,
   terminalKey,
@@ -49,6 +47,8 @@ import type { WatcherState as WatcherFailures } from "../../../src/shared/watche
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 import { h } from "../../../src/stations/viewer/ui/parts.ts";
 import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
+import { ListScreen } from "../../../src/stations/viewer/ui/screens/list.ts";
+import { ReaderScreen } from "../../../src/stations/viewer/ui/screens/reader.ts";
 import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
@@ -173,6 +173,8 @@ function screen(component: (props: { state: ViewState }) => React.ReactElement):
 }
 
 const renderSplit = screen(SplitScreen);
+const renderList = screen(ListScreen);
+const renderReader = screen(ReaderScreen);
 
 const BORDER = "╭╮╰╯│─";
 
@@ -183,8 +185,9 @@ function isFocus(styles: ReadonlySet<number> | undefined): boolean {
 
 // Draws the screen for the layout that fits the width.
 function render(current: ViewState): string[] {
-  if (current.screen !== "log" && current.screen !== "readiness" && layoutFor(current.width) === "split") return renderSplit(current);
-  return renderStrings(current);
+  if (current.screen === "log" || current.screen === "readiness") return renderStrings(current);
+  if (layoutFor(current.width) === "split") return renderSplit(current);
+  return current.screen === "list" ? renderList(current) : renderReader(current);
 }
 
 function plain(text: string): string {
@@ -331,7 +334,7 @@ test("reader keys switch documents, scroll, and return to the same selection", (
     screen: "reader",
     selectedId: "NBR-0001",
     documentText: Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join("\n"),
-    height: 8,
+    height: 9,
   });
   for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"]] as const) {
     const result = handleKey(current, key);
@@ -1129,7 +1132,7 @@ test("the changes title shows the open/all mode, the count, and the filter", () 
   assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) ─/);
   assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo ─/);
   assert.match(title(splitState({ filter: "dem", filterEditing: true })), /Changes \(open, 1\) \/dem▌ ─/);
-  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[0]), /Changes \(open, 1\) \/later ─/);
+  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[1]), /Changes \(open, 1\) \/later ─/);
 });
 
 test("repository headers are bold and dimmed and the selected row is in reverse video", () => {
@@ -1144,8 +1147,8 @@ test("below 100 columns the list and reader are one bordered panel each", () => 
   const current = splitState({ width: 99, height: 24 });
   const list = render(current).map(plain);
   assert.equal(list.length, 24);
-  assert.match(list[0], /^╭─ \* Changes \(open, 3\) ─+╮$/);
-  assert.equal(Array.from(list[0]).length, 99);
+  assert.match(list[1], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(Array.from(list[1]).length, 99);
   assert.match(list[22], /^╰─+╯$/);
   assert.match(list[23], /Enter open/);
   assert.match(list.join("\n"), /│> NBR-0029 viewer-panels {2}● ○ · {2}blocked {2}mr=open +│/);
@@ -1153,8 +1156,8 @@ test("below 100 columns the list and reader are one bordered panel each", () => 
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "NBR-0029", documentKind: "spec" });
   const reader = render({ ...opened.state, documentText: "# Specification", documentFor: "NBR-0029" }).map(inside);
-  assert.match(reader[0], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
-  assert.equal(reader[1], "Change     NBR-0029");
+  assert.match(reader[1], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
+  assert.equal(reader[2], "Change     NBR-0029");
   const separator = reader.indexOf("─".repeat(97));
   assert.ok(separator > reader.indexOf("Blocked by NLO-0011 (approved)"));
   assert.equal(reader[separator + 1], "◆ Specification");
@@ -1162,6 +1165,24 @@ test("below 100 columns the list and reader are one bordered panel each", () => 
   const short = render(splitState({ width: 50 })).map(inside);
   assert.ok(short.includes("> NBR-0029  ● ○ ·"), short.join("\n"));
   assert.match(render(splitState({ width: 30 })).map(plain).join("\n"), /Pane too narrow/);
+});
+
+test("at 80 by 24 the list and the reader sit one row below the tab bar", () => {
+  const list = render(splitState({ width: 80, height: 24 })).map(plain);
+  assert.equal(list.length, 24);
+  assert.match(list[0], /^\[Changes\] +l Log +r Readiness/);
+  assert.match(list[1], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(inside(list[2]), "nautilus-bridge");
+  assert.equal(inside(list[3]), "> NBR-0029 viewer-panels  ● ○ ·  blocked  mr=open");
+  assert.match(list[22], /^╰─+╯$/);
+  assert.match(list[23], /^j\/k Enter open a q s sync r ready · l log · watcher off/);
+
+  const reader = render(splitState({ width: 80, height: 24, screen: "reader" })).map(plain);
+  assert.match(reader[0], /^\[Changes\]/);
+  assert.match(reader[1], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
+  assert.equal(inside(reader[2]), "Change     NBR-0029");
+  assert.match(reader[22], /^╰─+╯$/);
+  assert.match(reader[23], /^s sync · ←\/→ pan · m raw · l log · watcher off/);
 });
 
 test("with NO_COLOR no styles are written, and borders, markers, and the focus star stay", () => {
@@ -1226,8 +1247,8 @@ test("status markers tell every status apart, with and without colour", () => {
   assert.match(rows, /NBR-0002 second {2}✓ ✗ \? {2}mr=-/);
   // The selected row stays in reverse video after each coloured marker.
   const selected = renderList(state({ records, color: true, width: 80 })).find((line) => line.includes("NBR-0001")) ?? "";
-  assert.ok(selected.includes("\u001b[7m> NBR-0001"), selected);
-  assert.match(selected, /●\u001b\[0m\u001b\[7m /);
+  assert.ok(stylesAt(selected, "> NBR-0001")?.has(7), selected);
+  assert.ok(stylesAt(selected, "● ○")?.has(7) && stylesAt(selected, " ○")?.has(7), selected);
 });
 
 test("reader wraps long lines, styles frontmatter and headings, and shows missing text", () => {
@@ -1240,7 +1261,7 @@ test("reader wraps long lines, styles frontmatter and headings, and shows missin
     color: true,
     raw: true,
   })).join("\n");
-  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 15, raw: true })).map(inside);
+  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 16, raw: true })).map(inside);
   const wrapAt = visible.indexOf("A long line th");
   assert.deepEqual(visible.slice(wrapAt, wrapAt + 4), ["A long line th", "at must wrap a", "t the pane wid", "th."]);
   for (const line of styled.split("\n")) assert.equal(Array.from(plain(line)).length, 16);
@@ -1300,7 +1321,7 @@ test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted 
     ["NCH-0001", "NBR-0001", "demo/first", "demo/second", "zeta/alpha"],
   );
   const lines = renderList(current).map(inside);
-  assert.match(lines[0], /^╭─ \* Changes \(open, 5\) ─+╮$/);
+  assert.match(lines[1], /^╭─ \* Changes \(open, 5\) ─+╮$/);
   const section = lines.indexOf("Unrecorded");
   assert.ok(section > lines.findIndex((line) => line.includes("NBR-0001")));
   assert.deepEqual(lines.slice(section, section + 4), [
@@ -1389,7 +1410,7 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
   assert.equal(handleKey(current, "k").state.selectedId, "NBR-0001");
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "alpha/draft", documentKind: "spec" });
-  const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[0]);
+  const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[1]);
   assert.match(header, /^╭─ \* alpha\/draft · \[spec\] plan tasks ─+╮$/);
 });
 
@@ -2408,16 +2429,17 @@ test("a resize across 100 columns switches the layout and keeps the selection", 
   assert.match(plain(render(wide)[1]), /╮╭─ \[spec\] plan tasks/);
   assert.match(render(wide).map(plain).join("\n"), /│> NBR-0002/);
   const back = { ...wide, width: 99 };
-  assert.match(plain(render(back)[0]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
+  assert.match(plain(render(back)[1]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
   assert.match(render(back).map(plain).join("\n"), /│> NBR-0002/);
 });
 
 test("PgDn and PgUp page by the rows the document panel shows", () => {
   const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
-  // Single layout, 24 rows: 23 panel rows, 21 inside, and no details for an unknown change.
+  // Single layout, 24 rows: 22 panel rows below the tab bar, 20 inside, and no
+  // details for an unknown change.
   const single = state({ screen: "reader", selectedId: "none", documentText, width: 80, height: 24 });
-  assert.equal(handleKey(single, "pagedown").state.scroll, 21);
-  assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 9);
+  assert.equal(handleKey(single, "pagedown").state.scroll, 20);
+  assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 10);
   const split = state({
     records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
     screen: "reader", documentText, documentFor: "NBR-0001", width: 120, height: 24, error: "boom",

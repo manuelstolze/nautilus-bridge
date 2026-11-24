@@ -20,6 +20,8 @@ import { renderToString } from "ink";
 import { compose, drawPanel, type Rect } from "./panels.ts";
 import { reverseVideo } from "./ui/parts.ts";
 import { SplitScreen } from "./ui/screens/split.ts";
+import { ListScreen } from "./ui/screens/list.ts";
+import { ReaderScreen } from "./ui/screens/reader.ts";
 import { fitText, RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
@@ -750,9 +752,12 @@ function stateHelpLine(state: ViewState, base: string, action = "l log"): string
   });
 }
 
+// The size of a screen's one panel: the full width, and the rows between the
+// tab bar and the help line, without the warning line.
 function fullPanel(state: ViewState): Rect {
   const footerRows = state.warning ? 2 : 1;
-  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows) };
+  const tabRows = state.screen === "log" || state.screen === "readiness" ? 0 : TAB_ROWS;
+  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows - tabRows) };
 }
 
 export const SPLIT_MIN_WIDTH = 100;
@@ -812,18 +817,19 @@ function documentContent(state: ViewState, area: DocumentArea): string[] {
   return [...area.headers, ...lines.slice(start, start + area.height)];
 }
 
-export function renderList(state: ViewState): string[] {
-  const rect = fullPanel(state);
-  const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
-  const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
+// A screen with one panel: its content and size, and the help line.
+export type SingleView = { panel: PanelView; width: number; height: number; help: string };
+
+// The list of the single layout: the changes panel over the whole screen.
+export function listView(state: ViewState): SingleView {
+  const { width, height } = fullPanel(state);
   const base = state.width < 60 ? LIST_HELP_COMPACT : state.width < 100 ? LIST_HELP_MEDIUM : LIST_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, base),
-    warningLine(state),
-  );
+  return {
+    panel: { title: changesTitle(state), lines: changesContent(state, state.width, width - 2, height - 2, true), focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, base),
+  };
 }
 
 function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
@@ -893,23 +899,21 @@ function styledDocumentLines(state: ViewState, width: number): string[] {
   return lines.map((line) => line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text);
 }
 
-export function renderReader(state: ViewState): string[] {
+// The reader of the single layout: the change's details above its document,
+// in one panel over the whole screen.
+export function readerView(state: ViewState): SingleView {
   const record = selectedRecord(state);
   const name = record
     ? (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`)
     : state.selectedId ?? "Logbook";
-  const rect = fullPanel(state);
-  const lines = documentContent(state, documentArea(state));
-  const title = `${name} · ${documentTitle(state.documentKind)}`;
-  const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
+  const { width, height } = fullPanel(state);
   const base = state.width < 100 ? READER_HELP_COMPACT : READER_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, base),
-    warningLine(state),
-  );
+  return {
+    panel: { title: `${name} · ${documentTitle(state.documentKind)}`, lines: documentContent(state, documentArea(state)), focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, base),
+  };
 }
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
@@ -1078,7 +1082,7 @@ export function render(state: ViewState): string[] {
   if (state.screen === "log") return renderLog(state);
   if (state.screen === "readiness") return renderReadiness(state);
   if (layoutFor(state.width) === "split") return inkLines(React.createElement(SplitScreen, { state }), state);
-  return state.screen === "list" ? renderList(state) : renderReader(state);
+  return inkLines(React.createElement(state.screen === "list" ? ListScreen : ReaderScreen, { state }), state);
 }
 
 export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
