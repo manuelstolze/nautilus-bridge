@@ -121,7 +121,8 @@ async function prepare(
         ...found, workspace, worktree: worktreePath, agent_status: status,
       });
     }
-    // The prompt differs per agent, so do not guess an agent Herdr does not name.
+    // Sending checks the agent in the foreground, so do not guess an agent Herdr
+    // does not name.
     if (pane.hasAgent && !(pane.agent && isHarnessType(pane.agent)) && !options.harnessTypeGiven) {
       return failure(`The worktree's agent is unknown. Resume it with --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`, {
         ...found, workspace, worktree: worktreePath, agent_status: status,
@@ -182,7 +183,7 @@ async function prepare(
     });
   }
 
-  // The started agent and the prompt's review text must use the same agent.
+  // The prompt is sent to the started agent, so both use the same harness type.
   const promptAgent: HarnessType = isHarnessType(agent) ? agent : options.harnessType;
 
   if (needsReadyWait) {
