@@ -9,6 +9,8 @@ import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { harnessInstalled } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
+import { bridgeError } from "../../../src/shared/errors.ts";
+import type { WatcherState } from "../../../src/shared/watcher-files.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 const GITHUB = "git@github.com:example/demo.git";
@@ -198,8 +200,33 @@ async function withFixture(changes: Change[], body: (fixture: Fixture) => Promis
   }
 }
 
-// Runs the watcher for the given number of polls, then sends SIGINT.
-async function watch(fixture: Fixture, args: string[] = [], polls = 1, extra: Partial<WatchDependencies> = {}): Promise<Run> {
+// A clock that moves on by each sleep of the watcher. `waits` keeps each
+// sleep's length; `onSleep` runs before the clock moves.
+type Clock = { now(): Date; waits: number[]; onSleep?: () => void };
+
+function clock(start = "2026-11-17T10:00:00Z", onSleep?: () => void): Clock {
+  let time = Date.parse(start);
+  const waits: number[] = [];
+  return {
+    now: () => new Date(time),
+    waits,
+    onSleep,
+    advance(milliseconds: number) {
+      waits.push(milliseconds);
+      time += milliseconds;
+    },
+  } as Clock & { advance(milliseconds: number): void };
+}
+
+// Runs the watcher for the given number of polls, then sends SIGINT. With a
+// clock, each sleep moves the clock on by its length.
+async function watch(
+  fixture: Fixture,
+  args: string[] = [],
+  polls = 1,
+  extra: Partial<WatchDependencies> = {},
+  fakeClock?: Clock,
+): Promise<Run> {
   let stdout = "";
   let stderr = "";
   let handler: ((signal: string) => void) | undefined;
@@ -216,9 +243,11 @@ async function watch(fixture: Fixture, args: string[] = [], polls = 1, extra: Pa
     },
     homeDirectory: fixture.root,
     logbook: fixture.logbook,
-    now: () => new Date("2026-11-17T10:05:00.123Z"),
-    sleep: async () => {
+    now: fakeClock?.now ?? (() => new Date("2026-11-17T10:05:00.123Z")),
+    sleep: async (milliseconds) => {
       sleeps += 1;
+      fakeClock?.onSleep?.();
+      (fakeClock as (Clock & { advance(milliseconds: number): void }) | undefined)?.advance(milliseconds);
       if (sleeps >= polls) handler?.("SIGINT");
     },
     onSignal: (listener) => {
@@ -793,15 +822,20 @@ test("a remote of unknown form is still noted when a tool is missing", async () 
 
 // Errors
 
-test("a failing gh call logs the error, removes the lock, and exits with code 4", async () => {
+test("a failing gh call is retried for its host, and the watcher keeps running", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set("feat/NBR-0006-sample", { error: "HTTP 401: Bad credentials" });
     const run = await watch(fixture, [], 5);
-    assert.equal(run.code, 4);
-    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: HTTP 401: Bad credentials"]);
-    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
-    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.equal(run.code, 0, run.stderr);
+    // The clock stands still, so later polls wait for the host's backoff.
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: github.com is failing: gh pr list failed: HTTP 401: Bad credentials"]);
     assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+    assert.equal(
+      run.lines.filter((line) => line.split(" ")[1] === "github.com").map((line) => line.split(" ").slice(2).join(" "))[0],
+      "retrying: gh pr list failed: HTTP 401: Bad credentials (attempt 1, next in 5m)",
+    );
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
   });
 });
 
@@ -815,23 +849,23 @@ test("a failing glab call stops the watcher", async () => {
   });
 });
 
-test("a failing logbook done stops the watcher", async () => {
+test("a failing logbook done is retried for its change", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set("feat/NBR-0006-sample", [gh("MERGED")]);
     fixture.logbook.failures.done = "Logbook done failed: refused";
     const run = await watch(fixture);
-    assert.equal(run.code, 4);
-    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook done failed: refused"]);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["retrying: Logbook done failed: refused (attempt 1, next in 5m)"]);
     assert.equal(existsSync(lockPath(fixture)), false);
   });
 });
 
-test("a failing logbook list stops the watcher", async () => {
+test("a failing logbook list is retried for the whole watcher", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.logbook.failures.list = "Logbook list failed: broken";
     const run = await watch(fixture);
-    assert.equal(run.code, 4);
-    assert.ok(run.lines.some((line) => line.endsWith(" watch error: Logbook list failed: broken")));
+    assert.equal(run.code, 0, run.stderr);
+    assert.ok(run.lines.some((line) => line.endsWith(" watch retrying: Logbook list failed: broken (attempt 1, next in 5m)")));
   });
 });
 
@@ -845,6 +879,208 @@ test("a Logbook sync warning is logged and the poll goes on", async () => {
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["warning: changes: push failed", `open ${URL_ONE}`]);
     assert.deepEqual(changeLines(run, "NBR-0007"), ["warning: changes: push failed", `open ${URL_ONE}`]);
+  });
+});
+
+// Retries (ADR 0021)
+
+const MINUTE = 60 * 1000;
+
+function failRecord(fixture: Fixture, id: string, failure: { error: string; code?: string }): void {
+  const record = fixture.logbook.record.bind(fixture.logbook);
+  fixture.logbook.record = async (changeId, fields) => {
+    if (changeId !== id) return record(changeId, fields);
+    fixture.logbook.calls.push({ operation: "record", changeId, fields });
+    return {
+      ok: false, error: failure.error, warnings: [],
+      ...(failure.code ? { failure: bridgeError(failure.code, failure.error) } : {}),
+    };
+  };
+}
+
+function statePath(fixture: Fixture): string {
+  return join(fixture.state, "watcher-state.json");
+}
+
+function readState(fixture: Fixture): WatcherState | undefined {
+  return existsSync(statePath(fixture)) ? JSON.parse(readFileSync(statePath(fixture), "utf8")) as WatcherState : undefined;
+}
+
+test("a retried failure keeps the watcher running and logs one retrying line per attempt", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, { error: "HTTP 502: Bad Gateway" });
+    const run = await watch(fixture, [], 4, {}, clock());
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.lines.filter((line) => line.split(" ")[1] === "github.com").map((line) => line.split(" ").slice(2).join(" ")), [
+      "retrying: gh pr list failed: HTTP 502: Bad Gateway (attempt 1, next in 5m)",
+      "retrying: gh pr list failed: HTTP 502: Bad Gateway (attempt 2, next in 10m)",
+      "retrying: gh pr list failed: HTTP 502: Bad Gateway (attempt 3, next in 15m)",
+    ]);
+    // The third poll waits for the host's backoff.
+    assert.equal(fixture.runner.commands("gh", "pr").length, 3);
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+  });
+});
+
+test("each stop failure logs the error, removes the lock, and exits with 4, or 1 for usage", async () => {
+  const cases: Array<[string, number]> = [
+    ["unauthenticated", 4],
+    ["usage", 1],
+    ["module-version-unsupported", 4],
+    ["logbook-unavailable", 4],
+    ["unsupported-runtime", 4],
+  ];
+  for (const [code, exitCode] of cases) {
+    await withFixture([change(), change({ id: "NBR-0007", branch: "feat/NBR-0007-other" })], async (fixture) => {
+      fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+      fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+      failRecord(fixture, "NBR-0006", { error: `Logbook record failed: ${code}`, code });
+      const run = await watch(fixture, [], 3);
+      assert.equal(run.code, exitCode, code);
+      assert.deepEqual(changeLines(run, "NBR-0006"), [`error: Logbook record failed: ${code}`], code);
+      assert.match(run.lines.at(-1)!, / watch stopped on an error$/, code);
+      assert.equal(existsSync(lockPath(fixture)), false, code);
+    });
+  }
+});
+
+test("gh exit code 4 stops the watcher as unauthenticated", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command, args) => (command === "gh" && args[0] === "pr"
+      ? { code: 4, stdout: "", stderr: "To get started with GitHub CLI, please run:  gh auth login" }
+      : undefined);
+    const run = await watch(fixture, [], 3);
+    assert.equal(run.code, 4);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: To get started with GitHub CLI, please run:  gh auth login"]);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("each skip failure notes the change once and carries on", async () => {
+  for (const code of ["repository-unavailable", "entry-not-found"]) {
+    const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+    await withFixture([change(), other], async (fixture) => {
+      fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+      fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+      failRecord(fixture, "NBR-0006", { error: `Logbook record failed: ${code}`, code });
+      const run = await watch(fixture, [], 2, {}, clock());
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(changeLines(run, "NBR-0006"), [`skipped: Logbook record failed: ${code}`], code);
+      assert.deepEqual(changeLines(run, "NBR-0007"), [`open ${URL_ONE}`], code);
+    });
+  }
+});
+
+test("a failed record of one change leaves the next change recorded and done, and retries on its own backoff", async () => {
+  const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([change(), other], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    fixture.runner.host.set("feat/NBR-0007-other", [gh("MERGED")]);
+    failRecord(fixture, "NBR-0006", { error: "Logbook record failed: push failed" });
+    const run = await watch(fixture, [], 4, {}, clock());
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0007"), [`merged ${URL_ONE}, marked done`]);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0007")?.documents.spec, "done");
+    // Polls at 0, 5, 10, and 15 minutes: tried at 0, 5, and 15.
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      "retrying: Logbook record failed: push failed (attempt 1, next in 5m)",
+      "retrying: Logbook record failed: push failed (attempt 2, next in 10m)",
+      "retrying: Logbook record failed: push failed (attempt 3, next in 15m)",
+    ]);
+    assert.equal(fixture.logbook.calls.filter(({ operation, changeId }) => operation === "record" && changeId === "NBR-0006").length, 3);
+  });
+});
+
+test("a failing host skips its other changes in the poll, and other hosts carry on", async () => {
+  const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  const gitlab = change({ id: "NBR-0008", branch: "feat/NBR-0008-lab", remote: GITLAB });
+  await withFixture([change(), second, gitlab], async (fixture) => {
+    fixture.runner.host.set(BRANCH, { error: "HTTP 502: Bad Gateway" });
+    fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+    fixture.runner.host.set("feat/NBR-0008-lab", [glab("opened")]);
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+    assert.deepEqual(changeLines(run, "NBR-0007"), ["skipped: github.com is failing: gh pr list failed: HTTP 502: Bad Gateway"]);
+    assert.deepEqual(changeLines(run, "NBR-0008"), [`open ${URL_GITLAB}`]);
+    assert.deepEqual(logbookCallsFor(fixture, "NBR-0007"), []);
+  });
+});
+
+test("a host recovers once its call succeeds, and logs it once", async () => {
+  await withFixture([change()], async (fixture) => {
+    let calls = 0;
+    fixture.runner.override = (command, args) => {
+      if (command !== "gh" || args[0] !== "pr") return undefined;
+      calls += 1;
+      return calls === 1 ? failed("HTTP 502: Bad Gateway") : ok(JSON.stringify([gh("OPEN")]));
+    };
+    const run = await watch(fixture, [], 3, {}, clock());
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.lines.filter((line) => line.split(" ")[1] === "github.com").map((line) => line.split(" ").slice(2).join(" ")), [
+      "retrying: gh pr list failed: HTTP 502: Bad Gateway (attempt 1, next in 5m)",
+      "recovered after 1 attempt",
+    ]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`open ${URL_ONE}`]);
+  });
+});
+
+test("a failing logbook list is retried with backoff, and the state file's watcher entry clears on recovery", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      if (lists <= 2) return { ok: false, error: "Logbook list failed: broken", warnings: [] };
+      return list(options);
+    };
+    const snapshots: Array<WatcherState | undefined> = [];
+    const time = clock("2026-11-17T10:00:00Z", () => snapshots.push(readState(fixture)));
+    const run = await watch(fixture, [], 3, {}, time);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.lines.filter((line) => line.split(" ")[1] === "watch").map((line) => line.split(" ").slice(2).join(" ")).slice(1), [
+      "retrying: Logbook list failed: broken (attempt 1, next in 5m)",
+      "retrying: Logbook list failed: broken (attempt 2, next in 10m)",
+      "recovered after 2 attempts",
+      "stopped",
+    ]);
+    assert.deepEqual(time.waits, [5 * MINUTE, 10 * MINUTE, 5 * MINUTE]);
+    assert.deepEqual(snapshots[1]?.watcher, {
+      class: "retry", reason: "Logbook list failed: broken", since: "2026-11-17T10:00:00.000Z",
+      attempts: 2, nextTry: "2026-11-17T10:15:00.000Z",
+    });
+    assert.equal(snapshots[2]?.watcher, undefined);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`open ${URL_ONE}`]);
+    // A clean stop removes the state file.
+    assert.equal(readState(fixture), undefined);
+  });
+});
+
+test("the state file lists failing changes and hosts, and stays after a stop on an error", async () => {
+  const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([change(), other], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    fixture.runner.host.set("feat/NBR-0007-other", { error: "HTTP 502: Bad Gateway" });
+    let records = 0;
+    fixture.logbook.record = async () => {
+      records += 1;
+      if (records === 1) return { ok: false, error: "Logbook record failed: push failed", warnings: [] };
+      return { ok: false, error: "Logbook record failed: login", failure: bridgeError("unauthenticated", "Logbook record failed: login"), warnings: [] };
+    };
+    const snapshots: Array<WatcherState | undefined> = [];
+    const run = await watch(fixture, [], 3, {}, clock("2026-11-17T10:00:00Z", () => snapshots.push(readState(fixture))));
+    assert.equal(run.code, 4);
+    assert.deepEqual(snapshots[0]?.changes, {
+      "NBR-0006": {
+        class: "retry", reason: "Logbook record failed: push failed", since: "2026-11-17T10:00:00.000Z",
+        attempts: 1, nextTry: "2026-11-17T10:05:00.000Z",
+      },
+    });
+    assert.deepEqual(Object.keys(snapshots[0]?.hosts ?? {}), ["github.com"]);
+    assert.equal(snapshots[0]?.hosts["github.com"].reason, "gh pr list failed: HTTP 502: Bad Gateway");
+    assert.ok(readState(fixture), "the state file stays after a stop on an error");
   });
 });
 
@@ -1063,15 +1299,15 @@ test("logs a default-branch warning for each cleanup", async () => {
   });
 });
 
-test("a failed fetch of a non-default cleanup base stops the watcher", async () => {
+test("a failed fetch of a non-default cleanup base is retried", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);
     fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok", default_branch: "develop" });
     fixture.runner.refreshFetchFails = true;
     const run = await watch(fixture);
-    assert.equal(run.code, 4);
+    assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
-      `cleaned up ${WORKTREE}`, "error: git fetch failed: fatal: couldn't find remote ref",
+      `cleaned up ${WORKTREE}`, "retrying: git fetch failed: fatal: couldn't find remote ref (attempt 1, next in 5m)",
     ]);
     assert.equal(removals(fixture).length, 1);
     assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
@@ -1083,14 +1319,14 @@ test("a failed fetch of a non-default cleanup base stops the watcher", async () 
   });
 });
 
-test("a failed remote branch lookup stops the watcher and leaves the ref alone", async () => {
+test("a failed remote branch lookup is retried and leaves the ref alone", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);
     fixture.runner.lsRemoteCode = 128;
     const run = await watch(fixture);
-    assert.equal(run.code, 4);
+    assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
-      `cleaned up ${WORKTREE}`, "error: git ls-remote failed: fatal: remote query failed",
+      `cleaned up ${WORKTREE}`, "retrying: git ls-remote failed: fatal: remote query failed (attempt 1, next in 5m)",
     ]);
     assert.deepEqual(remoteRefCalls(fixture), [
       ["-C", REPO, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"],
@@ -1331,8 +1567,8 @@ test("a non-entry-not-found Charts code is not treated as an unknown entry", asy
     fixture.runner.override = (command, args) =>
       (chartsCommand(command, args) ? { code: 2, stdout: JSON.stringify({ error: { code: "charts-error", message: "unknown entry ID: other" } }), stderr: "" } : undefined);
     const run = await watch(fixture);
-    assert.equal(run.code, 4);
-    assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(changeLines(run, "NBR-0006").join("\n"), /^retrying: charts show failed/);
     assertKept(fixture);
   });
 });
@@ -1385,7 +1621,7 @@ test("only done changes with a merged merge request are cleaned up", async () =>
   });
 });
 
-test("a failing removal, Charts call, or Git call stops the watcher", async () => {
+test("a failing removal, Charts call, or Git call is retried for the change", async () => {
   const cases: Array<[string, (command: string, args: string[]) => CommandResult | undefined]> = [
     ["herdr worktree remove", (command, args) => (command === "herdr" && args[1] === "remove" ? failed("dirty_worktree_requires_force") : undefined)],
     ["charts show", (command, args) => (chartsCommand(command, args) ? failed("charts broke") : undefined)],
@@ -1396,8 +1632,8 @@ test("a failing removal, Charts call, or Git call stops the watcher", async () =
       local(fixture);
       fixture.runner.override = override;
       const run = await watch(fixture);
-      assert.equal(run.code, 4, label);
-      assert.match(changeLines(run, "NBR-0006").join("\n"), new RegExp(`^error: ${label} failed`), label);
+      assert.equal(run.code, 0, label);
+      assert.match(changeLines(run, "NBR-0006").join("\n"), new RegExp(`^retrying: ${label} failed`), label);
       assert.deepEqual(branchDeletions(fixture), [], label);
       assert.equal(existsSync(lockPath(fixture)), false, label);
     });
@@ -1469,13 +1705,13 @@ async function runWatchWith(
   return { code, stderr };
 }
 
-test("a rev-list without a count stops the watcher and keeps the worktree", async () => {
+test("a rev-list without a count is retried and keeps the worktree", async () => {
   await withFixture([doneChange()], async (fixture) => {
     local(fixture);
     fixture.runner.override = (command, args) => (command === "git" && args[2] === "rev-list" ? ok("") : undefined);
     const run = await watch(fixture);
-    assert.equal(run.code, 4);
-    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: git rev-list returned no count: empty output"]);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["retrying: git rev-list returned no count: empty output (attempt 1, next in 5m)"]);
     assertKept(fixture);
   });
 });
@@ -1739,14 +1975,14 @@ test("a refused claim starts nothing, is logged once over two polls, and the nex
   }
 });
 
-test("a claim that fails for another reason stops the watcher", async () => {
+test("a claim that fails for another reason is retried for the change", async () => {
   await withFixture([queued()], async (fixture) => {
     charted(fixture);
     fixture.logbook.failures.claim = "Logbook claim failed: npm ERR! missing script: logbook";
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 1, fakeDelegate(delegated));
-    assert.equal(run.code, 4);
-    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook claim failed: npm ERR! missing script: logbook"]);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["retrying: Logbook claim failed: npm ERR! missing script: logbook (attempt 1, next in 5m)"]);
     assert.deepEqual(delegated, []);
     assert.equal(existsSync(lockPath(fixture)), false);
   });
@@ -1896,7 +2132,7 @@ test("a harness installed while the watcher runs is used from the next poll", as
   });
 });
 
-test("other Charts failures use the external exit code before a claim", async () => {
+test("other Charts failures before a claim are retried for the change", async () => {
   const failures = [
     { stdout: "", stderr: "charts broke" },
     { stdout: JSON.stringify({ error: { code: "charts-error", message: "unknown entry ID: demo-other" } }), stderr: "" }
@@ -1909,8 +2145,8 @@ test("other Charts failures use the external exit code before a claim", async ()
         : undefined;
       const delegated: Delegated[] = [];
       const run = await watch(fixture, [], 1, fakeDelegate(delegated));
-      assert.equal(run.code, 4);
-      assert.match(changeLines(run, "NBR-0006").join("\n"), /^error: charts show failed/);
+      assert.equal(run.code, 0, run.stderr);
+      assert.match(changeLines(run, "NBR-0006").join("\n"), /^retrying: charts show failed/);
       assert.deepEqual(claims(fixture), []);
       assert.deepEqual(delegated, []);
     });

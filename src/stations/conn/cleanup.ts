@@ -1,7 +1,9 @@
 import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
-import { showChart } from "../../shared/charts.ts";
+import { ChartCommandError, showChart } from "../../shared/charts.ts";
 import { defaultBranchOf, gitError } from "../../shared/default-branch.ts";
+import { toolLoginFailure } from "../../shared/failure-class.ts";
+import { remoteLocation } from "../../shared/remote.ts";
 import type { Change } from "../../shared/logbook.ts";
 import type { JsonRecord, ModuleLocation, Runner } from "../../shared/types.ts";
 import {
@@ -20,16 +22,27 @@ import {
 } from "../helm/worktree.ts";
 import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
 
-// A failure of a command the watcher relies on. The watcher logs it, removes
-// its lock, and exits with the external error code.
+// A failure of a command the watcher relies on. The watcher classifies it by
+// its failure's code (ADR 0021): it retries it, skips the change, or stops.
+// `fatal` always stops the watcher, as lock errors and a failed daily-log
+// write do; `host` names the host whose `gh` or `glab` call failed.
 export class WatchStop extends Error {
   readonly subject: string;
   readonly failure: BridgeError;
+  readonly fatal: boolean;
+  readonly host?: string;
 
-  constructor(subject: string, message: string, failure = bridgeError("external", message)) {
+  constructor(
+    subject: string,
+    message: string,
+    failure = bridgeError("external", message),
+    options: { fatal?: boolean; host?: string } = {},
+  ) {
     super(message);
     this.subject = subject;
     this.failure = failure;
+    this.fatal = options.fatal ?? false;
+    if (options.host !== undefined) this.host = options.host;
   }
 }
 
@@ -88,7 +101,8 @@ function chartsRepository(context: CleanupContext, change: Change): ChartReposit
     context.cache.chartsPaths.set(change.repository, chart);
     return chart;
   } catch (error) {
-    throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    throw new WatchStop(change.id, message, error instanceof ChartCommandError ? error.failure : undefined);
   }
 }
 
@@ -104,7 +118,9 @@ function keepReason(context: CleanupContext, change: Change, repository: string,
     found = findMergeRequest(runner, change.remote ?? "", worktree.branch, { headSha: true });
   } catch (error) {
     if (error instanceof RefreshError && error.kind === "data") return { keep: `skipped: ${error.message}` };
-    throw new WatchStop(id, error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    const host = remoteLocation(change.remote ?? "")?.host;
+    throw new WatchStop(id, message, error instanceof RefreshError ? error.failure : undefined, host ? { host } : {});
   }
   if (!found?.headSha) return { keep: "the host shows no merge request for the branch" };
   if (found.status !== "merged") return { keep: `the newest merge request is ${found.status}` };
@@ -125,7 +141,7 @@ function keepReason(context: CleanupContext, change: Change, repository: string,
 // change whose merge request is merged, when its worktree is on this machine
 // and holds no uncommitted or unpushed work. The source checkout is never
 // removed, and a repository that Charts does not list is skipped. Throws
-// WatchStop when a command fails.
+// WatchStop when a command fails; the watcher retries the change.
 export function cleanUp(context: CleanupContext, change: Change): void {
   const { id, branch } = change;
   const { runner, cache } = context;
@@ -160,7 +176,8 @@ export function cleanUp(context: CleanupContext, change: Change): void {
       context.log(id, `kept local ${defaultBranch}: could not fetch ${defaultBranch} from origin: ${gitError(refreshFailure)}`);
       return;
     }
-    throw new WatchStop(id, `git fetch failed: ${refreshFailure.stderr.trim() || refreshFailure.stdout.trim() || `exit code ${refreshFailure.code}`}`);
+    const message = `git fetch failed: ${refreshFailure.stderr.trim() || refreshFailure.stdout.trim() || `exit code ${refreshFailure.code}`}`;
+    throw new WatchStop(id, message, toolLoginFailure("git", refreshFailure) ? bridgeError("unauthenticated", message) : undefined);
   }
   const warning = fastForward(runner, repository, defaultBranch, decision.base === defaultBranch);
   if (warning) context.log(id, warning);
