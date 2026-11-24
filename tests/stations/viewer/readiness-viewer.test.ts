@@ -8,7 +8,7 @@ import { h } from "../../../src/stations/viewer/ui/parts.ts";
 import { ReadinessScreen } from "../../../src/stations/viewer/ui/screens/readiness.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { exampleReport, NOT_CHECKED_IDS, NOT_CHECKED_REASON } from "./readiness-fixture.ts";
-import { renderLines } from "./ui/render-lines.ts";
+import { renderLines, stylesAt } from "./ui/render-lines.ts";
 
 function report(): ReadinessReport {
   return {
@@ -353,4 +353,55 @@ test("the help line names the keys of the list and the detail", () => {
     const checking = { ...current, readinessCheck: { status: "checking" as const } };
     assert.match(plain(draw(checking).at(-1) ?? ""), /^checking… · ↑↓ j\/k/);
   }
+});
+
+// The overview, list, and detail of the split layout, and the single
+// layout's list and detail screen.
+function readinessScreens(color: boolean): Array<{ name: string; lines: string[] }> {
+  const shared = { color, readinessSelected: "herdr-config" };
+  return [
+    { name: "split", lines: draw(readinessState(shared)) },
+    { name: "split not checked", lines: draw(readinessState({ ...shared, readinessSelected: NOT_CHECKED_IDS[0] })) },
+    { name: "single list", lines: draw(readinessState({ ...shared, width: 80, height: 24 })) },
+    { name: "single detail", lines: draw(readinessState({ ...shared, width: 80, height: 24, readinessDetail: true })) },
+  ];
+}
+
+test("with colour the readiness screen uses only the 16 ANSI colours", () => {
+  for (const { name, lines } of readinessScreens(true)) {
+    const output = lines.join("\n");
+    assert.match(output, /\u001b\[/, name);
+    assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5|38;2|48;2)/, name);
+  }
+  const split = draw(readinessState({ color: true, readinessSelected: "herdr-config" }));
+  const badge = split.find((line) => plain(line).includes(" ready 5 "));
+  assert.ok(badge);
+  const styles = stylesAt(badge, " ready 5 ");
+  assert.ok(styles?.has(7) && styles.has(32), "the ready badge is green in reverse video");
+  const selected = split.find((line) => plain(line).includes("herdr-config") && !plain(line).includes("╭"));
+  assert.ok(selected);
+  assert.ok(stylesAt(selected, "herdr-config")?.has(7), "the selected row is in reverse video");
+});
+
+test("with NO_COLOR the readiness screen writes no escapes and keeps its shapes", () => {
+  for (const { name, lines } of readinessScreens(false)) {
+    assert.doesNotMatch(lines.join("\n"), /\u001b/, name);
+  }
+  const [split, notChecked, single, detail] = readinessScreens(false).map(({ lines }) => lines);
+  for (const lines of [split, single]) {
+    const text = lines.join("\n");
+    for (const badge of ["[ready 5]", "[partly ready 15]", "[not ready 0]", "[check failed 0]", "[not checked 7]"]) {
+      assert.ok(text.includes(badge), badge);
+    }
+    const rows = lines.map((line) => Array.from(line).slice(1).join(""));
+    const selected = rows.filter((line) => line.startsWith("> "));
+    assert.equal(selected.length, 1, text);
+    assert.match(selected[0], /^> ● herdr-config +●●●● ○○○/);
+    assert.match(text, /◐ [a-z-]+ +●[●○]{3} [●○]{3}/);
+  }
+  assert.match(split.join("\n"), /– archive-legacy/);
+  assert.match(split.join("\n"), /█+▓+/);
+  assert.match(split.join("\n"), /\[ready\]/);
+  assert.match(notChecked.join("\n"), /\[not checked\]/);
+  assert.match(detail.join("\n"), /\[ready\][\s\S]*✓ README\.md[\s\S]*✗ CONSTITUTION\.md/);
 });
