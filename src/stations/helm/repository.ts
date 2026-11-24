@@ -21,6 +21,20 @@ export function withoutUserInfo(url: string): string {
     .replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, "$1@");
 }
 
+// True when Git would refuse the branch name. The literal name is checked as
+// refs/heads/<branch>: --branch would expand forms such as @{-1} to another
+// branch. Needs no repository.
+export function invalidBranchName(runner: Runner, branch: string): boolean {
+  return branch.startsWith("-") || branch.includes("@{") ||
+    runner.run("git", ["check-ref-format", `refs/heads/${branch}`]).code !== 0;
+}
+
+// True when the ref names a commit in the repository: a remote-tracking
+// branch, a local branch, a tag, or a commit hash.
+export function baseCommitExists(runner: Runner, repositoryPath: string, ref: string): boolean {
+  return runner.run("git", ["-C", repositoryPath, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).code === 0;
+}
+
 export type RepositoryLookup =
   | { ok: true; path: string; ticketKey: string | null; defaultBranch: string; warning?: string }
   | { ok: false; error: string; failure?: BridgeError };

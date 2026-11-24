@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import type { CommandResult, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
-import { findRepository, resolveBase } from "../../../src/stations/helm/repository.ts";
+import {
+  baseCommitExists,
+  findRepository,
+  invalidBranchName,
+  resolveBase,
+} from "../../../src/stations/helm/repository.ts";
 
 type RunOptions = Parameters<Runner["run"]>[2];
 type Call = { command: string; args: string[]; options?: RunOptions };
@@ -210,5 +219,81 @@ test("resolveBase reports a timeout from either Git call as a failure", () => {
       assert.equal(result.error, `Could not fetch ${BASE} from origin in ${REPOSITORY}: spawnSync git ETIMEDOUT. Nothing was delegated.`);
     }
     assert.equal(runner.calls.every((call) => call.options?.timeoutMs === 60_000), true);
+  }
+});
+
+class GitRunner implements Runner {
+  readonly calls: Call[] = [];
+
+  run(command: string, args: string[], options?: RunOptions): CommandResult {
+    this.calls.push({ command, args, ...(options ? { options } : {}) });
+    const result = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeoutMs });
+    return {
+      code: result.status ?? 1,
+      stdout: result.stdout ?? "",
+      stderr: result.stderr || result.error?.message || "",
+    };
+  }
+}
+
+function git(cwd: string, ...args: string[]): string {
+  const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  assert.equal(result.status, 0, `git ${args.join(" ")} failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+test("invalidBranchName refuses names Git refuses and accepts a valid branch", () => {
+  const runner = new GitRunner();
+
+  for (const branch of ["bad..name", "@{-1}", "-x"]) {
+    assert.equal(invalidBranchName(runner, branch), true, branch);
+  }
+  assert.equal(invalidBranchName(runner, "feat/ABC-0001-slug"), false);
+});
+
+test("invalidBranchName checks the literal name as refs/heads/<branch>", () => {
+  const runner = new GitRunner();
+
+  invalidBranchName(runner, "feat/ABC-0001-slug");
+
+  assert.deepEqual(runner.calls, [
+    { command: "git", args: ["check-ref-format", "refs/heads/feat/ABC-0001-slug"] },
+  ]);
+});
+
+test("invalidBranchName refuses a leading dash or @{ without running Git", () => {
+  const runner = new FakeRunner([]);
+
+  assert.equal(invalidBranchName(runner, "-x"), true);
+  assert.equal(invalidBranchName(runner, "@{-1}"), true);
+  assert.deepEqual(runner.calls, []);
+});
+
+test("baseCommitExists accepts each form of an existing base and refuses an unknown name", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-base-commit-"));
+  try {
+    const upstream = join(root, "upstream");
+    const repository = join(root, "repository");
+    const init = spawnSync("git", ["init", "--initial-branch=main", upstream], { encoding: "utf8" });
+    assert.equal(init.status, 0, init.stderr);
+    git(upstream, "-c", "user.name=Bridge test", "-c", "user.email=bridge-test@example.invalid",
+      "commit", "--allow-empty", "-m", "initial");
+    const clone = spawnSync("git", ["clone", upstream, repository], { encoding: "utf8" });
+    assert.equal(clone.status, 0, clone.stderr);
+    git(repository, "branch", "local-only");
+    git(repository, "tag", "v1");
+    const hash = git(repository, "rev-parse", "HEAD");
+    const runner = new GitRunner();
+
+    for (const ref of ["origin/main", "local-only", "v1", hash]) {
+      assert.equal(baseCommitExists(runner, repository, ref), true, ref);
+    }
+    assert.equal(baseCommitExists(runner, repository, "mian"), false);
+    assert.deepEqual(runner.calls.at(-1), {
+      command: "git",
+      args: ["-C", repository, "rev-parse", "--verify", "--quiet", "mian^{commit}"],
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
