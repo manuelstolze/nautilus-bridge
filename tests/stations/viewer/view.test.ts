@@ -487,6 +487,33 @@ test("l opens the log from list and reader, and Esc or l returns to the origin",
   assert.equal(editing.screen, "list");
 });
 
+test("l and r switch between the log and readiness tabs and Esc returns to the opening screen", () => {
+  for (const screen of ["list", "reader"] as const) {
+    let current = state({ screen });
+    const steps: Array<[string, ViewState["screen"], string | undefined]> = [
+      ["r", "readiness", "load-readiness"],
+      ["l", "log", "load-log"],
+      ["r", "readiness", "load-readiness"],
+      ["escape", screen, undefined],
+    ];
+    for (const [key, expected, effect] of steps) {
+      const result = handleKey(current, key);
+      assert.equal(result.state.screen, expected, `${screen}: ${key}`);
+      assert.equal(result.effect?.type, effect, `${screen}: ${key}`);
+      current = result.state;
+    }
+    // From the log first, the return stays the opening screen too.
+    let fromLog = handleKey(state({ screen }), "l").state;
+    fromLog = handleKey(fromLog, "r").state;
+    assert.equal(fromLog.readinessReturn, screen);
+    fromLog = handleKey(fromLog, "l").state;
+    assert.equal(fromLog.logReturn, screen);
+    assert.equal(handleKey(fromLog, "escape").state.screen, screen);
+  }
+  const scrolled = state({ screen: "log", readinessScroll: 4 });
+  assert.equal(handleKey(scrolled, "r").state.readinessScroll, 0, "readiness opens at the top");
+});
+
 test("w toggles the watcher only on the log screen", () => {
   const log = handleKey(state({ screen: "log" }), "w");
   assert.equal(log.state.screen, "log");

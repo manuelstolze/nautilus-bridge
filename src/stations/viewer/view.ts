@@ -341,6 +341,11 @@ function openReadiness(state: ViewState): KeyResult {
 
 function readinessKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
+  // l switches to the log tab, which returns to the screen that opened
+  // the readiness screen.
+  if (lower === "l") {
+    return { state: { ...state, screen: "log", logReturn: state.readinessReturn }, effect: { type: "load-log" } };
+  }
   if (lower === "s") {
     if (state.readinessCheck.status === "checking") return { state };
     return { state: { ...state, readinessCheck: { status: "checking" } }, effect: { type: "start-readiness" } };
@@ -447,6 +452,14 @@ function logKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
   if (lower === "escape" || key === "\u001b" || lower === "l") {
     return { state: { ...next, screen: next.logReturn } };
+  }
+  // r switches to the readiness tab, which returns to the screen that
+  // opened the log.
+  if (lower === "r") {
+    return {
+      state: { ...next, screen: "readiness", readinessReturn: next.logReturn, readinessScroll: 0 },
+      effect: { type: "load-readiness" },
+    };
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
   if (lower === "w") return { state: next, effect: { type: "toggle-watcher" } };
