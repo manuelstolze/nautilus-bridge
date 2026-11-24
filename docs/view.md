@@ -31,7 +31,7 @@ Every screen shows a tab bar on its first row: `Changes`, `l Log`, and `r Readin
   - the **document panel**, on the right, which shows the selected change's document.
 
   The left column is a third of the width, rounded down, and at least 44 columns. The details panel fits its content. When the terminal is too short, the details panel shrinks first, and the changes panel keeps at least three rows. The last screen line is the help line.
-- **Single layout**, below 100 columns: the list, reader, watcher log, and readiness screen are full-width screens. `Enter` opens the reader. `l` opens today's watcher log. `r` opens the readiness screen from the list or reader, outside filter editing. `Esc` or `q` returns from the reader to the list. The log screen returns to the screen that opened it with `Esc` or `l`. The readiness screen returns with `r` or `Esc`. `l` on the readiness screen opens the log, and `r` on the log opens the readiness screen; then `Esc` returns to the list or reader that opened the first of them. From 40 to 59 columns, a list row shows only the change ID and its markers. Below 40 columns, the list shows `Pane too narrow` until the terminal is resized.
+- **Single layout**, below 100 columns: the list, reader, and watcher log are full-width screens, and the readiness screen shows its overview above its list; see [Readiness screen](#readiness-screen). `Enter` opens the reader. `l` opens today's watcher log. `r` opens the readiness screen from the list or reader, outside filter editing. `Esc` or `q` returns from the reader to the list. The log screen returns to the screen that opened it with `Esc` or `l`. The readiness screen returns with `r`, `Esc`, or `q`. `l` on the readiness screen opens the log, and `r` on the log opens the readiness screen; then `Esc` returns to the list or reader that opened the first of them. From 40 to 59 columns, a list row shows only the change ID and its markers. Below 40 columns, the list shows `Pane too narrow` until the terminal is resized.
 
 The layout follows the width on every resize and keeps the selection.
 
@@ -81,9 +81,41 @@ Press `l` outside filter editing in the list or reader to open this machine's lo
 
 ### Readiness screen
 
-Press `r` outside filter editing in the list or reader to open the saved agent readiness report. It shows the report age, totals, and one row per repository with the status, passed count, and one mark per check. Rows sort by `not ready`, `partly ready`, `ready`, `check failed`, then `not checked`; repository IDs sort within each status. When no report exists, the screen says so and names `s`. Press `l` to switch to the watcher log. Press `r`, `Esc`, or `q` to return to the list or reader that opened the readiness screen, or that opened the log when the readiness screen was opened from there. Use the reader's scroll keys to move through the rows.
+Press `r` outside filter editing in the list or reader to open the saved agent readiness report. The screen uses the viewer's visual language: status badges, a stacked bar, and a selected row in the 16 ANSI colours.
 
-Press `s` to start `bridge readiness --json` as a child. While it runs, the panel shows `Checking agent readiness…` when no result is stored, or `Checking agent readiness… showing the last result.` above the stored result. The help line shows `checking…`; another `s` does nothing. When it ends, the screen reads the saved report again. If the child fails, the screen shows its last error line. When the viewer closes, it sends SIGTERM to a running check child and waits for it to stop. The viewer itself writes no files.
+From 100 columns, the screen shows three panels. The overview panel spans the full width. Below it, the repository list is on the left and the detail of the selected repository is on the right. The left column follows the changes screen's width rule: a third of the width and at least 44 columns. Below 100 columns, the screen shows the overview and the list. Press `Enter` to open the selected repository's detail as a full screen. In that screen, the scroll keys scroll the detail, and `Esc` or `q` return to the list with the same selection.
+
+The overview shows, from top to bottom:
+
+- while a check runs, `Checking agent readiness… showing the last result.`; after a failed check, `Readiness check failed:` and the child's last error line;
+- a badge per status with its count, in the order `ready`, `partly ready`, `not ready`, `check failed`, and `not checked`;
+- `checked <age> ago · <checked_at>`, with the age as `<1m`, minutes, hours, or days;
+- a stacked bar of the checked repositories: `ready` green, `partly ready` yellow, and `not ready` red;
+- `Required:` and `Recommended:` lines that name each check with a short label and how many checked repositories pass it, such as `README 20/20` and `Agent skills 7/20`. The labels are `README`, `CONTRIBUTING`, `AGENTS/CLAUDE`, `Agent skills`, `GLOSSARY`, `ADRs`, and `CONSTITUTION`.
+
+On a short screen, the overview drops its `Required:` and `Recommended:` lines first, so the list keeps at least eight rows. Without a stored report, the overview says that no result is stored and names `s`, and the list and detail panels are empty.
+
+The list has two sections. `Checked` holds the checked repositories, sorted `not ready`, `partly ready`, then `ready`, and by ID within a status. `Not checked or failed` holds `check failed` and then `not checked` repositories, sorted by ID within a status. A section without repositories is left out. Each row starts with a status icon: `●` ready, `◐` partly ready, `○` not ready, `⚠` check failed, and `–` not checked. A checked repository's row then shows its ID and one mark per check in report order: the four required marks, a gap, and the three recommended marks, such as `●●●● ○○○`. `●` is a passed check and `○` a failed one. A row in the second section shows the icon and the ID only. An ID that does not fit is shortened with `…`. The list scrolls to keep the selected row in view.
+
+For a checked repository, the detail shows its status badge, `Required <passed>/4 · Recommended <passed>/3`, and its checks under the headings `Required` and `Recommended`, each with `✓` or `✗`. Under each failed check, an indented, dim fix hint says what to add:
+
+| Check | Fix hint |
+| --- | --- |
+| `README.md` | Add a non-empty README.md at the repository root. |
+| `CONTRIBUTING.md` | Add a non-empty CONTRIBUTING.md at the repository root. |
+| `AGENTS.md or CLAUDE.md` | Add a non-empty AGENTS.md or CLAUDE.md at the repository root. |
+| `## Agent skills heading` | Add a line that is exactly `## Agent skills` to AGENTS.md or CLAUDE.md. |
+| `GLOSSARY.md or GLOSSARY-MAP.md` | Add a non-empty GLOSSARY.md or GLOSSARY-MAP.md at the repository root. |
+| `docs/adr/ contains a file` | Add at least one file to docs/adr/. |
+| `CONSTITUTION.md` | Add a non-empty CONSTITUTION.md at the repository root. |
+
+A check without a hint shows none. For a `check failed` or `not checked` repository, the detail shows the status badge and the report's reason instead of checks.
+
+`↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, and `G` move the selection through the list, across both sections; `PgUp` and `PgDn` move by the visible list height. The selection keeps its repository ID across refreshes and new reports. When the ID is gone, the first row is selected. Press `l` to switch to the watcher log. On the list, press `r`, `Esc`, or `q` to return to the list or reader that opened the readiness screen, or that opened the log when the readiness screen was opened from there.
+
+Press `s` to start `bridge readiness --json` as a child. While it runs, the overview shows `Checking agent readiness…` when no result is stored, or `Checking agent readiness… showing the last result.` above the stored result. The help line starts with `checking…`; another `s` does nothing. When it ends, the screen reads the saved report again. If the child fails, the overview shows its last error line. When the viewer closes, it sends SIGTERM to a running check child and waits for it to stop. The viewer itself writes no files.
+
+With `NO_COLOR`, badges show their status in brackets, such as `[ready 5]`; the selected row starts with `>`; and the stacked bar uses `█` for ready, `▓` for partly ready, and `░` for not ready. The status icons and the check marks keep their different shapes.
 
 ### Focus and keys
 
@@ -102,7 +134,12 @@ In the split layout, the changes panel has focus when the viewer starts. The foc
 | `Esc`, `q` | Single layout, reader | Return to the list |
 | `Esc`, `l` | Watcher log | Return to the list or reader that opened the log or the readiness screen |
 | `r` | Watcher log | Switch to the readiness screen |
-| `r`, `Esc`, `q` | Readiness screen | Return to the list or reader that opened the readiness screen or the log |
+| `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Readiness screen, list | Move the selection, also across the `Not checked or failed` section |
+| `Enter` | Readiness screen, list, single layout | Open the selected repository's detail as a full screen |
+| `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Readiness screen, detail screen | Scroll the detail |
+| `Esc`, `q` | Readiness screen, detail screen | Return to the readiness list with the same selection |
+| `r`, `Esc`, `q` | Readiness screen, list | Return to the list or reader that opened the readiness screen or the log |
+| `r` | Readiness screen, detail screen | Return to the list or reader that opened the readiness screen or the log |
 | `l` | Readiness screen | Switch to the watcher log |
 | `s` | Readiness screen | Start a readiness check; ignore another `s` while it runs |
 | `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `g`, `G` | Watcher log | Scroll the log |
