@@ -97,6 +97,10 @@ class FakeRunner implements Runner {
   mergeBaseCode = 0;
   worktreeListResult?: CommandResult;
   specBody = "# Specification: Sample change\n\nBody.\n";
+  // Branches `check-ref-format` refuses, and refs `rev-parse --verify` cannot
+  // resolve to a commit. Both are empty by default.
+  invalidBranches = new Set<string>();
+  missingRefs = new Set<string>();
 
   constructor(fixture: Fixture) {
     this.worktreePath = fixture.worktree;
@@ -124,7 +128,11 @@ class FakeRunner implements Runner {
     }
 
     if (command === "git") {
-      if (args[0] === "check-ref-format") return this.result(0, `${args[1]}\n`);
+      if (args[0] === "check-ref-format") {
+        return this.invalidBranches.has(args[1].replace(/^refs\/heads\//, ""))
+          ? this.result(1, "")
+          : this.result(0, `${args[1]}\n`);
+      }
       if (args[2] === "ls-remote") {
         const ref = args.at(-1) ?? "refs/heads/main";
         return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? `abc123\t${ref}\n` : "", this.remoteBranchError);
@@ -144,6 +152,10 @@ class FakeRunner implements Runner {
       }
       if (args.includes("rev-parse")) {
         if (this.gitRootError) return this.result(1, "", "not a Git worktree");
+        if (args[3] === "--verify" && args[5]?.endsWith("^{commit}")) {
+          const ref = args[5].slice(0, -"^{commit}".length);
+          return this.missingRefs.has(ref) ? this.result(1, "") : this.result(0, "abc123\n");
+        }
         if (args[5] === "refs/heads/main") return this.result(0, `${this.localDefaultSha}\n`);
         if (args[5] === "refs/remotes/origin/main") return this.result(0, `${this.remoteDefaultSha}\n`);
         return this.result(0, `${this.repositoryPath}\n`);
