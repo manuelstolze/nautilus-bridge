@@ -47,6 +47,9 @@ export type DelegationContext = {
   failed(changeId: string, error: unknown): void;
   // Logs a recovery when the change was failing.
   succeeded(changeId: string): void;
+  // Marks a claimed change whose delegation failed as needing the change
+  // owner (ADR 0021).
+  needsOwner(changeId: string, reason: string): void;
 };
 
 const CLOSED = new Set(["done", "abandoned"]);
@@ -149,8 +152,9 @@ function yieldToEvents(): Promise<void> {
 // Claims and delegates ready changes, oldest first, while this machine holds
 // fewer changes than its limit. A change whose harness is not installed is
 // skipped before the claim. A refused claim is logged and the next change is
-// tried (ADR 0009); a failed delegation after a claim stops the watcher and
-// keeps the claim.
+// tried (ADR 0009). A failure before the claim is retried for its change; a
+// failed delegation after a claim is logged, keeps the claim, marks the change
+// as needing the change owner, and is not retried (ADR 0021).
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   let held = heldChanges(changes, context.machine).length;
   if (held >= context.maxAgents) return;
@@ -214,12 +218,12 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       result = { ok: false, message, error: bridgeError("external", message) };
     }
     if (!result.ok) {
-      const message = `delegation failed after the claim, which is kept: ${result.message} ` +
-        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`;
-      const failure = result.error
-        ? bridgeError(result.error.code, message, result.error.details)
-        : bridgeError("external", message);
-      throw new WatchStop(id, message, failure);
+      context.log(id, `error: delegation failed after the claim, which is kept: ${result.message} ` +
+        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`);
+      context.needsOwner(id, result.message);
+      // The claimed change counts toward the limit until its claim is released.
+      held += 1;
+      continue;
     }
     if (result.default_branch_warning) context.log(id, result.default_branch_warning);
     context.succeeded(id);

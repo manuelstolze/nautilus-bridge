@@ -450,6 +450,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     due: (id) => failures.changeDue(id),
     failed: (id, error) => failures.changeFailed(id, error),
     succeeded: (id) => failures.changeSucceeded(id),
+    needsOwner: (id, reason) => failures.needsOwner(id, reason),
   };
   const sleeper = new AbortController();
   const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
@@ -580,6 +581,7 @@ type PollContext = {
   due(changeId: string): boolean;
   failed(changeId: string, error: unknown): void;
   succeeded(changeId: string): void;
+  needsOwner(changeId: string, reason: string): void;
 };
 
 // Logs a refresh's outcome. A failed refresh goes to the failures: a host

@@ -2153,7 +2153,7 @@ test("other Charts failures before a claim are retried for the change", async ()
   }
 });
 
-test("the claim comes before Herdr, and a Herdr failure after it stops the watcher and keeps the claim", async () => {
+test("the claim comes before Herdr, and a Herdr failure after it keeps the claim and the watcher running", async () => {
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   await withFixture([queued()], async (fixture) => {
     const path = charted(fixture);
@@ -2183,7 +2183,7 @@ test("the claim comes before Herdr, and a Herdr failure after it stops the watch
         runner, environment, homeDirectory: fixture.root, runtime: { now: () => 0, sleep: async () => {} },
       }),
     });
-    assert.equal(run.code, 4);
+    assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(herdrBeforeClaim, [0, 0]);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
@@ -2192,7 +2192,7 @@ test("the claim comes before Herdr, and a Herdr failure after it stops the watch
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     assert.equal(fixture.logbook.calls.some(({ operation }) => (operation as string) === "release"), false);
     assert.equal(existsSync(lockPath(fixture)), false);
-    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
   });
 });
 
@@ -2220,7 +2220,7 @@ test("a failed base fetch after the watcher's claim stops delegation and keeps t
       }),
     });
 
-    assert.equal(run.code, 4);
+    assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
     assert.ok(lines[0].startsWith(`error: delegation failed after the claim, which is kept: Could not fetch main from origin in ${path}: fatal: couldn't find remote ref. Nothing was delegated.`), lines[0]);
@@ -2229,6 +2229,53 @@ test("a failed base fetch after the watcher's claim stops delegation and keeps t
     assert.equal(fixture.logbook.calls.some(({ operation }) => (operation as string) === "release"), false);
     assert.equal(fixture.runner.calls.some(({ command, args }) => command === "herdr" && args[0] === "worktree"), false);
     assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("a delegation that fails after its claim is not tried again, keeps the claim, and needs the change owner", async () => {
+  await withFixture([queued(), queued({ id: "NBR-0007", branch: "feat/NBR-0007" })], async (fixture) => {
+    charted(fixture);
+    const delegated: string[] = [];
+    const snapshots: Array<WatcherState | undefined> = [];
+    const run = await watch(fixture, [], 3, {
+      delegate: async (request) => {
+        delegated.push(request.changeId);
+        return request.changeId === "NBR-0006"
+          ? { ok: false, message: "Could not create the Herdr worktree: no space left." }
+          : { ok: true, message: "Delegation prompt sent." };
+      },
+    }, clock("2026-11-17T10:00:00Z", () => snapshots.push(readState(fixture))));
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(delegated, ["NBR-0006", "NBR-0007"]);
+    assert.deepEqual(claims(fixture), ["NBR-0006", "NBR-0007"]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: no space left\. Resume with bridge delegate NBR-0006 --resume/);
+    assert.deepEqual(changeLines(run, "NBR-0007"), ["delegated feat/NBR-0007 with harness type pi"]);
+    for (const snapshot of snapshots) {
+      assert.deepEqual(snapshot?.needsOwner, {
+        "NBR-0006": { reason: "Could not create the Herdr worktree: no space left.", since: "2026-11-17T10:00:00.000Z" },
+      });
+    }
+  });
+});
+
+test("the needs-owner mark is dropped once the claim is released", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const snapshots: Array<WatcherState | undefined> = [];
+    const run = await watch(fixture, [], 2, {
+      delegate: async () => ({ ok: false, message: "Could not send the prompt." }),
+    }, clock("2026-11-17T10:00:00Z", () => {
+      snapshots.push(readState(fixture));
+      // The change owner releases the claim and takes the change off the queue.
+      fixture.logbook.changes[0].claimedBy = null;
+      fixture.logbook.changes[0].queued = false;
+    }));
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(Object.keys(snapshots[0]?.needsOwner ?? {}), ["NBR-0006"]);
+    assert.deepEqual(snapshots[1]?.needsOwner, {});
   });
 });
 
