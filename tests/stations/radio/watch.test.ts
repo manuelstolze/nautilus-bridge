@@ -88,6 +88,7 @@ class FakeRunner implements Runner {
       return chart ? ok(JSON.stringify(chart)) : { code: 2, stdout: `${JSON.stringify({ error: { code: "entry-not-found", message: `No entry for ${id}` } }, null, 2)}\n`, stderr: "" };
     }
     if (command === "git") {
+      if (args[0] === "check-ref-format") return ok(`${args[1]}\n`);
       const path = args[1];
       const verb = args[2];
       if (verb === "status") return ok(this.status.get(path) ?? "");
