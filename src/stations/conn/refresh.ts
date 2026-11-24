@@ -63,7 +63,11 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
     found = findMergeRequest(runner, remote, branch);
   } catch (error) {
     const problem = hostError(error);
-    return result("skipped", undefined, { kind: problem.kind, message: problem.message });
+    return result("skipped", undefined, {
+      kind: problem.kind,
+      message: problem.message,
+      ...(problem.failure ? { failure: problem.failure } : {}),
+    });
   }
   if (!found) return result("none");
 

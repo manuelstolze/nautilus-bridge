@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { createWatcherController, type WatcherChild, type WatcherState } from "../../../src/stations/viewer/watcher.ts";
+import { emptyWatcherState, watcherStatePath, writeWatcherState, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
+import { createWatcherController, liveWatcherFailures, type WatcherChild, type WatcherState } from "../../../src/stations/viewer/watcher.ts";
 
 class FakeChild extends EventEmitter {
   readonly stderr = new EventEmitter();
@@ -368,4 +372,33 @@ test("stop after a toggle start sends SIGTERM to the new child and waits for exi
   process.exit(0);
   await stopped;
   assertState(controller.state(), "off");
+});
+
+test("the viewer reads the watcher's failures only while the lock names a live watcher, and writes nothing", () => {
+  const directory = mkdtempSync(join(tmpdir(), "bridge-viewer-failures-"));
+  try {
+    const live = (processId: number) => processId === 4242;
+    assert.deepEqual(liveWatcherFailures(directory, live), emptyWatcherState());
+    const state: WatcherFailures = {
+      updatedAt: "2026-11-17T10:00:00.000Z",
+      hosts: {},
+      changes: { "NBR-0006": { class: "retry", reason: "push failed", since: "2026-11-17T10:00:00.000Z", attempts: 1, nextTry: "2026-11-17T10:05:00.000Z" } },
+      needsOwner: {},
+    };
+    writeWatcherState(directory, state);
+    // Without a lock, a stale file shows nothing.
+    assert.deepEqual(liveWatcherFailures(directory, live), emptyWatcherState());
+    writeFileSync(join(directory, "watch.lock"), "4242\n");
+    assert.deepEqual(liveWatcherFailures(directory, live), state);
+    // A dead watcher's lock shows nothing.
+    assert.deepEqual(liveWatcherFailures(directory, () => false), emptyWatcherState());
+    writeFileSync(watcherStatePath(directory), "{corrupt");
+    assert.deepEqual(liveWatcherFailures(directory, live), emptyWatcherState());
+    rmSync(watcherStatePath(directory));
+    mkdirSync(watcherStatePath(directory));
+    assert.deepEqual(liveWatcherFailures(directory, live), emptyWatcherState());
+    assert.deepEqual(readdirSync(directory).sort(), ["watch.lock", "watcher-state.json"]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

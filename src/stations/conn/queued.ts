@@ -2,7 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
-import { showChart, type ChartLookup } from "../../shared/charts.ts";
+import { ChartCommandError, showChart, type ChartLookup } from "../../shared/charts.ts";
 import { record } from "../../shared/json.ts";
 import type { ChangeSummary, Logbook } from "../../shared/logbook.ts";
 import { blockingPrerequisites } from "../../shared/prerequisites.ts";
@@ -39,6 +39,17 @@ export type DelegationContext = {
   // Logs a reason only when it differs from the last one under the same key.
   note(subject: string, text: string, key?: string): void;
   stopping(): boolean;
+  // Whether the change may be tried in this poll: it is not waiting for its
+  // backoff.
+  due(changeId: string): boolean;
+  // Handles a failure of one change before its claim: retries it on its own
+  // backoff or skips it, and throws when the failure stops the watcher.
+  failed(changeId: string, error: unknown): void;
+  // Logs a recovery when the change was failing.
+  succeeded(changeId: string): void;
+  // Marks a claimed change whose delegation failed as needing the change
+  // owner (ADR 0021).
+  needsOwner(changeId: string, reason: string): void;
 };
 
 const CLOSED = new Set(["done", "abandoned"]);
@@ -75,7 +86,8 @@ function chartsEntry(context: DelegationContext, change: ChangeSummary): ChartLo
   try {
     return showChart(context.runner, context.chartsModule, change.repository);
   } catch (error) {
-    throw new WatchStop(change.id, error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    throw new WatchStop(change.id, message, error instanceof ChartCommandError ? error.failure : undefined);
   }
 }
 
@@ -111,9 +123,17 @@ async function tasksApproved(context: DelegationContext, change: ChangeSummary):
 
 // Oldest tasks approval first, then by change ID. A change without a date
 // goes last.
+// A change whose task list cannot be read is left out and handled as a failure.
 async function inOrder(context: DelegationContext, ready: ChangeSummary[]): Promise<ChangeSummary[]> {
   const dated = [];
-  for (const change of ready) dated.push({ change, approved: await tasksApproved(context, change) });
+  for (const change of ready) {
+    if (!context.due(change.id)) continue;
+    try {
+      dated.push({ change, approved: await tasksApproved(context, change) });
+    } catch (error) {
+      context.failed(change.id, error);
+    }
+  }
   dated.sort((left, right) => {
     if (left.approved !== right.approved) {
       if (left.approved === undefined) return 1;
@@ -132,8 +152,9 @@ function yieldToEvents(): Promise<void> {
 // Claims and delegates ready changes, oldest first, while this machine holds
 // fewer changes than its limit. A change whose harness is not installed is
 // skipped before the claim. A refused claim is logged and the next change is
-// tried (ADR 0009); a failed delegation after a claim stops the watcher and
-// keeps the claim.
+// tried (ADR 0009). A failure before the claim is retried for its change; a
+// failed delegation after a claim is logged, keeps the claim, marks the change
+// as needing the change owner, and is not retried (ADR 0021).
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   let held = heldChanges(changes, context.machine).length;
   if (held >= context.maxAgents) return;
@@ -147,16 +168,23 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     const branch = change.branch!;
     const harnessType = change.harnessType!;
     const key = `${id} delegation`;
-    const target = repository(context, change);
-    if (target.kind === "not-listed") {
-      context.note(id, `skipped: Charts does not list ${change.repository}`, key);
+    let target: Repository;
+    try {
+      const lookup = repository(context, change);
+      if (lookup.kind === "not-listed") {
+        context.note(id, `skipped: Charts does not list ${change.repository}`, key);
+        continue;
+      }
+      if (lookup.kind === "no-path") {
+        context.note(id, `skipped: the repository ${change.repository} has no local path on this machine`, key);
+        continue;
+      }
+      target = lookup.repository;
+    } catch (error) {
+      context.failed(id, error);
       continue;
     }
-    if (target.kind === "no-path") {
-      context.note(id, `skipped: the repository ${change.repository} has no local path on this machine`, key);
-      continue;
-    }
-    const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: target.repository.ticketKey });
+    const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: target.ticketKey });
     if (mismatch) {
       context.note(id, `skipped: ${mismatch}`, key);
       continue;
@@ -171,7 +199,10 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       branch,
     });
     if (!claim.ok) {
-      if (!claim.refused) throw new WatchStop(id, claim.error, claim.failure);
+      if (!claim.refused) {
+        context.failed(id, new WatchStop(id, claim.error, claim.failure));
+        continue;
+      }
       context.note(id, `not claimed: ${claim.error}`, key);
       continue;
     }
@@ -180,21 +211,22 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     let result: WatchDelegateResult;
     try {
       result = await context.delegate({
-        changeId: id, branch, base: target.repository.base, harnessType, repoPath: target.repository.path,
+        changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
       }, context.logbook);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       result = { ok: false, message, error: bridgeError("external", message) };
     }
     if (!result.ok) {
-      const message = `delegation failed after the claim, which is kept: ${result.message} ` +
-        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`;
-      const failure = result.error
-        ? bridgeError(result.error.code, message, result.error.details)
-        : bridgeError("external", message);
-      throw new WatchStop(id, message, failure);
+      context.log(id, `error: delegation failed after the claim, which is kept: ${result.message} ` +
+        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`);
+      context.needsOwner(id, result.message);
+      // The claimed change counts toward the limit until its claim is released.
+      held += 1;
+      continue;
     }
     if (result.default_branch_warning) context.log(id, result.default_branch_warning);
+    context.succeeded(id);
     context.log(id, `delegated ${branch} with harness type ${harnessType}`);
     held += 1;
   }

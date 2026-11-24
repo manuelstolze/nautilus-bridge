@@ -1,11 +1,29 @@
 import { resolve } from "node:path";
 import { fastForwardDefaultBranch, gitError } from "../../shared/default-branch.ts";
+import { bridgeError, type BridgeError } from "../../shared/errors.ts";
+import { toolLoginFailure } from "../../shared/failure-class.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
 
 // A failure of a Herdr or Git command that finding, inspecting, or removing a
-// worktree relies on. The message is the text the caller reports.
-export class WorktreeError extends Error {}
+// worktree relies on. The message is the text the caller reports. `failure`
+// is `unauthenticated` when Git's login is missing or was rejected.
+export class WorktreeError extends Error {
+  readonly failure?: BridgeError;
+
+  constructor(message: string, failure?: BridgeError) {
+    super(message);
+    if (failure) this.failure = failure;
+  }
+}
+
+// A WorktreeError for a failed command, `unauthenticated` for a Git login
+// failure.
+export function commandError(command: string, result: CommandResult, message: string): WorktreeError {
+  return command === "git" && toolLoginFailure("git", result)
+    ? new WorktreeError(message, bridgeError("unauthenticated", message))
+    : new WorktreeError(message);
+}
 
 export type Worktree = { path: string; branch: string; linked: boolean; workspace?: string };
 
@@ -32,7 +50,7 @@ function output(label: string, result: CommandResult): string {
   try {
     return successful(result, label);
   } catch (error) {
-    throw new WorktreeError(message(error));
+    throw commandError(label.split(" ")[0], result, message(error));
   }
 }
 
@@ -155,7 +173,7 @@ export function removeWorktree(runner: Runner, cache: WorktreeCache, repository:
 export function hasOrigin(runner: Runner, repository: string): boolean {
   const remotes = runResult(runner, "git", ["-C", repository, "remote"]);
   if (remotes.code !== 0) {
-    throw new WorktreeError(`git remote failed: ${remotes.stderr.trim() || remotes.stdout.trim() || `exit code ${remotes.code}`}`);
+    throw commandError("git", remotes, `git remote failed: ${remotes.stderr.trim() || remotes.stdout.trim() || `exit code ${remotes.code}`}`);
   }
   return remotes.stdout.split(/\r?\n/).includes("origin");
 }

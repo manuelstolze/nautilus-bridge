@@ -1,16 +1,31 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ChartCommandError } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
-import { createLogbook, type Change, type Logbook } from "../../shared/logbook.ts";
+import { classifyFailure, type FailureClass } from "../../shared/failure-class.ts";
+import { createLogbook, type Change, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
-import { hostTool, type HostTool } from "../../shared/remote.ts";
-import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
+import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts";
+import {
+  expiredLogFiles,
+  legacyLogDate,
+  logFileName,
+  readWatcherState,
+  stateDirectory,
+  watcherLockPath,
+  watcherStatePath,
+  writeWatcherState,
+  type NeedsOwner,
+  type RetriedFailure,
+  type WatcherState,
+} from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { delegateQueued } from "../helm/helm.ts";
-import { HOST_TIMEOUT_MS } from "../radio/refresh.ts";
+import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
+import { createBackoff, type Backoff, type BackoffEntry, type BackoffKey } from "./backoff.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
@@ -59,9 +74,12 @@ function usage(): string {
     "worktree, and the local branch, unless they hold uncommitted or unpushed work.",
     "It skips changes in repositories Charts does not list during cleanup and delegation.",
     "Both steps log the skip once; delegation does not claim the change.",
-    "Any other Charts failure stops the watcher.",
     "Then it claims ready queued changes for this machine and delegates them, oldest task",
     "list approval first, while the machine holds fewer changes than --max-agents.",
+    "A delegation that fails after its claim keeps the claim and is not tried again.",
+    "A temporary failure, such as a host outage or a failed Logbook write, is retried for",
+    "its change or host with backoff, from one interval up to 15 minutes, while the other",
+    "changes go on. A missing login and other errors the change owner must fix stop it.",
     "The machine name is NAUTILUS_MACHINE, else the lowercased host name.",
     "It needs the Logbook, herdr, and at least one of gh and glab logged in; it skips changes",
     "on the host of a missing one. One watcher runs per machine.",
@@ -71,7 +89,8 @@ function usage(): string {
     "With --once, it runs the refresh of one poll and stops, without delegation or",
     "stale-claim checks. It does not need herdr to start. It cleans up only when it takes",
     "the lock and herdr answers, and holds the lock only while it cleans up; next to a",
-    "running watcher it refreshes and leaves the cleanup to that watcher.",
+    "running watcher it refreshes and leaves the cleanup to that watcher. It does not",
+    "retry: it finishes the other changes and exits with code 4 when any change failed.",
     "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
@@ -330,7 +349,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     try {
       appendFileSync(path, line);
     } catch (error) {
-      throw new WatchStop(WATCH, `cannot write the log ${path}: ${errorMessage(error)}`);
+      const message = `cannot write the log ${path}: ${errorMessage(error)}`;
+      throw new WatchStop(WATCH, message, bridgeError("external", message), { fatal: true });
     }
   };
   const log = (subject: string, text: string): void => {
@@ -383,6 +403,42 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   let stopping = false;
   const chartsModule = modules.charts.available ? modules.charts : undefined;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
+  // A once run does not retry; it notes each failure and exits with code 4.
+  const backoff = parsed.once ? undefined : createBackoff(parsed.interval * 1000);
+  // The marks of changes that need the change owner survive a restart.
+  const failures = createFailures({
+    log,
+    note,
+    now,
+    backoff,
+    needsOwner: parsed.once ? {} : readWatcherState(directory).needsOwner,
+  });
+  // The state file is the viewer's only view of the failures; a failed write
+  // is a warning, not a stop.
+  const saveState = (): void => {
+    if (parsed.once) return;
+    try {
+      writeWatcherState(directory, failures.state());
+    } catch (error) {
+      try {
+        note(WATCH, `warning: cannot write ${watcherStatePath(directory)}: ${errorMessage(error)}`, `${WATCH} state`);
+      } catch (logError) {
+        stderr(`bridge watch: ${errorMessage(logError)}\n`);
+      }
+    }
+  };
+  // A clean stop ends every retry. Only the marks of changes that need the
+  // change owner stay, so the next watcher keeps them.
+  const clearState = (): void => {
+    if (parsed.once) return;
+    try {
+      const { needsOwner } = failures.state();
+      if (Object.keys(needsOwner).length === 0) rmSync(watcherStatePath(directory), { force: true });
+      else writeWatcherState(directory, { updatedAt: now().toISOString(), hosts: {}, changes: {}, needsOwner });
+    } catch (error) {
+      finalLog(WATCH, `warning: cannot update ${watcherStatePath(directory)}: ${errorMessage(error)}`);
+    }
+  };
   const context: PollContext = {
     runner,
     logbook,
@@ -397,6 +453,11 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     log,
     note,
     stopping: () => stopping,
+    failures,
+    due: (id) => failures.changeDue(id),
+    failed: (id, error) => failures.changeFailed(id, error),
+    succeeded: (id) => failures.changeSucceeded(id),
+    needsOwner: (id, reason) => failures.needsOwner(id, reason),
   };
   const sleeper = new AbortController();
   const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
@@ -415,7 +476,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     take: () => {
       const taken = takeLock(lockPath, processId, isAlive);
       if ("refused" in taken) {
-        if (taken.owner === undefined) throw new WatchStop(WATCH, taken.refused, bridgeError(taken.code, taken.refused));
+        if (taken.owner === undefined) {
+          throw new WatchStop(WATCH, taken.refused, bridgeError(taken.code, taken.refused), { fatal: true });
+        }
         log(WATCH, `cleanup skipped: the running watcher with process ID ${taken.owner} does the cleanup`);
         return false;
       }
@@ -454,29 +517,52 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     // A once run that is interrupted before its poll ends has not refreshed
     // every change.
     let polled = false;
+    const stop = (error: unknown, failure: BridgeError): number => {
+      const subject = error instanceof WatchStop ? error.subject : WATCH;
+      finalLog(subject, `error: ${errorMessage(error)}`);
+      finalLog(WATCH, "stopped on an error");
+      saveState();
+      return errorExitCode(failure);
+    };
     while (!stopping) {
+      failures.beginPoll();
       try {
         await poll(context, steps);
         polled = !stopping;
+        const recovered = polled ? backoff?.succeed("watcher") : undefined;
+        if (recovered) log(WATCH, recovered);
       } catch (error) {
         // An interrupt can make the current command fail; that is a stop, not an error.
         await yieldToEvents();
         if (stopping) break;
-        const subject = error instanceof WatchStop ? error.subject : WATCH;
-        finalLog(subject, `error: ${errorMessage(error)}`);
-        finalLog(WATCH, "stopped on an error");
-        return error instanceof WatchStop ? errorExitCode(error.failure) : errorExitCode(bridgeError("external", errorMessage(error)));
+        const failure = classify(error);
+        // A failure outside one change, such as a failed `logbook list`, ends
+        // the poll; the watcher tries the whole poll again on its own backoff.
+        if (failure.kind === "stop" || !backoff) return stop(error, failure.failure);
+        try {
+          log(error instanceof WatchStop ? error.subject : WATCH, backoff.fail("watcher", failure.message, now()));
+        } catch (logError) {
+          return stop(logError, classify(logError).failure);
+        }
       }
       notes = notedThisPoll;
       notedThisPoll = new Map();
       if (stopping || parsed.once) break;
-      await sleep(parsed.interval * 1000, sleeper.signal);
+      saveState();
+      const retry = backoff?.get("watcher");
+      const wait = retry ? Math.max(0, retry.nextTry.getTime() - now().getTime()) : parsed.interval * 1000;
+      await sleep(wait, sleeper.signal);
     }
     if (parsed.once && !polled) {
       finalLog(WATCH, "stopped before the poll ended");
       return 4;
     }
+    if (parsed.once && failures.failed()) {
+      finalLog(WATCH, "stopped on an error");
+      return 4;
+    }
     finalLog(WATCH, "stopped");
+    clearState();
     return 0;
   } finally {
     stopListening();
@@ -498,11 +584,35 @@ type PollContext = {
   log(subject: string, text: string): void;
   note(subject: string, text: string, key?: string): void;
   stopping(): boolean;
+  failures: Failures;
+  due(changeId: string): boolean;
+  failed(changeId: string, error: unknown): void;
+  succeeded(changeId: string): void;
+  needsOwner(changeId: string, reason: string): void;
 };
 
-function logRefresh(context: PollContext, result: RefreshResult): void {
+// Logs a refresh's outcome. A failed refresh goes to the failures: a host
+// failure to its host, a Logbook failure to its change, and a data problem is
+// noted once.
+function logRefresh(context: PollContext, result: RefreshResult, host: string | undefined): void {
   const { change: id } = result;
   for (const warning of result.warnings) context.log(id, `warning: ${warning}`);
+  if (result.outcome === "skipped" || result.outcome === "error") {
+    if (result.errorKind === "data") {
+      context.note(id, `skipped: ${result.message}`);
+      return;
+    }
+    const failure = new WatchStop(id, result.message ?? `refresh ${result.outcome}`, result.failure);
+    if (result.errorKind === "host" && host !== undefined) {
+      context.failures.hostFailed(id, host, failure);
+      return;
+    }
+    if (host !== undefined) context.failures.hostSucceeded(host);
+    context.failures.changeFailed(id, failure);
+    return;
+  }
+  if (host !== undefined) context.failures.hostSucceeded(host);
+  context.failures.changeSucceeded(id);
   switch (result.outcome) {
     case "done":
       context.log(id, `merged ${result.url}, marked done`);
@@ -510,15 +620,12 @@ function logRefresh(context: PollContext, result: RefreshResult): void {
     case "recorded":
       context.log(id, `${result.status === "closed" ? "closed" : result.status} ${result.url}`);
       return;
-    case "skipped":
-    case "error":
-      if (result.errorKind === "data") {
-        context.note(id, `skipped: ${result.message}`);
-        return;
-      }
-      throw new WatchStop(id, result.message ?? `refresh ${result.outcome}`, result.failure);
     default:
   }
+}
+
+function hostOf(change: Change): string | undefined {
+  return remoteLocation(change.remote ?? "")?.host;
 }
 
 // A change is unreachable when its host needs a tool that failed the start
@@ -550,11 +657,22 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const current = new Map(listed.value.map((change) => [change.id, change]));
   const refreshable = tracked.filter((item) => item.documents.spec === "approved" &&
     (!steps.ownClaimsOnly || refreshesHere(item, context.machine)));
+  const { failures } = context;
   for (const change of refreshable) {
     await yieldToEvents();
     if (context.stopping()) return;
-    const result = await refreshChange(context.runner, context.logbook, change);
-    logRefresh(context, result);
+    // A change waiting for its backoff is skipped without a line.
+    if (!failures.changeDue(change.id)) continue;
+    const host = hostOf(change);
+    if (host !== undefined && failures.hostBlocked(change.id, host)) continue;
+    let result: RefreshResult;
+    try {
+      result = await refreshChange(context.runner, context.logbook, change);
+    } catch (error) {
+      failures.changeFailed(change.id, error);
+      continue;
+    }
+    logRefresh(context, result, host);
     // A change marked done in this poll is cleaned up in the same poll.
     if (result.outcome === "done") {
       merged.push({ ...change, mergeRequestStatus: "merged" });
@@ -569,7 +687,16 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
       for (const change of merged) {
         await yieldToEvents();
         if (context.stopping()) return;
-        cleanUp({ ...context, cache }, change);
+        if (!failures.changeDue(change.id)) continue;
+        const host = hostOf(change);
+        if (host !== undefined && failures.hostBlocked(change.id, host)) continue;
+        try {
+          cleanUp({ ...context, cache }, change);
+          failures.changeSucceeded(change.id);
+        } catch (error) {
+          if (error instanceof WatchStop && error.host !== undefined) failures.hostFailed(change.id, error.host, error);
+          else failures.changeFailed(change.id, error);
+        }
       }
     } finally {
       steps.cleanupLock?.release();
@@ -578,6 +705,147 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   if (!steps.delegate) return;
   await yieldToEvents();
   if (context.stopping()) return;
+  failures.pruneNeedsOwner([...current.values()], context.machine);
   await delegateReady(context, [...current.values()]);
   checkStaleClaims(context, [...current.values()]);
+}
+
+// Failures
+
+type Classified = { kind: FailureClass; message: string; failure: BridgeError };
+
+// Classifies a failure by its code (ADR 0021). A fatal WatchStop always stops,
+// a data problem of the radio is skipped, and an error without a code counts
+// as `external` and is retried.
+function classify(error: unknown): Classified {
+  const message = errorMessage(error);
+  if (error instanceof WatchStop) {
+    return { kind: error.fatal ? "stop" : classifyFailure(error.failure), message, failure: error.failure };
+  }
+  if (error instanceof RefreshError) {
+    const failure = error.failure ?? bridgeError("external", message);
+    return { kind: error.kind === "data" ? "skip" : classifyFailure(failure), message, failure };
+  }
+  if (error instanceof ChartCommandError) return { kind: classifyFailure(error.failure), message, failure: error.failure };
+  return { kind: "retry", message, failure: bridgeError("external", message) };
+}
+
+// The failures of the watcher's polls. A failed change or host is retried on
+// its own backoff while the poll goes on with the others; a host that failed
+// in a poll is not called again in that poll. Without a backoff, in a once
+// run, each failure is logged as an error and makes the run exit with code 4.
+type Failures = {
+  beginPoll(): void;
+  changeDue(changeId: string): boolean;
+  // Whether the host failed in this poll or waits for its backoff; notes the
+  // host's reason on the change once.
+  hostBlocked(changeId: string, host: string): boolean;
+  // Each throws a fatal WatchStop when the failure stops the watcher.
+  changeFailed(changeId: string, error: unknown): void;
+  hostFailed(changeId: string, host: string, error: unknown): void;
+  changeSucceeded(changeId: string): void;
+  hostSucceeded(host: string): void;
+  needsOwner(changeId: string, reason: string): void;
+  // Drops the marks of changes whose claim was released or that have a merge
+  // request.
+  pruneNeedsOwner(changes: ChangeSummary[], machine: string): void;
+  failed(): boolean;
+  state(): WatcherState;
+};
+
+function retried(entry: BackoffEntry): RetriedFailure {
+  return {
+    class: "retry",
+    reason: entry.reason,
+    since: entry.since.toISOString(),
+    attempts: entry.attempts,
+    nextTry: entry.nextTry.toISOString(),
+  };
+}
+
+function createFailures(options: {
+  log(subject: string, text: string): void;
+  note(subject: string, text: string, key?: string): void;
+  now(): Date;
+  backoff?: Backoff;
+  needsOwner: Record<string, NeedsOwner>;
+}): Failures {
+  const { log, note, now, backoff } = options;
+  const owner = new Map(Object.entries(options.needsOwner));
+  let hostsFailing = new Map<string, string>();
+  let anyFailure = false;
+  const stopOn = (subject: string, error: unknown, failure: BridgeError): never => {
+    throw new WatchStop(subject, errorMessage(error), failure, { fatal: true });
+  };
+  const handle = (subject: string, key: BackoffKey, error: unknown, changeId: string): string | undefined => {
+    const failure = classify(error);
+    if (failure.kind === "stop") stopOn(changeId, error, failure.failure);
+    if (failure.kind === "skip") {
+      note(changeId, `skipped: ${failure.message}`);
+      return undefined;
+    }
+    anyFailure = true;
+    if (!backoff) {
+      log(changeId, `error: ${failure.message}`);
+    } else {
+      log(subject, backoff.fail(key, failure.message, now()));
+    }
+    return failure.message;
+  };
+  // Asks the clock only for a failing key.
+  const due = (key: BackoffKey): boolean => {
+    const entry = backoff?.get(key);
+    return !entry || now().getTime() >= entry.nextTry.getTime();
+  };
+  const recover = (subject: string, key: BackoffKey): void => {
+    const text = backoff?.succeed(key);
+    if (text) log(subject, text);
+  };
+  return {
+    beginPoll() {
+      hostsFailing = new Map();
+    },
+    changeDue: (changeId) => due(`change:${changeId}`),
+    hostBlocked(changeId, host) {
+      const reason = hostsFailing.get(host) ?? (due(`host:${host}`) ? undefined : backoff?.get(`host:${host}`)?.reason);
+      if (reason === undefined) return false;
+      note(changeId, `skipped: ${host} is failing: ${reason}`, `${changeId} host`);
+      return true;
+    },
+    changeFailed(changeId, error) {
+      handle(changeId, `change:${changeId}`, error, changeId);
+    },
+    hostFailed(changeId, host, error) {
+      const reason = handle(host, `host:${host}`, error, changeId);
+      if (reason !== undefined) hostsFailing.set(host, reason);
+    },
+    changeSucceeded: (changeId) => recover(changeId, `change:${changeId}`),
+    hostSucceeded: (host) => recover(host, `host:${host}`),
+    needsOwner(changeId, reason) {
+      anyFailure = true;
+      owner.set(changeId, { reason, since: now().toISOString() });
+    },
+    pruneNeedsOwner(changes, machine) {
+      const byId = new Map(changes.map((change) => [change.id, change]));
+      for (const changeId of owner.keys()) {
+        const change = byId.get(changeId);
+        if (!change || change.claimedBy !== machine || change.mergeRequest !== null) owner.delete(changeId);
+      }
+    },
+    failed: () => anyFailure,
+    state() {
+      const state: WatcherState = {
+        updatedAt: now().toISOString(),
+        hosts: {},
+        changes: {},
+        needsOwner: Object.fromEntries(owner),
+      };
+      for (const [key, entry] of backoff?.entries() ?? []) {
+        if (key === "watcher") state.watcher = retried(entry);
+        else if (key.startsWith("host:")) state.hosts[key.slice("host:".length)] = retried(entry);
+        else state.changes[key.slice("change:".length)] = retried(entry);
+      }
+      return state;
+    },
+  };
 }
