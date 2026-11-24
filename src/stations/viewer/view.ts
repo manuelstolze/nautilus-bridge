@@ -11,7 +11,7 @@ import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../..
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { paint, reverseVideo, type ColorName, type Style, type Token, type Tone } from "./ui/palette.ts";
+import { getColorDepth, paint, reverseVideo, type ColorName, type Style, type Token, type Tone } from "./ui/palette.ts";
 import { cardText, docCellsText, docPillsText, fillLine, headingText, pillText, selectedRowText, statusBarText, type Focus } from "./ui/style.ts";
 import {
   CHECKED_STATUSES,
@@ -937,7 +937,7 @@ export function cachedDocumentLines(state: ViewState, width: number): RenderedLi
   if (split && !state.selectedId) return [{ text: "No change selected", mode: "wrap" }];
   const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
   const text = documentText ?? `${state.documentKind}.md does not exist yet`;
-  const key = JSON.stringify([text, width, state.color, state.raw]);
+  const key = JSON.stringify([text, width, state.color, state.color ? getColorDepth() : "none", state.raw]);
   const cached = RENDERED_DOCUMENT_CACHE.get(key);
   if (cached) return cached;
   const lines = state.raw ? rawDocumentLines(text, width, state.color) : renderMarkdown(text, width, state.color);
@@ -977,7 +977,10 @@ function panLine(line: string, start: number, width: number, color: boolean): st
 function styledDocumentLines(state: ViewState, width: number): string[] {
   const lines = cachedDocumentLines(state, width);
   const offset = Math.min(state.pan, maxDocumentPan(state, width));
-  return lines.map((line) => line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text);
+  return lines.map((line) => {
+    const text = line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text;
+    return line.fill ? fillLine(text, width, line.fill, state.color) : text;
+  });
 }
 
 // The reader of the single layout: the change's card above the switcher and

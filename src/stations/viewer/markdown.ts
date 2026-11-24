@@ -1,8 +1,11 @@
 import { marked, type Token, type Tokens } from "marked";
 import { renderDiagram } from "./diagram.ts";
+import { sgr, type Token as PaletteToken } from "./ui/palette.ts";
 import { RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 
-export type RenderedLine = { text: string; mode: "wrap" | "pan" };
+// A rendered line: wrapped prose or a line that pans, and the surface it
+// sits on across the content width, such as code and frontmatter.
+export type RenderedLine = { text: string; mode: "wrap" | "pan"; fill?: PaletteToken };
 
 const ANSI_STYLE = /\u001b\[[0-9;]*m/g;
 const ESCAPE_SEQUENCE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\)|[PX^_].*?(?:\u0007|\u001b\\)|[@-_])/gs;
@@ -10,7 +13,8 @@ const BOLD = "\u001b[1m";
 const ITALIC = "\u001b[3m";
 const DIM = "\u001b[2m";
 const CODE_COLOR = "\u001b[36m";
-const H1_COLOR = "\u001b[1;36m";
+// Code blocks and frontmatter sit on this surface.
+const CODE_FILL: PaletteToken = "surface1";
 
 // Removes terminal control and escape sequences, while keeping line breaks
 // and expanding tabs to four-column stops.
@@ -140,13 +144,15 @@ function inlineText(tokens: Token[], color: boolean): string {
   }).join("");
 }
 
-function rendered(text: string, mode: RenderedLine["mode"] = "wrap"): RenderedLine {
-  return { text, mode };
+function rendered(text: string, mode: RenderedLine["mode"] = "wrap", fill?: PaletteToken): RenderedLine {
+  return fill ? { text, mode, fill } : { text, mode };
 }
 
+// Code lines pan. With colour they sit on a fill; without colour a bar marks
+// them.
 function codeLines(text: string, color: boolean): RenderedLine[] {
   const source = text.replace(/\n$/, "").split("\n");
-  return source.map((line) => rendered(color ? `${DIM}│ ${line}${RESET}` : `│ ${line}`, "pan"));
+  return source.map((line) => color ? rendered(`  ${line}`, "pan", CODE_FILL) : rendered(`│ ${line}`, "pan"));
 }
 
 function renderCode(token: Tokens.Code, width: number, color: boolean): RenderedLine[] {
@@ -272,8 +278,7 @@ function renderBlockquote(token: Tokens.Blockquote, width: number, color: boolea
 
 function headingLine(token: Tokens.Heading, width: number, color: boolean): RenderedLine[] {
   const marker = token.depth === 1 ? "◆ " : token.depth === 2 ? "◇ " : "";
-  const sequence = token.depth === 1 ? H1_COLOR : BOLD;
-  const heading = style(inlineText(token.tokens, color), sequence, color);
+  const heading = style(inlineText(token.tokens, color), color ? sgr("accent", "bold") : BOLD, color);
   return wrapStyled(heading, width, marker, " ".repeat(visibleWidth(marker))).map((line) => rendered(line));
 }
 
@@ -327,7 +332,7 @@ function wrapRawLine(line: string, width: number): string[] {
 
 function frontmatterLines(lines: string[], width: number, color: boolean): RenderedLine[] {
   return lines.flatMap((line) =>
-    wrapRawLine(line, width).map((part) => rendered(color ? `${DIM}${part}${RESET}` : part)),
+    wrapRawLine(line, width).map((part) => color ? rendered(`${DIM}${part}${RESET}`, "wrap", CODE_FILL) : rendered(part)),
   );
 }
 

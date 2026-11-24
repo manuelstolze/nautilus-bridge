@@ -1146,6 +1146,7 @@ test("the list, the card, and the document sit on different surfaces", () => {
   assert.equal(surface(lines[3], "Repository"), "surface1");
   assert.equal(surface(lines[3], "NBR-0029"), "surface2", "the selected row");
   const document = lines.find((line) => plain(line).includes("status: approved")) ?? "";
+  assert.equal(surface(document, "status"), "surface1", "frontmatter sits on a fill");
   const body = lines.find((line) => plain(line).includes("Body.")) ?? "";
   assert.equal(surface(body, "Body."), "base");
   const switcher = lines.find((line) => /^ +spec +plan +tasks *$/.test(plain(line).slice(53))) ?? "";
@@ -1402,6 +1403,22 @@ test("reader wraps long lines, styles frontmatter and headings, and shows missin
   assert.doesNotMatch(unstyled, /\u001b\[[0-9;]*m/);
   const missing = plain(renderReader(state({ screen: "reader", documentText: null })).join("\n"));
   assert.match(missing, /spec\.md does not exist yet/);
+});
+
+test("code and frontmatter lines are filled across the document width, and headings are in the accent colour", () => {
+  const documentText = "---\nstatus: approved\n---\n\n# Heading\n\n```ts\nconst x = 1;\n```\n\nProse.";
+  const lines = renderReader(state({ screen: "reader", documentText, width: 60, height: 20, color: true }));
+  const row = (text: string) => lines.find((line) => plain(line).includes(text)) ?? "";
+  const filled = (line: string) => styledChars(line).slice(1, 59).every(({ styles }) => styles.has(bg("surface1")));
+  assert.ok(filled(row("const x = 1;")), row("const x = 1;"));
+  assert.ok(filled(row("status: approved")), row("status: approved"));
+  assert.ok(!filled(row("Prose.")));
+  const heading = stylesAt(row("Heading"), "Heading");
+  assert.ok(heading?.has(fg("accent")) && heading.has(1));
+  // The raw view keeps its own styles without fills.
+  const raw = renderReader(state({ screen: "reader", documentText, width: 60, height: 20, color: true, raw: true }));
+  assert.ok(!filled(raw.find((line) => plain(line).includes("const x = 1;")) ?? ""));
+  assert.ok(stylesAt(raw.find((line) => plain(line).includes("status: approved")) ?? "", "status")?.has(2));
 });
 
 test("both screens keep their help line last and name the current screen keys", () => {
