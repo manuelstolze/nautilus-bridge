@@ -126,7 +126,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     logReturn: "list",
     logScroll: 0,
     readiness: readReadiness(),
-    readinessScroll: 0,
+    readinessSelected: null,
+    readinessDetail: false,
+    readinessDetailScroll: 0,
     readinessReturn: "list",
     readinessCheck: readinessCheck.state(),
   };
