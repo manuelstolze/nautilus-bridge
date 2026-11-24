@@ -366,6 +366,48 @@ test("readiness rendering shows totals, age, status order, and the empty message
   assert.match(renderReadiness(state({ screen: "readiness" })).map(plain).join("\n"), /Press s to start a check/);
 });
 
+test("a running readiness check is shown with or without a stored result", () => {
+  const empty = renderReadiness(state({
+    screen: "readiness",
+    readinessCheck: { status: "checking" },
+  })).map(plain).join("\n");
+  assert.match(empty, /Checking agent readiness…/);
+  assert.doesNotMatch(empty, /No readiness result is stored\./);
+  assert.doesNotMatch(empty, /Press s to start a check\./);
+  assert.match(empty, /checking…/);
+
+  const report = readinessReport([{ id: "new-repository", status: "ready" }]);
+  const withReport = renderReadiness(state({
+    screen: "readiness",
+    width: 160,
+    height: 18,
+    readiness: report,
+    readinessCheck: { status: "checking" },
+  })).map(plain).join("\n");
+  const checkingAt = withReport.indexOf("Checking agent readiness… showing the last result.");
+  const ageAt = withReport.indexOf("Last result age:");
+  assert.ok(checkingAt >= 0 && checkingAt < ageAt, withReport);
+  assert.match(withReport, /new-repository \| ready \| 4\/7/);
+  assert.match(withReport, /checking…/);
+
+  const manyRepositories = readinessReport(Array.from({ length: 25 }, (_, index) => ({
+    id: `repo-${String(index).padStart(2, "0")}`,
+    status: "not ready" as const,
+  })));
+  const narrow = state({
+    screen: "readiness",
+    width: 40,
+    height: 8,
+    readiness: manyRepositories,
+    readinessCheck: { status: "checking" },
+  });
+  const wrapped = renderReadiness(narrow).map(inside).join(" ");
+  assert.match(wrapped, /Checking agent readiness… showing the\s+last result\./);
+  const bottom = handleKey(narrow, "G").state;
+  assert.ok(bottom.readinessScroll > 0);
+  assert.equal(handleKey(bottom, "down").state.readinessScroll, bottom.readinessScroll);
+});
+
 test("readiness uses the reader scroll keys and keeps the scroll in range after refresh", () => {
   const report = readinessReport(Array.from({ length: 25 }, (_, index) => ({
     id: `repo-${String(index).padStart(2, "0")}`,
