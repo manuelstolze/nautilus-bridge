@@ -933,14 +933,21 @@ export function readinessAge(checkedAt: string, now = new Date()): string {
 
 function readinessContent(state: ViewState, width: number): string[] {
   const report = state.readiness;
+  const checking = state.readinessCheck.status === "checking";
   const error = state.readinessCheck.status === "error"
     ? [`Readiness check failed: ${state.readinessCheck.reason}`]
     : [];
-  if (!report) return ["No readiness result is stored.", ...error, "Press s to start a check."].flatMap((line) => wrapLine(line, width));
+  if (!report) {
+    const lines = checking
+      ? ["Checking agent readiness…"]
+      : ["No readiness result is stored.", ...error, "Press s to start a check."];
+    return lines.flatMap((line) => wrapLine(line, width));
+  }
   const totals = report.totals;
   const rows = [...report.repositories].sort((left, right) =>
     READINESS_STATUS_ORDER[left.status] - READINESS_STATUS_ORDER[right.status] || left.id.localeCompare(right.id));
   const headers = [
+    ...(checking ? ["Checking agent readiness… showing the last result."] : []),
     `Last result age: ${readinessAge(report.checked_at)} · checked ${report.checked_at}`,
     `Totals: ready ${totals.ready}, partly ready ${totals.partly_ready}, not ready ${totals.not_ready}, check failed ${totals.check_failed}, not checked ${totals.not_checked}`,
     ["Repository ID", "Status", "Passed", ...READINESS_CHECK_NAMES].join(" | "),
