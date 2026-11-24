@@ -8,7 +8,7 @@ import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from
 import { ticketMismatch } from "../../shared/scope.ts";
 import { CHANGE_ID, type Environment, type ModuleLocation, type Runner } from "../../shared/types.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
-import { findRepository, originRemote, recordableRemote } from "./repository.ts";
+import { findRepository, invalidBranchName, originRemote, recordableRemote } from "./repository.ts";
 
 export type QueueDependencies = {
   runner: Runner;
@@ -153,10 +153,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   };
 
   const { runner } = dependencies;
-  // Check the literal name as refs/heads/<branch>: --branch would expand forms
-  // such as @{-1} to another branch.
-  if (branch.startsWith("-") || branch.includes("@{") ||
-    runner.run("git", ["check-ref-format", `refs/heads/${branch}`]).code !== 0) {
+  if (invalidBranchName(runner, branch)) {
     return refuse("usage", `'${branch}' is not a valid Git branch name.`);
   }
 
