@@ -1231,6 +1231,51 @@ test("at 80 by 24 the list and the reader sit one row below the tab bar", () => 
   assert.match(reader[23], /^s sync · ←\/→ pan · m raw · l log · watcher off/);
 });
 
+// Every screen of the viewer at 160 and 80 columns, with the tab that is
+// active on it.
+function everyScreen(color: boolean): Array<{ name: string; lines: string[]; tab: string }> {
+  const documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
+  const shared = {
+    color,
+    documentText,
+    warning: "a sync warning",
+    syncVolumes: [{ name: "private", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } }],
+    failures: FAILING,
+    readiness: readinessReport([{ id: "alpha", status: "ready" }, { id: "beta", status: "not ready" }]),
+    logExists: true,
+    logLines: ["first entry"],
+  };
+  return [160, 80].flatMap((width) => [
+    { name: `list ${width}`, lines: render(splitState({ ...shared, width, height: 24 })), tab: "Changes" },
+    { name: `reader ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "reader" })), tab: "Changes" },
+    { name: `log ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "log" })), tab: "l Log" },
+    { name: `readiness ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "readiness" })), tab: "r Readiness" },
+  ]);
+}
+
+test("with colour every screen uses only the 16 ANSI colours", () => {
+  for (const { name, lines, tab } of everyScreen(true)) {
+    const output = lines.join("\n");
+    assert.match(output, /\u001b\[/, name);
+    assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5|38;2|48;2)/, name);
+    const row = plain(lines[0]);
+    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
+    for (const label of ["Changes", "l Log", "r Readiness"]) {
+      assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(7)), label === tab, `${name}: ${label}`);
+    }
+  }
+});
+
+test("with NO_COLOR no screen writes an escape sequence and the active tab is in brackets", () => {
+  for (const { name, lines, tab } of everyScreen(false)) {
+    assert.doesNotMatch(lines.join("\n"), /\u001b/, name);
+    const row = lines[0];
+    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
+    assert.ok(row.includes(`[${tab}]`), `${name}: ${row}`);
+    assert.equal((row.match(/\[/g) ?? []).length, 1, `${name}: ${row}`);
+  }
+});
+
 test("with NO_COLOR no styles are written, and borders, markers, and the focus star stay", () => {
   for (const current of [
     splitState(),
