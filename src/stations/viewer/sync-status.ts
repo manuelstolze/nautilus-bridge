@@ -1,5 +1,5 @@
 import type { LogbookVolume, VolumeSync } from "../../shared/logbook.ts";
-import { visibleWidth } from "./panels.ts";
+import { visibleWidth } from "./ui/text.ts";
 
 const GREEN = "\u001b[32m";
 const YELLOW = "\u001b[33m";

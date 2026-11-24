@@ -4,13 +4,13 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import type React from "react";
 import {
   applyDocumentLoad,
   applyLog,
   applyReadinessRefresh,
   applySyncRefresh,
   cachedDocumentLines,
-  frameOutput,
   parseViewArguments,
   detailLines,
   failureMarker,
@@ -19,17 +19,11 @@ import {
   handleKey,
   loadRecorded,
   loadVolumes,
-  render,
   loadRows,
   loadUnrecorded,
-  runViewer,
   startupProblem,
-  renderList,
-  renderLog,
-  renderReadiness,
-  renderReader,
+  splitSizes,
   readinessAge,
-  renderSplit,
   statusMarker,
   terminalKey,
   visibleRows,
@@ -45,6 +39,15 @@ import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } fro
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
+import { h } from "../../../src/stations/viewer/ui/parts.ts";
+import { runViewer } from "../../../src/stations/viewer/ui/app.ts";
+import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
+import { ListScreen } from "../../../src/stations/viewer/ui/screens/list.ts";
+import { ReaderScreen } from "../../../src/stations/viewer/ui/screens/reader.ts";
+import { LogScreen } from "../../../src/stations/viewer/ui/screens/log.ts";
+import { ReadinessScreen } from "../../../src/stations/viewer/ui/screens/readiness.ts";
+import { ViewerScreen } from "../../../src/stations/viewer/ui/screens/viewer.ts";
+import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
 
@@ -161,6 +164,27 @@ function readinessReport(rows: Array<{ id: string; status: ReadinessStatus; pass
   });
   return { checked_at: new Date().toISOString(), totals, repositories };
 }
+
+// Draws a viewer screen as the terminal shows it, one line per row.
+function screen(component: (props: { state: ViewState }) => React.ReactElement): (current: ViewState) => string[] {
+  return (current) => renderLines(h(component, { state: current }), current.width, Math.max(1, current.height));
+}
+
+const renderSplit = screen(SplitScreen);
+const renderList = screen(ListScreen);
+const renderReader = screen(ReaderScreen);
+const renderLog = screen(LogScreen);
+const renderReadiness = screen(ReadinessScreen);
+
+const BORDER = "╭╮╰╯│─";
+
+// A focused panel's border is green and bold.
+function isFocus(styles: ReadonlySet<number> | undefined): boolean {
+  return Boolean(styles?.has(1) && styles.has(32));
+}
+
+// Draws the screen for the state: the log, readiness, split, list, or reader.
+const render = screen(ViewerScreen);
 
 function plain(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, "");
@@ -306,7 +330,7 @@ test("reader keys switch documents, scroll, and return to the same selection", (
     screen: "reader",
     selectedId: "NBR-0001",
     documentText: Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join("\n"),
-    height: 8,
+    height: 9,
   });
   for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"]] as const) {
     const result = handleKey(current, key);
@@ -457,6 +481,33 @@ test("l opens the log from list and reader, and Esc or l returns to the origin",
   assert.equal(editing.screen, "list");
 });
 
+test("l and r switch between the log and readiness tabs and Esc returns to the opening screen", () => {
+  for (const screen of ["list", "reader"] as const) {
+    let current = state({ screen });
+    const steps: Array<[string, ViewState["screen"], string | undefined]> = [
+      ["r", "readiness", "load-readiness"],
+      ["l", "log", "load-log"],
+      ["r", "readiness", "load-readiness"],
+      ["escape", screen, undefined],
+    ];
+    for (const [key, expected, effect] of steps) {
+      const result = handleKey(current, key);
+      assert.equal(result.state.screen, expected, `${screen}: ${key}`);
+      assert.equal(result.effect?.type, effect, `${screen}: ${key}`);
+      current = result.state;
+    }
+    // From the log first, the return stays the opening screen too.
+    let fromLog = handleKey(state({ screen }), "l").state;
+    fromLog = handleKey(fromLog, "r").state;
+    assert.equal(fromLog.readinessReturn, screen);
+    fromLog = handleKey(fromLog, "l").state;
+    assert.equal(fromLog.logReturn, screen);
+    assert.equal(handleKey(fromLog, "escape").state.screen, screen);
+  }
+  const scrolled = state({ screen: "log", readinessScroll: 4 });
+  assert.equal(handleKey(scrolled, "r").state.readinessScroll, 0, "readiness opens at the top");
+});
+
 test("w toggles the watcher only on the log screen", () => {
   const log = handleKey(state({ screen: "log" }), "w");
   assert.equal(log.state.screen, "log");
@@ -484,7 +535,7 @@ test("log scrolling follows new lines at the end and clamps when the log gets sh
   const current = state({
     screen: "log",
     width: 40,
-    height: 8,
+    height: 9,
     logDate: "2026-11-17",
     logExists: true,
     logLines: lines,
@@ -517,6 +568,29 @@ test("log rendering shows the day, wrapped lines, a missing-file message, and wa
   assert.match(missing, /No watcher log for 2026-11-17 yet\./);
   const failed = renderLog({ ...current, watcher: { status: "error", reason: "no login" } }).map(plain).join("\n");
   assert.match(failed, /Watcher stopped on error: no login/);
+});
+
+test("at 160 and 80 columns the log and readiness screens sit one row below the tab bar", () => {
+  for (const width of [160, 80]) {
+    const log = renderLog(state({
+      screen: "log", width, height: 24, logDate: "2026-11-17", logExists: true, logLines: ["first entry", "second entry"],
+    })).map(plain);
+    assert.match(log[0], /^ Changes +\[l Log\] +r Readiness/);
+    assert.match(log[1], /^╭─ \* Watcher log 2026-11-17 ─+╮$/);
+    assert.deepEqual(log.slice(2, 4).map(inside), ["first entry", "second entry"]);
+    assert.match(log[22], /^╰─+╯$/);
+    assert.match(log[23], /Esc\/l back · watcher off/);
+
+    const readiness = renderReadiness(state({
+      screen: "readiness", width, height: 24, readiness: readinessReport([{ id: "alpha", status: "ready" }]),
+    })).map(plain);
+    assert.match(readiness[0], /^ Changes +l Log +\[r Readiness\]/);
+    assert.match(readiness[1], /^╭─ \* Agent readiness ─+╮$/);
+    assert.match(inside(readiness[2]), /^Last result age: <1m/);
+    assert.ok(readiness.some((line) => inside(line).startsWith("alpha | ready | 4/7")), readiness.join("\n"));
+    assert.match(readiness[22], /^╰─+╯$/);
+    assert.match(readiness[23], /r\/Esc back · watcher off/);
+  }
 });
 
 test("the log help shows the watcher toggle at width 100", () => {
@@ -977,14 +1051,14 @@ test("at 120 by 40 the split layout shows three titled panels in place and the h
   assert.equal(lines.length, 40);
   for (const line of lines) assert.equal(Array.from(line).length, 120);
   // The left column is 44 columns: the changes panel above the details panel.
-  assert.match(lines[0], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
-  assert.equal(lines[0].indexOf("╮"), 43);
-  assert.match(lines[2], /^│> NBR-0029 {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
+  assert.match(lines[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(lines[1].indexOf("╮"), 43);
+  assert.match(lines[3], /^│> NBR-0029 {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
   // A row that fits keeps its name; one that does not drops it but keeps its badges.
-  assert.match(lines[3], /^│ {2}NBR-0030 later {2}● ● ○ {2}mr=- +││/);
+  assert.match(lines[4], /^│ {2}NBR-0030 later {2}● ● ○ {2}mr=- +││/);
   assert.match(lines.join("\n"), /│ {2}demo\/draft {2}○ · · +││/);
   const details = lines.findIndex((line) => line.startsWith("╭─ Details "));
-  assert.ok(details > 5, lines.join("\n"));
+  assert.ok(details > 6, lines.join("\n"));
   const detailRows = lines.slice(details + 1, 38).map((line) => line.slice(1, 43).trimEnd());
   assert.deepEqual(detailRows, [
     "Change     NBR-0029",
@@ -1001,42 +1075,93 @@ test("at 120 by 40 the split layout shows three titled panels in place and the h
   ]);
   assert.match(lines[38], /^╰─+╯╰─+╯$/);
   assert.match(lines[39], /^↑↓ j\/k · Tab\/Enter doc/);
-  assert.doesNotMatch(lines.slice(1, 8).join("\n"), /Blocked by/, "the document panel has no blocked line");
+  assert.doesNotMatch(lines.slice(2, 9).join("\n"), /Blocked by/, "the document panel has no blocked line");
   // An unrecorded change has no merge request, branch, or remote details.
   const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain).join("\n");
   assert.match(draft, /Change     demo\/draft/);
   assert.doesNotMatch(draft, /MR status|MR {9}|Branch|Remote|Blocked by/);
 });
 
+test("the split layout gives the left column a third of the width and at least 44 columns", () => {
+  for (const [width, height, left] of [[100, 30, 44], [120, 40, 44], [300, 60, 100], [133, 40, 44], [150, 40, 50]] as const) {
+    const sizes = splitSizes(width, height, 6);
+    assert.equal(sizes.left, left, `${width}x${height}`);
+    assert.equal(sizes.right, width - left);
+    assert.equal(sizes.area, height - 2, "the tab bar and the help line take a row each");
+    assert.equal(sizes.details, 8, "the details panel fits six content rows and its border");
+    assert.equal(sizes.changes + sizes.details, sizes.area);
+  }
+});
+
+test("on a short screen the details panel shrinks first and the changes panel keeps three content rows", () => {
+  const roomy = splitSizes(120, 20, 10);
+  assert.equal(roomy.details, 12);
+  assert.equal(roomy.changes, 6);
+
+  const short = splitSizes(120, 12, 10);
+  assert.equal(short.changes, 5, "three content rows and the border");
+  assert.equal(short.details, 5);
+
+  const tiny = splitSizes(120, 7, 10);
+  assert.equal(tiny.changes, 5);
+  assert.equal(tiny.details, 0, "no room for a details row");
+});
+
+test("the split layout draws at 160 by 40, at 100 columns, and keeps three changes rows at 100 by 12", () => {
+  const wide = render(splitState({ width: 160 })).map(plain);
+  assert.equal(wide.length, 40);
+  assert.match(wide[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(wide[1].indexOf("╮"), 52, "a third of 160 columns");
+  assert.match(wide[3], /^│> NBR-0029 viewer-panels {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
+  assert.match(wide[39], /^↑↓ j\/k · Tab\/Enter doc/);
+
+  const narrow = render(splitState({ width: 100, height: 30 })).map(plain);
+  assert.match(narrow[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(narrow[1].indexOf("╮"), 43);
+  assert.ok(narrow.some((line) => line.startsWith("╭─ Details ")));
+
+  const short = render(splitState({ width: 100, height: 12 })).map(plain);
+  assert.equal(short.length, 12);
+  const details = short.findIndex((line) => line.startsWith("╭─ Details "));
+  assert.equal(details, 6, "the changes panel keeps its border and three rows below the tab bar");
+  assert.deepEqual(short.slice(2, 5).map((line) => line.slice(1, 43).trimEnd()), [
+    "nautilus-bridge",
+    "> NBR-0029  ● ○ ·  blocked  mr=open",
+    "  NBR-0030 later  ● ● ○  mr=-",
+  ]);
+  assert.match(short[10], /^╰─+╯╰─+╯$/);
+  assert.match(short[11], /^↑↓ j\/k/);
+});
+
 test("focus moves the green border and changes the help line", () => {
   const list = render(splitState({ color: true }));
   const reader = render(splitState({ color: true, screen: "reader" }));
-  assert.ok(list[0].startsWith("\u001b[1;32m╭─ Changes"), list[0]);
-  assert.ok(!reader[0].startsWith("\u001b[1;32m"), reader[0]);
-  assert.match(reader[0], /\u001b\[1;32m╭─ \[spec\] plan tasks/);
-  assert.doesNotMatch(list[0], /\u001b\[1;32m╭─ \[spec\]/);
+  assert.ok(isFocus(stylesAt(list[1], "╭─ Changes")), list[1]);
+  assert.ok(!isFocus(stylesAt(reader[1], "╭─ Changes")), reader[1]);
+  assert.ok(isFocus(stylesAt(reader[1], "╭─ [spec] plan tasks")), reader[1]);
+  assert.ok(!isFocus(stylesAt(list[1], "╭─ [spec]")), list[1]);
   // Only the focused panel's border is green.
-  const greenRows = (lines: string[]) => lines.filter((line) => line.includes("\u001b[1;32m")).length;
-  const changesHeight = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
+  const greenRows = (lines: string[]) => lines.filter((line) => styledChars(line).some(({ char, styles }) => BORDER.includes(char) && isFocus(styles))).length;
+  const changesHeight = list.findIndex((line) => plain(line).startsWith("╭─ Details")) - 1;
   assert.equal(greenRows(list), changesHeight);
-  assert.equal(greenRows(reader), 39);
-  assert.ok(reader.slice(0, 39).every((line) => !line.startsWith("\u001b[1;32m")), "the left column is not green");
+  assert.equal(greenRows(reader), 38);
+  assert.ok(reader.slice(1, 39).every((line) => !isFocus(styledChars(line)[0].styles)), "the left column is not green");
   // The details panel is never focused.
   const details = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
-  assert.doesNotMatch(list[details], /^\u001b\[1;32m/);
-  assert.doesNotMatch(reader[details], /^\u001b\[1;32m/);
+  assert.ok(!isFocus(styledChars(list[details])[0].styles));
+  assert.ok(!isFocus(styledChars(reader[details])[0].styles));
   assert.notEqual(plain(list.at(-1) ?? ""), plain(reader.at(-1) ?? ""));
   assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q/);
   // Without colour, the star marks the focused panel.
   const plainReader = render(splitState({ screen: "reader" }));
-  assert.match(plainReader[0], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
+  assert.match(plainReader[1], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
 });
 
 test("the split document panel scrolls within its own height and waits for the selected change's document", () => {
   const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
   const reader = splitState({ screen: "reader", documentText, height: 20 });
   const last = handleKey(reader, "G").state;
-  assert.equal(last.scroll, 100 - 17, "19 panel rows minus the border");
+  assert.equal(last.scroll, 100 - 16, "18 panel rows below the tab bar, minus the border");
   const lines = render(last).map(plain);
   assert.match(lines[17], /│Line 99 +│$/);
   // A document of another change is not shown under the new selection.
@@ -1048,27 +1173,28 @@ test("the split document panel scrolls within its own height and waits for the s
 });
 
 test("the changes title shows the open/all mode, the count, and the filter", () => {
-  const title = (current: ViewState) => plain(render(current)[0]);
+  const title = (current: ViewState) => plain(render(current)[1]);
   assert.match(title(splitState()), /Changes \(open, 3\) ─/);
   assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) ─/);
   assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo ─/);
   assert.match(title(splitState({ filter: "dem", filterEditing: true })), /Changes \(open, 1\) \/dem▌ ─/);
-  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[0]), /Changes \(open, 1\) \/later ─/);
+  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[1]), /Changes \(open, 1\) \/later ─/);
 });
 
 test("repository headers are bold and dimmed and the selected row is in reverse video", () => {
   const lines = render(splitState({ color: true }));
-  assert.ok(lines[1].includes("\u001b[1;2mnautilus-bridge\u001b[0m"), lines[1]);
-  assert.ok(lines.some((line) => line.includes("\u001b[1;2mUnrecorded\u001b[0m")));
-  assert.ok(lines[2].includes("\u001b[7m> NBR-0029"), lines[2]);
+  const boldDim = (styles: ReadonlySet<number> | undefined) => styles?.has(1) && styles.has(2);
+  assert.ok(boldDim(stylesAt(lines[2], "nautilus-bridge")), lines[2]);
+  assert.ok(boldDim(stylesAt(lines.find((line) => plain(line).includes("Unrecorded")) ?? "", "Unrecorded")));
+  assert.ok(stylesAt(lines[3], "> NBR-0029")?.has(7), lines[3]);
 });
 
 test("below 100 columns the list and reader are one bordered panel each", () => {
   const current = splitState({ width: 99, height: 24 });
   const list = render(current).map(plain);
   assert.equal(list.length, 24);
-  assert.match(list[0], /^╭─ \* Changes \(open, 3\) ─+╮$/);
-  assert.equal(Array.from(list[0]).length, 99);
+  assert.match(list[1], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(Array.from(list[1]).length, 99);
   assert.match(list[22], /^╰─+╯$/);
   assert.match(list[23], /Enter open/);
   assert.match(list.join("\n"), /│> NBR-0029 viewer-panels {2}● ○ · {2}blocked {2}mr=open +│/);
@@ -1076,8 +1202,8 @@ test("below 100 columns the list and reader are one bordered panel each", () => 
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "NBR-0029", documentKind: "spec" });
   const reader = render({ ...opened.state, documentText: "# Specification", documentFor: "NBR-0029" }).map(inside);
-  assert.match(reader[0], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
-  assert.equal(reader[1], "Change     NBR-0029");
+  assert.match(reader[1], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
+  assert.equal(reader[2], "Change     NBR-0029");
   const separator = reader.indexOf("─".repeat(97));
   assert.ok(separator > reader.indexOf("Blocked by NLO-0011 (approved)"));
   assert.equal(reader[separator + 1], "◆ Specification");
@@ -1085,6 +1211,69 @@ test("below 100 columns the list and reader are one bordered panel each", () => 
   const short = render(splitState({ width: 50 })).map(inside);
   assert.ok(short.includes("> NBR-0029  ● ○ ·"), short.join("\n"));
   assert.match(render(splitState({ width: 30 })).map(plain).join("\n"), /Pane too narrow/);
+});
+
+test("at 80 by 24 the list and the reader sit one row below the tab bar", () => {
+  const list = render(splitState({ width: 80, height: 24 })).map(plain);
+  assert.equal(list.length, 24);
+  assert.match(list[0], /^\[Changes\] +l Log +r Readiness/);
+  assert.match(list[1], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(inside(list[2]), "nautilus-bridge");
+  assert.equal(inside(list[3]), "> NBR-0029 viewer-panels  ● ○ ·  blocked  mr=open");
+  assert.match(list[22], /^╰─+╯$/);
+  assert.match(list[23], /^j\/k Enter open a q s sync r ready · l log · watcher off/);
+
+  const reader = render(splitState({ width: 80, height: 24, screen: "reader" })).map(plain);
+  assert.match(reader[0], /^\[Changes\]/);
+  assert.match(reader[1], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
+  assert.equal(inside(reader[2]), "Change     NBR-0029");
+  assert.match(reader[22], /^╰─+╯$/);
+  assert.match(reader[23], /^s sync · ←\/→ pan · m raw · l log · watcher off/);
+});
+
+// Every screen of the viewer at 160 and 80 columns, with the tab that is
+// active on it.
+function everyScreen(color: boolean): Array<{ name: string; lines: string[]; tab: string }> {
+  const documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
+  const shared = {
+    color,
+    documentText,
+    warning: "a sync warning",
+    syncVolumes: [{ name: "private", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } }],
+    failures: FAILING,
+    readiness: readinessReport([{ id: "alpha", status: "ready" }, { id: "beta", status: "not ready" }]),
+    logExists: true,
+    logLines: ["first entry"],
+  };
+  return [160, 80].flatMap((width) => [
+    { name: `list ${width}`, lines: render(splitState({ ...shared, width, height: 24 })), tab: "Changes" },
+    { name: `reader ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "reader" })), tab: "Changes" },
+    { name: `log ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "log" })), tab: "l Log" },
+    { name: `readiness ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "readiness" })), tab: "r Readiness" },
+  ]);
+}
+
+test("with colour every screen uses only the 16 ANSI colours", () => {
+  for (const { name, lines, tab } of everyScreen(true)) {
+    const output = lines.join("\n");
+    assert.match(output, /\u001b\[/, name);
+    assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5|38;2|48;2)/, name);
+    const row = plain(lines[0]);
+    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
+    for (const label of ["Changes", "l Log", "r Readiness"]) {
+      assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(7)), label === tab, `${name}: ${label}`);
+    }
+  }
+});
+
+test("with NO_COLOR no screen writes an escape sequence and the active tab is in brackets", () => {
+  for (const { name, lines, tab } of everyScreen(false)) {
+    assert.doesNotMatch(lines.join("\n"), /\u001b/, name);
+    const row = lines[0];
+    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
+    assert.ok(row.includes(`[${tab}]`), `${name}: ${row}`);
+    assert.equal((row.match(/\[/g) ?? []).length, 1, `${name}: ${row}`);
+  }
 });
 
 test("with NO_COLOR no styles are written, and borders, markers, and the focus star stay", () => {
@@ -1149,8 +1338,8 @@ test("status markers tell every status apart, with and without colour", () => {
   assert.match(rows, /NBR-0002 second {2}✓ ✗ \? {2}mr=-/);
   // The selected row stays in reverse video after each coloured marker.
   const selected = renderList(state({ records, color: true, width: 80 })).find((line) => line.includes("NBR-0001")) ?? "";
-  assert.ok(selected.includes("\u001b[7m> NBR-0001"), selected);
-  assert.match(selected, /●\u001b\[0m\u001b\[7m /);
+  assert.ok(stylesAt(selected, "> NBR-0001")?.has(7), selected);
+  assert.ok(stylesAt(selected, "● ○")?.has(7) && stylesAt(selected, " ○")?.has(7), selected);
 });
 
 test("reader wraps long lines, styles frontmatter and headings, and shows missing text", () => {
@@ -1163,7 +1352,7 @@ test("reader wraps long lines, styles frontmatter and headings, and shows missin
     color: true,
     raw: true,
   })).join("\n");
-  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 15, raw: true })).map(inside);
+  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 16, raw: true })).map(inside);
   const wrapAt = visible.indexOf("A long line th");
   assert.deepEqual(visible.slice(wrapAt, wrapAt + 4), ["A long line th", "at must wrap a", "t the pane wid", "th."]);
   for (const line of styled.split("\n")) assert.equal(Array.from(plain(line)).length, 16);
@@ -1223,7 +1412,7 @@ test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted 
     ["NCH-0001", "NBR-0001", "demo/first", "demo/second", "zeta/alpha"],
   );
   const lines = renderList(current).map(inside);
-  assert.match(lines[0], /^╭─ \* Changes \(open, 5\) ─+╮$/);
+  assert.match(lines[1], /^╭─ \* Changes \(open, 5\) ─+╮$/);
   const section = lines.indexOf("Unrecorded");
   assert.ok(section > lines.findIndex((line) => line.includes("NBR-0001")));
   assert.deepEqual(lines.slice(section, section + 4), [
@@ -1312,7 +1501,7 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
   assert.equal(handleKey(current, "k").state.selectedId, "NBR-0001");
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "alpha/draft", documentKind: "spec" });
-  const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[0]);
+  const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[1]);
   assert.match(header, /^╭─ \* alpha\/draft · \[spec\] plan tasks ─+╮$/);
 });
 
@@ -2049,6 +2238,10 @@ test("a failing read of a recorded plan listed as draft still shows the Logbook'
 
 // Runs the viewer as if in a terminal, recording what it writes. Raw mode
 // would only be set once the screen is drawn.
+// What the running viewer has written so far, for tests that look at the
+// screen before quitting.
+let writtenSoFar = (): string => "";
+
 async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
   const saved = {
     inputTTY: process.stdin.isTTY,
@@ -2061,6 +2254,7 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
   let stdout = "";
   let stderr = "";
   let raw = false;
+  writtenSoFar = () => stdout;
   process.stdin.isTTY = true;
   process.stdout.isTTY = true;
   process.stdin.setRawMode = ((mode: boolean) => {
@@ -2123,11 +2317,17 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
   });
   const originalVolumes = logbookApi.volumes.bind(logbookApi);
   let reads = 0;
+  let beforeQuit = "";
   logbookApi.volumes = async () => {
     const result = await originalVolumes();
     const age = ages[Math.min(reads, ages.length - 1)];
     reads += 1;
-    if (reads === quitAfterReads) setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 50);
+    if (reads === quitAfterReads) {
+      setTimeout(() => {
+        beforeQuit = writtenSoFar();
+        process.stdin.emit("keypress", "q", { name: "q" });
+      }, 50);
+    }
     if (!result.ok) return result;
     return { ...result, value: result.value.map((volume) => ({ ...volume, sync: { ...volume.sync!, lastFetchSecondsAgo: age } })) };
   };
@@ -2139,7 +2339,7 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
       temporaryDirectory: "/nowhere/tmp",
       logbookApi,
     });
-    return { ...result, reads };
+    return { ...result, reads, beforeQuit };
   } finally {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
@@ -2147,13 +2347,14 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
 }
 
 const SCREEN_ON = "\u001b[?1049h\u001b[?25l";
-const SCREEN_OFF = "\u001b[?25h\u001b[?1049l";
+const SCREEN_OFF = "\u001b[?1049l\u001b[?25h";
 
+// The synchronized updates written on the alternate screen, up to leaving it.
 function framesOf(stdout: string): string[] {
   const start = stdout.indexOf(SCREEN_ON);
   assert.notEqual(start, -1);
-  const end = stdout.lastIndexOf(SCREEN_OFF);
-  assert.notEqual(end, -1);
+  const off = stdout.lastIndexOf(SCREEN_OFF);
+  const end = off < 0 ? stdout.length : off;
   return stdout.slice(start + SCREEN_ON.length, end).split("\u001b[?2026h").slice(1);
 }
 
@@ -2163,16 +2364,16 @@ test("a running viewer redraws a changed frame without clearing the screen", asy
   assert.equal(result.code, 0);
   assert.equal(result.reads, 2);
   const afterSwitch = result.stdout.slice(result.stdout.indexOf(SCREEN_ON));
-  assert.doesNotMatch(afterSwitch, /\u001b\[2J/);
-  const frames = framesOf(result.stdout);
+  assert.doesNotMatch(afterSwitch, /\u001b\[[23]J/, "neither the viewport nor the scrollback is cleared");
+  const frames = framesOf(result.beforeQuit);
   assert.equal(frames.length, 2);
   assert.match(plain(frames[0]), /private (✓|synced) <1m/);
-  assert.match(plain(frames[1]), /private (✓|synced) 1m/);
-  assert.ok(frames[1].startsWith("\u001b[H"));
-  assert.ok(frames[1].endsWith("\u001b[J\u001b[?2026l"));
-  const lines = frames[1].slice("\u001b[H".length, -"\u001b[J\u001b[?2026l".length).split("\r\n");
-  assert.ok(lines.length > 1);
-  for (const line of lines) assert.ok(line.endsWith("\u001b[K"), JSON.stringify(line));
+  // The changed frame rewrites only what changed, here the age, inside a
+  // synchronized update.
+  assert.match(plain(frames[1]), /1m/);
+  assert.doesNotMatch(plain(frames[1]), /<1m/);
+  assert.ok(frames[1].endsWith("\u001b[?2026l"));
+  assert.doesNotMatch(plain(frames[1]), /Changes \(open|╭─ Details/);
 });
 
 test("quiet refreshes within the same minute write nothing after the first frame", async () => {
@@ -2180,11 +2381,10 @@ test("quiet refreshes within the same minute write nothing after the first frame
 
   assert.equal(result.code, 0);
   assert.equal(result.reads, 3);
-  const start = result.stdout.indexOf(SCREEN_ON) + SCREEN_ON.length;
-  const firstEnd = result.stdout.indexOf("\u001b[?2026l", start) + "\u001b[?2026l".length;
-  assert.ok(firstEnd > start);
-  assert.match(plain(result.stdout.slice(start, firstEnd)), /private (✓|synced) 1m/);
-  assert.equal(result.stdout.slice(firstEnd), SCREEN_OFF);
+  const frames = framesOf(result.beforeQuit);
+  assert.equal(frames.length, 1);
+  assert.match(plain(frames[0]), /private (✓|synced) 1m/);
+  assert.ok(result.stdout.endsWith(SCREEN_OFF));
 });
 
 test("a forced sync runs once without blocking keys", async () => {
@@ -2240,26 +2440,6 @@ test("a forced sync runs once without blocking keys", async () => {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
   }
-});
-
-test("a frame is written over the previous one inside a synchronized update", () => {
-  const output = frameOutput(["ab", "c"]);
-  assert.equal(output, "\u001b[?2026h\u001b[H" + "ab\u001b[K\r\nc\u001b[K" + "\u001b[J\u001b[?2026l");
-  assert.doesNotMatch(output, /\u001b\[2J/);
-});
-
-test("a shorter frame erases what an earlier, longer frame left behind", () => {
-  const longer = frameOutput(["first long line", "second long line", "third long line"]);
-  const shorter = frameOutput(["x"]);
-  // The shorter frame starts at the same home position as the longer one,
-  // erases the rest of its only row, and erases the two rows below it.
-  assert.ok(longer.startsWith("\u001b[?2026h\u001b[H") && shorter.startsWith("\u001b[?2026h\u001b[H"));
-  assert.equal(longer.split("\r\n").length, 3);
-  assert.equal(shorter, "\u001b[?2026h\u001b[Hx\u001b[K\u001b[J\u001b[?2026l");
-});
-
-test("an empty frame line is still followed by erase-to-end-of-line", () => {
-  assert.equal(frameOutput(["a", "", "b"]), "\u001b[?2026h\u001b[Ha\u001b[K\r\n\u001b[K\r\nb\u001b[K\u001b[J\u001b[?2026l");
 });
 
 test("a stale document load is dropped after the selected document changes", () => {
@@ -2328,25 +2508,26 @@ test("a resize across 100 columns switches the layout and keeps the selection", 
   const narrow = state({ records, selectedId: "NBR-0002", width: 80, height: 24 });
   const wide = { ...narrow, width: 120 };
   assert.equal(handleKey(wide, "x").state.layout, "split");
-  assert.match(plain(render(wide)[0]), /╮╭─ \[spec\] plan tasks/);
+  assert.match(plain(render(wide)[1]), /╮╭─ \[spec\] plan tasks/);
   assert.match(render(wide).map(plain).join("\n"), /│> NBR-0002/);
   const back = { ...wide, width: 99 };
-  assert.match(plain(render(back)[0]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
+  assert.match(plain(render(back)[1]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
   assert.match(render(back).map(plain).join("\n"), /│> NBR-0002/);
 });
 
 test("PgDn and PgUp page by the rows the document panel shows", () => {
   const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
-  // Single layout, 24 rows: 23 panel rows, 21 inside, and no details for an unknown change.
+  // Single layout, 24 rows: 22 panel rows below the tab bar, 20 inside, and no
+  // details for an unknown change.
   const single = state({ screen: "reader", selectedId: "none", documentText, width: 80, height: 24 });
-  assert.equal(handleKey(single, "pagedown").state.scroll, 21);
-  assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 9);
+  assert.equal(handleKey(single, "pagedown").state.scroll, 20);
+  assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 10);
   const split = state({
     records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
     screen: "reader", documentText, documentFor: "NBR-0001", width: 120, height: 24, error: "boom",
   });
-  // 23 panel rows, minus the border and the error line.
-  assert.equal(handleKey(split, "pagedown").state.scroll, 20);
+  // 22 panel rows below the tab bar, minus the border and the error line.
+  assert.equal(handleKey(split, "pagedown").state.scroll, 19);
 });
 
 test("opening another document forgets which change the cleared text belonged to", () => {
@@ -2440,6 +2621,77 @@ test("quitting waits for the watcher and ignores another quit key and SIGHUP", a
   assert.match(result.stdout, /stopping watcher…/);
   assert.equal(kills, 1);
   assert.equal(result.raw, false);
+});
+
+// Runs the viewer with a fake watcher child. The child's SIGTERM records
+// what the viewer had written by then, and the child exits soon after.
+async function runWithChild(options: Partial<ViewerOptions>, onStart: () => void) {
+  class Child extends EventEmitter {
+    readonly stderr = new EventEmitter();
+  }
+  const child = new Child();
+  const kills: string[] = [];
+  const result = await runInTerminal({
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi: createInMemoryLogbook(),
+    ...options,
+    startWatcher: {
+      command: "node",
+      args: ["bridge.ts", "watch"],
+      directory: "/state",
+      watcherRunning: () => false,
+      spawn: () => {
+        setTimeout(onStart, 20);
+        return child as unknown as WatcherChild;
+      },
+      kill: (_child, signal) => {
+        kills.push(`${signal} after ${JSON.stringify(writtenSoFar().slice(-40))}`);
+        assert.doesNotMatch(writtenSoFar(), /\u001b\[\?1049l/, "the child is stopped before the screen is restored");
+        setTimeout(() => child.emit("exit", 0, null), 5);
+      },
+    },
+  });
+  return { ...result, kills };
+}
+
+// After the viewer ends, the terminal is on the main screen with the cursor
+// shown and raw mode off.
+function assertRestored(result: { stdout: string; raw: boolean; kills: string[] }): void {
+  assert.equal(result.kills.length, 1, "the watcher child received SIGTERM once");
+  assert.match(result.kills[0], /^SIGTERM /);
+  assert.ok(result.stdout.includes(SCREEN_ON));
+  assert.ok(result.stdout.endsWith(SCREEN_OFF), JSON.stringify(result.stdout.slice(-40)));
+  assert.equal(result.raw, false);
+}
+
+test("after q the watcher is stopped first, then the terminal is restored", async () => {
+  const result = await runWithChild({}, () => process.stdin.emit("keypress", "q", { name: "q" }));
+  assert.equal(result.code, 0);
+  assertRestored(result);
+});
+
+test("after SIGTERM the watcher is stopped first, then the terminal is restored", async () => {
+  const result = await runWithChild({}, () => process.emit("SIGTERM"));
+  assert.equal(result.code, 143);
+  assertRestored(result);
+});
+
+test("an error while drawing stops the watcher and restores the terminal before it is reported", async () => {
+  // Reading the watcher's failures for a row throws while the list is drawn.
+  const failing = new Proxy({} as WatcherFailures, {
+    get: (_target, property) => {
+      if (property === "needsOwner") throw new Error("drawing failed");
+      return undefined;
+    },
+  });
+  const result = await runWithChild({
+    logbookApi: createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] }),
+    readWatcherFailures: () => failing,
+  }, () => {});
+  assert.equal(result.code, 4);
+  assertRestored(result);
+  assert.match(result.stderr, /ERROR: drawing failed\n$/);
 });
 
 test("the log screen reads the new UTC day's file after midnight with --no-watch", async () => {

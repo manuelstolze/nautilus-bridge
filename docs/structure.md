@@ -58,7 +58,12 @@ nautilus-bridge/
 │   │   ├── 0016-commits-and-branches-use-the-ticket-as-their-scope.md
 │   │   ├── 0017-module-commands-are-versioned-commands-on-path.md
 │   │   ├── 0018-merge-requests-link-the-approved-documents.md
-│   │   └── 0019-agent-readiness-lives-in-the-bridge.md
+│   │   ├── 0019-agent-readiness-lives-in-the-bridge.md
+│   │   ├── 0020-the-conn-owns-the-watcher.md
+│   │   ├── 0021-the-watcher-retries-temporary-errors.md
+│   │   ├── 0022-review-is-a-separate-step.md
+│   │   ├── 0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md
+│   │   └── 0024-the-viewer-draws-with-ink.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr and harness picker setup
@@ -113,9 +118,22 @@ nautilus-bridge/
 │       └── viewer/
 │           ├── diagram.ts
 │           ├── markdown.ts
-│           ├── panels.ts
 │           ├── readiness-check.ts # starts and stops a readiness check child
-│           ├── view.ts
+│           ├── sync-status.ts   # the help line's sync items
+│           ├── ui/              # drawing with Ink (ADR 0024)
+│           │   ├── app.ts       # the terminal session: keys, refresh, restore
+│           │   ├── palette.ts   # the 16 ANSI colours, reverse, bold, and dim
+│           │   ├── parts.ts     # panel, tab bar, badge, stacked bar, selected row
+│           │   ├── screens/
+│           │   │   ├── frame.ts # tab bar, warning line, and help line
+│           │   │   ├── list.ts
+│           │   │   ├── log.ts
+│           │   │   ├── reader.ts
+│           │   │   ├── readiness.ts
+│           │   │   ├── split.ts
+│           │   │   └── viewer.ts # picks the screen; the error boundary
+│           │   └── text.ts      # widths, fitting, and column slices
+│           ├── view.ts          # state, keys, content, and data reads
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/herdr-plus-worktree.toml
 ├── tests/
@@ -166,9 +184,14 @@ nautilus-bridge/
 │       └── viewer/
 │           ├── diagram.test.ts
 │           ├── markdown.test.ts
-│           ├── panels.test.ts
 │           ├── readiness-check.test.ts
 │           ├── readiness-viewer.test.ts
+│           ├── sync-status.test.ts
+│           ├── ui/
+│           │   ├── parts.test.ts
+│           │   ├── render-lines.test.ts
+│           │   ├── render-lines.ts # draws an Ink tree as screen lines
+│           │   └── text.test.ts
 │           ├── view.test.ts
 │           └── watcher.test.ts
 ├── .gitignore

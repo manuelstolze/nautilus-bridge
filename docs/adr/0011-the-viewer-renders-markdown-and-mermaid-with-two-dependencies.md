@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0024
 ---
 
 # The viewer renders Markdown and Mermaid with two dependencies

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { READINESS_CHECK_NAMES, type ReadinessReport } from "../../../src/shared/readiness-file.ts";
-import { runViewer, type ViewerOptions } from "../../../src/stations/viewer/view.ts";
+import type { ViewerOptions } from "../../../src/stations/viewer/view.ts";
+import { runViewer } from "../../../src/stations/viewer/ui/app.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 function report(): ReadinessReport {

@@ -1,25 +1,22 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
-import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import { logFileName, stateDirectory, type WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
+import type { WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
 import { remoteLocation } from "../../shared/remote.ts";
-import { readReadiness as readStoredReadiness, READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../shared/readiness-file.ts";
-import { createLogbook, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
-import { moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
+import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../shared/readiness-file.ts";
+import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import { reverseVideo } from "./ui/palette.ts";
+import { fitText, RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
-import { createWatcherController, liveWatcherFailures, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
-import { createReadinessCheckController, type ReadinessCheckControllerOptions, type ReadinessCheckState } from "./readiness-check.ts";
+import type { WatcherControllerOptions, WatcherState } from "./watcher.ts";
+import type { ReadinessCheckControllerOptions, ReadinessCheckState } from "./readiness-check.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -119,15 +116,6 @@ type KeyResult = { state: ViewState; effect?: ViewEffect };
 type DisplayLine = { text: string; id?: string };
 
 const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
-const ALT_SCREEN_ON = "\u001b[?1049h";
-const ALT_SCREEN_OFF = "\u001b[?1049l";
-const CURSOR_HIDE = "\u001b[?25l";
-const CURSOR_SHOW = "\u001b[?25h";
-const SYNC_UPDATE_ON = "\u001b[?2026h";
-const SYNC_UPDATE_OFF = "\u001b[?2026l";
-const CURSOR_HOME = "\u001b[H";
-const ERASE_LINE_END = "\u001b[K";
-const ERASE_BELOW = "\u001b[J";
 const DIM = "\u001b[2m";
 const BOLD = "\u001b[1m";
 const SECTION_STYLE = "\u001b[1;2m";
@@ -333,6 +321,11 @@ function openReadiness(state: ViewState): KeyResult {
 
 function readinessKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
+  // l switches to the log tab, which returns to the screen that opened
+  // the readiness screen.
+  if (lower === "l") {
+    return { state: { ...state, screen: "log", logReturn: state.readinessReturn }, effect: { type: "load-log" } };
+  }
   if (lower === "s") {
     if (state.readinessCheck.status === "checking") return { state };
     return { state: { ...state, readinessCheck: { status: "checking" } }, effect: { type: "start-readiness" } };
@@ -439,6 +432,14 @@ function logKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
   if (lower === "escape" || key === "\u001b" || lower === "l") {
     return { state: { ...next, screen: next.logReturn } };
+  }
+  // r switches to the readiness tab, which returns to the screen that
+  // opened the log.
+  if (lower === "r") {
+    return {
+      state: { ...next, screen: "readiness", readinessReturn: next.logReturn, readinessScroll: 0 },
+      effect: { type: "load-readiness" },
+    };
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
   if (lower === "w") return { state: next, effect: { type: "toggle-watcher" } };
@@ -663,7 +664,7 @@ function changesContent(state: ViewState, ruleWidth: number, width: number, heig
   }
   return [...headers, ...body.map((line) => {
     if (line.id !== state.selectedId || !state.color) return line.text;
-    return reverse(fitText(line.text, width));
+    return reverseVideo(fitText(line.text, width));
   })];
 }
 
@@ -679,13 +680,6 @@ function documentTitle(documentKind: DocumentKind): string {
 
 function selectedRecord(state: ViewState): ChangeRow | undefined {
   return state.records.find((item) => item.id === state.selectedId);
-}
-
-const REVERSE = "\u001b[7m";
-
-// Reverse video across a whole line, also after the resets of styled parts.
-function reverse(text: string): string {
-  return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
 const LIST_HELP = "↑↓ j/k move · s sync · Enter open · a all · / filter · r ready · q quit";
@@ -737,12 +731,6 @@ function helpLine(
   return items ? `${keyHelp} · ${items}` : keyHelp;
 }
 
-function warningLine(state: ViewState): string | undefined {
-  if (!state.warning) return undefined;
-  const prefix = state.color ? "⚠ " : "warning: ";
-  return fitText(`${prefix}${printable(errorMessage(state.warning))}`, state.width).trimEnd();
-}
-
 function stateHelpLine(state: ViewState, base: string, action = "l log"): string {
   return helpLine(base, state.watcher, state.width, action, {
     color: state.color,
@@ -752,28 +740,55 @@ function stateHelpLine(state: ViewState, base: string, action = "l log"): string
   });
 }
 
-function fullPanel(state: ViewState): Rect {
+// The size of a screen's one panel: the full width, and the rows between the
+// tab bar and the help line, without the warning line.
+function fullPanel(state: ViewState): { width: number; height: number } {
   const footerRows = state.warning ? 2 : 1;
-  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows) };
+  return { width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows - TAB_ROWS) };
+}
+
+export const SPLIT_MIN_WIDTH = 100;
+const LEFT_MIN_WIDTH = 44;
+const CHANGES_MIN_CONTENT = 3;
+// The tab bar takes the first row of every screen.
+export const TAB_ROWS = 1;
+
+// The sizes of the split layout's panels. The left column holds the changes
+// panel above the details panel, and the document panel fills the rest.
+export type SplitSizes = { left: number; right: number; area: number; changes: number; details: number };
+
+// Splits the rows between the tab bar and the help line, without reserved
+// rows such as the warning line, into the panels. The left column is a third
+// of the width and at least 44 columns. The details panel fits its content
+// and shrinks first when the screen is short; the changes panel keeps at
+// least three content rows.
+export function splitSizes(width: number, height: number, detailsHeight: number, reservedRows = 0): SplitSizes {
+  const screenWidth = Math.max(0, width);
+  const area = Math.max(0, height - TAB_ROWS - 1 - Math.max(0, reservedRows));
+  const left = Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3)));
+  const room = area - (CHANGES_MIN_CONTENT + 2);
+  let details = Math.min(Math.max(0, detailsHeight) + 2, room);
+  if (details < 3) details = 0;
+  return { left, right: screenWidth - left, area, changes: area - details, details };
 }
 
 // The split layout, with the details panel sized to the selected change.
-function splitGeometry(state: ViewState): { layout: SplitLayout; details: string[] } {
+function splitGeometry(state: ViewState): { sizes: SplitSizes; details: string[] } {
   const warningRows = state.warning ? 1 : 0;
-  const left = splitLayout(state.width, state.height, 0, warningRows).changes.width;
+  const left = splitSizes(state.width, state.height, 0, warningRows).left;
   const details = detailLines(selectedRecord(state), left - 2);
-  return { layout: splitLayout(state.width, state.height, details.length, warningRows), details };
+  return { sizes: splitSizes(state.width, state.height, details.length, warningRows), details };
 }
 
 // Where the document goes. headers stay in place; prefix scrolls with the
 // document, which gets width columns and height rows below the headers.
 type DocumentArea = { headers: string[]; prefix: string[]; width: number; height: number };
 
-function documentArea(state: ViewState, geometry?: { layout: SplitLayout }): DocumentArea {
+function documentArea(state: ViewState, geometry?: { sizes: SplitSizes }): DocumentArea {
   const headers = state.error ? [`Error: ${state.error}`] : [];
   if (layoutFor(state.width) === "split") {
-    const { document } = (geometry ?? splitGeometry(state)).layout;
-    return { headers, prefix: [], width: Math.max(0, document.width - 2), height: Math.max(0, document.height - 2 - headers.length) };
+    const { right, area } = (geometry ?? splitGeometry(state)).sizes;
+    return { headers, prefix: [], width: Math.max(0, right - 2), height: Math.max(0, area - 2 - headers.length) };
   }
   const panel = fullPanel(state);
   const width = Math.max(0, panel.width - 2);
@@ -789,18 +804,19 @@ function documentContent(state: ViewState, area: DocumentArea): string[] {
   return [...area.headers, ...lines.slice(start, start + area.height)];
 }
 
-export function renderList(state: ViewState): string[] {
-  const rect = fullPanel(state);
-  const lines = changesContent(state, state.width, rect.width - 2, rect.height - 2, true);
-  const rows = drawPanel({ rect, title: changesTitle(state), lines, focused: true, color: state.color });
+// A screen with one panel: its content and size, and the help line.
+export type SingleView = { panel: PanelView; width: number; height: number; help: string };
+
+// The list of the single layout: the changes panel over the whole screen.
+export function listView(state: ViewState): SingleView {
+  const { width, height } = fullPanel(state);
   const base = state.width < 60 ? LIST_HELP_COMPACT : state.width < 100 ? LIST_HELP_MEDIUM : LIST_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, base),
-    warningLine(state),
-  );
+  return {
+    panel: { title: changesTitle(state), lines: changesContent(state, state.width, width - 2, height - 2, true), focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, base),
+  };
 }
 
 function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
@@ -870,49 +886,39 @@ function styledDocumentLines(state: ViewState, width: number): string[] {
   return lines.map((line) => line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text);
 }
 
-export function renderReader(state: ViewState): string[] {
+// The reader of the single layout: the change's details above its document,
+// in one panel over the whole screen.
+export function readerView(state: ViewState): SingleView {
   const record = selectedRecord(state);
   const name = record
     ? (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`)
     : state.selectedId ?? "Logbook";
-  const rect = fullPanel(state);
-  const lines = documentContent(state, documentArea(state));
-  const title = `${name} · ${documentTitle(state.documentKind)}`;
-  const rows = drawPanel({ rect, title, lines, focused: true, color: state.color });
+  const { width, height } = fullPanel(state);
   const base = state.width < 100 ? READER_HELP_COMPACT : READER_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, base),
-    warningLine(state),
-  );
+  return {
+    panel: { title: `${name} · ${documentTitle(state.documentKind)}`, lines: documentContent(state, documentArea(state)), focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, base),
+  };
 }
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
 
-export function renderLog(state: ViewState): string[] {
-  const rect = fullPanel(state);
-  const width = Math.max(0, rect.width - 2);
+// The watcher log over the whole screen, scrolled to logScroll, below its
+// notice and error lines.
+export function logView(state: ViewState): SingleView {
+  const { width, height } = fullPanel(state);
   const headers = logHeaders(state);
-  const content = logContent(state, Math.max(1, width));
-  const contentHeight = Math.max(0, rect.height - 2 - headers.length);
+  const content = logContent(state, Math.max(1, width - 2));
+  const contentHeight = Math.max(0, height - 2 - headers.length);
   const start = Math.min(state.logScroll, Math.max(0, content.length - contentHeight));
-  const lines = [...headers, ...content.slice(start, start + contentHeight)];
-  const rows = drawPanel({
-    rect,
-    title: `Watcher log ${state.logDate}`,
-    lines,
-    focused: true,
-    color: state.color,
-  });
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, LOG_HELP, "Esc/l back"),
-    warningLine(state),
-  );
+  return {
+    panel: { title: `Watcher log ${state.logDate}`, lines: [...headers, ...content.slice(start, start + contentHeight)], focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, LOG_HELP, "Esc/l back"),
+  };
 }
 
 const READINESS_STATUS_ORDER: Record<ReadinessStatus, number> = {
@@ -977,81 +983,62 @@ export function applyReadinessRefresh(state: ViewState, readiness: ReadinessRepo
   return { ...next, readinessScroll: Math.min(state.readinessScroll, maxReadinessScroll(next)) };
 }
 
-export function renderReadiness(state: ViewState): string[] {
-  const rect = fullPanel(state);
-  const width = Math.max(1, rect.width - 2);
-  const content = readinessContent(state, width);
-  const contentHeight = Math.max(0, rect.height - 2);
+// The last readiness result over the whole screen, scrolled to
+// readinessScroll.
+export function readinessView(state: ViewState): SingleView {
+  const { width, height } = fullPanel(state);
+  const content = readinessContent(state, Math.max(1, width - 2));
+  const contentHeight = Math.max(0, height - 2);
   const start = Math.min(state.readinessScroll, Math.max(0, content.length - contentHeight));
-  const rows = drawPanel({
-    rect,
-    title: "Agent readiness",
-    lines: content.slice(start, start + contentHeight),
-    focused: true,
-    color: state.color,
-  });
   const help = state.readinessCheck.status === "checking"
     ? "checking… · ↑/↓ or j/k scroll · PgUp/PgDn · g/G"
     : READINESS_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, help, "r/Esc back"),
-    warningLine(state),
-  );
+  return {
+    panel: { title: "Agent readiness", lines: content.slice(start, start + contentHeight), focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, help, "r/Esc back"),
+  };
 }
+
+// What a panel shows: its title, its content lines, and whether it has focus.
+export type PanelView = { title: string; lines: string[]; focused: boolean };
+
+export type SplitView = { sizes: SplitSizes; changes: PanelView; details: PanelView; document: PanelView; help: string };
 
 // The split layout: the changes panel top left, the details panel bottom
 // left, the document panel on the right, and the help line last.
-export function renderSplit(state: ViewState): string[] {
+export function splitView(state: ViewState): SplitView {
   const geometry = splitGeometry(state);
-  const { layout, details } = geometry;
-  const inner = layout.changes.width - 2;
-  const panels: PlacedPanel[] = [
-    {
-      rect: layout.changes,
-      rows: drawPanel({
-        rect: layout.changes,
-        title: changesTitle(state),
-        // The split layout is at least 100 columns wide, so its rows keep
-        // the blocked and mr= badges of today's wide rows.
-        lines: changesContent(state, state.width, inner, layout.changes.height - 2, false, true),
-        focused: state.screen === "list",
-        color: state.color,
-      }),
+  const { sizes, details } = geometry;
+  return {
+    sizes,
+    changes: {
+      title: changesTitle(state),
+      // The split layout is at least 100 columns wide, so its rows keep the
+      // blocked and mr= badges of today's wide rows.
+      lines: changesContent(state, state.width, sizes.left - 2, sizes.changes - 2, false, true),
+      focused: state.screen === "list",
     },
-    {
-      rect: layout.details,
-      rows: drawPanel({ rect: layout.details, title: "Details", lines: details, focused: false, color: state.color }),
+    details: { title: "Details", lines: details, focused: false },
+    document: {
+      title: documentTitle(state.documentKind),
+      lines: documentContent(state, documentArea(state, geometry)),
+      focused: state.screen === "reader",
     },
-    {
-      rect: layout.document,
-      rows: drawPanel({
-        rect: layout.document,
-        title: documentTitle(state.documentKind),
-        lines: documentContent(state, documentArea(state, geometry)),
-        focused: state.screen === "reader",
-        color: state.color,
-      }),
-    },
-  ];
-  const base = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    panels,
-    stateHelpLine(state, base),
-    warningLine(state),
-  );
+    help: stateHelpLine(state, state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP),
+  };
 }
 
-// Draws the screen for the layout that fits the width.
-export function render(state: ViewState): string[] {
-  if (state.screen === "log") return renderLog(state);
-  if (state.screen === "readiness") return renderReadiness(state);
-  if (layoutFor(state.width) === "split") return renderSplit(state);
-  return state.screen === "list" ? renderList(state) : renderReader(state);
+// The tab of the current screen: Changes for the list, the reader, and the
+// split layout, then the log and the readiness screen.
+export function screenTab(state: Pick<ViewState, "screen">): number {
+  return state.screen === "log" ? 1 : state.screen === "readiness" ? 2 : 0;
+}
+
+// The warning line's message, if there is a warning.
+export function warningMessage(state: Pick<ViewState, "warning">): string | undefined {
+  return state.warning ? printable(errorMessage(state.warning)) : undefined;
 }
 
 export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
@@ -1079,7 +1066,7 @@ const COMMAND_TIMEOUT_MS = 30_000;
 // Runs a command without blocking the screen while the viewer waits for it.
 // The signal stops a running command when the viewer quits; the timeout ends
 // a hanging one, so later refreshes run again.
-function commandRunner(signal?: AbortSignal): LogbookRunner {
+export function commandRunner(signal?: AbortSignal): LogbookRunner {
   return (command, args, env) =>
     new Promise((resolveResult) => {
       const options = {
@@ -1215,7 +1202,7 @@ export type LoadedRows = { records: ChangeRow[]; errors: string[]; warnings: str
 
 // Errors are shown on one header line, so line breaks in a command's output
 // must not break the screen layout.
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
 }
 
@@ -1301,7 +1288,7 @@ export function applyDocumentLoad(
   };
 }
 
-async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
+export async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
   const record = state.records.find((item) => item.id === state.selectedId);
   if (!record) return { text: null };
   return source.readDocument(record, state.documentKind);
@@ -1398,333 +1385,4 @@ export async function startupProblem(
   return noVolume
     ? bridgeError("refused", "The Logbook has no volume. Create one with `logbook init <name>`.")
     : undefined;
-}
-
-// Draws a frame over the previous one without clearing the screen first,
-// so the terminal never shows a blank between frames.
-export function frameOutput(lines: string[]): string {
-  const body = lines.map((line) => `${line}${ERASE_LINE_END}`).join("\r\n");
-  return `${SYNC_UPDATE_ON}${CURSOR_HOME}${body}${ERASE_BELOW}${SYNC_UPDATE_OFF}`;
-}
-
-export async function runViewer(options: ViewerOptions): Promise<number> {
-  const fail = (error: BridgeError): number => {
-    if (options.renderError) return options.renderError(error);
-    process.stderr.write(`${error.message}\n`);
-    return errorExitCode(error);
-  };
-  if (!process.stdin.isTTY || !process.stdout.isTTY || typeof process.stdin.setRawMode !== "function") {
-    return fail(bridgeError("external", "view needs an interactive terminal"));
-  }
-
-  const commands = new AbortController();
-  const run = options.run ?? commandRunner(commands.signal);
-  if (!options.logbookApi && options.logbook.available) {
-    const version = await checkModuleVersion(options.logbook, "logbook", run);
-    if (!version.supported) {
-      return fail(bridgeError("module-version-unsupported", logbookVersionMessage(version), {
-        module: "logbook",
-        version: version.version ?? "unknown",
-        supported_range: MODULE_VERSION_RANGES.logbook,
-      }));
-    }
-  }
-  const logbook = options.logbookApi ?? createLogbook(options.logbook, moduleTransport(run));
-  const problem = await startupProblem(options.logbook, logbook);
-  if (problem) return fail(problem);
-
-  const source = viewSource(logbook, options.temporaryDirectory);
-  const [loaded, loadedVolumes] = await Promise.all([
-    loadRows(source, []),
-    loadVolumes(logbook, []),
-  ]);
-  const now = options.now ?? (() => new Date());
-  const watcher = options.startWatcher
-    ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
-    : undefined;
-  const readinessCheck = createReadinessCheckController(options.readinessCheck);
-  const bridgeStateDirectory = stateDirectory(process.env, homedir());
-  const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
-  const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
-  const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
-  const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
-    try {
-      return await readFile(join(logDirectory, logFileName(date)), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw error;
-    }
-  });
-  const input = process.stdin;
-  const output = process.stdout;
-  let viewState: ViewState = {
-    screen: "list",
-    records: [],
-    showAll: false,
-    filter: "",
-    filterEditing: false,
-    selectedId: null,
-    documentKind: "spec",
-    documentText: null,
-    documentFor: null,
-    scroll: 0,
-    raw: false,
-    pan: 0,
-    layout: layoutFor(output.columns || 80),
-    width: output.columns || 80,
-    height: output.rows || 24,
-    color: !Object.hasOwn(process.env, "NO_COLOR"),
-    watcher: watcher?.state() ?? { status: "off" },
-    failures: readFailures(),
-    logLines: [],
-    logDate: now().toISOString().slice(0, 10),
-    logExists: false,
-    logReturn: "list",
-    logScroll: 0,
-    readiness: readReadiness(),
-    readinessScroll: 0,
-    readinessReturn: "list",
-    readinessCheck: readinessCheck.state(),
-  };
-  viewState = applyLoad(viewState, loaded);
-  viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
-
-  return new Promise<number>((resolveResult) => {
-    let restored = false;
-    let finished = false;
-    let stopping = false;
-    let lastFrame = "";
-    let documentLoad = 0;
-    let polling = false;
-    let forceSyncPending = false;
-    let interval: NodeJS.Timeout;
-
-    const restore = () => {
-      if (restored) return;
-      restored = true;
-      clearInterval(interval);
-      commands.abort();
-      input.off("keypress", onKeypress);
-      output.off("resize", onResize);
-      process.off("SIGINT", onSigint);
-      process.off("SIGTERM", onSigterm);
-      process.off("SIGHUP", onSighup);
-      process.off("uncaughtException", onUncaught);
-      process.off("unhandledRejection", onUncaught);
-      try {
-        if (input.isRaw) input.setRawMode(false);
-      } catch {
-        // Keep cleanup going if the terminal has already closed.
-      }
-      try {
-        output.write(`${CURSOR_SHOW}${ALT_SCREEN_OFF}`);
-      } catch {
-        // The terminal may be closed while the viewer exits.
-      }
-      input.pause();
-    };
-
-    const finish = (code: number, error?: unknown) => {
-      if (finished) return;
-      finished = true;
-      restore();
-      if (error !== undefined) {
-        process.stderr.write(`ERROR: ${errorMessage(error)}\n`);
-      }
-      resolveResult(code);
-    };
-
-    const draw = () => {
-      // A load that ends after quitting must not draw on the restored terminal.
-      if (finished) return;
-      viewState = {
-        ...viewState,
-        watcher: watcher?.state() ?? { status: "off" },
-        readinessCheck: readinessCheck.state(),
-      };
-      const lines = render(viewState);
-      const frame = lines.join("\r\n");
-      if (frame === lastFrame) return;
-      lastFrame = frame;
-      output.write(frameOutput(lines));
-    };
-
-    const requestStop = async (code: number, error?: unknown): Promise<void> => {
-      if (finished || stopping) return;
-      stopping = true;
-      if (interval) clearInterval(interval);
-      commands.abort();
-      let pending: Promise<void>;
-      let watcherPending: Promise<void> = Promise.resolve();
-      let readinessPending: Promise<void> = Promise.resolve();
-      try {
-        watcherPending = watcher?.stop() ?? Promise.resolve();
-      } catch (stopError) {
-        watcherPending = Promise.reject(stopError);
-      }
-      try {
-        readinessPending = readinessCheck.stop();
-      } catch (stopError) {
-        readinessPending = Promise.reject(stopError);
-      }
-      pending = Promise.all([watcherPending, readinessPending]).then(() => undefined);
-      draw();
-      let exitCode = code;
-      try {
-        await pending;
-      } catch (stopError) {
-        if (error === undefined) {
-          error = stopError;
-          exitCode = 4;
-        }
-      }
-      finish(exitCode, error);
-    };
-
-    const refreshWatcherLog = async (): Promise<void> => {
-      if (viewState.screen !== "log") return;
-      const date = now();
-      const name = date.toISOString().slice(0, 10);
-      try {
-        const text = await readWatcherLog(date);
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, text);
-      } catch (error) {
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, undefined, errorMessage(error));
-      }
-    };
-
-    const loadCurrentDocument = async () => {
-      if (!showsDocument(viewState) || !viewState.selectedId) return;
-      const loadId = ++documentLoad;
-      const selectedId = viewState.selectedId;
-      const documentKind = viewState.documentKind;
-      const result = await readDocument(source, viewState);
-      viewState = applyDocumentLoad(viewState, documentLoad, { id: loadId, selectedId, documentKind }, result);
-      draw();
-    };
-
-    const refresh = async () => {
-      if (polling || finished || stopping) return;
-      const syncNow = forceSyncPending;
-      forceSyncPending = false;
-      polling = true;
-      try {
-        // Each result is applied to the state as it is then, so keys pressed
-        // while a load runs are kept.
-        const [loaded, loadedVolumes] = await Promise.all([
-          loadRows(source, viewState.records, syncNow ? { syncNow: true } : undefined),
-          loadVolumes(logbook, viewState.syncVolumes ?? []),
-        ]);
-        viewState = { ...applyLoad(viewState, loaded), failures: readFailures() };
-        const documentWarnings: string[] = [];
-        // The refresh re-reads the document of the current selection.
-        if (showsDocument(viewState) && viewState.selectedId) {
-          const request = { id: ++documentLoad, selectedId: viewState.selectedId, documentKind: viewState.documentKind };
-          const result = await readDocument(source, viewState);
-          const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
-          documentWarnings.push(...(result.warnings ?? []));
-          viewState = applyDocumentLoad(viewState, documentLoad, request, {
-            text: result.text,
-            error: errors.join("; ") || undefined,
-            warnings: result.warnings,
-          });
-        }
-        viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
-        if (viewState.screen === "log") await refreshWatcherLog();
-        if (viewState.screen === "readiness") viewState = applyReadinessRefresh(viewState, readReadiness());
-      } catch (error) {
-        viewState = { ...viewState, error: errorMessage(error) };
-      } finally {
-        if (syncNow) viewState = { ...viewState, syncing: false };
-        polling = false;
-        draw();
-        if (forceSyncPending) void refresh();
-      }
-    };
-
-    const onKeypress = (text: string | undefined, key: TerminalKey) => {
-      if (stopping) return;
-      const pressed = terminalKey(text, key);
-      const result = handleKey(viewState, pressed);
-      viewState = result.state;
-      if (result.effect?.type === "quit") {
-        void requestStop(pressed === "ctrl-c" ? 130 : 0);
-        return;
-      }
-      if (result.effect?.type === "toggle-watcher") {
-        try {
-          const toggled = watcher?.toggle();
-          if (toggled?.result === "elsewhere") {
-            viewState = { ...viewState, logNotice: "The watcher runs elsewhere; the viewer does not stop it." };
-          }
-          draw();
-          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(4, error); });
-        } catch (error) {
-          void requestStop(4, error);
-        }
-        return;
-      }
-      if (result.effect?.type === "load-readiness") {
-        viewState = applyReadinessRefresh(viewState, readReadiness());
-        draw();
-        return;
-      }
-      if (result.effect?.type === "start-readiness") {
-        const completion = readinessCheck.start();
-        viewState = { ...viewState, readinessCheck: readinessCheck.state() };
-        draw();
-        if (completion) void completion.then(() => {
-          if (finished) return;
-          viewState = { ...viewState, readinessCheck: readinessCheck.state() };
-          viewState = applyReadinessRefresh(viewState, readReadiness());
-          draw();
-        }).catch((error) => { void requestStop(1, error); });
-        return;
-      }
-      draw();
-      if (result.effect?.type === "force-sync") {
-        forceSyncPending = true;
-        void refresh();
-      }
-      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
-      if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
-    };
-
-    // The split layout shows the selected change's document, so it is read
-    // when the viewer starts or a resize reaches the split layout.
-    const syncDocument = () => {
-      if (stopping || !showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
-      void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
-    };
-
-    const onResize = () => {
-      viewState = withLayout({ ...viewState, width: output.columns || 80, height: output.rows || 24 });
-      draw();
-      syncDocument();
-    };
-    const onSigint = () => { void requestStop(130); };
-    const onSigterm = () => { void requestStop(143); };
-    const onSighup = () => { void requestStop(129); };
-    const onUncaught = (error: unknown) => { void requestStop(4, error); };
-
-    try {
-      emitKeypressEvents(input);
-      input.setRawMode(true);
-      input.resume();
-      input.on("keypress", onKeypress);
-      output.on("resize", onResize);
-      process.on("SIGINT", onSigint);
-      process.on("SIGTERM", onSigterm);
-      process.on("SIGHUP", onSighup);
-      process.once("uncaughtException", onUncaught);
-      process.once("unhandledRejection", onUncaught);
-      output.write(`${ALT_SCREEN_ON}${CURSOR_HIDE}`);
-      watcher?.start();
-      draw();
-      syncDocument();
-      interval = setInterval(() => void refresh(), 2_000);
-    } catch (error) {
-      void requestStop(4, error);
-    }
-  });
 }
