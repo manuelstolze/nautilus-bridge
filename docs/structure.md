@@ -119,19 +119,21 @@ nautilus-bridge/
 │           ├── diagram.ts
 │           ├── markdown.ts
 │           ├── readiness-check.ts # starts and stops a readiness check child
-│           ├── sync-status.ts   # the help line's sync items
-│           ├── ui/              # drawing with Ink (ADR 0024)
+│           ├── sync-status.ts   # the status bar's sync pills
+│           ├── ui/              # drawing with Ink (ADR 0024, ADR 0025)
 │           │   ├── app.ts       # the terminal session: keys, refresh, restore
-│           │   ├── palette.ts   # the 16 ANSI colours, reverse, bold, and dim
-│           │   ├── parts.ts     # panel, tab bar, badge, stacked bar, selected row
+│           │   ├── palette.ts   # the gruvbox palette and its colour depth
+│           │   ├── parts.ts     # surface, strip, pill, card, tab bar, status bar
 │           │   ├── screens/
-│           │   │   ├── frame.ts # tab bar, warning line, and help line
+│           │   │   ├── frame.ts # tab bar, warning line, and status bar
+│           │   │   ├── layout.ts # draws a screen's surfaces
 │           │   │   ├── list.ts
 │           │   │   ├── log.ts
 │           │   │   ├── reader.ts
 │           │   │   ├── readiness.ts
 │           │   │   ├── split.ts
 │           │   │   └── viewer.ts # picks the screen; the error boundary
+│           │   ├── style.ts     # the parts' text, without Ink
 │           │   └── text.ts      # widths, fitting, and column slices
 │           ├── view.ts          # state, keys, content, and data reads
 │           └── watcher.ts       # starts and stops the watcher child

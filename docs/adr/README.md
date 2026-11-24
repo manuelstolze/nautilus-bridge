@@ -43,4 +43,5 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0021: The watcher retries temporary errors](0021-the-watcher-retries-temporary-errors.md) (accepted)
 - [ADR 0022: Review is a separate step, not the implementation agent's](0022-review-is-a-separate-step.md) (accepted)
 - [ADR 0023: The module boundary serves encapsulation, partial installs, and tokens](0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md) (accepted)
-- [ADR 0024: The viewer draws with Ink](0024-the-viewer-draws-with-ink.md) (accepted)
+- [ADR 0024: The viewer draws with Ink](0024-the-viewer-draws-with-ink.md) (partly superseded by ADR 0025)
+- [ADR 0025: The viewer uses its own palette](0025-the-viewer-uses-its-own-palette.md) (accepted)

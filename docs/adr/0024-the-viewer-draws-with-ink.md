@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0025
 ---
 
 # The viewer draws with Ink
