@@ -1142,6 +1142,9 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
     unrecorded: () => loadUnrecorded(temporaryDirectory),
     async readDocument(row, documentKind) {
       if (row.source.type === "recorded") {
+        // The list already reports the document as missing, so a read
+        // would only fail; show it as missing, like an unrecorded one.
+        if (row.statuses[documentKind] === "missing") return { text: null };
         const result = await logbook.document(row.id, documentKind);
         return result.ok
           ? { text: result.value.text, warnings: result.warnings }

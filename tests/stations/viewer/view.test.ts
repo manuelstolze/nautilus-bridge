@@ -1717,10 +1717,15 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("2");
     assert.match(shown(), /demo\/NBR-0001-first · spec \[plan\] tasks/);
     assert.match(shown(), /◆ Recorded plan/);
-    logbook.failures.document = "Logbook show --document failed: tasks document is missing";
     await open("3");
-    assert.match(shown(), /Error: Logbook show --document failed: tasks document is missing/);
-    assert.match(current.error ?? "", /tasks document is missing/);
+    assert.match(shown(), /demo\/NBR-0001-first · spec plan \[tasks\]/);
+    assert.match(shown(), /tasks\.md does not exist yet/);
+    assert.equal(current.error, undefined);
+    logbook.failures.document = "Logbook show --document failed: plan read failed";
+    await open("2");
+    assert.match(shown(), /Error: Logbook show --document failed: plan read failed/);
+    assert.match(current.error ?? "", /plan read failed/);
+    logbook.failures.document = undefined;
 
     await open("q");
     await open("j");
@@ -1776,6 +1781,145 @@ test("the reader uses the Logbook document operation and reports its error", asy
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+// Drives the viewer's keys and refresh against a source the way runViewer
+// does: a load-document effect and a refresh read the current document
+// through the source and apply it with applyDocumentLoad.
+function viewerDriver(source: ViewSource, initial: ViewState) {
+  let current = initial;
+  let loadId = 0;
+  const load = async () => {
+    if (!current.selectedId) return;
+    const request = { id: ++loadId, selectedId: current.selectedId, documentKind: current.documentKind };
+    const row = current.records.find(({ id }) => id === current.selectedId)!;
+    current = applyDocumentLoad(current, loadId, request, await source.readDocument(row, current.documentKind));
+  };
+  return {
+    get state() {
+      return current;
+    },
+    set state(next: ViewState) {
+      current = next;
+    },
+    async key(key: string) {
+      const { state: next, effect } = handleKey(current, key);
+      current = next;
+      if (effect?.type === "load-document") await load();
+    },
+    async refresh() {
+      current = applyLoad(current, await loadRows(source, current.records));
+      await load();
+    },
+  };
+}
+
+const documentCalls = (logbook: ReturnType<typeof createInMemoryLogbook>, document: string) =>
+  logbook.calls.filter((call) => call.operation === "document" && call.document === document);
+
+const hasErrorLine = (lines: string[]) => lines.some((line) => /Error:/.test(plain(line)));
+
+test("a recorded document listed as missing is not read through the Logbook", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  logbook.failures.document = "NBR-0001 has no tasks";
+  const source = viewSource(logbook, "/tmp/nautilus-view-test");
+  const [row] = await source.recorded();
+  assert.deepEqual(await source.readDocument(row, "tasks"), { text: null });
+  assert.deepEqual(documentCalls(logbook, "tasks"), []);
+});
+
+test("the reader shows a recorded tasks document listed as missing without an error", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  logbook.failures.document = "NBR-0001 has no tasks";
+  const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ height: 24 }));
+  await driver.refresh();
+  await driver.key("enter");
+  await driver.key("3");
+  const reader = renderReader(driver.state);
+  assert.match(plain(reader.join("\n")), /tasks\.md does not exist yet/);
+  assert.equal(hasErrorLine(reader), false);
+  assert.equal(driver.state.error, undefined);
+
+  await driver.refresh();
+  assert.match(plain(renderReader(driver.state).join("\n")), /tasks\.md does not exist yet/);
+  assert.equal(hasErrorLine(renderReader(driver.state)), false);
+  assert.equal(driver.state.error, undefined);
+
+  await driver.key("escape");
+  assert.equal(driver.state.screen, "list");
+  assert.equal(hasErrorLine(renderList(driver.state)), false);
+  assert.deepEqual(documentCalls(logbook, "tasks"), []);
+});
+
+test("the split layout shows a recorded tasks document listed as missing without an error", async () => {
+  const ready = { ...listed("NBR-0001", "demo", "ready"), documents: { spec: "approved", plan: "approved", tasks: "draft" } };
+  const logbook = createInMemoryLogbook({ changes: [ready, listed("NBR-0002", "demo", "open")] });
+  const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ width: 120, height: 24 }));
+  await driver.refresh();
+  await driver.key("3");
+  assert.equal(driver.state.selectedId, "NBR-0001");
+  assert.equal(documentCalls(logbook, "tasks").length, 1);
+
+  logbook.failures.document = "NBR-0002 has no tasks";
+  await driver.key("j");
+  assert.equal(driver.state.selectedId, "NBR-0002");
+  assert.equal(driver.state.documentKind, "tasks");
+  await driver.refresh();
+  const split = renderSplit(driver.state);
+  assert.match(plain(split.join("\n")), /tasks\.md does not exist yet/);
+  assert.equal(hasErrorLine(split), false);
+  assert.equal(driver.state.error, undefined);
+  assert.deepEqual(documentCalls(logbook, "tasks").map(({ changeId }) => changeId), ["NBR-0001"]);
+});
+
+test("an abandoned change shown with a reads no missing tasks document", async () => {
+  const abandoned = { ...listed("NBR-0003", "demo", "dropped"), documents: { spec: "abandoned", plan: "missing", tasks: "missing" } };
+  const logbook = createInMemoryLogbook({ changes: [abandoned] });
+  logbook.failures.document = "NBR-0003 has no tasks";
+  const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ width: 120, height: 24 }));
+  await driver.refresh();
+  assert.equal(driver.state.selectedId, null);
+  await driver.key("a");
+  assert.equal(driver.state.selectedId, "NBR-0003");
+  await driver.key("3");
+  await driver.refresh();
+  const split = renderSplit(driver.state);
+  assert.match(plain(split.join("\n")), /tasks\.md does not exist yet/);
+  assert.equal(hasErrorLine(split), false);
+  assert.equal(driver.state.error, undefined);
+  assert.deepEqual(documentCalls(logbook, "tasks"), []);
+});
+
+test("a refresh reads a tasks document once the list no longer marks it missing", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ height: 24 }));
+  await driver.refresh();
+  await driver.key("enter");
+  await driver.key("3");
+  assert.deepEqual(documentCalls(logbook, "tasks"), []);
+
+  logbook.changes[0].documents.tasks = "draft";
+  logbook.documents["NBR-0001"] = {
+    tasks: { text: "---\nstatus: draft\n---\n\n# Recorded tasks\n", body: "# Recorded tasks\n", status: "draft", frontmatter: { status: "draft" } },
+  };
+  await driver.refresh();
+  assert.deepEqual(documentCalls(logbook, "tasks"), [{ operation: "document", changeId: "NBR-0001", document: "tasks" }]);
+  const reader = renderReader(driver.state);
+  assert.match(plain(reader.join("\n")), /◆ Recorded tasks/);
+  assert.equal(hasErrorLine(reader), false);
+  assert.equal(driver.state.error, undefined);
+});
+
+test("a failing read of a recorded plan listed as draft still shows the Logbook's error", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  logbook.failures.document = "Logbook show --document failed: plan read failed";
+  const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ width: 120, height: 24 }));
+  await driver.refresh();
+  await driver.key("2");
+  await driver.refresh();
+  assert.equal(documentCalls(logbook, "plan").length, 2);
+  assert.match(plain(renderSplit(driver.state).join("\n")), /Error: Logbook show --document failed: plan read failed/);
+  assert.match(driver.state.error ?? "", /plan read failed/);
 });
 
 // Runs the viewer as if in a terminal, recording what it writes. Raw mode
