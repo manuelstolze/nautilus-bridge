@@ -5,6 +5,16 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+6.3.0 (2026-11-23)
+- Version: 6.2.0 → 6.3.0
+- Changed rules: IV. The Bridge checks agent readiness of repositories in Charts
+  on their default branches through temporary shallow clones or usable local
+  checkouts, without writing to them. The viewer may show the last readiness
+  result and start a readiness check (ADR 0019).
+- Affected guidance: README.md, GLOSSARY.md, docs/overview.md, docs/structure.md,
+  docs/view.md, docs/readiness.md, docs/adr/README.md, and docs/adr/0019-agent-readiness-lives-in-the-bridge.md.
+- Open follow-up: none.
+
 6.2.0 (2026-11-20)
 - Version: 6.1.1 → 6.2.0
 - Changed rules: III. Each module's command runs from `PATH`, and the Bridge checks
