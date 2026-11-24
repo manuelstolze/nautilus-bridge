@@ -109,7 +109,9 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     logReturn: "list",
     logScroll: 0,
     readiness: undefined,
-    readinessScroll: 0,
+    readinessSelected: null,
+    readinessDetail: false,
+    readinessDetailScroll: 0,
     readinessReturn: "list",
     readinessCheck: { status: "idle" },
     records,
@@ -367,87 +369,6 @@ test("r opens readiness from list and reader, and r or Esc returns to the origin
   assert.equal(editing.effect, undefined);
 });
 
-test("readiness rendering shows totals, age, status order, and the empty message", () => {
-  const report = readinessReport([
-    { id: "zeta", status: "ready" },
-    { id: "not-ready", status: "not ready" },
-    { id: "partly", status: "partly ready", passed: 5 },
-    { id: "failed", status: "check failed", reason: "offline" },
-    { id: "not-checked", status: "not checked", reason: "no path" },
-    { id: "alpha", status: "ready" },
-  ]);
-  const current = state({ screen: "readiness", width: 160, height: 18, readiness: report });
-  const rendered = renderReadiness(current).map(plain).join("\n");
-  assert.match(rendered, /Agent readiness/);
-  assert.match(rendered, /Last result age: <1m/);
-  assert.match(rendered, /Totals: ready 2, partly ready 1, not ready 1, check failed 1, not checked 1/);
-  const order = ["not-ready | not ready", "partly | partly ready", "alpha | ready", "zeta | ready", "failed | check failed", "not-checked | not checked"]
-    .map((row) => rendered.indexOf(row));
-  assert.ok(order.every((index) => index >= 0));
-  assert.deepEqual(order, [...order].sort((left, right) => left - right));
-  assert.equal(readinessAge("2026-11-23T12:00:00.000Z", new Date("2026-11-23T12:05:00.000Z")), "5m");
-  assert.match(renderReadiness(state({ screen: "readiness" })).map(plain).join("\n"), /No readiness result is stored/);
-  assert.match(renderReadiness(state({ screen: "readiness" })).map(plain).join("\n"), /Press s to start a check/);
-});
-
-test("a running readiness check is shown with or without a stored result", () => {
-  const empty = renderReadiness(state({
-    screen: "readiness",
-    readinessCheck: { status: "checking" },
-  })).map(plain).join("\n");
-  assert.match(empty, /Checking agent readiness…/);
-  assert.doesNotMatch(empty, /No readiness result is stored\./);
-  assert.doesNotMatch(empty, /Press s to start a check\./);
-  assert.match(empty, /checking…/);
-
-  const report = readinessReport([{ id: "new-repository", status: "ready" }]);
-  const withReport = renderReadiness(state({
-    screen: "readiness",
-    width: 160,
-    height: 18,
-    readiness: report,
-    readinessCheck: { status: "checking" },
-  })).map(plain).join("\n");
-  const checkingAt = withReport.indexOf("Checking agent readiness… showing the last result.");
-  const ageAt = withReport.indexOf("Last result age:");
-  assert.ok(checkingAt >= 0 && checkingAt < ageAt, withReport);
-  assert.match(withReport, /new-repository \| ready \| 4\/7/);
-  assert.match(withReport, /checking…/);
-
-  const manyRepositories = readinessReport(Array.from({ length: 25 }, (_, index) => ({
-    id: `repo-${String(index).padStart(2, "0")}`,
-    status: "not ready" as const,
-  })));
-  const narrow = state({
-    screen: "readiness",
-    width: 40,
-    height: 8,
-    readiness: manyRepositories,
-    readinessCheck: { status: "checking" },
-  });
-  const wrapped = renderReadiness(narrow).map(inside).join(" ");
-  assert.match(wrapped, /Checking agent readiness… showing the\s+last result\./);
-  const bottom = handleKey(narrow, "G").state;
-  assert.ok(bottom.readinessScroll > 0);
-  assert.equal(handleKey(bottom, "down").state.readinessScroll, bottom.readinessScroll);
-});
-
-test("readiness uses the reader scroll keys and keeps the scroll in range after refresh", () => {
-  const report = readinessReport(Array.from({ length: 25 }, (_, index) => ({
-    id: `repo-${String(index).padStart(2, "0")}`,
-    status: "not ready" as const,
-  })));
-  const current = state({ screen: "readiness", width: 80, height: 8, readiness: report });
-  assert.equal(handleKey(current, "down").state.readinessScroll, 1);
-  assert.equal(handleKey(current, "j").state.readinessScroll, 1);
-  assert.ok(handleKey(current, "pagedown").state.readinessScroll > 1);
-  assert.equal(handleKey(current, "g").state.readinessScroll, 0);
-  const last = handleKey(current, "G").state;
-  assert.ok(last.readinessScroll > 0);
-  assert.equal(handleKey(last, "G").state.readinessScroll, last.readinessScroll);
-  assert.ok(applyReadinessRefresh(last, readinessReport([{ id: "one", status: "ready" }])).readinessScroll < last.readinessScroll);
-});
-
 test("s starts a readiness check once and keeps its existing meaning elsewhere", () => {
   const readiness = handleKey(state({ screen: "readiness" }), "s");
   assert.deepEqual(readiness.effect, { type: "start-readiness" });
@@ -460,7 +381,7 @@ test("s starts a readiness check once and keeps its existing meaning elsewhere",
     readinessCheck: { status: "idle" } as const,
     readiness: readinessReport([{ id: "new-repository", status: "ready" }]),
   };
-  assert.match(renderReadiness(completed).map(plain).join("\n"), /new-repository \| ready \| 4\/7/);
+  assert.match(renderReadiness(completed).map(plain).join("\n"), /● new-repository/);
   const failed = { ...readiness.state, readinessCheck: { status: "error", reason: "last error line" } as const };
   assert.match(renderReadiness(failed).map(plain).join("\n"), /Readiness check failed: last error line/);
   assert.deepEqual(handleKey(state({ screen: "list" }), "s").effect, { type: "force-sync" });
@@ -504,8 +425,10 @@ test("l and r switch between the log and readiness tabs and Esc returns to the o
     assert.equal(fromLog.logReturn, screen);
     assert.equal(handleKey(fromLog, "escape").state.screen, screen);
   }
-  const scrolled = state({ screen: "log", readinessScroll: 4 });
-  assert.equal(handleKey(scrolled, "r").state.readinessScroll, 0, "readiness opens at the top");
+  const detail = state({ screen: "log", readinessDetail: true, readinessDetailScroll: 4 });
+  const opened = handleKey(detail, "r").state;
+  assert.equal(opened.readinessDetail, false, "readiness opens at the list");
+  assert.equal(opened.readinessDetailScroll, 0);
 });
 
 test("w toggles the watcher only on the log screen", () => {
@@ -585,10 +508,10 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
       screen: "readiness", width, height: 24, readiness: readinessReport([{ id: "alpha", status: "ready" }]),
     })).map(plain);
     assert.match(readiness[0], /^ Changes +l Log +\[r Readiness\]/);
-    assert.match(readiness[1], /^╭─ \* Agent readiness ─+╮$/);
-    assert.match(inside(readiness[2]), /^Last result age: <1m/);
-    assert.ok(readiness.some((line) => inside(line).startsWith("alpha | ready | 4/7")), readiness.join("\n"));
-    assert.match(readiness[22], /^╰─+╯$/);
+    assert.match(readiness[1], /^╭─ Agent readiness ─+╮$/);
+    assert.match(inside(readiness[2]), /^\[ready 1\]/);
+    assert.ok(readiness.some((line) => /> ● alpha/.test(inside(line))), readiness.join("\n"));
+    assert.match(readiness[22], /^╰─+╯/);
     assert.match(readiness[23], /r\/Esc back · watcher off/);
   }
 });

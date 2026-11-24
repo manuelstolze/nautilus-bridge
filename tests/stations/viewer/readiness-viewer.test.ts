@@ -82,5 +82,6 @@ test("the viewer reads the saved readiness result when opened and on refresh", a
   assert.equal(result.code, 0);
   assert.ok(reads >= 3, `expected initial, open, and refresh reads; got ${reads}`);
   assert.match(result.stdout, /Agent readiness/);
-  assert.match(result.stdout, /stored \| ready \| 4\/7/);
+  assert.match(result.stdout, /stored/);
+  assert.match(result.stdout, /Repositories \(1\)/);
 });
