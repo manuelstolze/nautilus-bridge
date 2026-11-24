@@ -1717,10 +1717,15 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("2");
     assert.match(shown(), /demo\/NBR-0001-first · spec \[plan\] tasks/);
     assert.match(shown(), /◆ Recorded plan/);
-    logbook.failures.document = "Logbook show --document failed: tasks document is missing";
     await open("3");
-    assert.match(shown(), /Error: Logbook show --document failed: tasks document is missing/);
-    assert.match(current.error ?? "", /tasks document is missing/);
+    assert.match(shown(), /demo\/NBR-0001-first · spec plan \[tasks\]/);
+    assert.match(shown(), /tasks\.md does not exist yet/);
+    assert.equal(current.error, undefined);
+    logbook.failures.document = "Logbook show --document failed: plan read failed";
+    await open("2");
+    assert.match(shown(), /Error: Logbook show --document failed: plan read failed/);
+    assert.match(current.error ?? "", /plan read failed/);
+    logbook.failures.document = undefined;
 
     await open("q");
     await open("j");
@@ -1883,6 +1888,38 @@ test("an abandoned change shown with a reads no missing tasks document", async (
   assert.equal(hasErrorLine(split), false);
   assert.equal(driver.state.error, undefined);
   assert.deepEqual(documentCalls(logbook, "tasks"), []);
+});
+
+test("a refresh reads a tasks document once the list no longer marks it missing", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ height: 24 }));
+  await driver.refresh();
+  await driver.key("enter");
+  await driver.key("3");
+  assert.deepEqual(documentCalls(logbook, "tasks"), []);
+
+  logbook.changes[0].documents.tasks = "draft";
+  logbook.documents["NBR-0001"] = {
+    tasks: { text: "---\nstatus: draft\n---\n\n# Recorded tasks\n", body: "# Recorded tasks\n", status: "draft", frontmatter: { status: "draft" } },
+  };
+  await driver.refresh();
+  assert.deepEqual(documentCalls(logbook, "tasks"), [{ operation: "document", changeId: "NBR-0001", document: "tasks" }]);
+  const reader = renderReader(driver.state);
+  assert.match(plain(reader.join("\n")), /◆ Recorded tasks/);
+  assert.equal(hasErrorLine(reader), false);
+  assert.equal(driver.state.error, undefined);
+});
+
+test("a failing read of a recorded plan listed as draft still shows the Logbook's error", async () => {
+  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
+  logbook.failures.document = "Logbook show --document failed: plan read failed";
+  const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ width: 120, height: 24 }));
+  await driver.refresh();
+  await driver.key("2");
+  await driver.refresh();
+  assert.equal(documentCalls(logbook, "plan").length, 2);
+  assert.match(plain(renderSplit(driver.state).join("\n")), /Error: Logbook show --document failed: plan read failed/);
+  assert.match(driver.state.error ?? "", /plan read failed/);
 });
 
 // Runs the viewer as if in a terminal, recording what it writes. Raw mode
