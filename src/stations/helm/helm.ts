@@ -16,7 +16,13 @@ import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { documentLink } from "../../shared/remote.ts";
 import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
-import { findRepository, originRemote, recordableRemote, resolveBase } from "./repository.ts";
+import {
+  findRepository,
+  invalidBranchName,
+  originRemote,
+  recordableRemote,
+  resolveBase,
+} from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
@@ -347,6 +353,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   if (environment.HERDR_ENV !== "1") {
     return stop("not-in-herdr", "Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", baseDetails);
+  }
+  // Before any Logbook call, fetch, or Herdr call: a branch Git refuses would
+  // otherwise fail only at the worktree, after the claim recorded it.
+  if (invalidBranchName(runner, options.branch)) {
+    return stop("usage", `'${options.branch}' is not a valid Git branch name. Nothing was delegated.`, baseDetails);
   }
 
   const modules = dependencies.modules ?? discoverModules(environment, homeDirectory);

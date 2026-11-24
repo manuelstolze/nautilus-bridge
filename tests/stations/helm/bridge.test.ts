@@ -12,6 +12,7 @@ import { main, watcherLaunch } from "../../../scripts/bridge.ts";
 import {
   HARNESS_TYPES,
   delegate,
+  delegateQueued,
   runDelegateCommand,
   type DelegateOptions,
   type Dependencies,
@@ -323,6 +324,12 @@ function assertClaimBeforeHerdr(logbook: InMemoryLogbook, runner: FakeRunner): v
   };
 }
 
+// The runner's calls after delegate()'s branch check, which runs before
+// anything else reads or writes.
+function callsAfterBranchCheck(runner: FakeRunner): FakeRunner["calls"] {
+  return runner.calls.filter(({ command, args }) => !(command === "git" && args[0] === "check-ref-format"));
+}
+
 const panes = new WeakMap<FakeRunner, FakeAgentPane>();
 
 function paneFor(runner: FakeRunner): FakeAgentPane {
@@ -628,7 +635,7 @@ test("stops with a clear error when the required Logbook is missing", async () =
     assert.equal(result.error?.code, "logbook-unavailable");
     assert.equal(result.error?.category, "external");
     assert.match(result.message, /Logbook is required but was not found/);
-    assert.equal(runner.calls.length, 0);
+    assert.equal(callsAfterBranchCheck(runner).length, 0);
   });
 });
 
@@ -642,7 +649,7 @@ test("checks approval for spec, plan, and tasks before continuing", async () => 
       assert.equal(result.error?.code, "not-approved");
       assert.deepEqual(result.error?.details.documents, [name]);
       assert.match(result.message, new RegExp(`${name}\\.md must be approved`));
-      assert.equal(runner.calls.some((call) => call.command === "git"), false);
+      assert.equal(callsAfterBranchCheck(runner).some((call) => call.command === "git"), false);
     }
   });
 });
@@ -1083,6 +1090,72 @@ test("stops when Charts and --repo-path cannot provide a repository", async () =
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "repository-unavailable");
     assert.match(result.message, /Pass --repo-path/);
+  });
+});
+
+// Whether the runner saw a Herdr call or a Git fetch of the base.
+function calledHerdr(runner: FakeRunner): boolean {
+  return runner.calls.some(({ command }) => command === "herdr");
+}
+
+function fetchedBase(runner: FakeRunner): boolean {
+  return runner.calls.some(({ command, args }) => command === "git" && ["ls-remote", "fetch"].includes(args[2]));
+}
+
+test("refuses an invalid branch before any Logbook call, fetch, or Herdr call", async () => {
+  for (const branch of ["bad..name", "@{-1}"]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      runner.invalidBranches.add("bad..name");
+
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", branch, "--base", "main", "--json",
+      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+
+      assert.equal(code, 1);
+      const report = JSON.parse(output) as { error: { code: string; message: string } };
+      assert.equal(report.error.code, "usage");
+      assert.equal(report.error.message, `'${branch}' is not a valid Git branch name. Nothing was delegated.`);
+      assert.deepEqual(logbookFor(runner).calls, []);
+      assert.equal(fetchedBase(runner), false);
+      assert.equal(preparedPane(runner), false);
+    });
+  }
+});
+
+test("refuses an invalid branch for an unrecorded change before any Herdr call", async () => {
+  await withFixture(async (fixture) => {
+    await seedUnrecorded(fixture);
+    const { runner, deps, logbook } = unrecordedSetup(fixture);
+    runner.invalidBranches.add("bad..name");
+
+    const result = await delegate(unrecordedOptions({ branch: "bad..name" }), deps);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, "'bad..name' is not a valid Git branch name. Nothing was delegated.");
+    assert.deepEqual(logbook.calls, []);
+    assert.equal(preparedPane(runner), false);
+  });
+});
+
+test("a watcher delegation with an invalid recorded branch fails with usage before Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.invalidBranches.add("bad..name");
+
+    const result = await delegateQueued(
+      { changeId: "NBR-0006", branch: "bad..name", base: "main", harnessType: "pi", repoPath: fixture.repository },
+      logbookFor(runner),
+      { runner, environment: environment(fixture), homeDirectory: fixture.root, runtime: fakeRuntime() },
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, "'bad..name' is not a valid Git branch name. Nothing was delegated.");
+    assert.deepEqual(logbookFor(runner).calls, []);
+    assert.equal(calledHerdr(runner), false);
   });
 });
 
@@ -1678,7 +1751,7 @@ test("points to --unrecorded when the Logbook is missing", async () => {
     assert.equal(result.error?.code, "logbook-unavailable");
     assert.match(result.message, /Logbook is required but was not found/);
     assert.match(result.message, /--unrecorded/);
-    assert.equal(runner.calls.length, 0);
+    assert.equal(callsAfterBranchCheck(runner).length, 0);
   });
 });
 
@@ -1772,7 +1845,7 @@ test("stops when an unrecorded change folder is a link", async () => {
     const result = await delegate(unrecordedOptions(), deps);
     assert.equal(result.ok, false);
     assert.equal(result.message, `The unrecorded change folder is not safe to read: ${folder} is a link.`);
-    assert.equal(runner.calls.length, 0);
+    assert.equal(callsAfterBranchCheck(runner).length, 0);
   });
 });
 
