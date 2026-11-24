@@ -1,7 +1,13 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { logFileName, watcherRunning as lockHasLiveWatcher } from "../../shared/watcher-files.ts";
+import {
+  emptyWatcherState,
+  logFileName,
+  readWatcherState,
+  watcherRunning as lockHasLiveWatcher,
+  type WatcherState as WatcherFailures,
+} from "../../shared/watcher-files.ts";
 
 export type WatcherChild = {
   stderr: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown } | null;
@@ -57,6 +63,20 @@ function processIsAlive(processId: number): boolean {
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+// The failures of the watcher on this machine, read from its state file only
+// while the lock names a live watcher; a stale file of a watcher that was
+// killed shows nothing. The viewer only reads the file.
+export function liveWatcherFailures(
+  directory: string,
+  isAlive: (processId: number) => boolean = processIsAlive,
+): WatcherFailures {
+  try {
+    return lockHasLiveWatcher(directory, isAlive) ? readWatcherState(directory) : emptyWatcherState();
+  } catch {
+    return emptyWatcherState();
   }
 }
 

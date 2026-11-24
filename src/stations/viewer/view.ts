@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
+import { logFileName, stateDirectory, type WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
+import { remoteLocation } from "../../shared/remote.ts";
 import { readReadiness as readStoredReadiness, READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../shared/readiness-file.ts";
 import { createLogbook, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
@@ -17,7 +18,7 @@ import type { ModuleLocation } from "../../shared/types.ts";
 import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
-import { createWatcherController, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
+import { createWatcherController, liveWatcherFailures, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
 import { createReadinessCheckController, type ReadinessCheckControllerOptions, type ReadinessCheckState } from "./readiness-check.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
@@ -89,6 +90,8 @@ export type ViewState = {
   syncing?: boolean;
   warning?: string;
   watcher: WatcherState;
+  // The running watcher's failures from its state file, read on each refresh.
+  failures?: WatcherFailures;
   logLines: string[];
   logDate: string;
   logExists: boolean;
@@ -546,19 +549,44 @@ function markersText(record: ChangeRow, color: boolean): string {
   return DOCUMENT_KINDS.map((kind) => statusMarker(record.statuses[kind], color)).join(" ");
 }
 
-function statusText(record: ChangeRow, color: boolean): string {
+function statusText(record: ChangeRow, color: boolean, marker = ""): string {
   const markers = markersText(record, color);
   if (isUnrecorded(record)) return markers;
   const blocked = isBlocked(record) ? "  blocked" : "";
-  return `${markers}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}`;
+  return `${markers}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}${marker ? `  ${marker}` : ""}`;
 }
 
-function fullRow(record: ChangeRow, color: boolean): string {
-  return `${rowName(record)}  ${statusText(record, color)}`;
+function fullRow(record: ChangeRow, color: boolean, marker = ""): string {
+  return `${rowName(record)}  ${statusText(record, color, marker)}`;
 }
 
-function shortRow(record: ChangeRow, color: boolean): string {
-  return `${record.id}  ${markersText(record, color)}`;
+function shortRow(record: ChangeRow, color: boolean, marker = ""): string {
+  return `${record.id}  ${markersText(record, color)}${marker ? `  ${marker}` : ""}`;
+}
+
+// A time from the watcher's state file as HH:MM in local time.
+function clockTime(iso: string): string {
+  const date = new Date(iso);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function oneLine(text: string): string {
+  return printable(text).replace(/\s+/g, " ").trim();
+}
+
+// The watcher's marker for a recorded change: it needs the change owner, it
+// is retried, or its host is retried. The short form is for narrow layouts.
+export function failureMarker(record: ChangeRow, failures: WatcherFailures | undefined, short: boolean): string {
+  if (!failures || isUnrecorded(record)) return "";
+  const owner = failures.needsOwner[record.id];
+  if (owner) return short ? "needs you" : `needs you: ${oneLine(owner.reason)}`;
+  const change = failures.changes[record.id];
+  if (change) return short ? "retrying" : `retrying since ${clockTime(change.since)} (${oneLine(change.reason)})`;
+  if (!isOpenRecorded(record)) return "";
+  const host = remoteLocation(record.remote ?? "")?.host;
+  const failing = host === undefined ? undefined : failures.hosts[host];
+  if (!failing) return "";
+  return short ? "retrying" : `retrying since ${clockTime(failing.since)} (${host}: ${oneLine(failing.reason)})`;
 }
 
 // The section heading of a recorded change's repository, with its volume when
@@ -588,13 +616,20 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
       body.push({ text: section(heading) });
     }
     const pointer = record.id === state.selectedId ? "> " : "  ";
+    const marker = failureMarker(record, state.failures, false);
+    const shortMarker = failureMarker(record, state.failures, true);
     if (ruleWidth < 60) {
-      body.push({ text: `${pointer}${shortRow(record, state.color)}`, id: record.id });
+      body.push({ text: `${pointer}${shortRow(record, state.color, shortMarker)}`, id: record.id });
     } else {
       const row = `${pointer}${fullRow(record, state.color)}`;
-      const compactRow = `${pointer}${record.id}  ${statusText(record, state.color)}`;
-      if (visibleWidth(row) <= fitWidth) {
-        body.push({ text: row, id: record.id });
+      const markedRow = `${pointer}${fullRow(record, state.color, marker)}`;
+      const compactRow = `${pointer}${record.id}  ${statusText(record, state.color, shortMarker)}`;
+      // A marker that does not fit on the row gets a line of its own.
+      const markerLine = { text: `    ${marker}` };
+      if (visibleWidth(markedRow) <= fitWidth) {
+        body.push({ text: markedRow, id: record.id });
+      } else if (visibleWidth(row) <= fitWidth) {
+        body.push({ text: row, id: record.id }, markerLine);
       } else if (compact && visibleWidth(compactRow) <= fitWidth) {
         body.push({ text: compactRow, id: record.id });
       } else {
@@ -605,6 +640,7 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
         } else {
           body.push({ text: `  ${statusText(record, state.color)}` });
         }
+        if (marker) body.push(markerLine);
       }
     }
   }
@@ -661,9 +697,11 @@ const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter
 const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
 const READINESS_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G";
 
-function watcherLabel(watcher: WatcherState): string {
+function watcherLabel(watcher: WatcherState, failures?: WatcherFailures): string {
   switch (watcher.status) {
-    case "on": return "watcher on";
+    case "on": return failures?.watcher
+      ? `watcher retrying since ${clockTime(failures.watcher.since)} (${oneLine(failures.watcher.reason)})`
+      : "watcher on";
     case "off": return "watcher off";
     case "error": return "watcher stopped on error";
     case "stopping": return "stopping watcher…";
@@ -675,9 +713,9 @@ function helpLine(
   watcher: WatcherState,
   width: number,
   action = "l log",
-  options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean } = { color: true },
+  options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean; failures?: WatcherFailures } = { color: true },
 ): string {
-  const label = watcherLabel(watcher);
+  const label = watcherLabel(watcher, options.failures);
   const suffix = watcher.status === "error" || width < 60 ? `${action} ${label}` : `${action} · ${label}`;
   if (width < visibleWidth(suffix)) {
     const required = watcher.status === "error" && action === "l log" ? `${action} ${label}` : label;
@@ -710,6 +748,7 @@ function stateHelpLine(state: ViewState, base: string, action = "l log"): string
     color: state.color,
     volumes: state.syncVolumes,
     syncing: state.syncing,
+    failures: state.failures,
   });
 }
 
@@ -1271,6 +1310,9 @@ export type ViewerOptions = {
   readWatcherLog?: (date: Date) => Promise<string | undefined>;
   renderError?: (error: BridgeError) => number;
   readReadiness?: () => ReadinessReport | undefined;
+  // Reads the running watcher's failures; by default its state file while the
+  // lock names a live watcher.
+  readWatcherFailures?: () => WatcherFailures;
   readinessCheck?: ReadinessCheckControllerOptions;
 };
 
@@ -1397,6 +1439,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   const bridgeStateDirectory = stateDirectory(process.env, homedir());
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
   const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
+  const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
   const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
     try {
       return await readFile(join(logDirectory, logFileName(date)), "utf8");
@@ -1425,6 +1468,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     height: output.rows || 24,
     color: !Object.hasOwn(process.env, "NO_COLOR"),
     watcher: watcher?.state() ?? { status: "off" },
+    failures: readFailures(),
     logLines: [],
     logDate: now().toISOString().slice(0, 10),
     logExists: false,
@@ -1564,7 +1608,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           loadRows(source, viewState.records, syncNow ? { syncNow: true } : undefined),
           loadVolumes(logbook, viewState.syncVolumes ?? []),
         ]);
-        viewState = applyLoad(viewState, loaded);
+        viewState = { ...applyLoad(viewState, loaded), failures: readFailures() };
         const documentWarnings: string[] = [];
         // The refresh re-reads the document of the current selection.
         if (showsDocument(viewState) && viewState.selectedId) {

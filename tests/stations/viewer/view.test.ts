@@ -13,6 +13,7 @@ import {
   frameOutput,
   parseViewArguments,
   detailLines,
+  failureMarker,
   applyLoad,
   applyRefresh,
   handleKey,
@@ -42,6 +43,7 @@ import {
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
 import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../../src/shared/readiness-file.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
+import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
@@ -627,6 +629,87 @@ test("all watcher states appear in list and reader help at narrow and wide width
       }
     }
   }
+});
+
+// Watcher failures (ADR 0021)
+
+const SINCE = "2026-11-17T09:42:00.000Z";
+
+function localTime(iso: string): string {
+  const date = new Date(iso);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function failures(overrides: Partial<WatcherFailures> = {}): WatcherFailures {
+  return { updatedAt: "2026-11-17T10:00:00.000Z", hosts: {}, changes: {}, needsOwner: {}, ...overrides };
+}
+
+const retry = (reason: string) => ({ class: "retry" as const, reason, since: SINCE, attempts: 2, nextTry: "2026-11-17T10:10:00.000Z" });
+
+function failingRecords(): ChangeRow[] {
+  const github = "git@github.com:example/demo.git";
+  return [
+    { ...record({ id: "NBR-0006", repository: "demo", slug: "retried" }), remote: github },
+    { ...record({ id: "NBR-0007", repository: "demo", slug: "owner" }), remote: github, claimedBy: "laptop-1" },
+    { ...record({ id: "NBR-0008", repository: "demo", slug: "host" }), remote: "git@gitlab.example:group/demo.git" },
+    { ...record({ id: "NBR-0009", repository: "demo", slug: "fine" }), remote: github },
+  ];
+}
+
+const FAILING = failures({
+  changes: { "NBR-0006": retry("Logbook record failed: push failed") },
+  hosts: { "gitlab.example": retry("glab mr list failed: 502") },
+  needsOwner: { "NBR-0007": { reason: "Could not create the Herdr worktree.", since: SINCE } },
+});
+
+test("list rows show retrying, needs-you, and host markers from the watcher state", () => {
+  const time = localTime(SINCE);
+  const lines = renderList(state({ records: failingRecords(), failures: FAILING, width: 160, height: 14 })).map(inside);
+  const row = (id: string) => lines.find((line) => line.includes(id)) ?? "";
+  assert.match(row("NBR-0006"), new RegExp(`mr=-  retrying since ${time} \\(Logbook record failed: push failed\\)$`));
+  assert.match(row("NBR-0007"), /mr=-  needs you: Could not create the Herdr worktree\.$/);
+  assert.match(row("NBR-0008"), new RegExp(`mr=-  retrying since ${time} \\(gitlab\\.example: glab mr list failed: 502\\)$`));
+  assert.match(row("NBR-0009"), /mr=-$/);
+});
+
+test("a marker that does not fit the row goes on a line of its own, and narrow rows keep it short", () => {
+  const time = localTime(SINCE);
+  const wide = renderList(state({ records: failingRecords(), failures: FAILING, width: 80, height: 16 })).map(inside);
+  const at = wide.findIndex((line) => line.includes("NBR-0006"));
+  assert.ok(at >= 0, wide.join("\n"));
+  assert.match(wide[at], /mr=-$/);
+  assert.equal(wide[at + 1].trim(), `retrying since ${time} (Logbook record failed: push failed)`);
+  const narrow = renderList(state({ records: failingRecords(), failures: FAILING, width: 50, height: 14 })).map(inside);
+  assert.match(narrow.find((line) => line.includes("NBR-0006")) ?? "", /  retrying$/);
+  assert.match(narrow.find((line) => line.includes("NBR-0007")) ?? "", /  needs you$/);
+  assert.match(narrow.find((line) => line.includes("NBR-0008")) ?? "", /  retrying$/);
+});
+
+test("a host marker shows only on open changes, and an unrecorded change has none", () => {
+  const done = { ...record({ id: "NBR-0008", repository: "demo", slug: "host", spec: "done" }), remote: "git@gitlab.example:group/demo.git" };
+  assert.equal(failureMarker(done, FAILING, false), "");
+  assert.equal(failureMarker(unrecorded({ repository: "demo", slug: "local" }), FAILING, false), "");
+  assert.equal(failureMarker(failingRecords()[3], FAILING, false), "");
+  assert.equal(failureMarker(failingRecords()[0], undefined, false), "");
+});
+
+test("the help line shows a whole-watcher failure while the watcher runs", () => {
+  const watcher = failures({ watcher: retry("Logbook list failed: broken") });
+  const help = plain(render(state({ watcher: { status: "on" }, failures: watcher, width: 160 })).at(-1) ?? "").trimEnd();
+  assert.match(help, new RegExp(`l log · watcher retrying since ${localTime(SINCE)} \\(Logbook list failed: broken\\)$`));
+  const off = plain(render(state({ watcher: { status: "off" }, failures: watcher, width: 160 })).at(-1) ?? "").trimEnd();
+  assert.match(off, /watcher off$/);
+  const narrow = plain(render(state({ watcher: { status: "on" }, failures: watcher, width: 40 })).at(-1) ?? "");
+  assert.ok(Array.from(narrow).length <= 40, narrow);
+  assert.match(narrow, /watcher retrying/);
+});
+
+test("rows without watcher failures look as before", () => {
+  const records = failingRecords();
+  assert.deepEqual(
+    renderList(state({ records, failures: failures(), width: 120 })),
+    renderList(state({ records, width: 120 })),
+  );
 });
 
 test("sync items use only help-line space that remains after the keys", () => {
