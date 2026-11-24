@@ -11,8 +11,8 @@ import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../..
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { paint, reverseVideo, type ColorName, type Style, type Tone } from "./ui/palette.ts";
-import { docCellsText, fillLine, pillText, selectedRowText, statusBarText } from "./ui/style.ts";
+import { paint, reverseVideo, type ColorName, type Style, type Token, type Tone } from "./ui/palette.ts";
+import { cardText, docCellsText, docPillsText, fillLine, headingText, pillText, selectedRowText, statusBarText, type Focus } from "./ui/style.ts";
 import {
   CHECKED_STATUSES,
   checkPassCounts,
@@ -193,7 +193,7 @@ function wrapLine(line: string, width: number): string[] {
 
 function maxReaderScroll(state: ViewState): number {
   const area = documentArea(state);
-  return Math.max(0, area.prefix.length + styledDocumentLines(state, area.width).length - area.height);
+  return Math.max(0, styledDocumentLines(state, area.width).length - area.height);
 }
 
 // A page is the number of document rows the panel shows.
@@ -559,35 +559,39 @@ function workflowLine(record: ChangeRow): string | undefined {
   return undefined;
 }
 
-// The facts about one change, one per line, without the ones that are not
-// set. Every line wraps to the width.
-export function detailLines(record: ChangeRow | undefined, width: number): string[] {
-  if (!record) return ["No change selected"];
+// The card of one change inside its padding: the ID and slug as its title,
+// the document, blocked, queued or claimed, and merge request pills, then
+// the facts that are set with dim labels, the Blocked by lines, and the
+// queued or claimed line. Every line wraps to the width.
+export function cardLines(record: ChangeRow | undefined, width: number, color = false, focus: Focus = "only"): string[] {
+  if (!record) return [fitText(headingText("No change selected", focus, color), Math.max(1, width)).trimEnd()];
   const facts: Array<[string, string | null | undefined]> = [
-    ["Change", record.id],
-    ["Slug", record.slug],
     ["Repository", record.repository],
     ["Volume", isUnrecorded(record) ? null : record.volume],
     ["Ticket", record.ticket],
-    ["Spec", record.statuses.spec],
-    ["Plan", record.statuses.plan],
-    ["Tasks", record.statuses.tasks],
   ];
   if (!isUnrecorded(record)) {
     facts.push(
-      ["MR status", record.mergeRequestStatus],
-      ["MR", record.mergeRequest],
       ["Branch", record.branch],
       ["Remote", record.remote],
+      ["MR", record.mergeRequest],
     );
   }
-  const lines = facts
-    .filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== "")
-    .map(([label, value]) => `${label.padEnd(11)}${value}`);
-  if (isBlocked(record)) lines.push(...record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`));
+  const notes = isBlocked(record) ? record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`) : [];
   const workflow = workflowLine(record);
-  if (workflow) lines.push(workflow);
-  return lines.flatMap((line) => wrapLine(line, width));
+  if (workflow) notes.push(workflow);
+  return cardText({
+    title: isUnrecorded(record) ? record.id : `${record.id} ${record.slug}`,
+    pills: [
+      ...docPillsText(DOCUMENT_KINDS.map((kind) => [kind, record.statuses[kind]]), color),
+      ...changePills(record, color),
+    ],
+    facts: facts.filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== ""),
+    notes,
+    width,
+    focus,
+    color,
+  });
 }
 
 // The document cells for spec, plan, and tasks, in that order.
@@ -738,9 +742,15 @@ function changesTitle(state: ViewState): string {
   return `Changes (${state.showAll ? "all" : "open"}, ${visibleRows(state).length})${filter}`;
 }
 
-// Names the three documents and marks the current one: [spec] plan tasks.
-function documentTitle(documentKind: DocumentKind): string {
-  return DOCUMENT_KINDS.map((kind) => (kind === documentKind ? `[${kind}]` : kind)).join(" ");
+// The document switcher: the three documents as tabs on a strip, with the
+// current one filled in the accent colour, or [spec] plan tasks without
+// colour.
+function switcherText(documentKind: DocumentKind, width: number, color: boolean): string {
+  const tabs = DOCUMENT_KINDS.map((kind) => {
+    if (kind === documentKind) return pillText(kind, "accent", color);
+    return color ? paint(` ${kind} `, ["subtext"], true) : kind;
+  });
+  return fillLine(` ${tabs.join(" ")}`, width, "surface0", color);
 }
 
 function selectedRecord(state: ViewState): ChangeRow | undefined {
@@ -809,74 +819,98 @@ function fullPanel(state: ViewState): { width: number; height: number } {
 
 export const SPLIT_MIN_WIDTH = 100;
 const LEFT_MIN_WIDTH = 44;
-const CHANGES_MIN_CONTENT = 3;
+// The document keeps this many rows before the card shrinks below its
+// content.
+const DOCUMENT_MIN_ROWS = 3;
 // The tab bar takes the first row of every screen.
 export const TAB_ROWS = 1;
+// The document switcher is one strip between the card and the document.
+const SWITCHER_ROWS = 1;
 
-// The sizes of the split layout's panels. The left column holds the changes
-// panel above the details panel, and the document panel fills the rest.
-export type SplitSizes = { left: number; right: number; area: number; changes: number; details: number };
+// The sizes of the changes screen. In the split layout the list takes the
+// left column, and the right column holds the card, the switcher, and the
+// document. In the single layout left is 0 and the reader is right.
+export type SplitSizes = { left: number; right: number; area: number; card: number; document: number };
 
-// Splits the rows between the tab bar and the help line, without reserved
-// rows such as the warning line, into the panels. The left column is a third
-// of the width and at least 44 columns. The details panel fits its content
-// and shrinks first when the screen is short; the changes panel keeps at
-// least three content rows.
-export function splitSizes(width: number, height: number, detailsHeight: number, reservedRows = 0): SplitSizes {
+// Splits the rows between the tab bar and the status bar, without reserved
+// rows such as the warning line. The left column is a third of the width and
+// at least 44 columns; with split false there is none. The card fits its
+// content and shrinks first when the screen is short; the document keeps at
+// least three rows.
+export function splitSizes(width: number, height: number, cardHeight: number, reservedRows = 0, split = true): SplitSizes {
   const screenWidth = Math.max(0, width);
   const area = Math.max(0, height - TAB_ROWS - 1 - Math.max(0, reservedRows));
-  const left = Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3)));
-  const room = area - (CHANGES_MIN_CONTENT + 2);
-  let details = Math.min(Math.max(0, detailsHeight) + 2, room);
-  if (details < 3) details = 0;
-  return { left, right: screenWidth - left, area, changes: area - details, details };
+  const left = split ? Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3))) : 0;
+  const switcher = Math.min(SWITCHER_ROWS, area);
+  const card = Math.max(0, Math.min(Math.max(0, cardHeight), area - switcher - DOCUMENT_MIN_ROWS));
+  return { left, right: screenWidth - left, area, card, document: area - switcher - card };
 }
 
-// The split layout, with the details panel sized to the selected change.
-function splitGeometry(state: ViewState): { sizes: SplitSizes; details: string[] } {
+// The geometry of the changes screen with the card sized to the selected
+// change.
+function changesGeometry(state: ViewState): { sizes: SplitSizes; card: string[] } {
   const warningRows = state.warning ? 1 : 0;
-  const left = splitSizes(state.width, state.height, 0, warningRows).left;
-  const details = detailLines(selectedRecord(state), left - 2);
-  return { sizes: splitSizes(state.width, state.height, details.length, warningRows), details };
+  const split = layoutFor(state.width) === "split";
+  const right = splitSizes(state.width, state.height, 0, warningRows, split).right;
+  const focus: Focus = !split ? "only" : state.screen === "reader" ? "focused" : "unfocused";
+  const card = cardLines(selectedRecord(state), Math.max(1, right - 2), state.color, focus);
+  return { sizes: splitSizes(state.width, state.height, card.length, warningRows, split), card };
 }
 
-// Where the document goes. headers stay in place; prefix scrolls with the
-// document, which gets width columns and height rows below the headers.
-type DocumentArea = { headers: string[]; prefix: string[]; width: number; height: number };
+// Where the document goes: headers stay in place, and the document gets
+// width columns and height rows below them.
+type DocumentArea = { headers: string[]; width: number; height: number };
 
 function documentArea(state: ViewState, geometry?: { sizes: SplitSizes }): DocumentArea {
-  const headers = state.error ? [`Error: ${state.error}`] : [];
-  if (layoutFor(state.width) === "split") {
-    const { right, area } = (geometry ?? splitGeometry(state)).sizes;
-    return { headers, prefix: [], width: Math.max(0, right - 2), height: Math.max(0, area - 2 - headers.length) };
-  }
-  const panel = fullPanel(state);
-  const width = Math.max(0, panel.width - 2);
-  const separator = "─".repeat(width);
-  const prefix = [...detailLines(selectedRecord(state), width), state.color ? `${DIM}${separator}${RESET}` : separator];
-  return { headers, prefix, width, height: Math.max(0, panel.height - 2 - headers.length) };
+  const headers = state.error ? [paint(`Error: ${state.error}`, ["danger"], state.color)] : [];
+  const { right, document } = (geometry ?? changesGeometry(state)).sizes;
+  return { headers, width: Math.max(0, right - 2), height: Math.max(0, document - headers.length) };
 }
 
 function documentContent(state: ViewState, area: DocumentArea): string[] {
-  const lines = [...area.prefix, ...styledDocumentLines(state, area.width)];
+  const lines = styledDocumentLines(state, area.width);
   const maxScroll = Math.max(0, lines.length - area.height);
   const start = Math.min(Math.max(0, state.scroll), maxScroll);
   return [...area.headers, ...lines.slice(start, start + area.height)];
 }
 
-// A screen with one panel: its content and size, and the help line.
-export type SingleView = { panel: PanelView; width: number; height: number; help: string };
+// A filled area of a screen: its lines, size, tone, and the columns of
+// padding on each side. Lines that fill themselves use no padding.
+export type SurfaceView = { lines: string[]; width: number; height: number; tone: Token; padding: number };
 
-// The list of the single layout: the changes panel over the whole screen.
-export function listView(state: ViewState): SingleView {
+// A screen's surfaces, side by side in a row or stacked in a column.
+export type LayoutView = SurfaceView | { direction: "row" | "column"; width: number; height: number; children: LayoutView[] };
+
+// A screen between the tab bar and the status bar: its surfaces and the
+// status bar's text.
+export type ScreenView = { body: LayoutView; help: string };
+
+function column(width: number, height: number, children: LayoutView[]): LayoutView {
+  return { direction: "column", width, height, children };
+}
+
+// The list: its heading, an optional error line, and the rows.
+function listSurface(state: ViewState, width: number, height: number, focus: Focus): SurfaceView {
+  const heading = fillLine(` ${headingText(changesTitle(state), focus, state.color)}`, width, "surface0", state.color);
+  const rows = changesContent(state, state.width, width, Math.max(0, height - 1), true);
+  return { lines: [heading, ...rows], width, height, tone: "surface0", padding: 0 };
+}
+
+// The reader: the card above the switcher and the document.
+function readerColumn(state: ViewState, geometry: { sizes: SplitSizes; card: string[] }): LayoutView {
+  const { right, area, card, document } = geometry.sizes;
+  return column(right, area, [
+    { lines: geometry.card, width: right, height: card, tone: "surface1", padding: 1 },
+    { lines: [switcherText(state.documentKind, right, state.color)], width: right, height: Math.min(SWITCHER_ROWS, area), tone: "surface0", padding: 0 },
+    { lines: documentContent(state, documentArea(state, geometry)), width: right, height: document, tone: "base", padding: 1 },
+  ]);
+}
+
+// The list of the single layout over the whole screen.
+export function listView(state: ViewState): ScreenView {
   const { width, height } = fullPanel(state);
   const base = state.width < 60 ? LIST_HELP_COMPACT : state.width < 100 ? LIST_HELP_MEDIUM : LIST_HELP;
-  return {
-    panel: { title: changesTitle(state), lines: changesContent(state, state.width, width - 2, height - 2, true), focused: true },
-    width,
-    height,
-    help: stateHelpLine(state, base),
-  };
+  return { body: listSurface(state, width, height, "only"), help: stateHelpLine(state, base) };
 }
 
 function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
@@ -946,22 +980,15 @@ function styledDocumentLines(state: ViewState, width: number): string[] {
   return lines.map((line) => line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text);
 }
 
-// The reader of the single layout: the change's details above its document,
-// in one panel over the whole screen.
-export function readerView(state: ViewState): SingleView {
-  const record = selectedRecord(state);
-  const name = record
-    ? (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`)
-    : state.selectedId ?? "Logbook";
-  const { width, height } = fullPanel(state);
+// The reader of the single layout: the change's card above the switcher and
+// its document, over the whole screen.
+export function readerView(state: ViewState): ScreenView {
   const base = state.width < 100 ? READER_HELP_COMPACT : READER_HELP;
-  return {
-    panel: { title: `${name} · ${documentTitle(state.documentKind)}`, lines: documentContent(state, documentArea(state)), focused: true },
-    width,
-    height,
-    help: stateHelpLine(state, base),
-  };
+  return { body: readerColumn(state, changesGeometry(state)), help: stateHelpLine(state, base) };
 }
+
+// A screen with one panel: its content and size, and the status bar.
+export type SingleView = { panel: PanelView; width: number; height: number; help: string };
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
 
@@ -1291,25 +1318,22 @@ export function applyReadinessRefresh(state: ViewState, readiness: ReadinessRepo
 // What a panel shows: its title, its content lines, and whether it has focus.
 export type PanelView = { title: string; lines: string[]; focused: boolean };
 
-export type SplitView = { sizes: SplitSizes; changes: PanelView; details: PanelView; document: PanelView; help: string };
-
-// The split layout: the changes panel top left, the details panel bottom
-// left, the document panel on the right, and the help line last.
-export function splitView(state: ViewState): SplitView {
-  const geometry = splitGeometry(state);
-  const { sizes, details } = geometry;
+// The split layout: the list on the left, and the card, the switcher, and
+// the document on the right. The focused side's heading is in the accent
+// colour.
+export function splitView(state: ViewState): ScreenView & { sizes: SplitSizes } {
+  const geometry = changesGeometry(state);
+  const { sizes } = geometry;
   return {
     sizes,
-    changes: {
-      title: changesTitle(state),
-      lines: changesContent(state, state.width, sizes.left - 2, sizes.changes - 2, false),
-      focused: state.screen === "list",
-    },
-    details: { title: "Details", lines: details, focused: false },
-    document: {
-      title: documentTitle(state.documentKind),
-      lines: documentContent(state, documentArea(state, geometry)),
-      focused: state.screen === "reader",
+    body: {
+      direction: "row",
+      width: state.width,
+      height: sizes.area,
+      children: [
+        listSurface(state, sizes.left, sizes.area, state.screen === "list" ? "focused" : "unfocused"),
+        readerColumn(state, geometry),
+      ],
     },
     help: stateHelpLine(state, state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP),
   };

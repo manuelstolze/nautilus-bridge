@@ -3,8 +3,8 @@
 import type React from "react";
 import { h } from "../parts.ts";
 import { listView, type ViewState } from "../../view.ts";
-import { PanelScreen } from "./frame.ts";
+import { LayoutScreen } from "./layout.ts";
 
 export function ListScreen({ state }: { state: ViewState }): React.ReactElement {
-  return h(PanelScreen, { state, view: listView(state) });
+  return h(LayoutScreen, { state, view: listView(state) });
 }

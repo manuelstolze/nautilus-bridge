@@ -13,7 +13,7 @@ import {
   cachedDocumentLines,
   parseViewArguments,
   changeRowLines,
-  detailLines,
+  cardLines,
   failureMarker,
   applyLoad,
   applyRefresh,
@@ -832,7 +832,7 @@ test("sync items use only help-line space that remains after the keys", () => {
   assert.match(split, /private ✓ <1m +work ↑1$/);
 });
 
-test("the warning line is clipped and takes one panel row", () => {
+test("the warning line is clipped and takes one row above the status bar", () => {
   const base = state({ width: 40, height: 12, color: true });
   const clear = renderList(base);
   const warned = renderList({ ...base, warning: "sync warning that is longer than the screen width" });
@@ -841,8 +841,9 @@ test("the warning line is clipped and takes one panel row", () => {
   assert.match(line, /^⚠ sync warning/);
   assert.ok(Array.from(line).length <= 40);
   assert.ok(line.endsWith("…"));
-  assert.match(plain(clear.at(-2) ?? ""), /╰/);
-  assert.match(plain(warned.at(-3) ?? ""), /╰/);
+  assert.equal(warned.length, clear.length);
+  assert.doesNotMatch(plain(clear.at(-2) ?? ""), /⚠/);
+  assert.equal(plain(warned[1]).trimEnd(), plain(clear[1]).trimEnd(), "the list keeps its heading");
   assert.match(plain(warned.at(-1) ?? ""), /j\/k .* a q/);
 
   const noColor = plain(renderList({ ...base, color: false, warning: "sync warning" }).at(-2) ?? "");
@@ -1034,40 +1035,39 @@ function splitState(overrides: Partial<ViewState> = {}): ViewState {
   });
 }
 
-test("at 120 by 40 the split layout shows three titled panels in place and the help line last", () => {
+test("at 120 by 40 the split layout shows the list beside the card, switcher, and document without borders", () => {
   const lines = render(splitState()).map(plain);
   assert.equal(lines.length, 40);
   for (const line of lines) assert.equal(Array.from(line).length, 120);
-  // The left column is 44 columns: the changes panel above the details panel.
-  assert.match(lines[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
-  assert.equal(lines[1].indexOf("╮"), 43);
-  assert.match(lines[3], /^│> NBR-0029 {2}● ○ · \[blocked\] \[mr open\] +││status: approved +│$/);
-  // A row that fits keeps its name; one that does not drops it but keeps its badges.
-  assert.match(lines[4], /^│ {2}NBR-0030 later {2}● ● ○ +││/);
-  assert.match(lines.join("\n"), /│ {2}demo\/draft {2}○ · · +││/);
-  const details = lines.findIndex((line) => line.startsWith("╭─ Details "));
-  assert.ok(details > 6, lines.join("\n"));
-  const detailRows = lines.slice(details + 1, 38).map((line) => line.slice(1, 43).trimEnd());
-  assert.deepEqual(detailRows, [
-    "Change     NBR-0029",
-    "Slug       viewer-panels",
-    "Repository nautilus-bridge",
-    "Spec       approved",
-    "Plan       draft",
-    "Tasks      missing",
-    "MR status  open",
-    "MR         https://example.com/pr/7",
-    "Branch     feat/NBR-0029-viewer-panels",
-    "Remote     git@github.com:example/demo.git",
-    "Blocked by NLO-0011 (approved)",
+  assert.doesNotMatch(lines.join("\n"), /[╭╮╰╯│─]/, "no box borders outside the document");
+  // The left column is 44 columns: the list, with the focused heading starred.
+  const left = (line: string) => line.slice(0, 44).trimEnd();
+  const right = (line: string) => line.slice(44).trimEnd();
+  assert.deepEqual(lines.slice(1, 6).map(left), [
+    " * Changes (open, 3)",
+    " nautilus-bridge",
+    "> NBR-0029  ● ○ · [blocked] [mr open]",
+    "  NBR-0030 later  ● ● ○",
+    " Unrecorded",
   ]);
-  assert.match(lines[38], /^╰─+╯╰─+╯$/);
+  assert.equal(left(lines[6]), "  demo/draft  ○ · ·");
+  assert.deepEqual(lines.slice(1, 11).map(right), [
+    " NBR-0029 viewer-panels",
+    " [spec approved] [plan draft] [tasks missing] [blocked] [mr open]",
+    " Repository nautilus-bridge",
+    " Branch     feat/NBR-0029-viewer-panels",
+    " Remote     git@github.com:example/demo.git",
+    " MR         https://example.com/pr/7",
+    " Blocked by NLO-0011 (approved)",
+    " [spec] plan tasks",
+    " ---",
+    " status: approved",
+  ]);
   assert.match(lines[39], /^↑↓ j\/k · Tab\/Enter doc/);
-  assert.doesNotMatch(lines.slice(2, 9).join("\n"), /Blocked by/, "the document panel has no blocked line");
-  // An unrecorded change has no merge request, branch, or remote details.
-  const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain).join("\n");
-  assert.match(draft, /Change     demo\/draft/);
-  assert.doesNotMatch(draft, /MR status|MR {9}|Branch|Remote|Blocked by/);
+  // An unrecorded change has no merge request, branch, or remote facts.
+  const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain);
+  assert.equal(right(draft[1]), " demo/draft");
+  assert.doesNotMatch(draft.map(right).join("\n"), /\[mr |Branch|Remote|Blocked by/);
 });
 
 test("the split layout gives the left column a third of the width and at least 44 columns", () => {
@@ -1075,83 +1075,119 @@ test("the split layout gives the left column a third of the width and at least 4
     const sizes = splitSizes(width, height, 6);
     assert.equal(sizes.left, left, `${width}x${height}`);
     assert.equal(sizes.right, width - left);
-    assert.equal(sizes.area, height - 2, "the tab bar and the help line take a row each");
-    assert.equal(sizes.details, 8, "the details panel fits six content rows and its border");
-    assert.equal(sizes.changes + sizes.details, sizes.area);
+    assert.equal(sizes.area, height - 2, "the tab bar and the status bar take a row each");
+    assert.equal(sizes.card, 6, "the card fits its six lines");
+    assert.equal(sizes.card + 1 + sizes.document, sizes.area, "the switcher takes one row");
   }
+  assert.equal(splitSizes(80, 24, 6, 0, false).left, 0, "the single layout has no left column");
 });
 
-test("on a short screen the details panel shrinks first and the changes panel keeps three content rows", () => {
+test("on a short screen the card shrinks first and the document keeps three rows", () => {
   const roomy = splitSizes(120, 20, 10);
-  assert.equal(roomy.details, 12);
-  assert.equal(roomy.changes, 6);
+  assert.equal(roomy.card, 10);
+  assert.equal(roomy.document, 7);
 
   const short = splitSizes(120, 12, 10);
-  assert.equal(short.changes, 5, "three content rows and the border");
-  assert.equal(short.details, 5);
+  assert.equal(short.card, 6);
+  assert.equal(short.document, 3);
 
   const tiny = splitSizes(120, 7, 10);
-  assert.equal(tiny.changes, 5);
-  assert.equal(tiny.details, 0, "no room for a details row");
+  assert.equal(tiny.card, 1);
+  assert.equal(tiny.document, 3);
+  assert.equal(splitSizes(120, 5, 10).card, 0, "no room for a card row");
 });
 
-test("the split layout draws at 160 by 40, at 100 columns, and keeps three changes rows at 100 by 12", () => {
+test("the split layout draws at 160 by 40, at 100 columns, and keeps three document rows at 100 by 12", () => {
   const wide = render(splitState({ width: 160 })).map(plain);
   assert.equal(wide.length, 40);
-  assert.match(wide[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
-  assert.equal(wide[1].indexOf("╮"), 52, "a third of 160 columns");
-  assert.match(wide[3], /^│> NBR-0029 viewer-pane… {2}● ○ · \[blocked\] \[mr open\] +││status: approved +│$/);
+  assert.equal(wide[1].slice(0, 53).trimEnd(), " * Changes (open, 3)", "a third of 160 columns");
+  assert.match(wide[1].slice(53), /^ NBR-0029 viewer-panels/);
+  assert.equal(wide[3].slice(0, 53).trimEnd(), "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]");
   assert.match(wide[39], /^↑↓ j\/k · Tab\/Enter doc/);
 
   const narrow = render(splitState({ width: 100, height: 30 })).map(plain);
-  assert.match(narrow[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
-  assert.equal(narrow[1].indexOf("╮"), 43);
-  assert.ok(narrow.some((line) => line.startsWith("╭─ Details ")));
+  assert.equal(narrow[1].slice(0, 44).trimEnd(), " * Changes (open, 3)");
+  assert.match(narrow[1].slice(44), /^ NBR-0029 viewer-panels/);
 
   const short = render(splitState({ width: 100, height: 12 })).map(plain);
   assert.equal(short.length, 12);
-  const details = short.findIndex((line) => line.startsWith("╭─ Details "));
-  assert.equal(details, 6, "the changes panel keeps its border and three rows below the tab bar");
-  assert.deepEqual(short.slice(2, 5).map((line) => line.slice(1, 43).trimEnd()), [
+  assert.deepEqual(short.slice(2, 5).map((line) => line.slice(0, 44).trimEnd()), [
     " nautilus-bridge",
     "> NBR-0029  ● ○ · [blocked] [mr open]",
     "  NBR-0030 later  ● ● ○",
   ]);
-  assert.match(short[10], /^╰─+╯╰─+╯$/);
+  assert.equal(short[7].slice(44).trimEnd(), " [spec] plan tasks", "the card keeps six rows");
+  assert.deepEqual(short.slice(8, 11).map((line) => line.slice(44).trimEnd()), [" ---", " status: approved", " ---"]);
   assert.match(short[11], /^↑↓ j\/k/);
 });
 
-test("focus moves the green border and changes the help line", () => {
+test("focus moves the accent heading and changes the status bar", () => {
   const list = render(splitState({ color: true }));
   const reader = render(splitState({ color: true, screen: "reader" }));
-  assert.ok(isFocus(stylesAt(list[1], "╭─ Changes")), list[1]);
-  assert.ok(!isFocus(stylesAt(reader[1], "╭─ Changes")), reader[1]);
-  assert.ok(isFocus(stylesAt(reader[1], "╭─ [spec] plan tasks")), reader[1]);
-  assert.ok(!isFocus(stylesAt(list[1], "╭─ [spec]")), list[1]);
-  // Only the focused panel's border is green.
-  const greenRows = (lines: string[]) => lines.filter((line) => styledChars(line).some(({ char, styles }) => BORDER.includes(char) && isFocus(styles))).length;
-  const changesHeight = list.findIndex((line) => plain(line).startsWith("╭─ Details")) - 1;
-  assert.equal(greenRows(list), changesHeight);
-  assert.equal(greenRows(reader), 38);
-  assert.ok(reader.slice(1, 39).every((line) => !isFocus(styledChars(line)[0].styles)), "the left column is not green");
-  // The details panel is never focused.
-  const details = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
-  assert.ok(!isFocus(styledChars(list[details])[0].styles));
-  assert.ok(!isFocus(styledChars(reader[details])[0].styles));
+  const accent = (styles: ReadonlySet<number | string> | undefined) => Boolean(styles?.has(fg("accent")) && styles.has(1));
+  const dim = (styles: ReadonlySet<number | string> | undefined) => Boolean(styles?.has(fg("subtext")));
+  assert.ok(accent(stylesAt(list[1], "Changes")), list[1]);
+  assert.ok(dim(stylesAt(list[1], "NBR-0029 viewer-panels")), list[1]);
+  assert.ok(dim(stylesAt(reader[1], "Changes")), reader[1]);
+  assert.ok(accent(stylesAt(reader[1], "NBR-0029 viewer-panels")), reader[1]);
   assert.notEqual(plain(list.at(-1) ?? ""), plain(reader.at(-1) ?? ""));
   assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q/);
-  // Without colour, the star marks the focused panel.
+  // Without colour, the star marks the focused side.
   const plainReader = render(splitState({ screen: "reader" }));
-  assert.match(plainReader[1], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
+  assert.equal(plainReader[1].slice(0, 44).trimEnd(), " Changes (open, 3)");
+  assert.match(plainReader[1].slice(44), /^ \* NBR-0029 viewer-panels/);
 });
 
-test("the split document panel scrolls within its own height and waits for the selected change's document", () => {
+test("the list, the card, and the document sit on different surfaces", () => {
+  const lines = render(splitState({ width: 160, color: true }));
+  const surface = (line: string, text: string) =>
+    (["base", "surface0", "surface1", "surface2"] as const).find((token) => stylesAt(line, text)?.has(bg(token)));
+  assert.equal(surface(lines[4], "NBR-0030"), "surface0");
+  assert.equal(surface(lines[3], "Repository"), "surface1");
+  assert.equal(surface(lines[3], "NBR-0029"), "surface2", "the selected row");
+  const document = lines.find((line) => plain(line).includes("status: approved")) ?? "";
+  const body = lines.find((line) => plain(line).includes("Body.")) ?? "";
+  assert.equal(surface(body, "Body."), "base");
+  const switcher = lines.find((line) => /^ +spec +plan +tasks *$/.test(plain(line).slice(53))) ?? "";
+  assert.ok(stylesAt(switcher, "spec")?.has(bg("accent")), switcher);
+  assert.ok(stylesAt(switcher, "plan")?.has(fg("subtext")), switcher);
+});
+
+test("at 160 columns a queued change shows its card with success pills, a queued pill, and its branch", () => {
+  const queued: ChangeRow = {
+    ...record({ id: "NBR-0069", repository: "nautilus-bridge", slug: "viewer-visual-language", tasks: "approved" }),
+    queued: true,
+    branch: "feat/NBR-0069-viewer-visual-language",
+  };
+  const current = state({ records: [queued], selectedId: "NBR-0069", width: 160, height: 30, color: true });
+  const lines = render(current);
+  const right = (line: string) => plain(line).slice(53).trimEnd();
+  assert.equal(right(lines[1]), " NBR-0069 viewer-visual-language");
+  for (const label of [" spec ", " plan ", " tasks "]) assert.ok(stylesAt(lines[2], label)?.has(bg("success")), label);
+  assert.ok(stylesAt(lines[2], " queued ")?.has(bg("info")));
+  const branch = lines.find((line) => right(line) === " Branch     feat/NBR-0069-viewer-visual-language") ?? "";
+  assert.ok(stylesAt(branch, "Branch")?.has(bg("surface1")), branch);
+  const listRow = lines.find((line) => plain(line).startsWith("▌ NBR-0069")) ?? "";
+  assert.ok(stylesAt(listRow, "NBR-0069")?.has(bg("surface2")));
+  assert.ok(stylesAt(lines[1], "Changes")?.has(bg("surface0")), "the list's surface differs from the card's");
+
+  const plan = handleKey({ ...current, documentText: "# Plan\n\n```ts\nconst x = 1;\n```", documentFor: "NBR-0069" }, "2");
+  assert.deepEqual(plan.effect, { type: "load-document", changeId: "NBR-0069", documentKind: "plan" });
+  const shown = render({ ...plan.state, documentText: "# Plan", documentFor: "NBR-0069" });
+  const switcher = shown.find((line) => /^ +spec +plan +tasks *$/.test(right(line))) ?? "";
+  assert.ok(stylesAt(switcher, "plan")?.has(bg("accent")), switcher);
+  assert.ok(stylesAt(switcher, "spec")?.has(fg("subtext")), switcher);
+  const tabbed = render(handleKey(current, "tab").state);
+  assert.ok(stylesAt(tabbed[1], "NBR-0069 viewer")?.has(fg("accent")), "Tab moves the accent heading to the card");
+});
+
+test("the split document scrolls within its own height and waits for the selected change's document", () => {
   const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
   const reader = splitState({ screen: "reader", documentText, height: 20 });
   const last = handleKey(reader, "G").state;
-  assert.equal(last.scroll, 100 - 16, "18 panel rows below the tab bar, minus the border");
+  assert.equal(last.scroll, 100 - 10, "18 rows below the tab bar, minus seven card rows and the switcher");
   const lines = render(last).map(plain);
-  assert.match(lines[17], /│Line 99 +│$/);
+  assert.match(lines[18].slice(44), /^ Line 99 +$/);
   // A document of another change is not shown under the new selection.
   const stale = render(splitState({ selectedId: "NBR-0030", documentFor: "NBR-0029" })).map(plain).join("\n");
   assert.doesNotMatch(stale, /Specification/);
@@ -1162,11 +1198,11 @@ test("the split document panel scrolls within its own height and waits for the s
 
 test("the changes title shows the open/all mode, the count, and the filter", () => {
   const title = (current: ViewState) => plain(render(current)[1]);
-  assert.match(title(splitState()), /Changes \(open, 3\) ─/);
-  assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) ─/);
-  assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo ─/);
-  assert.match(title(splitState({ filter: "dem", filterEditing: true })), /Changes \(open, 1\) \/dem▌ ─/);
-  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[1]), /Changes \(open, 1\) \/later ─/);
+  assert.match(title(splitState()), /Changes \(open, 3\) {2}/);
+  assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) {2}/);
+  assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo {2}/);
+  assert.match(title(splitState({ filter: "dem", filterEditing: true })), /Changes \(open, 1\) \/dem▌ {2}/);
+  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[1]).trimEnd(), /^ Changes \(open, 1\) \/later$/);
 });
 
 test("repository headings are darker strips and the selected row is filled with an accent bar", () => {
@@ -1182,24 +1218,33 @@ test("repository headings are darker strips and the selected row is filled with 
   assert.ok(!stylesAt(line("NBR-0030"), "NBR-0030")?.has(bg("surface2")));
 });
 
-test("below 100 columns the list and reader are one bordered panel each", () => {
+test("below 100 columns the list and the reader are full-width screens", () => {
   const current = splitState({ width: 99, height: 24 });
   const list = render(current).map(plain);
   assert.equal(list.length, 24);
-  assert.match(list[1], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(list[1].trimEnd(), " Changes (open, 3)");
   assert.equal(Array.from(list[1]).length, 99);
-  assert.match(list[22], /^╰─+╯$/);
   assert.match(list[23], /Enter open/);
-  assert.match(list.join("\n"), /│> NBR-0029 viewer-panels {2}● ○ · \[blocked\] \[mr open\] +│/);
+  assert.ok(list.some((line) => line.trimEnd() === "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]"), list.join("\n"));
+  assert.doesNotMatch(list.join("\n"), /[╭╮╰╯│─]/);
 
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "NBR-0029", documentKind: "spec" });
   const reader = render({ ...opened.state, documentText: "# Specification", documentFor: "NBR-0029" }).map(inside);
-  assert.match(reader[1], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
-  assert.equal(reader[2], "Change     NBR-0029");
-  const separator = reader.indexOf("─".repeat(97));
-  assert.ok(separator > reader.indexOf("Blocked by NLO-0011 (approved)"));
-  assert.equal(reader[separator + 1], "◆ Specification");
+  assert.deepEqual(reader.slice(1, 10), [
+    " NBR-0029 viewer-panels",
+    " [spec approved] [plan draft] [tasks missing] [blocked] [mr open]",
+    " Repository nautilus-bridge",
+    " Branch     feat/NBR-0029-viewer-panels",
+    " Remote     git@github.com:example/demo.git",
+    " MR         https://example.com/pr/7",
+    " Blocked by NLO-0011 (approved)",
+    " [spec] plan tasks",
+    " ◆ Specification",
+  ]);
+  const back = handleKey(opened.state, "escape").state;
+  assert.equal(back.screen, "list");
+  assert.equal(back.selectedId, "NBR-0029");
 
   const short = render(splitState({ width: 50 })).map(inside);
   assert.ok(short.includes("> NBR-0029  ● ○ ·"), short.join("\n"));
@@ -1210,17 +1255,14 @@ test("at 80 by 24 the list and the reader sit one row below the tab bar", () => 
   const list = render(splitState({ width: 80, height: 24 })).map(plain);
   assert.equal(list.length, 24);
   assert.match(list[0], /^\[Changes\] +l Log +r Readiness/);
-  assert.match(list[1], /^╭─ \* Changes \(open, 3\) ─+╮$/);
+  assert.equal(inside(list[1]), " Changes (open, 3)");
   assert.equal(inside(list[2]), " nautilus-bridge");
   assert.equal(inside(list[3]), "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]");
-  assert.match(list[22], /^╰─+╯$/);
   assert.match(list[23], /^j\/k Enter open a q s sync r ready · l log +\[watcher off\]/);
 
   const reader = render(splitState({ width: 80, height: 24, screen: "reader" })).map(plain);
   assert.match(reader[0], /^\[Changes\]/);
-  assert.match(reader[1], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
-  assert.equal(inside(reader[2]), "Change     NBR-0029");
-  assert.match(reader[22], /^╰─+╯$/);
+  assert.equal(inside(reader[1]), " NBR-0029 viewer-panels");
   assert.match(reader[23], /^s sync · ←\/→ pan · m raw · l log +\[watcher off\]/);
 });
 
@@ -1274,7 +1316,7 @@ test("with NO_COLOR no screen writes an escape sequence and the active tab is in
   }
 });
 
-test("with NO_COLOR no styles are written, and borders, markers, and the focus star stay", () => {
+test("with NO_COLOR no styles or borders are written, and markers, pills, and the focus star stay", () => {
   for (const current of [
     splitState(),
     splitState({ screen: "reader" }),
@@ -1284,9 +1326,11 @@ test("with NO_COLOR no styles are written, and borders, markers, and the focus s
   ]) {
     const output = render(current).join("\n");
     assert.doesNotMatch(output, /\u001b\[/);
-    assert.match(output, /╭─ \* /);
-    assert.match(output, /╰─+╯/);
+    assert.doesNotMatch(output, /[╭╮╰╯│]/);
   }
+  assert.match(render(splitState())[1], /^ \* Changes/);
+  assert.match(render(splitState({ screen: "reader" }))[1].slice(44), /^ \* NBR-0029/);
+  assert.match(render(splitState({ width: 80, screen: "reader" })).join("\n"), /\[spec approved\] \[plan draft\]/);
   assert.match(render(splitState()).join("\n"), /● ○ ·/);
   assert.match(render(splitState({ width: 80 })).join("\n"), /○ · ·/);
 });
@@ -1347,7 +1391,7 @@ test("reader wraps long lines, styles frontmatter and headings, and shows missin
     color: true,
     raw: true,
   })).join("\n");
-  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 16, raw: true })).map(inside);
+  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 16, raw: true })).map((line) => plain(line).slice(1).trimEnd());
   const wrapAt = visible.indexOf("A long line th");
   assert.deepEqual(visible.slice(wrapAt, wrapAt + 4), ["A long line th", "at must wrap a", "t the pane wid", "th."]);
   for (const line of styled.split("\n")) assert.equal(Array.from(plain(line)).length, 16);
@@ -1407,7 +1451,7 @@ test("unrecorded rows follow the recorded rows in an Unrecorded section, sorted 
     ["NCH-0001", "NBR-0001", "demo/first", "demo/second", "zeta/alpha"],
   );
   const lines = renderList(current).map(inside);
-  assert.match(lines[1], /^╭─ \* Changes \(open, 5\) ─+╮$/);
+  assert.equal(lines[1], " Changes (open, 5)");
   const section = lines.findIndex((line) => line.trim() === "Unrecorded");
   assert.ok(section > lines.findIndex((line) => line.includes("NBR-0001")));
   assert.deepEqual(lines.slice(section, section + 4), [
@@ -1496,8 +1540,8 @@ test("moving the selection crosses from recorded to unrecorded rows in display o
   assert.equal(handleKey(current, "k").state.selectedId, "NBR-0001");
   const opened = handleKey(current, "enter");
   assert.deepEqual(opened.effect, { type: "load-document", changeId: "alpha/draft", documentKind: "spec" });
-  const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[1]);
-  assert.match(header, /^╭─ \* alpha\/draft · \[spec\] plan tasks ─+╮$/);
+  const header = plain(renderReader({ ...opened.state, documentText: "# Spec" })[1]).trimEnd();
+  assert.equal(header, " alpha/draft");
 });
 
 function listed(id: string, repository: string, slug: string): Change {
@@ -1560,7 +1604,7 @@ test("the recorded loader reads the remote, branch, and merge request link", asy
   assert.equal(bare.mergeRequest, null);
 });
 
-test("the details list every set fact of a recorded change in order, with each blocker", () => {
+test("the card lists the pills and every set fact of a recorded change in order, with each blocker", () => {
   const full: ChangeRow = {
     ...record({
       id: "NBR-0029",
@@ -1577,50 +1621,45 @@ test("the details list every set fact of a recorded change in order, with each b
     branch: "feat/NBR-0029-viewer-panels",
     remote: "git@github.com:example/demo.git",
   };
-  assert.deepEqual(detailLines(full, 80), [
-    "Change     NBR-0029",
-    "Slug       viewer-panels",
+  assert.deepEqual(cardLines(full, 80), [
+    "NBR-0029 viewer-panels",
+    "[spec approved] [plan draft] [tasks missing] [blocked] [mr open]",
     "Repository nautilus-bridge",
     "Volume     work",
     "Ticket     ABC-1",
-    "Spec       approved",
-    "Plan       draft",
-    "Tasks      missing",
-    "MR status  open",
-    "MR         https://github.com/example/demo/pull/7",
     "Branch     feat/NBR-0029-viewer-panels",
     "Remote     git@github.com:example/demo.git",
+    "MR         https://github.com/example/demo/pull/7",
     "Blocked by NLO-0011 (approved)",
     "Blocked by NBR-0099 (not in the Logbook)",
   ]);
-  const narrow = detailLines(full, 20);
+  const narrow = cardLines(full, 20);
   assert.deepEqual(narrow.slice(-4), ["Blocked by NLO-0011 ", "(approved)", "Blocked by NBR-0099 ", "(not in the Logbook)"]);
   for (const line of narrow) assert.ok(Array.from(line).length <= 20);
 });
 
-test("the details leave out facts that are not set and show no merge request for an unrecorded change", () => {
+test("the card leaves out facts that are not set and shows no merge request for an unrecorded change", () => {
   const some: ChangeRow = { ...record({ id: "NBR-0001", repository: "demo", slug: "first" }), branch: "feat/first", mergeRequestStatus: null };
-  assert.deepEqual(detailLines(some, 80), [
-    "Change     NBR-0001",
-    "Slug       first",
+  assert.deepEqual(cardLines(some, 80), [
+    "NBR-0001 first",
+    "[spec approved] [plan approved] [tasks draft]",
     "Repository demo",
-    "Spec       approved",
-    "Plan       approved",
-    "Tasks      draft",
     "Branch     feat/first",
   ]);
   const draft = {
     ...unrecorded({ repository: "demo", slug: "draft" }), volume: "ignored", branch: "ignored", remote: "ignored", mergeRequest: "ignored",
   };
-  assert.deepEqual(detailLines(draft, 80), [
-    "Change     demo/draft",
-    "Slug       draft",
+  assert.deepEqual(cardLines(draft, 80), [
+    "demo/draft",
+    "[spec draft] [plan missing] [tasks missing]",
     "Repository demo",
-    "Spec       draft",
-    "Plan       missing",
-    "Tasks      missing",
   ]);
-  assert.deepEqual(detailLines(undefined, 80), ["No change selected"]);
+  assert.deepEqual(cardLines(undefined, 80), ["No change selected"]);
+  const colored = cardLines(some, 80, true);
+  assert.ok(stylesAt(colored[0], "NBR-0001")?.has(fg("accent")));
+  assert.ok(stylesAt(colored[1], " spec ")?.has(bg("success")));
+  assert.ok(stylesAt(colored[1], " tasks ")?.has(bg("warning")));
+  assert.ok(stylesAt(colored[2], "Repository")?.has(fg("subtext")));
 });
 
 test("a recorded row shows its merge request status at 60 columns or more", async () => {
@@ -1740,7 +1779,7 @@ test("the details show a queued or claimed line below the Blocked by line", asyn
     { ...listed("NBR-0023", "demo", "done"), claimedBy: "laptop-1", documents: { spec: "done", plan: "approved", tasks: "approved" } },
   ] });
   const records = await loadRecorded(logbook);
-  const details = (id: string) => detailLines(records.find((record) => record.id === id), 100);
+  const details = (id: string) => cardLines(records.find((record) => record.id === id), 100);
   const queued = details("NBR-0020");
   assert.deepEqual(queued.slice(-2), ["Blocked by NLO-0011 (approved)", "Queued: branch feat/q, harness type claude"]);
   assert.equal(details("NBR-0021").at(-1), "Claimed by laptop-1, branch feat/c");
@@ -1769,16 +1808,16 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
     selectedId: blocked.id,
     documentText: "# Document",
   });
-  const readerLines = renderReader({ ...current, height: 16 }).map(inside);
+  const readerLines = renderReader({ ...current, height: 16 }).map((line) => plain(line).trim());
   const firstBlocker = readerLines.indexOf("Blocked by NLO-0011 (approved)");
   assert.ok(firstBlocker > 0, readerLines.join("\n"));
   assert.deepEqual(readerLines.slice(firstBlocker, firstBlocker + 4), [
     "Blocked by NLO-0011 (approved)",
     "Blocked by NCH-0009 (abandoned)",
     "Blocked by NBR-0099 (not in the Logbook)",
-    "─".repeat(78),
+    "[spec] plan tasks",
   ]);
-  assert.equal(readerLines[firstBlocker + 4], "◆ Document", "the details block sits above the document");
+  assert.equal(readerLines[firstBlocker + 4], "◆ Document", "the card sits above the switcher and the document");
   assert.equal(readerLines.filter((line) => line.startsWith("Blocked by")).length, 3);
 
   const unblockedLogbook = createInMemoryLogbook({ changes: [{
@@ -2018,13 +2057,14 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
 
     current = { ...current, height: 24 };
     await open("enter");
-    assert.match(shown(), /demo\/NBR-0001-first · \[spec\] plan tasks/);
+    assert.match(shown(), /NBR-0001 first/);
+    assert.match(shown(), /\[spec\] plan tasks/);
     assert.match(shown(), /◆ Recorded spec/);
     await open("2");
-    assert.match(shown(), /demo\/NBR-0001-first · spec \[plan\] tasks/);
+    assert.match(shown(), /spec \[plan\] tasks/);
     assert.match(shown(), /◆ Recorded plan/);
     await open("3");
-    assert.match(shown(), /demo\/NBR-0001-first · spec plan \[tasks\]/);
+    assert.match(shown(), /spec plan \[tasks\]/);
     assert.match(shown(), /tasks\.md does not exist yet/);
     assert.equal(current.error, undefined);
     logbook.failures.document = "Logbook show --document failed: plan read failed";
@@ -2036,7 +2076,8 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("q");
     await open("j");
     await open("enter");
-    assert.match(shown(), /demo\/draft · \[spec\] plan tasks/);
+    assert.match(shown(), / demo\/draft/);
+    assert.match(shown(), /\[spec\] plan tasks/);
     assert.match(shown(), /◆ Unrecorded spec/);
     await open("2");
     assert.match(shown(), /plan\.md does not exist yet/);
@@ -2500,17 +2541,17 @@ test("a resize across 100 columns switches the layout and keeps the selection", 
   const narrow = state({ records, selectedId: "NBR-0002", width: 80, height: 24 });
   const wide = { ...narrow, width: 120 };
   assert.equal(handleKey(wide, "x").state.layout, "split");
-  assert.match(plain(render(wide)[1]), /╮╭─ \[spec\] plan tasks/);
-  assert.match(render(wide).map(plain).join("\n"), /│> NBR-0002/);
+  assert.match(plain(render(wide)[1]), /^ \* Changes \(open, 2\) +NBR-0002 second/);
+  assert.match(render(wide).map(plain).join("\n"), /^> NBR-0002/m);
   const back = { ...wide, width: 99 };
-  assert.match(plain(render(back)[1]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
-  assert.match(render(back).map(plain).join("\n"), /│> NBR-0002/);
+  assert.equal(plain(render(back)[1]).trimEnd(), " Changes (open, 2)");
+  assert.match(render(back).map(plain).join("\n"), /^> NBR-0002/m);
 });
 
 test("PgDn and PgUp page by the rows the document panel shows", () => {
   const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
-  // Single layout, 24 rows: 22 panel rows below the tab bar, 20 inside, and no
-  // details for an unknown change.
+  // Single layout, 24 rows: 22 rows below the tab bar, one card row for an
+  // unknown change, and the switcher.
   const single = state({ screen: "reader", selectedId: "none", documentText, width: 80, height: 24 });
   assert.equal(handleKey(single, "pagedown").state.scroll, 20);
   assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 10);
@@ -2518,8 +2559,9 @@ test("PgDn and PgUp page by the rows the document panel shows", () => {
     records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
     screen: "reader", documentText, documentFor: "NBR-0001", width: 120, height: 24, error: "boom",
   });
-  // 22 panel rows below the tab bar, minus the border and the error line.
-  assert.equal(handleKey(split, "pagedown").state.scroll, 19);
+  // 22 rows below the tab bar, minus three card rows, the switcher, and the
+  // error line.
+  assert.equal(handleKey(split, "pagedown").state.scroll, 17);
 });
 
 test("opening another document forgets which change the cleared text belonged to", () => {
@@ -2531,7 +2573,7 @@ test("opening another document forgets which change the cleared text belonged to
   assert.equal(handleKey({ ...back, width: 120, documentFor: "NBR-0001" }, "2").state.documentFor, null);
 });
 
-test("tabs and control characters in a document cannot move the panel borders", () => {
+test("tabs and control characters in a document cannot move the layout", () => {
   const documentText = "a\tb\u001b[2Jc\u0007d\u001b[31mred";
   for (const current of [
     state({ screen: "reader", documentText, width: 80, raw: true }),
@@ -2540,7 +2582,7 @@ test("tabs and control characters in a document cannot move the panel borders", 
     const lines = render(current);
     for (const line of lines) assert.equal(Array.from(plain(line)).length, current.width);
     assert.doesNotMatch(lines.join("\n"), /\u001b\[2J|\u001b\[31m|\u0007|\t/);
-    assert.match(lines.map(plain).join("\n"), /│a   bcdred +│/);
+    assert.match(lines.map(plain).join("\n"), / a   bcdred +$/m);
   }
 });
 
