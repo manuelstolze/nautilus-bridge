@@ -978,7 +978,7 @@ export type ReadinessParts = {
 const MEASURE_PARTS: ReadinessParts = {
   badge: (label) => `[${label}]`,
   bar: (_parts, width) => " ".repeat(Math.max(0, width)),
-  row: (text, width, selected, color) => fitText(color ? text : `${selected ? "> " : "  "}${text}`, width),
+  row: (text, width, selected) => fitText(`${selected ? "> " : "  "}${text}`, width),
 };
 
 const STATUS_TONE: Record<ReadinessStatus, ColorName> = {
@@ -1114,7 +1114,7 @@ function readinessListLines(state: ViewState, width: number, height: number, par
   if (rows.length === 0) return [];
   const selected = readinessSelectedId(state);
   const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
-  const rowWidth = state.color ? width : Math.max(0, width - 2);
+  const rowWidth = Math.max(0, width - 2);
   const body: DisplayLine[] = [];
   let current: string | undefined;
   for (const row of rows) {

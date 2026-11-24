@@ -40,6 +40,7 @@ import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 import { h } from "../../../src/stations/viewer/ui/parts.ts";
+import { colorCode, setColorDepth } from "../../../src/stations/viewer/ui/palette.ts";
 import { runViewer } from "../../../src/stations/viewer/ui/app.ts";
 import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
 import { ListScreen } from "../../../src/stations/viewer/ui/screens/list.ts";
@@ -181,8 +182,8 @@ const renderReadiness = screen(ReadinessScreen);
 const BORDER = "╭╮╰╯│─";
 
 // A focused panel's border is green and bold.
-function isFocus(styles: ReadonlySet<number> | undefined): boolean {
-  return Boolean(styles?.has(1) && styles.has(32));
+function isFocus(styles: ReadonlySet<number | string> | undefined): boolean {
+  return Boolean(styles?.has(1) && styles.has("32"));
 }
 
 // Draws the screen for the state: the log, readiness, split, list, or reader.
@@ -1106,7 +1107,7 @@ test("the changes title shows the open/all mode, the count, and the filter", () 
 
 test("repository headers are bold and dimmed and the selected row is in reverse video", () => {
   const lines = render(splitState({ color: true }));
-  const boldDim = (styles: ReadonlySet<number> | undefined) => styles?.has(1) && styles.has(2);
+  const boldDim = (styles: ReadonlySet<number | string> | undefined) => styles?.has(1) && styles.has(2);
   assert.ok(boldDim(stylesAt(lines[2], "nautilus-bridge")), lines[2]);
   assert.ok(boldDim(stylesAt(lines.find((line) => plain(line).includes("Unrecorded")) ?? "", "Unrecorded")));
   assert.ok(stylesAt(lines[3], "> NBR-0029")?.has(7), lines[3]);
@@ -1177,6 +1178,8 @@ function everyScreen(color: boolean): Array<{ name: string; lines: string[]; tab
 }
 
 test("with colour every screen uses only the 16 ANSI colours", () => {
+  const previous = setColorDepth(16);
+  try {
   for (const { name, lines, tab } of everyScreen(true)) {
     const output = lines.join("\n");
     assert.match(output, /\u001b\[/, name);
@@ -1184,8 +1187,11 @@ test("with colour every screen uses only the 16 ANSI colours", () => {
     const row = plain(lines[0]);
     assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
     for (const label of ["Changes", "l Log", "r Readiness"]) {
-      assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(7)), label === tab, `${name}: ${label}`);
+      assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(colorCode("accent", "bg", 16))), label === tab, `${name}: ${label}`);
     }
+  }
+  } finally {
+    setColorDepth(previous);
   }
 });
 

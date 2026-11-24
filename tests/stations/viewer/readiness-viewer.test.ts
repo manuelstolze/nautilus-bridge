@@ -5,6 +5,7 @@ import { applyReadinessRefresh, handleKey, readinessView, type ViewerOptions, ty
 import { readinessRows } from "../../../src/stations/viewer/readiness-screen.ts";
 import { runViewer } from "../../../src/stations/viewer/ui/app.ts";
 import { h } from "../../../src/stations/viewer/ui/parts.ts";
+import { colorCode, setColorDepth } from "../../../src/stations/viewer/ui/palette.ts";
 import { ReadinessScreen } from "../../../src/stations/viewer/ui/screens/readiness.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { exampleReport, NOT_CHECKED_IDS, NOT_CHECKED_REASON } from "./readiness-fixture.ts";
@@ -368,6 +369,8 @@ function readinessScreens(color: boolean): Array<{ name: string; lines: string[]
 }
 
 test("with colour the readiness screen uses only the 16 ANSI colours", () => {
+  const previous = setColorDepth(16);
+  try {
   for (const { name, lines } of readinessScreens(true)) {
     const output = lines.join("\n");
     assert.match(output, /\u001b\[/, name);
@@ -377,10 +380,13 @@ test("with colour the readiness screen uses only the 16 ANSI colours", () => {
   const badge = split.find((line) => plain(line).includes(" ready 5 "));
   assert.ok(badge);
   const styles = stylesAt(badge, " ready 5 ");
-  assert.ok(styles?.has(7) && styles.has(32), "the ready badge is green in reverse video");
+  assert.ok(styles?.has(7) && styles.has("32"), "the ready badge is green in reverse video");
   const selected = split.find((line) => plain(line).includes("herdr-config") && !plain(line).includes("╭"));
   assert.ok(selected);
-  assert.ok(stylesAt(selected, "herdr-config")?.has(7), "the selected row is in reverse video");
+  assert.ok(stylesAt(selected, "herdr-config")?.has(colorCode("surface2", "bg", 16)), "the selected row is filled");
+  } finally {
+    setColorDepth(previous);
+  }
 });
 
 test("with NO_COLOR the readiness screen writes no escapes and keeps its shapes", () => {
