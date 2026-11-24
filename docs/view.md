@@ -81,7 +81,7 @@ Press `l` outside filter editing in the list or reader to open this machine's lo
 
 Press `r` outside filter editing in the list or reader to open the saved agent readiness report. It shows the report age, totals, and one row per repository with the status, passed count, and one mark per check. Rows sort by `not ready`, `partly ready`, `ready`, `check failed`, then `not checked`; repository IDs sort within each status. When no report exists, the screen says so and names `s`. Press `r`, `Esc`, or `q` to return. Use the reader's scroll keys to move through the rows.
 
-Press `s` to start `bridge readiness --json` as a child. While it runs, the help line shows `checking…`; another `s` does nothing. When it ends, the screen reads the saved report again. If the child fails, the screen shows its last error line. When the viewer closes, it sends SIGTERM to a running check child and waits for it to stop. The viewer itself writes no files.
+Press `s` to start `bridge readiness --json` as a child. While it runs, the panel shows `Checking agent readiness…` when no result is stored, or `Checking agent readiness… showing the last result.` above the stored result. The help line shows `checking…`; another `s` does nothing. When it ends, the screen reads the saved report again. If the child fails, the screen shows its last error line. When the viewer closes, it sends SIGTERM to a running check child and waits for it to stop. The viewer itself writes no files.
 
 ### Focus and keys
 
