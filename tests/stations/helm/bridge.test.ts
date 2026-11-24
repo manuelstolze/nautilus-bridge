@@ -368,27 +368,18 @@ function assertPlanDeviationPrompt(prompt: string): void {
   assert.doesNotMatch(prompt, /ask the owner/);
 }
 
-function assertClaudeReviewPrompt(prompt: string): void {
-  assert.match(prompt, /After the last task/);
-  assert.ok(prompt.includes("`/code-review` at effort `medium`"));
-  assert.match(prompt, /sub-agent/);
-  assert.match(prompt, /missing or partial requirements/);
-  assert.match(prompt, /behavior that was not asked for/);
-  assert.match(prompt, /implemented but wrong/);
-  assert.match(prompt, /plan deviations you did not report/);
-  assert.ok(prompt.includes("If `/code-review` or sub-agents are not available, stop and ask the change owner"));
-  assert.match(prompt, /plan deviation limits/);
-  assert.match(prompt, /commit the fixes as their own commits/);
-  assert.match(prompt, /wait for the change owner's decision/);
-  assert.match(prompt, /"Code review" section/);
-  assert.ok(prompt.includes("If all tasks are committed and the code review has not run, run it now."));
-  assert.equal(prompt.includes("Code review is not automated yet."), false);
-  assert.equal(prompt.includes(BRIDGE_ROOT), false);
-}
-
-function assertPiWarningPrompt(prompt: string): void {
+// No prompt asks the agent to review its own branch (ADR 0022); every prompt
+// warns that the review is not automated, before the merge request step.
+function assertReviewWarningPrompt(prompt: string): void {
   assert.ok(prompt.includes("Code review is not automated yet."));
-  assert.equal(prompt.includes("/code-review"), false);
+  for (const text of ["/code-review", "sub-agent", '"Code review" section', "code review finding"]) {
+    assert.equal(prompt.includes(text), false, text);
+  }
+  const step = ["Before you write the report, open the merge request.", "The target repository has no `origin` remote."]
+    .map((text) => prompt.indexOf(text))
+    .find((index) => index >= 0);
+  assert.ok(step !== undefined, "the prompt has a merge request step");
+  assert.ok(prompt.indexOf("Code review is not automated yet.") < step);
 }
 
 function assertRecordedDocumentCommands(prompt: string, logbookPath: string, changeId: string): void {
@@ -1207,11 +1198,12 @@ test("stops on unknown prompt placeholders before creating or opening a worktree
   });
 });
 
-test("stops on a template without a Claude review section before any Herdr call", async () => {
+test("stops on a template without a review section before any Herdr call", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     const templatePath = join(fixture.root, "broken-template.md");
-    const template = readFileSync(TEMPLATE, "utf8").replace("# Review: claude", "# Review: other");
+    const template = readFileSync(TEMPLATE, "utf8").replace("# Review\n", "# Other\n");
+    assert.notEqual(template, readFileSync(TEMPLATE, "utf8"));
     await writeFile(templatePath, template);
     const result = await delegate(options(), {
       ...dependencies(fixture, runner),
@@ -1219,7 +1211,7 @@ test("stops on a template without a Claude review section before any Herdr call"
     });
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /prompt template is missing '# Review: claude'/);
+    assert.match(result.message, /prompt template is missing '# Review'/);
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -1255,7 +1247,7 @@ test("resumes with the resume prompt when the agent pane resumes", async () => {
     assert.match(sentPrompts(runner)[0], /Continue the approved change/);
     assertWorktreePrompt(fixture, sentPrompts(runner)[0]);
     assertPlanDeviationPrompt(sentPrompts(runner)[0]);
-    assertPiWarningPrompt(sentPrompts(runner)[0]);
+    assertReviewWarningPrompt(sentPrompts(runner)[0]);
     assert.ok(sentPrompts(runner)[0].includes(`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json`));
     assert.equal(sentPrompts(runner)[0].includes(join(fixture.logbook, "changes")), false);
   });
@@ -1317,14 +1309,14 @@ test("uses the ticket as scope without Charts and keeps the change ID when no ti
   }
 });
 
-test("reports and prompts for the agent pane's harness type on a resume", async () => {
+test("reports the agent pane's harness type on a resume", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     resumeExisting(runner, "claude");
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
-    assertClaudeReviewPrompt(sentPrompts(runner)[0]);
+    assertReviewWarningPrompt(sentPrompts(runner)[0]);
   });
 });
 
@@ -1356,7 +1348,7 @@ test("sends one one-line delegation prompt and reports the agent pane", async ()
     assert.match(sentPrompts(runner)[0], /Implement the approved change/);
     assert.match(sentPrompts(runner)[0], /Use branch `feat\/NBR-0006-sample` with base `main`/);
     assertRecordedDocumentCommands(sentPrompts(runner)[0], fixture.logbook, "NBR-0006");
-    assertPiWarningPrompt(sentPrompts(runner)[0]);
+    assertReviewWarningPrompt(sentPrompts(runner)[0]);
   });
 });
 
@@ -1728,14 +1720,13 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       assert.ok(headerRule >= 0 && bodyRule > headerRule && trailerRule > bodyRule);
       assert.ok(prompt.includes("says what changed, and why when the header does not make it clear"));
       assert.ok(prompt.includes("keep each body line to 72 characters or fewer"));
-      assert.ok(prompt.includes("Follow the body with an empty line, then the `Task:` trailers."));
-      assert.ok(prompt.includes("Code review fixes and plan deviations follow the same layout."));
-      assert.ok(prompt.includes("A fix commit's body says which finding it fixes."));
+      assert.ok(prompt.includes("Follow the body with an empty line, then the `Task:` trailers. Plan deviations follow the same layout."));
+      assert.equal(prompt.includes("A fix commit's body says which finding it fixes."), false);
       assert.ok(prompt.includes("one `Task: <task-id>` trailer for each task the commit touches"));
       assert.ok(prompt.includes("for example `Task: T03`"));
       assert.ok(prompt.includes("A commit that touches several tasks has one trailer for each task."));
       assert.ok(prompt.includes("Every commit must name at least one task."));
-      assert.ok(prompt.includes("A code review fix names the task whose code it fixes."));
+      assert.equal(prompt.includes("A code review fix names the task whose code it fixes."), false);
       assert.ok(prompt.includes("A plan deviation names the task it belongs to."));
       assert.doesNotMatch(prompt, /\\{\\{[^}]+\\}\\}/);
       assert.doesNotMatch(prompt, /logbook-status/);
@@ -1773,48 +1764,58 @@ test("stops when an unrecorded change folder is a link", async () => {
   });
 });
 
-test("the Claude prompts review the branch for a new delegation and a resume", async () => {
-  for (const resume of [false, true]) {
-    await withFixture(async (fixture) => {
-      const runner = new FakeRunner(fixture);
+// Renders the sent prompt for a harness type, with the fixture root as <root>.
+async function promptFor(agent: "pi" | "claude", resume: boolean, recorded: boolean): Promise<string> {
+  let prompt = "";
+  await withFixture(async (fixture) => {
+    const modeOptions = resume ? { resume } : { harnessType: agent, harnessTypeGiven: true };
+    let runner: FakeRunner;
+    let result;
+    if (recorded) {
+      runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
       runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
-      if (resume) {
-        resumeExisting(runner, "claude");
-      }
-      const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
-      assert.equal(result.ok, true, result.message);
-      assert.equal(result.outcome, resume ? "resumed" : "delegated");
-      assert.equal(result.agent, "claude");
-      const prompt = sentPrompts(runner)[0];
-      assertPlanDeviationPrompt(prompt);
-      assertClaudeReviewPrompt(prompt);
-      assert.ok(prompt.includes("the changes from `main` to `HEAD`"));
-      assert.ok(prompt.includes(`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json`));
-      assert.ok(prompt.includes(`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document plan --json`));
-      assert.equal(prompt.includes(join(fixture.logbook, "changes")), false);
-      assert.ok(prompt.includes(`End the report with the next step for the change owner: "${RECORDED_NEXT_STEP}"`));
-      assert.doesNotMatch(prompt, /logbook-status/);
-    });
+      if (resume) resumeExisting(runner, agent);
+      result = await delegate(options(modeOptions), dependencies(fixture, runner));
+    } else {
+      await seedUnrecorded(fixture);
+      const setup = unrecordedSetup(fixture);
+      runner = setup.runner;
+      if (resume) resumeExisting(runner, agent);
+      result = await delegate(unrecordedOptions(modeOptions), setup.deps);
+    }
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, resume ? "resumed" : "delegated");
+    assert.equal(result.agent, agent);
+    prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>");
+  });
+  return prompt;
+}
+
+test("the Pi and Claude prompts are identical for a delegation and a resume, recorded and unrecorded", async () => {
+  for (const resume of [false, true]) {
+    for (const recorded of [true, false]) {
+      const pi = await promptFor("pi", resume, recorded);
+      const claude = await promptFor("claude", resume, recorded);
+      assert.equal(claude, pi, `${resume ? "resume" : "delegate"} ${recorded ? "recorded" : "unrecorded"}`);
+    }
   }
 });
 
-test("the unrecorded Claude prompts review the branch and have nothing to mark done", async () => {
-  for (const resume of [false, true]) {
-    await withFixture(async (fixture) => {
-      await seedUnrecorded(fixture);
-      const { runner, deps } = unrecordedSetup(fixture);
-      if (resume) {
-        resumeExisting(runner, "claude");
-      }
-      const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), deps);
-      assert.equal(result.ok, true, result.message);
-      assert.equal(result.outcome, resume ? "resumed" : "delegated");
-      const prompt = sentPrompts(runner)[0];
-      assertClaudeReviewPrompt(prompt);
-      assert.ok(prompt.includes('End the report with the next step for the change owner: "This change is not in the Logbook, so there is nothing to mark done."'));
-      assert.doesNotMatch(prompt, /logbook-status/);
-    });
+test("every prompt warns that code review is not automated, with the specification and the next step", async () => {
+  for (const agent of ["pi", "claude"] as const) {
+    for (const resume of [false, true]) {
+      const recorded = await promptFor(agent, resume, true);
+      assertPlanDeviationPrompt(recorded);
+      assertReviewWarningPrompt(recorded);
+      assert.ok(recorded.includes(`> ⚠️ **Code review is not automated yet.** Check the result against the approved specification with \`${process.execPath} <root>/logbook/bin/logbook.js show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`), recorded);
+      assert.doesNotMatch(recorded, /logbook-status/);
+
+      const unrecorded = await promptFor(agent, resume, false);
+      assertReviewWarningPrompt(unrecorded);
+      assert.match(unrecorded, /> ⚠️ \*\*Code review is not automated yet\.\*\* Check the result against the approved specification at `<root>\/[^`]*spec\.md`\. This change is not in the Logbook, so there is nothing to mark done\./);
+      assert.doesNotMatch(unrecorded, /logbook-status/);
+    }
   }
 });
 
@@ -1828,7 +1829,7 @@ async function writeSpec(path: string, frontmatter = "status: approved"): Promis
 function assertMergeRequestPrompt(prompt: string, branch: string, base: string, title: string): void {
   assert.ok(prompt.includes("Do not merge."));
   assert.doesNotMatch(prompt, /Do not push/);
-  assert.ok(prompt.includes("Push and open it only when every check passes and no code review finding is open. Otherwise stop and ask the change owner, and push nothing."));
+  assert.ok(prompt.includes("Push and open it only when every check passes. Otherwise stop and ask the change owner, and push nothing."));
   assert.ok(prompt.includes(`\`git push -u origin ${branch}\``));
   assert.ok(prompt.includes(`open a draft merge request from \`${branch}\` into \`${base}\``));
   assert.ok(prompt.includes("`gh pr create --draft"));
@@ -1872,8 +1873,7 @@ test("the recorded prompts push and open a draft merge request for both agents",
         assert.ok(prompt.includes(RECORDED_NEXT_STEP));
         assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
         assert.doesNotMatch(prompt, /logbook-status/);
-        const review = agent === "claude" ? "`/code-review`" : "Code review is not automated yet.";
-        assert.ok(prompt.indexOf(review) < prompt.indexOf("git push -u origin"), `${agent}: review before the merge request step`);
+        assertReviewWarningPrompt(prompt);
       });
     }
   }

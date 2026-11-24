@@ -37,16 +37,7 @@ Continue the approved change in the worktree at `{{worktree_path}}`.
 
 The target repository has a `CONSTITUTION.md`. Follow it. When the change conflicts with it, adapt the change within the plan deviation limits below and report the adaptation as a plan deviation. When the change cannot fit within those limits, stop and wait for the change owner: push nothing and open no merge request.
 
-# Review: claude
-
-After the last task, review the whole branch, the changes from `{{base}}` to `HEAD`, before you report. If all tasks are committed and the code review has not run, run it now.
-Run `/code-review` at effort `medium` on the branch for correctness. In parallel, start a separate sub-agent on the `sonnet` model that checks the branch against the approved specification and plan. {{review_documents}} Check for missing or partial requirements, behavior that was not asked for, requirements that look implemented but wrong, and plan deviations you did not report.
-If `/code-review` or sub-agents are not available, stop and ask the change owner.
-Fix a finding without asking when the fix stays within the plan deviation limits, run the checks again, and commit the fixes as their own commits. For every other finding, stop, list the open findings with a recommendation for each, and wait for the change owner's decision.
-
-In the report, add a "Code review" section with the findings and results for Correctness and Spec, the fix commits, and the change owner's decisions. End the report with the next step for the change owner{{done}}
-
-# Review: pi
+# Review
 
 Then include this warning:
 
@@ -54,9 +45,9 @@ Then include this warning:
 
 # Commits
 
-For a recorded change, follow the target repository's commit rules when it has them. Otherwise, use the header `<emoji> <type>({{scope}}): <subject>`, then an empty line, then a body of one to three lines that says what changed, and why when the header does not make it clear; keep each body line to 72 characters or fewer. Follow the body with an empty line, then the `Task:` trailers. Code review fixes and plan deviations follow the same layout. A fix commit's body says which finding it fixes.
+For a recorded change, follow the target repository's commit rules when it has them. Otherwise, use the header `<emoji> <type>({{scope}}): <subject>`, then an empty line, then a body of one to three lines that says what changed, and why when the header does not make it clear; keep each body line to 72 characters or fewer. Follow the body with an empty line, then the `Task:` trailers. Plan deviations follow the same layout.
 End every commit message with one `Task: <task-id>` trailer for each task the commit touches, for example `Task: T03`, including when the target repository has its own commit rules. A commit that touches several tasks has one trailer for each task.
-Every commit must name at least one task. A code review fix names the task whose code it fixes. A plan deviation names the task it belongs to.
+Every commit must name at least one task. A plan deviation names the task it belongs to.
 {{change_trailer}}
 
 # Commits: unrecorded
@@ -65,7 +56,7 @@ For an unrecorded change, follow the target repository's commit rules.
 
 # Merge request
 
-Before you write the report, open the merge request. Push and open it only when every check passes and no code review finding is open. Otherwise stop and ask the change owner, and push nothing.
+Before you write the report, open the merge request. Push and open it only when every check passes. Otherwise stop and ask the change owner, and push nothing.
 Push the branch with `git push -u origin {{branch}}`. With `glab` for every host other than `github.com`, read your username from the `username` field that `glab api user` prints. If a merge request for `{{branch}}` already exists, for example on a resume, push, then add the account that `gh` or `glab` is logged in as, the change owner, as assignee without removing others: `gh pr edit {{branch}} --add-assignee @me` on `github.com`, and `glab mr update {{branch}} --assignee +<username>` on every other host; when the username lookup failed, skip `glab mr update`. Leave the body of an existing merge request unchanged. Otherwise open a draft merge request from `{{branch}}` into `{{base}}` with the label `nautilus`, assigned to that account. When the host of the `origin` remote is `github.com`, first make sure the label exists with `gh label create nautilus --description "Opened by a Nautilus agent" --force`, then run `gh pr create --draft --base {{base}} --head {{branch}} --label nautilus --assignee @me`. With `glab` for every other host, first run `glab label list`, create the label with `glab label create --name nautilus` when the list does not show it, then run `glab mr create --draft --target-branch {{base}} --source-branch {{branch}} --label nautilus --assignee <username>`; when the username lookup failed, leave out `--assignee`. Title it "{{title}}". For the body, use the target repository's merge request template, `.github/pull_request_template.md` or `.gitlab/merge_request_templates/Default.md`, when it has one, and otherwise your report. {{document_links}}
 If the push, the label creation, or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry. When `gh pr create` fails, first check with `gh pr view {{branch}}` whether the merge request exists; if it does, treat the failure as a failed assignment. If the username lookup or the assignment fails, keep the merge request, note the failure in your report, and finish normally. Add the merge request link to your report.
 

@@ -1,20 +1,23 @@
 <!--
 Sync Impact Report
 
-6.3.0 (2026-11-23)
-- Version: 6.2.0 → 6.3.0
-- Changed rules: IV. The Bridge checks agent readiness of repositories in Charts
-  on their default branches through temporary shallow clones or usable local
-  checkouts, without writing to them. The viewer may show the last readiness
-  result and start a readiness check (ADR 0019).
-- Affected guidance: README.md, GLOSSARY.md, docs/overview.md, docs/structure.md,
-  docs/view.md, docs/readiness.md, docs/adr/README.md, and docs/adr/0019-agent-readiness-lives-in-the-bridge.md.
+7.0.0 (2026-11-24)
+- Version: 6.3.0 → 7.0.0
+- Changed rules: IV. The implementation agent opens its draft merge request once
+  its checks pass; the condition that no code review finding is open is removed.
+  No implementation agent reviews its own branch, so "Reviewing code" no
+  longer names one (ADR 0022).
+- Affected guidance: src/stations/helm/delegate-prompt.md, docs/overview.md,
+  docs/structure.md, docs/delegate.md, GLOSSARY.md, CONTRIBUTING.md,
+  .agents/skills/bridge-delegate/SKILL.md, docs/adr/README.md,
+  docs/adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md,
+  and docs/adr/0022-review-is-a-separate-step.md.
 - Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 6.3.0
+Version 7.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -52,7 +55,7 @@ The Bridge is responsible for:
 
 - Clarifying a change with the change owner and drafting its specification, plan, and task list.
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
-- Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass and no code review finding is open.
+- Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
 - Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, and show the last readiness result and start a readiness check, but writes nothing itself (ADR 0012, ADR 0019).
 - Checking the agent readiness of every repository in Charts on its default branch, through a temporary shallow clone or a usable local checkout, without writing to it (ADR 0019).
@@ -63,7 +66,7 @@ The Bridge is not responsible for:
 - Storing specifications, plans, and task lists, or defining their format. The Logbook does both. The Bridge keeps unrecorded changes only in the temporary folder, and their section lists follow the Logbook's templates.
 - The system catalog, which is Charts, or storing knowledge, which is the Library.
 - Contacting a ticket tracker. A ticket is only an optional reference on a change (ADR 0003).
-- Reviewing code. The implementation agent reviews its own branch.
+- Reviewing code.
 - Merging, approving, or marking a merge request ready. The change owner does this on the host.
 
 Work that belongs to another module goes to that module.

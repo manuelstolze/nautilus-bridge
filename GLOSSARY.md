@@ -103,10 +103,6 @@ _Avoid_: Agent window, terminal, session
 The folder at the target repository's local path, from which delegations create worktrees. Delegations and merged-change cleanups move its default branch forward to the remote's, but only by fast-forward and only when nothing local is in the way.
 _Avoid_: Repository path, main repo
 
-**Code review**:
-Checking a change's committed result against its specification and for correctness, done by the implementation agent after its last task and before it reports.
-_Avoid_: Review (unqualified), verification
-
 **Merge request**:
 A request on the target repository's host to merge a change's branch into its base, such as a GitLab merge request or a GitHub pull request. The implementation agent opens it as a draft assigned to the change owner. A merged merge request makes a recorded change done.
 _Avoid_: Pull request, PR, MR (in prose)

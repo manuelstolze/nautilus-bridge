@@ -12,7 +12,7 @@ The Bridge owns the process. After the change owner approves the specification a
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook; then one queue confirmation line. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
-The implementation agent ends with a **Code review**, when it is Claude, and can open a draft **Merge request**, as the [delegation prompt](delegate.md#delegation-prompt) sets out. After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
+The implementation agent can open a draft **Merge request** once its checks pass, as the [delegation prompt](delegate.md#delegation-prompt) sets out; code review is not part of it ([ADR 0022](adr/0022-review-is-a-separate-step.md)). After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
 
 ## Layout
 
@@ -277,7 +277,7 @@ The command references live in their own documents:
 
 ## Not in version 1
 
-- Code review for a Pi implementation agent.
+- Automated code review of a merge request ([ADR 0022](adr/0022-review-is-a-separate-step.md)).
 - Moving an unrecorded change into the Logbook, or resuming one after a restart.
 - Progress tracking, Beads, or run records.
 - A shared `nautilus` command.
@@ -290,5 +290,5 @@ The command references live in their own documents:
 
 ## Open points
 
-- How a Pi implementation agent reviews its own branch.
+- How the code review works as a step separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)).
 - The Logbook could report uncommitted document edits through `logbook show --json`; `delegate` no longer checks for them.

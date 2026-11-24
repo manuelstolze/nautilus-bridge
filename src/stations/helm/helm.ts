@@ -164,7 +164,6 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
 function renderPrompt(
   template: string,
   mode: "delegate" | "resume",
-  agent: HarnessType,
   values: Record<string, string>,
 ): string {
   const content = templateSection(template, PROMPT_HEADING);
@@ -172,7 +171,7 @@ function renderPrompt(
   const heading = `${OPENING_HEADING}${mode}`;
   const opening = templateSection(template, heading);
   if (!opening) throw new Error(`prompt template has no content for '${heading}'`);
-  const review = fillTemplate(reviewSection(template, agent), values);
+  const review = fillTemplate(reviewWarning(template), values);
   return fillTemplate(content, {
     ...values,
     opening: fillTemplate(opening, values),
@@ -186,7 +185,7 @@ function renderPrompt(
 const PROMPT_HEADING = "# Prompt";
 const OPENING_HEADING = "# Opening: ";
 
-const REVIEW_HEADING = "# Review: ";
+const REVIEW_HEADING = "# Review";
 const COMMITS_HEADING = "# Commits";
 const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
@@ -211,29 +210,11 @@ function recordedDocumentInstructions(logbook: ModuleLocation, changeId: string)
   ].join("\n");
 }
 
-function reviewDocumentInstructions(
-  logbook: ModuleLocation,
-  changeId: string,
-  unrecordedPaths?: { spec: string; plan: string },
-): string {
-  if (unrecordedPaths) {
-    return `Read the approved specification at \`${unrecordedPaths.spec}\` and plan at \`${unrecordedPaths.plan}\`.`;
-  }
-  return [
-    "Read the approved specification and plan with these Logbook commands:",
-    "",
-    "```sh",
-    logbookShellCommand(logbook, ["show", changeId, "--document", "spec"]),
-    logbookShellCommand(logbook, ["show", changeId, "--document", "plan"]),
-    "```",
-  ].join("\n");
-}
-
-// The review step differs per agent. The review sections follow the prompt and
-// are never sent as prompts themselves.
-function reviewSection(template: string, agent: HarnessType): string {
-  const content = templateSection(template, `${REVIEW_HEADING}${agent}`);
-  if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}${agent}'`);
+// The review section follows the prompt and is never sent as a prompt itself.
+// It is the same for every harness type (ADR 0022).
+function reviewWarning(template: string): string {
+  const content = templateSection(template, REVIEW_HEADING);
+  if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}'`);
   return content;
 }
 
@@ -468,9 +449,6 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       ? readFileSync(unrecordedPaths!.spec, "utf8")
       : recordedSpecBody!;
     const title = specificationTitle(specText, options.unrecorded ? slug : options.changeId);
-    const reviewPaths = options.unrecorded
-      ? { spec: unrecordedPaths!.spec, plan: unrecordedPaths!.plan }
-      : undefined;
     promptValues = {
       branch: options.branch,
       base: options.base,
@@ -480,12 +458,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       document_reading: options.unrecorded
         ? `Read these change documents at their absolute paths:\n\n- Specification: \`${unrecordedPaths!.spec}\`\n- Plan: \`${unrecordedPaths!.plan}\`\n- Tasks: \`${unrecordedPaths!.tasks}\``
         : recordedDocumentInstructions(modules.logbook, options.changeId),
-      review_documents: reviewDocumentInstructions(modules.logbook, options.changeId, reviewPaths),
       spec_reference: options.unrecorded
         ? `at \`${unrecordedPaths!.spec}\``
         : `with \`${logbookShellCommand(modules.logbook, ["show", options.changeId, "--document", "spec"])}\``,
       finish: `. ${nextStep}`,
-      done: `: "${nextStep}"`,
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
     };
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
@@ -495,12 +471,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     promptValues.document_links = options.unrecorded ? "" : placeholder;
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
     promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, resolvedBase.ref));
-    // Check every prompt before Herdr is asked about the worktree: the mode and
-    // a resume's agent are only known after that.
+    // Check both prompts before Herdr is asked about the worktree: the mode is
+    // only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
-      for (const name of HARNESS_TYPE_NAMES) {
-        renderPrompt(template, promptMode, name, { ...promptValues, worktree_path: "<worktree>" });
-      }
+      renderPrompt(template, promptMode, { ...promptValues, worktree_path: "<worktree>" });
     }
   } catch (error) {
     return stop("external", error instanceof Error ? error.message : String(error), baseDetails);
@@ -588,7 +562,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   let rendered: string;
   try {
-    rendered = renderPrompt(template, ready.mode === "resumed" ? "resume" : "delegate", ready.harnessType, {
+    rendered = renderPrompt(template, ready.mode === "resumed" ? "resume" : "delegate", {
       ...promptValues,
       worktree_path: ready.worktreePath,
     });

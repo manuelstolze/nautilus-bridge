@@ -29,7 +29,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0007: Nautilus modules stay in separate repositories](0007-modules-stay-in-separate-repositories.md) (accepted)
 - [ADR 0008: The Bridge is organized in stations](0008-the-bridge-is-organized-in-stations.md) (partly superseded by ADR 0013)
 - [ADR 0009: A pushed Logbook commit claims a change](0009-a-pushed-logbook-commit-claims-a-change.md) (accepted)
-- [ADR 0010: The watcher tracks merge requests and marks changes done](0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md) (partly superseded by ADR 0012)
+- [ADR 0010: The watcher tracks merge requests and marks changes done](0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md) (partly superseded by ADR 0012 and ADR 0022)
 - [ADR 0011: The viewer renders Markdown and Mermaid with two dependencies](0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md) (accepted)
 - [ADR 0012: The viewer starts and stops the watcher](0012-the-viewer-starts-and-stops-the-watcher.md) (partly superseded by ADR 0015)
 - [ADR 0013: The radio owns the watcher](0013-the-radio-owns-the-watcher.md) (accepted)
@@ -39,3 +39,4 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0017: Module commands are versioned commands on PATH](0017-module-commands-are-versioned-commands-on-path.md) (accepted)
 - [ADR 0018: Merge requests link the approved documents](0018-merge-requests-link-the-approved-documents.md) (accepted)
 - [ADR 0019: Agent readiness lives in the Bridge and reads repositories through shallow clones](0019-agent-readiness-lives-in-the-bridge.md) (accepted)
+- [ADR 0022: Review is a separate step, not the implementation agent's](0022-review-is-a-separate-step.md) (accepted)

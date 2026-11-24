@@ -1,5 +1,5 @@
 ---
-status: partly superseded by ADR 0012
+status: partly superseded by ADR 0012 and ADR 0022
 ---
 
 Partly superseded by ADR 0012: the viewer now starts and stops the watcher.

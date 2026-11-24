@@ -132,13 +132,8 @@ flowchart TD
     Queued -->|watcher delegates when ready| Implement[Agent implements tasks<br/>and commits on its branch]
     Run --> Implement
     Implement -.->|spec or plan does not fit| Owner([Agent stops and asks the change owner])
-    Implement --> Which{Implementation<br/>agent?}
-    Which -->|Claude| CodeReview[Agent reviews the branch<br/>and fixes small findings]
-    CodeReview -->|no open findings| Open[Agent pushes and opens a draft<br/>merge request assigned to the change owner]
-    CodeReview -.->|open findings| Decide[Change owner decides on<br/>open findings]
-    Decide -.-> Open
-    Which -->|Pi| Open
-    Open --> Report[Agent reports changed files, checks,<br/>review results, and the link]
+    Implement -->|checks pass| Open[Agent pushes and opens a draft<br/>merge request assigned to the change owner]
+    Open --> Report[Agent reports changed files, checks,<br/>the review warning, and the link]
     Report --> Review[Change owner reviews the merge request<br/>and merges it on the host]
     Review --> Recorded{Recorded<br/>change?}
     Recorded -->|yes| Done([bridge watch marks it done<br/>and cleans up its worktree])
@@ -152,7 +147,7 @@ flowchart TD
 3. **Queue.** After task approval, `bridge-tasks` proposes queuing the change in one confirmation line. The change owner can ask for `bridge-delegate` later as a fallback; see [Queue](delegate.md#queue).
 4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the change owner can directly ask for `bridge-delegate`, which creates a Herdr worktree of the target repository and starts the implementation agent there. The agent implements the tasks in order and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
 
-The change is finished outside the Bridge. A Claude implementation agent reviews its own branch before it reports, and a Pi implementation agent warns that review is still manual; then the agent can push its branch and open a draft merge request. The change owner reviews and merges it on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
+The change is finished outside the Bridge. Once its checks pass, the implementation agent pushes its branch and opens a draft merge request, and its report warns that code review is not automated yet ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner reviews and merges it on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
 
 At the end of specifying, the Bridge offers to hand knowledge found along the way to the Library as drafts, which wait in the Library's review queue.
 
@@ -228,15 +223,14 @@ Not in the target:
 
 - Remote or cloud runners, and issues on the host. Moving implementation off the change owner's machines would need its own decision on how the agent gets the documents and where it asks the change owner.
 - Claims that expire, or another machine taking over a claimed change.
-- Code review of the merge request, which is decided separately.
 - Handling review comments or failed CI on a merge request. The change owner handles them.
 - A relation between changes other than prerequisite.
 
-Still open: who approves documents if the change owner ever stops doing it, and who starts a change.
+Still open: who approves documents if the change owner ever stops doing it, who starts a change, and the code review of the merge request as a step separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)).
 
 ## Current limitations
 
-- **Code review for Claude only.** A Pi implementation agent has no code review yet, so the change owner reviews its branch; see [Not in version 1](structure.md#not-in-version-1) and [Open points](structure.md#open-points).
+- **No automated code review.** No implementation agent reviews its branch, so the change owner reviews every merge request against its specification ([ADR 0022](adr/0022-review-is-a-separate-step.md)); see [Not in version 1](structure.md#not-in-version-1) and [Open points](structure.md#open-points).
 - **No progress tracking.** There are no run records and no Beads, so the change owner follows the agent in its Herdr pane; see [Not in version 1](structure.md#not-in-version-1).
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.
