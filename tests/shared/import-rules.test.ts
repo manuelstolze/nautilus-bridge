@@ -129,7 +129,16 @@ function packageName(specifier: string): string {
   return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
-function importViolations(files: SourceFile[], sourceRoot: string, dependencies: ReadonlySet<string>): string[] {
+// The only imports allowed between stations: the Conn gives the helm its
+// orders and asks the radio for merge requests (ADR 0020).
+const ALLOWED_STATION_IMPORTS: Readonly<Record<string, readonly string[]>> = { conn: ["helm", "radio"] };
+
+function importViolations(
+  files: SourceFile[],
+  sourceRoot: string,
+  dependencies: ReadonlySet<string>,
+  allowed: Readonly<Record<string, readonly string[]>> = ALLOWED_STATION_IMPORTS,
+): string[] {
   const violations: string[] = [];
   for (const file of files) {
     const sourcePath = relative(sourceRoot, file.path).split(sep);
@@ -147,6 +156,7 @@ function importViolations(files: SourceFile[], sourceRoot: string, dependencies:
         }
         const target = relative(sourceRoot, resolve(dirname(file.path), specifier)).split(sep);
         if (target[0] === "shared" || (target[0] === "stations" && target[1] === sourceStation)) continue;
+        if (target[0] === "stations" && allowed[sourceStation]?.includes(target[1])) continue;
         if (target[0] === "stations") {
           violations.push(`${file.path} imports station '${target[1]}' through ${specifier}`);
         } else {
@@ -228,6 +238,27 @@ test("stations cannot import scripts or undeclared external packages", () => {
   assert.match(violations[0], /outside its station and shared folders/);
   assert.match(violations[1], /non-Node module typescript/);
 });
+
+for (const target of ["helm", "radio"]) {
+  test(`the Conn may import the ${target}`, () => {
+    const violations = importViolations(fixtures([
+      { path: "stations/conn/watch.ts", text: `import "../${target}/worktree.ts";` },
+    ]), sourceRoot, declaredDependencies);
+    assert.deepEqual(violations, []);
+  });
+}
+
+for (const [source, target] of [["helm", "conn"], ["radio", "conn"], ["radio", "helm"], ["conn", "viewer"]]) {
+  test(`the ${source} may not import the ${target}`, () => {
+    const files = fixtures([{ path: `stations/${source}/file.ts`, text: `import "../${target}/file.ts";` }]);
+    const violations = importViolations(files, sourceRoot, declaredDependencies);
+    assert.equal(violations.length, 1);
+    assert.match(violations[0], new RegExp(`imports station '${target}'`));
+    // Only the allow-list keeps the import out: widened, it allows it.
+    const widened = { ...ALLOWED_STATION_IMPORTS, [source]: [...ALLOWED_STATION_IMPORTS[source] ?? [], target] };
+    assert.deepEqual(importViolations(files, sourceRoot, declaredDependencies, widened), []);
+  });
+}
 
 test("source files follow the station import rules", async () => {
   const files = await readTypeScriptFiles(sourceRoot);
