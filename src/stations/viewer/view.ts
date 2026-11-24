@@ -12,7 +12,7 @@ import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/p
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { paint, reverseVideo, type ColorName, type Style, type Tone } from "./ui/palette.ts";
-import { statusBarText } from "./ui/style.ts";
+import { docCellsText, fillLine, pillText, selectedRowText, statusBarText } from "./ui/style.ts";
 import {
   CHECKED_STATUSES,
   checkPassCounts,
@@ -128,7 +128,7 @@ export type ViewEffect =
   | { type: "force-sync" };
 
 type KeyResult = { state: ViewState; effect?: ViewEffect };
-type DisplayLine = { text: string; id?: string };
+type DisplayLine = { text: string; id?: string; section?: boolean };
 
 const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
 const DIM = "\u001b[2m";
@@ -507,11 +507,13 @@ export function applyRefresh(state: ViewState, records: ChangeRow[], documentTex
   };
 }
 
-// The ID of an unrecorded change already holds its repository and slug.
-function rowName(record: ChangeRow): string {
-  if (isUnrecorded(record)) return record.id;
-  const ticket = record.ticket ? ` ${record.ticket}` : "";
-  return `${record.id} ${record.slug}${ticket}`;
+// The row names to try, longest first: the ID, slug, and ticket, then
+// without the ticket. The ID of an unrecorded change already holds its
+// repository and slug.
+function rowNames(record: ChangeRow): string[] {
+  if (isUnrecorded(record)) return [record.id];
+  const name = `${record.id} ${record.slug}`;
+  return record.ticket ? [`${name} ${record.ticket}`, name] : [name];
 }
 
 function isBlocked(record: ChangeRow): boolean {
@@ -524,10 +526,30 @@ function isOpenRecorded(record: ChangeRow): boolean {
   return !isUnrecorded(record) && !["done", "abandoned"].includes(record.statuses.spec);
 }
 
-function workflowMarker(record: ChangeRow): string {
-  if (!isOpenRecorded(record)) return "";
-  if (record.claimedBy) return `  @${record.claimedBy}`;
-  return record.queued ? "  queued" : "";
+// The queued or claimed pill of an open recorded change.
+function workflowPill(record: ChangeRow, color: boolean): string | undefined {
+  if (!isOpenRecorded(record)) return undefined;
+  if (record.claimedBy) return pillText(`@${record.claimedBy}`, "info", color);
+  return record.queued ? pillText("queued", "info", color) : undefined;
+}
+
+const MERGE_REQUEST_TONES: Record<string, Tone> = { merged: "success", open: "info", draft: "warning", closed: "neutral" };
+
+// The merge request status as a pill; none without a merge request status.
+function mergeRequestPill(record: ChangeRow, color: boolean): string | undefined {
+  const status = isUnrecorded(record) ? undefined : record.mergeRequestStatus;
+  if (!status) return undefined;
+  return pillText(`mr ${status}`, Object.hasOwn(MERGE_REQUEST_TONES, status) ? MERGE_REQUEST_TONES[status] : "neutral", color);
+}
+
+// The pills of a change after its documents: blocked, queued or claimed,
+// and the merge request status.
+function changePills(record: ChangeRow, color: boolean): string[] {
+  return [
+    isBlocked(record) ? pillText("blocked", "danger", color) : undefined,
+    workflowPill(record, color),
+    mergeRequestPill(record, color),
+  ].filter((pill): pill is string => pill !== undefined);
 }
 
 function workflowLine(record: ChangeRow): string | undefined {
@@ -568,40 +590,14 @@ export function detailLines(record: ChangeRow | undefined, width: number): strin
   return lines.flatMap((line) => wrapLine(line, width));
 }
 
-const MARKERS: Record<string, { symbol: string; style: string }> = {
-  draft: { symbol: "○", style: "\u001b[33m" },
-  approved: { symbol: "●", style: "\u001b[32m" },
-  done: { symbol: "✓", style: "\u001b[34m" },
-  abandoned: { symbol: "✗", style: "\u001b[2m" },
-  missing: { symbol: "·", style: "\u001b[2m" },
-};
-
-// One marker for a document status. The symbols tell the statuses apart
-// without colour; with colour, each is coloured by its status.
-export function statusMarker(status: string, color: boolean): string {
-  const marker = Object.hasOwn(MARKERS, status) ? MARKERS[status] : undefined;
-  if (!marker) return "?";
-  return color ? `${marker.style}${marker.symbol}${RESET}` : marker.symbol;
+// The document cells for spec, plan, and tasks, in that order.
+function documentCells(record: ChangeRow, color: boolean): string {
+  return docCellsText(DOCUMENT_KINDS.map((kind) => record.statuses[kind]), color);
 }
 
-// The markers for spec, plan, and tasks, in that order.
-function markersText(record: ChangeRow, color: boolean): string {
-  return DOCUMENT_KINDS.map((kind) => statusMarker(record.statuses[kind], color)).join(" ");
-}
-
-function statusText(record: ChangeRow, color: boolean, marker = ""): string {
-  const markers = markersText(record, color);
-  if (isUnrecorded(record)) return markers;
-  const blocked = isBlocked(record) ? "  blocked" : "";
-  return `${markers}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}${marker ? `  ${marker}` : ""}`;
-}
-
-function fullRow(record: ChangeRow, color: boolean, marker = ""): string {
-  return `${rowName(record)}  ${statusText(record, color, marker)}`;
-}
-
-function shortRow(record: ChangeRow, color: boolean, marker = ""): string {
-  return `${record.id}  ${markersText(record, color)}${marker ? `  ${marker}` : ""}`;
+// The cells and pills of a row.
+function rowStatus(record: ChangeRow, color: boolean): string {
+  return [documentCells(record, color), ...changePills(record, color)].join(" ");
 }
 
 // A time from the watcher's state file as HH:MM in local time.
@@ -629,19 +625,68 @@ export function failureMarker(record: ChangeRow, failures: WatcherFailures | und
   return short ? "retrying" : `retrying since ${clockTime(failing.since)} (${host}: ${oneLine(failing.reason)})`;
 }
 
+// A failure marker in its tone: needs you in danger, retrying in warning.
+function markerText(marker: string, color: boolean): string {
+  return paint(marker, [marker.startsWith("needs you") ? "danger" : "warning"], color);
+}
+
+// The minimum slug that a cut row keeps, without the "…".
+const MIN_SLUG = 8;
+
+// One change as list lines of at most width columns, without the selection
+// bar. From 60 columns a row shows the name, cells, pills, and the long
+// marker; the marker goes on a line of its own when it does not fit. A name
+// that does not fit drops the ticket, then cuts the slug to at least eight
+// characters and "…", then leaves the slug out. From 40 to 59 columns a row
+// shows the ID, cells, and the short marker.
+export function changeRowLines(
+  record: ChangeRow,
+  failures: WatcherFailures | undefined,
+  width: number,
+  color: boolean,
+  narrow = false,
+): string[] {
+  if (narrow) {
+    const short = failureMarker(record, failures, true);
+    return [`${record.id}  ${documentCells(record, color)}${short ? `  ${markerText(short, color)}` : ""}`];
+  }
+  const status = rowStatus(record, color);
+  const marker = failureMarker(record, failures, false);
+  const names = rowNames(record);
+  const fits = (text: string) => visibleWidth(text) <= width;
+  if (marker) {
+    for (const name of names) {
+      const row = `${name}  ${status}  ${markerText(marker, color)}`;
+      if (fits(row)) return [row];
+    }
+  }
+  const markerLines = marker ? [`  ${markerText(fitText(marker, Math.max(1, width - 2)).trimEnd(), color)}`] : [];
+  for (const name of names) {
+    const row = `${name}  ${status}`;
+    if (fits(row)) return [row, ...markerLines];
+  }
+  if (!isUnrecorded(record)) {
+    const room = width - visibleWidth(`${record.id}   ${status}`);
+    if (room >= MIN_SLUG + 1) {
+      const slug = Array.from(record.slug).slice(0, room - 1).join("");
+      return [`${record.id} ${slug}…  ${status}`, ...markerLines];
+    }
+  }
+  return [`${record.id}  ${status}`, ...markerLines];
+}
+
 // The section heading of a recorded change's repository, with its volume when
 // the Logbook gives one.
 function repositoryHeading(record: ChangeRow): string {
   return record.volume ? `${record.repository} · ${record.volume}` : record.repository;
 }
 
-// The changes panel's rows. The row rules follow ruleWidth: below 40
-// columns no rows, from 40 to 59 the ID and markers, and from 60 all fields.
-// A row wider than fitWidth drops its name in the compact form of the split
-// layout, and otherwise puts its status on lines of its own.
-function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWidth: number, compact = false): DisplayLine[] {
+// The list's lines below its heading. The row rules follow ruleWidth:
+// below 40 columns no rows, from 40 to 59 the ID and cells, and from 60
+// all fields. Rows are cut to width; the selection bar comes on top.
+function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, width: number): DisplayLine[] {
   if (ruleWidth < 40) return [{ text: "Pane too narrow" }];
-  const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
+  const section = (text: string) => ({ text, section: true });
   const body: DisplayLine[] = [];
   let heading = "";
   let unrecorded = false;
@@ -649,50 +694,26 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
     if (isUnrecorded(record)) {
       if (!unrecorded) {
         unrecorded = true;
-        body.push({ text: section("Unrecorded") });
+        body.push(section("Unrecorded"));
       }
     } else if (repositoryHeading(record) !== heading) {
       heading = repositoryHeading(record);
-      body.push({ text: section(heading) });
+      body.push(section(heading));
     }
-    const pointer = record.id === state.selectedId ? "> " : "  ";
-    const marker = failureMarker(record, state.failures, false);
-    const shortMarker = failureMarker(record, state.failures, true);
-    if (ruleWidth < 60) {
-      body.push({ text: `${pointer}${shortRow(record, state.color, shortMarker)}`, id: record.id });
-    } else {
-      const row = `${pointer}${fullRow(record, state.color)}`;
-      const markedRow = `${pointer}${fullRow(record, state.color, marker)}`;
-      const compactRow = `${pointer}${record.id}  ${statusText(record, state.color, shortMarker)}`;
-      // A marker that does not fit on the row gets a line of its own.
-      const markerLine = { text: `    ${marker}` };
-      if (visibleWidth(markedRow) <= fitWidth) {
-        body.push({ text: markedRow, id: record.id });
-      } else if (visibleWidth(row) <= fitWidth) {
-        body.push({ text: row, id: record.id }, markerLine);
-      } else if (compact && visibleWidth(compactRow) <= fitWidth) {
-        body.push({ text: compactRow, id: record.id });
-      } else {
-        body.push({ text: `${pointer}${rowName(record)}`, id: record.id });
-        if (isBlocked(record) || workflowMarker(record)) {
-          body.push({ text: `  ${markersText(record, state.color)}${isBlocked(record) ? "  blocked" : ""}${workflowMarker(record)}` });
-          body.push({ text: `  mr=${record.mergeRequestStatus ?? "-"}` });
-        } else {
-          body.push({ text: `  ${statusText(record, state.color)}` });
-        }
-        if (marker) body.push(markerLine);
-      }
-    }
+    const [row, ...rest] = changeRowLines(record, state.failures, width, state.color, ruleWidth < 60);
+    body.push({ text: row, id: record.id }, ...rest.map((text) => ({ text })));
   }
   if (body.length === 0) body.push({ text: "No changes match." });
   return body;
 }
 
-// The content of the changes panel: an optional error line, then the rows,
-// scrolled so the selected row stays in view and shown in reverse video.
-function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean, compact = false): string[] {
-  const headers = error && state.error ? [`Error: ${state.error}`] : [];
-  let body = listBody(state, visibleRows(state), ruleWidth, width, compact);
+// The list's lines of the given width: an optional error line, then the
+// rows, scrolled so the selected row stays in view. Section headings are
+// strips on the darker surface, and the selected row is filled.
+function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean): string[] {
+  const headers = error && state.error ? [fitText(` ${paint(`Error: ${state.error}`, ["danger"], state.color)}`, width)] : [];
+  const rowWidth = Math.max(1, width - 3);
+  let body = listBody(state, visibleRows(state), ruleWidth, rowWidth);
   const bodyHeight = Math.max(0, height - headers.length);
   const selectedAt = body.findIndex((line) => line.id === state.selectedId);
   if (bodyHeight > 0 && body.length > bodyHeight && selectedAt >= 0) {
@@ -702,9 +723,14 @@ function changesContent(state: ViewState, ruleWidth: number, width: number, heig
     body = body.slice(0, bodyHeight);
   }
   return [...headers, ...body.map((line) => {
-    if (line.id !== state.selectedId || !state.color) return line.text;
-    return reverseVideo(fitText(line.text, width));
+    if (line.section) return sectionText(line.text, width, state.color);
+    return selectedRowText(fitText(line.text, rowWidth).trimEnd(), width, line.id !== undefined && line.id === state.selectedId, state.color);
   })];
+}
+
+// A section heading as a strip on the darker surface.
+function sectionText(text: string, width: number, color: boolean): string {
+  return fillLine(` ${paint(text, ["subtext", "bold"], color)}`, width, "base", color);
 }
 
 function changesTitle(state: ViewState): string {
@@ -1276,9 +1302,7 @@ export function splitView(state: ViewState): SplitView {
     sizes,
     changes: {
       title: changesTitle(state),
-      // The split layout is at least 100 columns wide, so its rows keep the
-      // blocked and mr= badges of today's wide rows.
-      lines: changesContent(state, state.width, sizes.left - 2, sizes.changes - 2, false, true),
+      lines: changesContent(state, state.width, sizes.left - 2, sizes.changes - 2, false),
       focused: state.screen === "list",
     },
     details: { title: "Details", lines: details, focused: false },
