@@ -375,8 +375,11 @@ function assertReviewWarningPrompt(prompt: string): void {
   for (const text of ["/code-review", "sub-agent", '"Code review" section', "code review finding"]) {
     assert.equal(prompt.includes(text), false, text);
   }
-  const push = prompt.indexOf("git push -u origin");
-  if (push >= 0) assert.ok(prompt.indexOf("Code review is not automated yet.") < push);
+  const step = ["Before you write the report, open the merge request.", "The target repository has no `origin` remote."]
+    .map((text) => prompt.indexOf(text))
+    .find((index) => index >= 0);
+  assert.ok(step !== undefined, "the prompt has a merge request step");
+  assert.ok(prompt.indexOf("Code review is not automated yet.") < step);
 }
 
 function assertRecordedDocumentCommands(prompt: string, logbookPath: string, changeId: string): void {
