@@ -3,7 +3,20 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath, watcherRunning } from "../../src/shared/watcher-files.ts";
+import { existsSync, readdirSync } from "node:fs";
+import {
+  emptyWatcherState,
+  expiredLogFiles,
+  legacyLogDate,
+  logFileName,
+  readWatcherState,
+  stateDirectory,
+  watcherLockPath,
+  watcherRunning,
+  watcherStatePath,
+  writeWatcherState,
+  type WatcherState,
+} from "../../src/shared/watcher-files.ts";
 
 async function withDirectory(run: (directory: string) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "bridge-watcher-files-"));
@@ -65,4 +78,67 @@ test("legacyLogDate uses the last timestamped line or the modification date", ()
   ].join("\n"), modified), "2026-11-11");
   assert.equal(legacyLogDate("", modified), "2026-11-21");
   assert.equal(legacyLogDate("2026-02-30T12:00:00Z invalid date", modified), "2026-11-21");
+});
+
+const STATE: WatcherState = {
+  updatedAt: "2026-11-17T10:05:00.000Z",
+  watcher: {
+    class: "retry", reason: "Logbook list failed: broken", since: "2026-11-17T10:00:00.000Z",
+    attempts: 2, nextTry: "2026-11-17T10:15:00.000Z",
+  },
+  hosts: {
+    "github.com": {
+      class: "retry", reason: "gh pr list failed: HTTP 502", since: "2026-11-17T09:55:00.000Z",
+      attempts: 1, nextTry: "2026-11-17T10:10:00.000Z",
+    },
+  },
+  changes: {
+    "NBR-0006": {
+      class: "retry", reason: "Logbook record failed: push failed", since: "2026-11-17T10:05:00.000Z",
+      attempts: 1, nextTry: "2026-11-17T10:10:00.000Z",
+    },
+  },
+  needsOwner: { "NBR-0007": { reason: "Could not create the Herdr worktree", since: "2026-11-17T10:05:00.000Z" } },
+};
+
+test("the watcher state round-trips through its file and leaves no temporary file", async () => {
+  await withDirectory(async (directory) => {
+    writeWatcherState(directory, STATE);
+    assert.equal(watcherStatePath(directory), join(directory, "watcher-state.json"));
+    assert.deepEqual(readWatcherState(directory), STATE);
+    assert.deepEqual(readdirSync(directory), ["watcher-state.json"]);
+    const { watcher: _watcher, ...withoutWatcher } = STATE;
+    writeWatcherState(directory, withoutWatcher);
+    assert.deepEqual(readWatcherState(directory), withoutWatcher);
+  });
+});
+
+test("a missing watcher state file means no failures", async () => {
+  await withDirectory(async (directory) => {
+    assert.equal(existsSync(watcherStatePath(directory)), false);
+    assert.deepEqual(readWatcherState(directory), emptyWatcherState());
+    assert.deepEqual(readWatcherState(join(directory, "missing")), emptyWatcherState());
+  });
+});
+
+test("a corrupt or invalid watcher state file means no failures", async () => {
+  await withDirectory(async (directory) => {
+    const path = watcherStatePath(directory);
+    const invalid = [
+      "{not json",
+      "[]",
+      JSON.stringify({ ...STATE, updatedAt: "yesterday" }),
+      JSON.stringify({ ...STATE, hosts: [] }),
+      JSON.stringify({ ...STATE, changes: { "NBR-0006": { ...STATE.changes["NBR-0006"], attempts: 0 } } }),
+      JSON.stringify({ ...STATE, watcher: { ...STATE.watcher, class: "stop" } }),
+      JSON.stringify({ ...STATE, needsOwner: { "NBR-0007": { reason: 7 } } }),
+    ];
+    for (const text of invalid) {
+      await writeFile(path, text);
+      assert.deepEqual(readWatcherState(directory), emptyWatcherState(), text);
+    }
+    await rm(path);
+    await mkdir(path);
+    assert.deepEqual(readWatcherState(directory), emptyWatcherState());
+  });
 });
