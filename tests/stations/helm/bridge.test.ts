@@ -1309,7 +1309,7 @@ test("uses the ticket as scope without Charts and keeps the change ID when no ti
   }
 });
 
-test("reports and prompts for the agent pane's harness type on a resume", async () => {
+test("reports the agent pane's harness type on a resume", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     resumeExisting(runner, "claude");
@@ -1720,7 +1720,6 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       assert.ok(headerRule >= 0 && bodyRule > headerRule && trailerRule > bodyRule);
       assert.ok(prompt.includes("says what changed, and why when the header does not make it clear"));
       assert.ok(prompt.includes("keep each body line to 72 characters or fewer"));
-      assert.ok(prompt.includes("Follow the body with an empty line, then the `Task:` trailers."));
       assert.ok(prompt.includes("Follow the body with an empty line, then the `Task:` trailers. Plan deviations follow the same layout."));
       assert.equal(prompt.includes("A fix commit's body says which finding it fixes."), false);
       assert.ok(prompt.includes("one `Task: <task-id>` trailer for each task the commit touches"));
