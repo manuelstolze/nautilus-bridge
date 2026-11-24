@@ -12,7 +12,7 @@ import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/p
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { getColorDepth, paint, reverseVideo, type ColorName, type Style, type Token, type Tone } from "./ui/palette.ts";
-import { cardText, docCellsText, docPillsText, fillLine, headingText, pillText, selectedRowText, statusBarText, type Focus } from "./ui/style.ts";
+import { cardText, docCellsText, docPillsText, fillLine, headingText, pillText, selectedRowText, statusBarText, stripText, type Focus } from "./ui/style.ts";
 import {
   CHECKED_STATUSES,
   checkPassCounts,
@@ -435,9 +435,61 @@ function readerKey(state: ViewState, key: string): KeyResult {
   return { state };
 }
 
+// One watcher log line: its time, subject, event word, and the rest.
+export type LogLine = { time: string; subject: string; event: string; rest: string };
+
+const LOG_LINE = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+(\S+)\s+(\S+)(?:\s+(.*))?$/;
+
+// Splits a watcher log line, `<ISO time> <subject> <text>`, into its time
+// of day, subject, and the first word of its text as the event. A line in
+// another form gives null.
+export function parseLogLine(line: string): LogLine | null {
+  const match = LOG_LINE.exec(line);
+  if (!match) return null;
+  const event = match[3].replace(/[:,.]+$/, "");
+  if (!event) return null;
+  return { time: match[1], subject: match[2], event, rest: match[4] ?? "" };
+}
+
+// The tone of each event word: delegation and claims in info, done and
+// merged in success, retries and warnings in warning, errors and failures in
+// danger. A stop on an error is an error.
+const EVENT_TONES: Record<string, Tone> = {
+  delegated: "info",
+  delegation: "info",
+  claimed: "info",
+  claim: "info",
+  done: "success",
+  merged: "success",
+  retrying: "warning",
+  retry: "warning",
+  warning: "warning",
+  error: "danger",
+  failed: "danger",
+  failure: "danger",
+};
+
+export function eventTone(line: Pick<LogLine, "event" | "rest">): Tone {
+  const event = line.event.toLowerCase();
+  if (event === "stopped" && /\berror\b/.test(line.rest)) return "danger";
+  return Object.hasOwn(EVENT_TONES, event) ? EVENT_TONES[event] : "neutral";
+}
+
+// A log line wrapped to the width. A parsed line shows a dim time, an event
+// pill, then the subject and the rest; any other line is plain text.
+function logLineRows(line: string, width: number, color: boolean): string[] {
+  const parsed = parseLogLine(line);
+  if (!parsed) return wrapLine(line, width);
+  const prefix = `${parsed.time} [${parsed.event}] `;
+  const rows = wrapLine(`${prefix}${parsed.subject}${parsed.rest ? ` ${parsed.rest}` : ""}`, width);
+  if (!color || Array.from(rows[0]).length < Array.from(prefix).length) return rows;
+  const styled = `${paint(parsed.time, ["subtext"], true)} ${pillText(parsed.event, eventTone(parsed), true)} `;
+  return [`${styled}${Array.from(rows[0]).slice(Array.from(prefix).length).join("")}`, ...rows.slice(1)];
+}
+
 function logContent(state: ViewState, width: number): string[] {
-  const source = state.logExists ? state.logLines : [`No watcher log for ${state.logDate} yet.`];
-  return source.flatMap((line) => wrapLine(line, width));
+  if (!state.logExists) return wrapLine(`No watcher log for ${state.logDate} yet.`, width);
+  return state.logLines.flatMap((line) => logLineRows(line, width, state.color));
 }
 
 function logHeaders(state: ViewState): string[] {
@@ -446,16 +498,23 @@ function logHeaders(state: ViewState): string[] {
   if (state.logNotice) headers.push(...wrapLine(state.logNotice, width));
   const watcherReason = "reason" in state.watcher ? state.watcher.reason : undefined;
   if (state.watcher.status === "error" || watcherReason) {
-    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, width));
+    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, width)
+      .map((line) => paint(line, ["danger"], state.color)));
   }
-  if (state.logError) headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, width));
+  if (state.logError) {
+    headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, width).map((line) => paint(line, ["danger"], state.color)));
+  }
   return headers;
+}
+
+// The rows the log shows below its strip and headers.
+function logPageSize(state: ViewState): number {
+  return Math.max(0, fullPanel(state).height - LOG_STRIP_ROWS - logHeaders(state).length);
 }
 
 function maxLogScroll(state: ViewState): number {
   const width = Math.max(1, state.width - 2);
-  const contentHeight = Math.max(0, fullPanel(state).height - 2 - logHeaders(state).length);
-  return Math.max(0, logContent(state, width).length - contentHeight);
+  return Math.max(0, logContent(state, width).length - logPageSize(state));
 }
 
 export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
@@ -485,10 +544,10 @@ function logKey(state: ViewState, key: string): KeyResult {
   if (lower === "up" || lower === "k") return { state: { ...next, logScroll: Math.max(0, next.logScroll - 1) } };
   if (lower === "down" || lower === "j") return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + 1) } };
   if (lower === "pageup" || lower === "pgup") {
-    return { state: { ...next, logScroll: Math.max(0, next.logScroll - Math.max(1, fullPanel(next).height - 2)) } };
+    return { state: { ...next, logScroll: Math.max(0, next.logScroll - Math.max(1, logPageSize(next))) } };
   }
   if (lower === "pagedown" || lower === "pgdn") {
-    return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + Math.max(1, fullPanel(next).height - 2)) } };
+    return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + Math.max(1, logPageSize(next))) } };
   }
   if (key === "g") return { state: { ...next, logScroll: 0 } };
   if (key === "G") return { state: { ...next, logScroll: maxLogScroll(next) } };
@@ -995,18 +1054,25 @@ export type SingleView = { panel: PanelView; width: number; height: number; help
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
 
-// The watcher log over the whole screen, scrolled to logScroll, below its
-// notice and error lines.
-export function logView(state: ViewState): SingleView {
+// The log's strip with the date and the watcher pill takes its first row.
+const LOG_STRIP_ROWS = 1;
+
+// The watcher log over the whole screen: a strip with the log's date and
+// the watcher pill, then the notice and error lines, then the log scrolled
+// to logScroll.
+export function logView(state: ViewState): ScreenView {
   const { width, height } = fullPanel(state);
   const headers = logHeaders(state);
   const content = logContent(state, Math.max(1, width - 2));
-  const contentHeight = Math.max(0, height - 2 - headers.length);
+  const contentHeight = logPageSize(state);
   const start = Math.min(state.logScroll, Math.max(0, content.length - contentHeight));
+  const pill = watcherPill(state.watcher, state.failures);
+  const strip = stripText(` ${headingText(`Watcher log ${state.logDate}`, "only", state.color)}`, pillText(pill.label, pill.tone, state.color), width, "surface1", state.color);
   return {
-    panel: { title: `Watcher log ${state.logDate}`, lines: [...headers, ...content.slice(start, start + contentHeight)], focused: true },
-    width,
-    height,
+    body: column(width, height, [
+      { lines: [strip], width, height: Math.min(LOG_STRIP_ROWS, height), tone: "surface1", padding: 0 },
+      { lines: [...headers, ...content.slice(start, start + contentHeight)], width, height: Math.max(0, height - LOG_STRIP_ROWS), tone: "surface0", padding: 1 },
+    ]),
     help: stateHelpLine(state, LOG_HELP, "Esc/l back"),
   };
 }

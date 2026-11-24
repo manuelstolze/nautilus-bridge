@@ -14,6 +14,8 @@ import {
   parseViewArguments,
   changeRowLines,
   cardLines,
+  eventTone,
+  parseLogLine,
   failureMarker,
   applyLoad,
   applyRefresh,
@@ -477,8 +479,9 @@ test("log scrolling follows new lines at the end and clamps when the log gets sh
     logLines: lines,
     logScroll: 5,
   });
+  // Nine rows: the tab bar, the log's strip, six log rows, and the status bar.
   const atEnd = applyLog(current, "2026-11-17", [...lines, "line 10", "line 11"].join("\n"));
-  assert.equal(atEnd.logScroll, 7);
+  assert.equal(atEnd.logScroll, 6);
   const scrolled = applyLog({ ...current, logScroll: 2 }, "2026-11-17", [...lines, "line 10"].join("\n"));
   assert.equal(scrolled.logScroll, 2);
   const shorter = applyLog({ ...current, logScroll: 5 }, "2026-11-18", "one line");
@@ -512,9 +515,9 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
       screen: "log", width, height: 24, logDate: "2026-11-17", logExists: true, logLines: ["first entry", "second entry"],
     })).map(plain);
     assert.match(log[0], /^ Changes +\[l Log\] +r Readiness/);
-    assert.match(log[1], /^╭─ \* Watcher log 2026-11-17 ─+╮$/);
-    assert.deepEqual(log.slice(2, 4).map(inside), ["first entry", "second entry"]);
-    assert.match(log[22], /^╰─+╯$/);
+    assert.match(log[1], /^ Watcher log 2026-11-17 +\[watcher off\]$/);
+    assert.deepEqual(log.slice(2, 4).map(inside), [" first entry", " second entry"]);
+    assert.doesNotMatch(log.join("\n"), /[╭╮╰╯│─]/);
     assert.match(log[23], /Esc\/l back +\[watcher off\]/);
 
     const readiness = renderReadiness(state({
@@ -527,6 +530,52 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
     assert.match(readiness[22], /^╰─+╯/);
     assert.match(readiness[23], /r\/Esc back +\[watcher off\]/);
   }
+});
+
+test("log lines split into time, event, and the rest, and other lines stay whole", () => {
+  assert.deepEqual(parseLogLine("2026-11-24T20:27:36Z NBR-0069 merged https://example.test/pull/71, marked done"), {
+    time: "20:27:36", subject: "NBR-0069", event: "merged", rest: "https://example.test/pull/71, marked done",
+  });
+  assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch warning: glab is not available"), {
+    time: "20:27:27", subject: "watch", event: "warning", rest: "glab is not available",
+  });
+  assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch stopped"), { time: "20:27:27", subject: "watch", event: "stopped", rest: "" });
+  assert.equal(parseLogLine("no time here"), null);
+  assert.equal(parseLogLine("2026-11-24 watch started"), null);
+  const tone = (line: string) => eventTone(parseLogLine(line)!);
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 delegated feat/x with harness type claude"), "info");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 claimed for 24 h without a merge request"), "info");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0069 merged https://x, marked done"), "success");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0069 done"), "success");
+  assert.equal(tone("2026-11-24T20:27:36Z watch retrying: boom (attempt 2, next in 5m)"), "warning");
+  assert.equal(tone("2026-11-24T20:27:36Z watch warning: careful"), "warning");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 error: delegation failed"), "danger");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 failed to start"), "danger");
+  assert.equal(tone("2026-11-24T20:27:36Z watch stopped on an error"), "danger");
+  assert.equal(tone("2026-11-24T20:27:36Z watch stopped"), "neutral");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0074 skipped: pi is not installed"), "neutral");
+});
+
+test("the log screen shows a dim time and a coloured event pill per line and plain other lines", () => {
+  const logLines = [
+    "2026-11-24T20:27:36Z NBR-0070 delegated feat/x with harness type claude",
+    "2026-11-24T20:27:40Z NBR-0070 error: delegation failed after the claim",
+    "a line without a time",
+  ];
+  const lines = renderLog(state({ screen: "log", width: 100, height: 12, color: true, logExists: true, logLines, logDate: "2026-11-24" }));
+  const row = (text: string) => lines.find((line) => plain(line).includes(text)) ?? "";
+  const delegated = row("delegated");
+  assert.equal(plain(delegated).trimEnd(), " 20:27:36  delegated  NBR-0070 feat/x with harness type claude");
+  assert.ok(stylesAt(delegated, "20:27:36")?.has(fg("subtext")));
+  assert.ok(stylesAt(delegated, "delegated")?.has(bg("info")));
+  assert.ok(stylesAt(row("error"), "error")?.has(bg("danger")));
+  const other = row("a line without a time");
+  assert.ok(styledChars(other).slice(1).every(({ styles }) => !styles.has(1) && [...styles].every((value) => value === bg("surface0") || value === fg("text"))));
+  assert.ok(stylesAt(lines[1], "Watcher log 2026-11-24")?.has(fg("accent")));
+  assert.ok(stylesAt(lines[1], "watcher off")?.has(bg("neutral")));
+  const noColor = renderLog(state({ screen: "log", width: 100, height: 12, logExists: true, logLines, logDate: "2026-11-24" })).map(plain);
+  assert.ok(noColor.includes(`${" 20:27:36 [delegated] NBR-0070 feat/x with harness type claude".padEnd(100)}`), noColor.join("\n"));
+  assert.ok(noColor.some((line) => line.trimEnd() === " a line without a time"));
 });
 
 test("the log help shows the watcher toggle at width 100", () => {
