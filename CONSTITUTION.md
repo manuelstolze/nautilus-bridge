@@ -8,9 +8,10 @@ Sync Impact Report
   No implementation agent reviews its own branch, so "Reviewing code" no
   longer names one (ADR 0022).
 - Affected guidance: src/stations/helm/delegate-prompt.md, docs/overview.md,
-  docs/structure.md, docs/delegate.md, GLOSSARY.md,
-  .agents/skills/bridge-delegate/SKILL.md, and
-  docs/adr/0022-review-is-a-separate-step.md.
+  docs/structure.md, docs/delegate.md, GLOSSARY.md, CONTRIBUTING.md,
+  .agents/skills/bridge-delegate/SKILL.md, docs/adr/README.md,
+  docs/adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md,
+  and docs/adr/0022-review-is-a-separate-step.md.
 - Open follow-up: none.
 -->
 
