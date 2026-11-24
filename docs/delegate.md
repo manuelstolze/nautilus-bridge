@@ -126,7 +126,7 @@ The recorded prompt tells the agent to stop and ask the change owner if any docu
 
 For a recorded change, the prompt follows the target repository's commit rules when it has them. Its default header scope and any `Change:` trailer follow [Ticket scope](#ticket-scope). The prompt then gives an empty line, a body of one to three lines that says what changed, and why when the header does not make it clear (each body line is 72 characters or fewer), another empty line, and the `Task:` trailers. Plan deviations use the same layout. Every commit names at least one task and ends with one `Task: <task-id>` trailer for each task it touches. A plan deviation names the task it belongs to. Unrecorded changes remain unchanged: their prompt says to follow the target repository's commit rules.
 
-The end of the report part is in the template's one `# Review` section, since no implementation agent reviews its branch ([ADR 0022](adr/0022-review-is-a-separate-step.md)):
+The template's `# Review` section ends the report part. It is the same for every harness type, because no implementation agent reviews its branch ([ADR 0022](adr/0022-review-is-a-separate-step.md)):
 
 - **Every harness type**: the prompt warns that code review is not automated. It names the specification file for an unrecorded change and gives the `logbook show` command for a recorded change.
 
