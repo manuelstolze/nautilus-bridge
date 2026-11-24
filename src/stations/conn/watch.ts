@@ -405,8 +405,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   // A once run does not retry; it notes each failure and exits with code 4.
   const backoff = parsed.once ? undefined : createBackoff(parsed.interval * 1000);
-  // A watcher that was killed keeps the marks of changes that need the change
-  // owner; a clean stop removes the file.
+  // The marks of changes that need the change owner survive a restart.
   const failures = createFailures({
     log,
     note,
@@ -428,12 +427,16 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       }
     }
   };
-  const removeState = (): void => {
+  // A clean stop ends every retry. Only the marks of changes that need the
+  // change owner stay, so the next watcher keeps them.
+  const clearState = (): void => {
     if (parsed.once) return;
     try {
-      rmSync(watcherStatePath(directory), { force: true });
+      const { needsOwner } = failures.state();
+      if (Object.keys(needsOwner).length === 0) rmSync(watcherStatePath(directory), { force: true });
+      else writeWatcherState(directory, { updatedAt: now().toISOString(), hosts: {}, changes: {}, needsOwner });
     } catch (error) {
-      finalLog(WATCH, `warning: cannot remove ${watcherStatePath(directory)}: ${errorMessage(error)}`);
+      finalLog(WATCH, `warning: cannot update ${watcherStatePath(directory)}: ${errorMessage(error)}`);
     }
   };
   const context: PollContext = {
@@ -559,7 +562,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       return 4;
     }
     finalLog(WATCH, "stopped");
-    removeState();
+    clearState();
     return 0;
   } finally {
     stopListening();

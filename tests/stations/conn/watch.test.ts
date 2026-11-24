@@ -2279,6 +2279,25 @@ test("the needs-owner mark is dropped once the claim is released", async () => {
   });
 });
 
+test("a clean stop keeps the needs-owner marks, and the next watcher keeps them", async () => {
+  await withFixture([queued(), change({ id: "NBR-0007", branch: "feat/NBR-0007-other" })], async (fixture) => {
+    charted(fixture);
+    fixture.runner.host.set("feat/NBR-0007-other", { error: "HTTP 502: Bad Gateway" });
+    const first = await watch(fixture, [], 1, { delegate: async () => ({ ok: false, message: "Could not send the prompt." }) }, clock());
+    assert.equal(first.code, 0, first.stderr);
+    const kept = readState(fixture);
+    assert.deepEqual(Object.keys(kept?.needsOwner ?? {}), ["NBR-0006"]);
+    assert.deepEqual(kept?.hosts, {});
+    assert.deepEqual(kept?.changes, {});
+
+    const snapshots: Array<WatcherState | undefined> = [];
+    const second = await watch(fixture, [], 1, fakeDelegate([]), clock("2026-11-17T11:00:00Z", () => snapshots.push(readState(fixture))));
+    assert.equal(second.code, 0, second.stderr);
+    assert.deepEqual(Object.keys(snapshots[0]?.needsOwner ?? {}), ["NBR-0006"]);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+  });
+});
+
 // Stale claims
 
 function at(hours: number): () => Date {
