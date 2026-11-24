@@ -1123,7 +1123,9 @@ test("a missing head commit is fetched, and a failed fetch keeps the worktree", 
     fixture.runner.fetchFails = true;
     const run = await watch(fixture);
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "fetch"), [["-C", REPO, "fetch", "origin", SHA]]);
-    assert.deepEqual(changeLines(run, "NBR-0006"), [`kept ${WORKTREE}: cannot fetch the merge request head ${SHA}`]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `kept ${WORKTREE}: cannot fetch the merge request head ${SHA}: fatal: couldn't find remote ref`,
+    ]);
     assertKept(fixture);
   });
   await withFixture([doneChange()], async (fixture) => {
@@ -1132,6 +1134,90 @@ test("a missing head commit is fetched, and a failed fetch keeps the worktree", 
     const run = await watch(fixture);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
   });
+});
+
+function isHeadFetch(command: string, args: string[]): boolean {
+  return command === "git" && args[2] === "fetch" && args[4] === SHA;
+}
+
+function headFetchTimeouts(fixture: Fixture): Array<number | undefined> {
+  return fixture.runner.calls.filter(({ command, args }) => isHeadFetch(command, args)).map(({ options }) => options?.timeoutMs);
+}
+
+// Runs one poll in which the head-commit fetch gives the result, or throws.
+async function failedHeadFetch(result: CommandResult | Error): Promise<string[]> {
+  let lines: string[] = [];
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.missingCommits.add(WORKTREE);
+    fixture.runner.override = (command, args) => {
+      if (!isHeadFetch(command, args)) return undefined;
+      if (result instanceof Error) throw result;
+      return result;
+    };
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assertKept(fixture);
+    lines = changeLines(run, "NBR-0006");
+  });
+  return lines;
+}
+
+test("the head-commit fetch has the host time limit", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.missingCommits.add(WORKTREE);
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(headFetchTimeouts(fixture), [60_000]);
+    assert.equal(HOST_TIMEOUT_MS, 60_000);
+  });
+});
+
+test("a timed-out head fetch keeps the worktree, and the poll and the watcher go on", async () => {
+  const secondBranch = "feat/NBR-0007-sample";
+  await withFixture([doneChange(), doneChange({ id: "NBR-0007", branch: secondBranch })], async (fixture) => {
+    local(fixture);
+    fixture.runner.worktrees.get(REPO)!.push({ branch: secondBranch, path: `${WORKTREE}-two`, linked: true, workspace: "wK2" });
+    fixture.runner.host.set(secondBranch, [gh("MERGED")]);
+    fixture.runner.missingCommits.add(WORKTREE);
+    fixture.runner.override = (command, args) =>
+      isHeadFetch(command, args) ? { code: 1, stdout: "", stderr: "spawnSync git ETIMEDOUT" } : undefined;
+    const run = await watch(fixture, [], 2);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `kept ${WORKTREE}: cannot fetch the merge request head ${SHA}: spawnSync git ETIMEDOUT`,
+    ]);
+    assert.equal(changeLines(run, "NBR-0007")[0], `cleaned up ${WORKTREE}-two`);
+    assert.deepEqual(removals(fixture)[0], ["worktree", "remove", "--workspace", "wK2"]);
+    assert.ok(removals(fixture).every((args) => args[3] !== "wK"));
+    assert.ok(branchDeletions(fixture).every((args) => args[4] !== BRANCH));
+    assert.equal(run.lines.filter((line) => line.includes(" error: ")).length, 0);
+    assert.deepEqual(headFetchTimeouts(fixture), [HOST_TIMEOUT_MS, HOST_TIMEOUT_MS]);
+    assert.match(run.lines.at(-1)!, / watch stopped$/);
+  });
+});
+
+test("a runner that throws on the head fetch counts as a failed fetch", async () => {
+  assert.deepEqual(await failedHeadFetch(new Error("spawnSync git EPIPE")), [
+    `kept ${WORKTREE}: cannot fetch the merge request head ${SHA}: spawnSync git EPIPE`,
+  ]);
+});
+
+test("the kept line for a failed head fetch names Git's first error line without credentials", async () => {
+  const stderr = "fatal: unable to access 'https://user:token@example.com/o/r.git/': Could not resolve host\nsecond line";
+  const lines = await failedHeadFetch(failed(stderr));
+  assert.deepEqual(lines, [
+    `kept ${WORKTREE}: cannot fetch the merge request head ${SHA}: fatal: unable to access 'https://example.com/o/r.git/': Could not resolve host`,
+  ]);
+  assert.ok(lines.every((line) => !line.includes("user:token@")));
+});
+
+test("a failed head fetch without output names Git's exit code", async () => {
+  assert.deepEqual(await failedHeadFetch({ code: 128, stdout: "", stderr: "" }), [
+    `kept ${WORKTREE}: cannot fetch the merge request head ${SHA}: Git exited with code 128`,
+  ]);
 });
 
 test("a change without a local worktree causes no removal and no line", async () => {
