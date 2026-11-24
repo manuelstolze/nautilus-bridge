@@ -1,11 +1,8 @@
 import type { LogbookVolume, VolumeSync } from "../../shared/logbook.ts";
+import { pillText } from "./ui/style.ts";
 import { visibleWidth } from "./ui/text.ts";
 
-const GREEN = "\u001b[32m";
-const YELLOW = "\u001b[33m";
-const RED = "\u001b[31m";
-const RESET = "\u001b[0m";
-const SEPARATOR = " · ";
+const SEPARATOR = " ";
 
 function ageLabel(seconds: number | undefined): string {
   if (seconds === undefined) return "?";
@@ -27,28 +24,25 @@ function syncText(name: string, sync: VolumeSync, color: boolean, compact: boole
       const status = compact
         ? (color ? "✓" : "synced")
         : (color ? `✓ ${ageLabel(sync.lastFetchSecondsAgo)}` : `synced ${ageLabel(sync.lastFetchSecondsAgo)}`);
-      return style(`${name} ${status}`, color ? GREEN : undefined);
+      return pillText(`${name} ${status}`, "success", color);
     }
     case "ahead": {
       const status = color ? `↑${countLabel(sync.ahead)}` : compact ? "ahead" : `ahead ${countLabel(sync.ahead)}`;
-      return style(`${name} ${status}`, color ? YELLOW : undefined);
+      return pillText(`${name} ${status}`, "warning", color);
     }
     case "behind": {
       const status = color ? `↓${countLabel(sync.behind)}` : compact ? "behind" : `behind ${countLabel(sync.behind)}`;
-      return style(`${name} ${status}`, color ? YELLOW : undefined);
+      return pillText(`${name} ${status}`, "warning", color);
     }
     case "diverged": {
       const status = compact ? (color ? "⚠" : "diverged") : (color ? "⚠ diverged" : "diverged");
-      return style(`${name} ${status}`, color ? RED : undefined);
+      return pillText(`${name} ${status}`, "danger", color);
     }
     case "off":
-      return `${name} off`;
+      return pillText(`${name} off`, "neutral", color);
   }
 }
 
-function style(text: string, color: string | undefined): string {
-  return color ? `${color}${text}${RESET}` : text;
-}
 
 function joinItems(items: string[]): string {
   return items.filter(Boolean).join(SEPARATOR);

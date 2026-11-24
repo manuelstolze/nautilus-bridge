@@ -98,6 +98,11 @@ export function StackedBar({ parts, width, color }: { parts: BarPart[]; width: n
   return h(Row, { text: stackedBarText(parts, width, color) });
 }
 
+// One row that a screen built already, such as the status bar's text.
+export function Line({ text, width }: { text: string; width: number }): React.ReactElement {
+  return h(Rows, { lines: [fitText(text, width)], width, height: 1 });
+}
+
 export function StatusBar(props: StatusBarProps): React.ReactElement {
   return h(Rows, { lines: [statusBarText(props)], width: props.width, height: 1 });
 }
@@ -167,6 +172,3 @@ export function badgeText(label: string, tone: ColorName, color: boolean): strin
   return color ? paint(` ${label} `, ["reverse", "bold", tone], true) : `[${label}]`;
 }
 
-export function HelpLine({ text, width }: { text: string; width: number }): React.ReactElement {
-  return h(Box, { width: Math.max(0, width), height: 1, flexShrink: 0 }, h(Row, { text: fitText(text, width) }));
-}

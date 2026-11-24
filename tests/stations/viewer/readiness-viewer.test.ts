@@ -345,7 +345,7 @@ test("below 100 columns the list opens a full detail screen that scrolls and ret
 
 test("the help line names the keys of the list and the detail", () => {
   const split = plain(draw(readinessState()).at(-1) ?? "");
-  assert.match(split, /^↑↓ j\/k select · s check · l log · r\/Esc back · watcher off/);
+  assert.match(split, /^↑↓ j\/k select · s check · l log · r\/Esc back +\[watcher off\]/);
   const single = plain(draw(readinessState({ width: 80, height: 24 })).at(-1) ?? "");
   assert.match(single, /^↑↓ j\/k select · Enter detail · s check · l log · r\/Esc back/);
   const detail = readinessState({ width: 80, height: 24, readinessDetail: true });

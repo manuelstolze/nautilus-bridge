@@ -503,7 +503,7 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
     assert.match(log[1], /^╭─ \* Watcher log 2026-11-17 ─+╮$/);
     assert.deepEqual(log.slice(2, 4).map(inside), ["first entry", "second entry"]);
     assert.match(log[22], /^╰─+╯$/);
-    assert.match(log[23], /Esc\/l back · watcher off/);
+    assert.match(log[23], /Esc\/l back +\[watcher off\]/);
 
     const readiness = renderReadiness(state({
       screen: "readiness", width, height: 24, readiness: readinessReport([{ id: "alpha", status: "ready" }]),
@@ -513,7 +513,7 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
     assert.match(inside(readiness[2]), /^\[ready 1\]/);
     assert.ok(readiness.some((line) => /> ● alpha/.test(inside(line))), readiness.join("\n"));
     assert.match(readiness[22], /^╰─+╯/);
-    assert.match(readiness[23], /r\/Esc back · watcher off/);
+    assert.match(readiness[23], /r\/Esc back +\[watcher off\]/);
   }
 });
 
@@ -650,8 +650,8 @@ test("all watcher states appear in list and reader help at narrow and wide width
   const states = [
     [{ status: "on" } as const, "watcher on"],
     [{ status: "off" } as const, "watcher off"],
-    [{ status: "error", reason: "no login" } as const, "watcher stopped on error"],
-    [{ status: "stopping" } as const, "stopping watcher…"],
+    [{ status: "error", reason: "no login" } as const, "stopped on error"],
+    [{ status: "stopping" } as const, "stopping…"],
   ] as const;
   for (const [watcher, label] of states) {
     for (const width of [30, 50, 120]) {
@@ -664,7 +664,7 @@ test("all watcher states appear in list and reader help at narrow and wide width
       }
       if (width >= 100) {
         const help = plain(render(state({ screen: "list", watcher, width, height: 12 })).at(-1) ?? "");
-        assert.match(help, /watcher|stopping/);
+        assert.match(help, /watcher|stopping|stopped/);
         assert.ok(Array.from(help).length <= width);
       }
     }
@@ -736,12 +736,42 @@ test("a host marker shows only on open changes, and an unrecorded change has non
 test("the help line shows a whole-watcher failure while the watcher runs", () => {
   const watcher = failures({ watcher: retry("Logbook list failed: broken") });
   const help = plain(render(state({ watcher: { status: "on" }, failures: watcher, width: 160 })).at(-1) ?? "").trimEnd();
-  assert.match(help, new RegExp(`l log · watcher retrying since ${localTime(SINCE)} \\(Logbook list failed: broken\\)$`));
+  assert.match(help, new RegExp(`l log +\\[retrying since ${localTime(SINCE)}\\]$`));
   const off = plain(render(state({ watcher: { status: "off" }, failures: watcher, width: 160 })).at(-1) ?? "").trimEnd();
-  assert.match(off, /watcher off$/);
+  assert.match(off, /\[watcher off\]$/);
   const narrow = plain(render(state({ watcher: { status: "on" }, failures: watcher, width: 40 })).at(-1) ?? "");
   assert.ok(Array.from(narrow).length <= 40, narrow);
-  assert.match(narrow, /watcher retrying/);
+  assert.match(narrow, /retrying since/);
+});
+
+test("the status bar shows the watcher and sync pills in their tones and the warning above it", () => {
+  const previous = setColorDepth(24);
+  try {
+    const pillTone = (line: string, label: string) => {
+      const styles = stylesAt(line, label);
+      return (["success", "warning", "danger", "neutral"] as const).find((tone) => styles?.has(colorCode(tone, "bg", 24)));
+    };
+    const bar = (overrides: Partial<ViewState>) => render(state({ width: 120, color: true, ...overrides })).at(-1) ?? "";
+    assert.equal(pillTone(bar({ watcher: { status: "on" } }), "watcher on"), "success");
+    assert.equal(pillTone(bar({ watcher: { status: "off" } }), "watcher off"), "neutral");
+    assert.equal(pillTone(bar({ watcher: { status: "stopping" } }), "stopping…"), "neutral");
+    assert.equal(pillTone(bar({ watcher: { status: "error", reason: "no login" } }), "stopped on error"), "danger");
+    const retrying = bar({ watcher: { status: "on" }, failures: failures({ watcher: retry("Logbook list failed") }) });
+    assert.equal(pillTone(retrying, `retrying since ${localTime(SINCE)}`), "warning");
+    const syncVolumes = [
+      { name: "private", sync: { state: "synced" as const, ahead: 0, behind: 0, lastFetchSecondsAgo: 12 } },
+      { name: "work", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } },
+    ];
+    const synced = bar({ syncVolumes });
+    assert.equal(pillTone(synced, "private ✓ <1m"), "success");
+    assert.equal(pillTone(synced, "work ↑1"), "warning");
+    assert.ok(stylesAt(synced, "j/k")?.has(colorCode("surface1", "bg", 24)), "the bar is on a surface fill");
+    const warned = render(state({ width: 120, height: 12, color: true, warning: "volume work is ahead" }));
+    assert.match(plain(warned.at(-2) ?? ""), /^⚠ volume work is ahead/);
+    assert.match(plain(warned.at(-1) ?? ""), /\[?watcher off/);
+  } finally {
+    setColorDepth(previous);
+  }
 });
 
 test("rows without watcher failures look as before", () => {
@@ -763,9 +793,9 @@ test("sync items use only help-line space that remains after the keys", () => {
     assert.ok(Array.from(help).length <= width, `${width}: ${help}`);
   }
   const wide = plain(renderList(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
-  assert.match(wide, /private ✓ <1m · work ↑1$/);
+  assert.match(wide, /private ✓ <1m +work ↑1$/);
   const split = plain(renderSplit(state({ width: 120, color: true, syncVolumes })).at(-1) ?? "").trimEnd();
-  assert.match(split, /private ✓ <1m · work ↑1$/);
+  assert.match(split, /private ✓ <1m +work ↑1$/);
 });
 
 test("the warning line is clipped and takes one panel row", () => {
@@ -1145,14 +1175,14 @@ test("at 80 by 24 the list and the reader sit one row below the tab bar", () => 
   assert.equal(inside(list[2]), "nautilus-bridge");
   assert.equal(inside(list[3]), "> NBR-0029 viewer-panels  ● ○ ·  blocked  mr=open");
   assert.match(list[22], /^╰─+╯$/);
-  assert.match(list[23], /^j\/k Enter open a q s sync r ready · l log · watcher off/);
+  assert.match(list[23], /^j\/k Enter open a q s sync r ready · l log +\[watcher off\]/);
 
   const reader = render(splitState({ width: 80, height: 24, screen: "reader" })).map(plain);
   assert.match(reader[0], /^\[Changes\]/);
   assert.match(reader[1], /^╭─ \* nautilus-bridge\/NBR-0029-viewer-panels · \[spec\] plan tasks ─+╮$/);
   assert.equal(inside(reader[2]), "Change     NBR-0029");
   assert.match(reader[22], /^╰─+╯$/);
-  assert.match(reader[23], /^s sync · ←\/→ pan · m raw · l log · watcher off/);
+  assert.match(reader[23], /^s sync · ←\/→ pan · m raw · l log +\[watcher off\]/);
 });
 
 // Every screen of the viewer at 160 and 80 columns, with the tab that is
@@ -2547,7 +2577,7 @@ test("quitting waits for the watcher and ignores another quit key and SIGHUP", a
   const result = await resultPromise;
 
   assert.equal(result.code, 0);
-  assert.match(result.stdout, /stopping watcher…/);
+  assert.match(result.stdout, /stopping…/);
   assert.equal(kills, 1);
   assert.equal(result.raw, false);
 });

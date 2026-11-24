@@ -11,7 +11,8 @@ import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../..
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { paint, reverseVideo, type ColorName, type Style } from "./ui/palette.ts";
+import { paint, reverseVideo, type ColorName, type Style, type Tone } from "./ui/palette.ts";
+import { statusBarText } from "./ui/style.ts";
 import {
   CHECKED_STATUSES,
   checkPassCounts,
@@ -728,17 +729,21 @@ const READER_HELP_COMPACT = "s sync · ←/→ pan · m raw";
 const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · r ready · s sync";
 const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
 
-function watcherLabel(watcher: WatcherState, failures?: WatcherFailures): string {
+// The watcher pill: on, retrying since a time, stopped on error, off, or
+// stopping.
+export function watcherPill(watcher: WatcherState, failures?: WatcherFailures): { label: string; tone: Tone } {
   switch (watcher.status) {
     case "on": return failures?.watcher
-      ? `watcher retrying since ${clockTime(failures.watcher.since)} (${oneLine(failures.watcher.reason)})`
-      : "watcher on";
-    case "off": return "watcher off";
-    case "error": return "watcher stopped on error";
-    case "stopping": return "stopping watcher…";
+      ? { label: `retrying since ${clockTime(failures.watcher.since)}`, tone: "warning" }
+      : { label: "watcher on", tone: "success" };
+    case "off": return { label: "watcher off", tone: "neutral" };
+    case "error": return { label: "stopped on error", tone: "danger" };
+    case "stopping": return { label: "stopping…", tone: "neutral" };
   }
 }
 
+// The status bar: the screen's keys, the action, the watcher pill, and the
+// sync pills in the room that is left.
 function helpLine(
   base: string,
   watcher: WatcherState,
@@ -746,26 +751,18 @@ function helpLine(
   action = "l log",
   options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean; failures?: WatcherFailures } = { color: true },
 ): string {
-  const label = watcherLabel(watcher, options.failures);
-  const suffix = watcher.status === "error" || width < 60 ? `${action} ${label}` : `${action} · ${label}`;
-  if (width < visibleWidth(suffix)) {
-    const required = watcher.status === "error" && action === "l log" ? `${action} ${label}` : label;
-    return fitText(required, width);
-  }
-  const room = width - visibleWidth(suffix) - 3;
-  if (room <= 0) return suffix;
-  const compact = width < 40
+  const keys = width < 40
     ? (base.startsWith("j/k") || base.startsWith("s sync") ? "s sync q" : "↑↓ j/k")
     : base;
-  const prefix = fitText(compact, room).trimEnd();
-  const keyHelp = prefix ? `${prefix} · ${suffix}` : suffix;
-  const syncRoom = width - visibleWidth(keyHelp) - 3;
-  const items = syncItems(options.volumes ?? [], {
+  return statusBarText({
+    keys,
+    action,
+    watcher: watcherPill(watcher, options.failures),
+    sync: (room) => syncItems(options.volumes ?? [], { color: options.color, width: room, syncing: options.syncing }),
+    keepAction: watcher.status === "error" && action === "l log",
+    width,
     color: options.color,
-    width: syncRoom,
-    syncing: options.syncing,
   });
-  return items ? `${keyHelp} · ${items}` : keyHelp;
 }
 
 function stateHelpLine(state: ViewState, base: string, action = "l log"): string {
