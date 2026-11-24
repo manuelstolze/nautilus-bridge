@@ -11,7 +11,7 @@ import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLoc
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
-import { refreshChange, type RefreshResult } from "./refresh.ts";
+import { HOST_TIMEOUT_MS, refreshChange, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -213,7 +213,7 @@ function releaseLock(lock: Lock): void {
 // Returns undefined when the tool is logged in, and otherwise the first line
 // of its failure.
 function hostCheck(runner: Runner, tool: HostTool): string | undefined {
-  const result = runner.run(tool, ["auth", "status"]);
+  const result = runner.run(tool, ["auth", "status"], { timeoutMs: HOST_TIMEOUT_MS });
   if (result.code === 0) return undefined;
   return (result.stderr || result.stdout).trim().split(/\r?\n/)[0] || `exit code ${result.code}`;
 }

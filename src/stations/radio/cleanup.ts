@@ -210,8 +210,15 @@ function keepReason(context: CleanupContext, change: Change, repository: string,
 
   const present = context.runner.run("git", ["-C", worktree.path, "cat-file", "-e", `${sha}^{commit}`]);
   if (present.code !== 0) {
-    const fetched = context.runner.run("git", ["-C", repository, "fetch", "origin", sha]);
-    if (fetched.code !== 0) return { keep: `cannot fetch the merge request head ${sha}` };
+    let fetched: CommandResult;
+    try {
+      fetched = context.runner.run("git", ["-C", repository, "fetch", "origin", sha], { timeoutMs: HOST_TIMEOUT_MS });
+    } catch (error) {
+      fetched = { code: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+    }
+    if (fetched.code !== 0) {
+      return { keep: `cannot fetch the merge request head ${sha}: ${gitError(fetched).split(/\r?\n/)[0]}` };
+    }
   }
   // Without a count, the worktree might hold work, so stop instead of removing it.
   const output = run(context, id, "git rev-list", "git", ["-C", worktree.path, "rev-list", "--count", `${sha}..HEAD`]);
