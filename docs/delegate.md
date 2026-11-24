@@ -40,6 +40,8 @@ A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecor
 - **Base**: the repository's `default-branch` from Charts. Without Charts, the repository's `origin/HEAD`, else `main`. The skill shows it to the change owner before running the command. This base as given stays the merge request target.
 - **Harness type**: `--harness-type pi` or `--harness-type claude`, with Pi as the default. The skill asks the change owner and shows it with the branch and base. On a resume, it is left out unless the change owner names one. Any other value, or `--agent`, is a usage error before anything is created.
 
+A branch that is not a valid Git branch name, and a base that does not resolve to a commit in the target repository, are `usage` errors with exit code 1, before anything is claimed, recorded, or created. The branch follows the same rule as in `bridge queue`. Both checks also apply to `--unrecorded`, to `--resume`, and to a watcher's delegation.
+
 ### Ticket scope
 
 For a recorded change, its scope is its ticket when set. Otherwise, when Charts returns a `resolved_ticket_key`, its scope is `<ticket key>-0`; without a ticket key, its scope is the change ID. Charts is the only source of the ticket key. Without Charts, or when Charts does not list the repository, no ticket key applies.
@@ -54,7 +56,9 @@ The default commit header is `<emoji> <type>(<scope>): <subject>`. When the scop
 flowchart TD
     Start([bridge delegate]) --> Herdr{Inside Herdr?}
     Herdr -->|no| Stop([Stop and report])
-    Herdr -->|yes| Flag{--unrecorded?}
+    Herdr -->|yes| Branch{Valid branch name?}
+    Branch -->|no| Stop
+    Branch -->|yes| Flag{--unrecorded?}
     Flag -->|no| Logbook{Logbook found?}
     Logbook -->|no| Stop
     Logbook -->|yes| Show[Read change with logbook show]
@@ -69,7 +73,9 @@ flowchart TD
     Machine -->|no| Stop
     Machine -->|yes| Path
     Path --> Resolve[Fetch remote base when available]
-    Resolve --> Origin{Recorded change?}
+    Resolve --> Base{Base names<br/>a commit?}
+    Base -->|no| Stop
+    Base -->|yes| Origin{Recorded change?}
     Origin -->|no| DefaultBranch
     Origin -->|yes| Recorded{remote and branch<br/>match?}
     Recorded -->|different| Stop
@@ -88,11 +94,11 @@ flowchart TD
     Continue --> Print
 ```
 
-1. Checks that it runs inside Herdr (`HERDR_ENV=1`).
+1. Checks that it runs inside Herdr (`HERDR_ENV=1`). It then checks the branch name before any Logbook call, fetch, or Herdr call: a name is valid only when `git check-ref-format refs/heads/<branch>` accepts it, it does not start with `-`, and it contains no `@{`. Otherwise it stops with `error.code: usage`, exit code 1, and `'<branch>' is not a valid Git branch name. Nothing was delegated.`
 2. For a recorded change, reads statuses and prerequisites with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. A status failure uses `error.code: not-approved` and lists the documents in `error.details.documents`. It then applies the shared prerequisite rule. If any prerequisite is not `done`, it stops before reading the specification, claiming, rendering a prompt, or calling Herdr. A JSON failure uses `error.code: prerequisites-open`; `error.details.blocked_by` lists every blocking prerequisite ID and reason in order. A missing or empty prerequisite list does not block. Without the Logbook, it stops and points to `--unrecorded`. It then computes the machine name: `NAUTILUS_MACHINE` when it is set, else the lowercased host name. The name must match the Logbook's rule: lowercase letters, digits, dots, and hyphens, starting with a letter or digit, with at most 63 characters. Otherwise it stops with exit code 1 and a message that names the value and `NAUTILUS_MACHINE`, before any Logbook write.
 3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It does not check prerequisites. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store a path that the change owner gives, so they give it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).
-5. When `origin` exists, it checks for the exact remote branch with `git ls-remote --exit-code --heads origin refs/heads/<base>`. When the branch exists, it fetches only that branch into `origin/<base>`, then uses that ref for the constitution check and for a new worktree. When the branch does not exist, or there is no `origin`, it uses the base as given without a warning. A different lookup or fetch failure, including a timeout, stops before the claim and any Herdr call. The error names the repository, base, and Git error. The base as given stays the report's base and the merge request target.
+5. When `origin` exists, it checks for the exact remote branch with `git ls-remote --exit-code --heads origin refs/heads/<base>`. When the branch exists, it fetches only that branch into `origin/<base>`, then uses that ref for the constitution check and for a new worktree. When the branch does not exist, or there is no `origin`, it uses the base as given without a warning. A different lookup or fetch failure, including a timeout, stops before the claim and any Herdr call. The error names the repository, base, and Git error. It then checks that the resolved ref names a commit with `git rev-parse --verify --quiet <ref>^{commit}`, so a remote branch, a local branch, a tag, or a commit hash passes. Otherwise it stops before the claim, the default-branch fast-forward, and any Herdr call with `error.code: usage`, exit code 1, and `Base <base> does not name a commit in <repository path>. Nothing was delegated.` The base as given stays the report's base and the merge request target.
 6. For a recorded change, it claims the change for this machine with `logbook claim <change-id> --machine <name>` before any Herdr call ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). With a recordable `origin` remote, the claim also records `--remote` and `--branch`; it removes credentials from the remote first. If a recorded remote or branch differs, it stops before the claim with `error.code: branch-mismatch`. When this machine already holds the claim without a remote, for example from the watcher for a change queued without one, it claims again without new fields and records the remote after it. A resume on the claiming machine claims again, which changes nothing. When another machine holds the claim, it stops with `error.code: claim-held` and the Logbook's `error.message`, which names that machine, for example `cannot claim NBR-0006: it is claimed by laptop-2. Nothing was delegated.` The exit code is 3. Nothing is created. Any other claim failure also stops before Herdr and shows `error.message`. A sync warning is shown, and delegation continues. A later stop keeps the claim. A repository without `origin`, or an origin the Logbook cannot record, claims with the machine name only; delegation continues with a warning when the origin cannot be recorded. An unrecorded change runs no claim. After a successful claim with an `origin` remote, and before it records the remote, it reads the change again with `logbook show <change-id> --json` and builds the [document links](#document-links) from `remote_location`, so they pin the pushed claim commit.
 7. For a new delegation, after any claim and before it prepares the agent, it tries to fast-forward the main checkout's local default branch to `origin/<default branch>`. The default branch is the Charts value, else the branch `origin/HEAD` points to, else `main`. This does not change the change's base or its merge request target. When the base fetch already fetched this branch, it does not fetch it again. It keeps the local branch and files unchanged when there is no `origin` remote or no matching remote branch; the fetch fails or times out; there is no local branch; the local branch has commits that `origin` does not contain; the default branch is checked out in another worktree; the default branch is checked out in the main checkout with uncommitted tracked-file changes; or Git refuses the fast-forward. It reports one `kept local <branch>: <reason>` warning and continues with the usual exit code. A resume does not fetch or update the default branch.
 8. Prepares the agent pane, which looks for an existing Herdr worktree for the branch:
