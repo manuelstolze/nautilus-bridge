@@ -5,7 +5,7 @@ description: Use only when the change owner directly asks to delegate or resume 
 
 # Delegate an approved change
 
-Delegate the approved change to one implementation agent in a Herdr worktree. The Bridge does not do the code review: a Claude implementation agent reviews its own branch, and a Pi implementation agent has no code review yet.
+Delegate the approved change to one implementation agent in a Herdr worktree. Neither the Bridge nor the implementation agent does the code review; the change owner reviews the merge request (ADR 0022).
 
 Delegating a recorded change claims it for this machine first (ADR 0009). The machine name is `NAUTILUS_MACHINE`, else the lowercased host name. A change claimed by another machine is refused. A watcher may also delegate a queued change on its own; delegating a queued change by hand is allowed, and its claim makes the watcher skip it.
 
@@ -58,4 +58,4 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
    - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the change owner to that guide.
 4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the change owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
 
-The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, review its branch when it is Claude, open the merge request, and name the change owner's next step.
+The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, warn that code review is not automated, open the merge request, and name the change owner's next step.
