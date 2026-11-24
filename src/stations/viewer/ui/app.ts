@@ -42,6 +42,7 @@ import {
   type ViewState,
 } from "../view.ts";
 import { createWatcherController, liveWatcherFailures } from "../watcher.ts";
+import { colorDepth, setColorDepth } from "./palette.ts";
 
 const ALT_SCREEN_OFF = "\u001b[?1049l";
 const CURSOR_SHOW = "\u001b[?25h";
@@ -101,6 +102,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   });
   const input = process.stdin;
   const output = process.stdout;
+  // The colour depth comes from COLORTERM, TERM, and NO_COLOR (ADR 0025).
+  const depth = colorDepth(process.env);
+  if (depth !== "none") setColorDepth(depth);
   let viewState: ViewState = {
     screen: "list",
     records: [],
@@ -117,7 +121,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     layout: layoutFor(output.columns || 80),
     width: output.columns || 80,
     height: output.rows || 24,
-    color: !Object.hasOwn(process.env, "NO_COLOR"),
+    color: depth !== "none",
     watcher: watcher?.state() ?? { status: "off" },
     failures: readFailures(),
     logLines: [],

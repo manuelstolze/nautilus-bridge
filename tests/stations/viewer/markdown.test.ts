@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { printable, renderMarkdown } from "../../../src/stations/viewer/markdown.ts";
 import { visibleWidth } from "../../../src/stations/viewer/ui/text.ts";
+import { sgr } from "../../../src/stations/viewer/ui/palette.ts";
+import { renderDiagram } from "../../../src/stations/viewer/diagram.ts";
 
 const fixture = await readFile(new URL("../../fixtures/viewer-markdown.md", import.meta.url), "utf8");
 
@@ -17,9 +19,12 @@ test("renders Markdown blocks and inline styles with color", () => {
 
   assert.match(unstyled, /---\nstatus: approved\ntitle: Markdown sample\n---/);
   assert.match(output, /\u001b\[2mstatus: approved\u001b\[0m/);
+  assert.ok(lines.filter(({ text }) => /status: approved|title: Markdown sample/.test(text)).every(({ fill }) => fill === "surface1"), "frontmatter sits on a fill");
   assert.match(unstyled, /◆ Main heading/);
   assert.match(unstyled, /◇ Second heading/);
-  assert.match(output, /\u001b\[1;36m/);
+  const headings = lines.filter(({ text }) => /Main heading|Second heading/.test(plain(text)));
+  assert.equal(headings.length, 2);
+  for (const heading of headings) assert.ok(heading.text.includes(sgr("accent", "bold")), heading.text);
   assert.match(output, /\u001b\[1m/);
   assert.match(output, /\u001b\[3m/);
   assert.match(output, /\u001b\[36minline/);
@@ -33,7 +38,10 @@ test("renders Markdown blocks and inline styles with color", () => {
   assert.match(unstyled, /└.*┘/);
   assert.match(unstyled, /│ A blockquote/);
   assert.ok(lines.some(({ text }) => /^─{10,}$/.test(plain(text))), "horizontal rule uses box characters");
-  assert.ok(lines.some(({ mode, text }) => mode === "pan" && plain(text).includes("│ const answer = 42;")));
+  const code = lines.find(({ text }) => plain(text).includes("const answer = 42;"));
+  assert.equal(code?.mode, "pan");
+  assert.equal(code?.fill, "surface1", "code sits on a fill");
+  assert.equal(plain(code?.text ?? ""), "  const answer = 42;");
   assert.ok(lines.some(({ mode, text }) => mode === "pan" && plain(text).includes("┌") && !plain(text).startsWith("│")));
   assert.ok(lines.some(({ mode, text }) => mode === "wrap" && plain(text).includes("new:")), "diagram legend wraps as prose");
 });
@@ -102,4 +110,14 @@ test("frontmatter keeps its original spacing before Markdown parsing", () => {
 test("printable keeps line breaks, expands tabs, and drops other controls", () => {
   assert.equal(printable("a\tb\nq\u0001z"), "a   b\nqz");
   assert.equal(printable("name\u001b]0;title\u0007body"), "namebody");
+});
+
+test("a Mermaid fence gives the diagram's box art unchanged and without a fill", () => {
+  const source = "flowchart LR\n  A --> B";
+  const diagram = renderDiagram(source, true);
+  assert.ok(diagram.ok);
+  const lines = renderMarkdown(`# Title\n\n\`\`\`mermaid\n${source}\n\`\`\`\n`, 60, true);
+  const art = lines.filter(({ mode }) => mode === "pan");
+  assert.deepEqual(art.map(({ text }) => text), diagram.lines);
+  assert.ok(art.every(({ fill }) => fill === undefined));
 });

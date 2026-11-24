@@ -102,7 +102,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
 | [docs/delegate.md](./docs/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what the delegation prompt contains (without a recorded branch, the Logbook's `logbook-status` skill as the prompt names it) |
 | [docs/watch.md](./docs/watch.md) | The `watch` command, for contributors | Marking done, the watcher's start checks and lock, the refresh, cleanup, queued delegation, `watch --once`, stale claims, errors, and log |
-| [docs/view.md](./docs/view.md) | The `view` command, for contributors | The viewer's startup checks, panels, keys, refresh, and how it starts the watcher |
+| [docs/view.md](./docs/view.md) | The `view` command, for contributors | The viewer's startup checks, layouts, keys, refresh, colour, and how it starts the watcher |
 | [docs/adr/README.md](./docs/adr/README.md) | Architecture decisions, for contributors | When to write an ADR, how to change a decision, and the list of records with their statuses |
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |

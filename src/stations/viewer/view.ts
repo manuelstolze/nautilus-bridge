@@ -11,7 +11,21 @@ import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../..
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { paint, reverseVideo, type ColorName, type Style } from "./ui/palette.ts";
+import { getColorDepth, paint, type Style, type Token, type Tone } from "./ui/palette.ts";
+import {
+  cardText,
+  docCellsText,
+  docPillsText,
+  fillLine,
+  headingText,
+  pillText,
+  selectedRowText,
+  stackedBarText,
+  statusBarText,
+  stripText,
+  wrapItems,
+  type Focus,
+} from "./ui/style.ts";
 import {
   CHECKED_STATUSES,
   checkPassCounts,
@@ -30,8 +44,8 @@ import type { ReadinessCheckControllerOptions, ReadinessCheckState } from "./rea
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
-// layout both are shown, and the screen names the focused panel: "list" the
-// changes panel and "reader" the document panel.
+// layout both are shown, and the screen names the focused side: "list" the
+// changes list and "reader" the card and document.
 export type ViewScreen = "list" | "reader" | "log" | "readiness";
 export type ViewLayout = "split" | "single";
 
@@ -127,12 +141,11 @@ export type ViewEffect =
   | { type: "force-sync" };
 
 type KeyResult = { state: ViewState; effect?: ViewEffect };
-type DisplayLine = { text: string; id?: string };
+type DisplayLine = { text: string; id?: string; section?: boolean };
 
 const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
 const DIM = "\u001b[2m";
 const BOLD = "\u001b[1m";
-const SECTION_STYLE = "\u001b[1;2m";
 const RENDERED_DOCUMENT_CACHE = new Map<string, RenderedLine[]>();
 const MAX_DOCUMENT_CACHE = 64;
 
@@ -192,10 +205,10 @@ function wrapLine(line: string, width: number): string[] {
 
 function maxReaderScroll(state: ViewState): number {
   const area = documentArea(state);
-  return Math.max(0, area.prefix.length + styledDocumentLines(state, area.width).length - area.height);
+  return Math.max(0, styledDocumentLines(state, area.width).length - area.height);
 }
 
-// A page is the number of document rows the panel shows.
+// A page is the number of document rows the screen shows.
 function pageSize(state: ViewState): number {
   return Math.max(1, documentArea(state).height);
 }
@@ -361,7 +374,7 @@ function readinessKey(state: ViewState, key: string): KeyResult {
     const scroll = (value: number) => ({
       state: { ...state, readinessDetailScroll: Math.max(0, Math.min(maxReadinessDetailScroll(state), value)) },
     });
-    const page = Math.max(1, fullPanel(state).height - 2);
+    const page = Math.max(1, screenArea(state).height - 1);
     if (lower === "up" || lower === "k") return scroll(state.readinessDetailScroll - 1);
     if (lower === "down" || lower === "j") return scroll(state.readinessDetailScroll + 1);
     if (lower === "pageup" || lower === "pgup") return scroll(state.readinessDetailScroll - page);
@@ -434,9 +447,61 @@ function readerKey(state: ViewState, key: string): KeyResult {
   return { state };
 }
 
+// One watcher log line: its time, subject, event word, and the rest.
+export type LogLine = { time: string; subject: string; event: string; rest: string };
+
+const LOG_LINE = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+(\S+)\s+(\S+)(?:\s+(.*))?$/;
+
+// Splits a watcher log line, `<ISO time> <subject> <text>`, into its time
+// of day, subject, and the first word of its text as the event. A line in
+// another form gives null.
+export function parseLogLine(line: string): LogLine | null {
+  const match = LOG_LINE.exec(line);
+  if (!match) return null;
+  const event = match[3].replace(/[:,.]+$/, "");
+  if (!event) return null;
+  return { time: match[1], subject: match[2], event, rest: match[4] ?? "" };
+}
+
+// The tone of each event word: delegation and claims in info, done and
+// merged in success, retries and warnings in warning, errors and failures in
+// danger. A stop on an error is an error.
+const EVENT_TONES: Record<string, Tone> = {
+  delegated: "info",
+  delegation: "info",
+  claimed: "info",
+  claim: "info",
+  done: "success",
+  merged: "success",
+  retrying: "warning",
+  retry: "warning",
+  warning: "warning",
+  error: "danger",
+  failed: "danger",
+  failure: "danger",
+};
+
+export function eventTone(line: Pick<LogLine, "event" | "rest">): Tone {
+  const event = line.event.toLowerCase();
+  if (event === "stopped" && /\berror\b/.test(line.rest)) return "danger";
+  return Object.hasOwn(EVENT_TONES, event) ? EVENT_TONES[event] : "neutral";
+}
+
+// A log line wrapped to the width. A parsed line shows a dim time, an event
+// pill, then the subject and the rest; any other line is plain text.
+function logLineRows(line: string, width: number, color: boolean): string[] {
+  const parsed = parseLogLine(line);
+  if (!parsed) return wrapLine(line, width);
+  const prefix = `${parsed.time} [${parsed.event}] `;
+  const rows = wrapLine(`${prefix}${parsed.subject}${parsed.rest ? ` ${parsed.rest}` : ""}`, width);
+  if (!color || Array.from(rows[0]).length < Array.from(prefix).length) return rows;
+  const styled = `${paint(parsed.time, ["subtext"], true)} ${pillText(parsed.event, eventTone(parsed), true)} `;
+  return [`${styled}${Array.from(rows[0]).slice(Array.from(prefix).length).join("")}`, ...rows.slice(1)];
+}
+
 function logContent(state: ViewState, width: number): string[] {
-  const source = state.logExists ? state.logLines : [`No watcher log for ${state.logDate} yet.`];
-  return source.flatMap((line) => wrapLine(line, width));
+  if (!state.logExists) return wrapLine(`No watcher log for ${state.logDate} yet.`, width);
+  return state.logLines.flatMap((line) => logLineRows(line, width, state.color));
 }
 
 function logHeaders(state: ViewState): string[] {
@@ -445,16 +510,23 @@ function logHeaders(state: ViewState): string[] {
   if (state.logNotice) headers.push(...wrapLine(state.logNotice, width));
   const watcherReason = "reason" in state.watcher ? state.watcher.reason : undefined;
   if (state.watcher.status === "error" || watcherReason) {
-    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, width));
+    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, width)
+      .map((line) => paint(line, ["danger"], state.color)));
   }
-  if (state.logError) headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, width));
+  if (state.logError) {
+    headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, width).map((line) => paint(line, ["danger"], state.color)));
+  }
   return headers;
+}
+
+// The rows the log shows below its strip and headers.
+function logPageSize(state: ViewState): number {
+  return Math.max(0, screenArea(state).height - LOG_STRIP_ROWS - logHeaders(state).length);
 }
 
 function maxLogScroll(state: ViewState): number {
   const width = Math.max(1, state.width - 2);
-  const contentHeight = Math.max(0, fullPanel(state).height - 2 - logHeaders(state).length);
-  return Math.max(0, logContent(state, width).length - contentHeight);
+  return Math.max(0, logContent(state, width).length - logPageSize(state));
 }
 
 export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
@@ -484,10 +556,10 @@ function logKey(state: ViewState, key: string): KeyResult {
   if (lower === "up" || lower === "k") return { state: { ...next, logScroll: Math.max(0, next.logScroll - 1) } };
   if (lower === "down" || lower === "j") return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + 1) } };
   if (lower === "pageup" || lower === "pgup") {
-    return { state: { ...next, logScroll: Math.max(0, next.logScroll - Math.max(1, fullPanel(next).height - 2)) } };
+    return { state: { ...next, logScroll: Math.max(0, next.logScroll - Math.max(1, logPageSize(next))) } };
   }
   if (lower === "pagedown" || lower === "pgdn") {
-    return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + Math.max(1, fullPanel(next).height - 2)) } };
+    return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + Math.max(1, logPageSize(next))) } };
   }
   if (key === "g") return { state: { ...next, logScroll: 0 } };
   if (key === "G") return { state: { ...next, logScroll: maxLogScroll(next) } };
@@ -506,11 +578,13 @@ export function applyRefresh(state: ViewState, records: ChangeRow[], documentTex
   };
 }
 
-// The ID of an unrecorded change already holds its repository and slug.
-function rowName(record: ChangeRow): string {
-  if (isUnrecorded(record)) return record.id;
-  const ticket = record.ticket ? ` ${record.ticket}` : "";
-  return `${record.id} ${record.slug}${ticket}`;
+// The row names to try, longest first: the ID, slug, and ticket, then
+// without the ticket. The ID of an unrecorded change already holds its
+// repository and slug.
+function rowNames(record: ChangeRow): string[] {
+  if (isUnrecorded(record)) return [record.id];
+  const name = `${record.id} ${record.slug}`;
+  return record.ticket ? [`${name} ${record.ticket}`, name] : [name];
 }
 
 function isBlocked(record: ChangeRow): boolean {
@@ -523,10 +597,30 @@ function isOpenRecorded(record: ChangeRow): boolean {
   return !isUnrecorded(record) && !["done", "abandoned"].includes(record.statuses.spec);
 }
 
-function workflowMarker(record: ChangeRow): string {
-  if (!isOpenRecorded(record)) return "";
-  if (record.claimedBy) return `  @${record.claimedBy}`;
-  return record.queued ? "  queued" : "";
+// The queued or claimed pill of an open recorded change.
+function workflowPill(record: ChangeRow, color: boolean): string | undefined {
+  if (!isOpenRecorded(record)) return undefined;
+  if (record.claimedBy) return pillText(`@${record.claimedBy}`, "info", color);
+  return record.queued ? pillText("queued", "info", color) : undefined;
+}
+
+const MERGE_REQUEST_TONES: Record<string, Tone> = { merged: "success", open: "info", draft: "warning", closed: "neutral" };
+
+// The merge request status as a pill; none without a merge request status.
+function mergeRequestPill(record: ChangeRow, color: boolean): string | undefined {
+  const status = isUnrecorded(record) ? undefined : record.mergeRequestStatus;
+  if (!status) return undefined;
+  return pillText(`mr ${status}`, Object.hasOwn(MERGE_REQUEST_TONES, status) ? MERGE_REQUEST_TONES[status] : "neutral", color);
+}
+
+// The pills of a change after its documents: blocked, queued or claimed,
+// and the merge request status.
+function changePills(record: ChangeRow, color: boolean): string[] {
+  return [
+    isBlocked(record) ? pillText("blocked", "danger", color) : undefined,
+    workflowPill(record, color),
+    mergeRequestPill(record, color),
+  ].filter((pill): pill is string => pill !== undefined);
 }
 
 function workflowLine(record: ChangeRow): string | undefined {
@@ -536,71 +630,49 @@ function workflowLine(record: ChangeRow): string | undefined {
   return undefined;
 }
 
-// The facts about one change, one per line, without the ones that are not
-// set. Every line wraps to the width.
-export function detailLines(record: ChangeRow | undefined, width: number): string[] {
-  if (!record) return ["No change selected"];
+// The card of one change inside its padding: the ID and slug as its title,
+// the document, blocked, queued or claimed, and merge request pills, then
+// the facts that are set with dim labels, the Blocked by lines, and the
+// queued or claimed line. Every line wraps to the width.
+export function cardLines(record: ChangeRow | undefined, width: number, color = false, focus: Focus = "only"): string[] {
+  if (!record) return [fitText(headingText("No change selected", focus, color), Math.max(1, width)).trimEnd()];
   const facts: Array<[string, string | null | undefined]> = [
-    ["Change", record.id],
-    ["Slug", record.slug],
     ["Repository", record.repository],
     ["Volume", isUnrecorded(record) ? null : record.volume],
     ["Ticket", record.ticket],
-    ["Spec", record.statuses.spec],
-    ["Plan", record.statuses.plan],
-    ["Tasks", record.statuses.tasks],
   ];
   if (!isUnrecorded(record)) {
     facts.push(
-      ["MR status", record.mergeRequestStatus],
-      ["MR", record.mergeRequest],
       ["Branch", record.branch],
       ["Remote", record.remote],
+      ["MR", record.mergeRequest],
     );
   }
-  const lines = facts
-    .filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== "")
-    .map(([label, value]) => `${label.padEnd(11)}${value}`);
-  if (isBlocked(record)) lines.push(...record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`));
+  const notes = isBlocked(record) ? record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`) : [];
   const workflow = workflowLine(record);
-  if (workflow) lines.push(workflow);
-  return lines.flatMap((line) => wrapLine(line, width));
+  if (workflow) notes.push(workflow);
+  return cardText({
+    title: isUnrecorded(record) ? record.id : `${record.id} ${record.slug}`,
+    pills: [
+      ...docPillsText(DOCUMENT_KINDS.map((kind) => [kind, record.statuses[kind]]), color),
+      ...changePills(record, color),
+    ],
+    facts: facts.filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== ""),
+    notes,
+    width,
+    focus,
+    color,
+  });
 }
 
-const MARKERS: Record<string, { symbol: string; style: string }> = {
-  draft: { symbol: "○", style: "\u001b[33m" },
-  approved: { symbol: "●", style: "\u001b[32m" },
-  done: { symbol: "✓", style: "\u001b[34m" },
-  abandoned: { symbol: "✗", style: "\u001b[2m" },
-  missing: { symbol: "·", style: "\u001b[2m" },
-};
-
-// One marker for a document status. The symbols tell the statuses apart
-// without colour; with colour, each is coloured by its status.
-export function statusMarker(status: string, color: boolean): string {
-  const marker = Object.hasOwn(MARKERS, status) ? MARKERS[status] : undefined;
-  if (!marker) return "?";
-  return color ? `${marker.style}${marker.symbol}${RESET}` : marker.symbol;
+// The document cells for spec, plan, and tasks, in that order.
+function documentCells(record: ChangeRow, color: boolean): string {
+  return docCellsText(DOCUMENT_KINDS.map((kind) => record.statuses[kind]), color);
 }
 
-// The markers for spec, plan, and tasks, in that order.
-function markersText(record: ChangeRow, color: boolean): string {
-  return DOCUMENT_KINDS.map((kind) => statusMarker(record.statuses[kind], color)).join(" ");
-}
-
-function statusText(record: ChangeRow, color: boolean, marker = ""): string {
-  const markers = markersText(record, color);
-  if (isUnrecorded(record)) return markers;
-  const blocked = isBlocked(record) ? "  blocked" : "";
-  return `${markers}${blocked}${workflowMarker(record)}  mr=${record.mergeRequestStatus ?? "-"}${marker ? `  ${marker}` : ""}`;
-}
-
-function fullRow(record: ChangeRow, color: boolean, marker = ""): string {
-  return `${rowName(record)}  ${statusText(record, color, marker)}`;
-}
-
-function shortRow(record: ChangeRow, color: boolean, marker = ""): string {
-  return `${record.id}  ${markersText(record, color)}${marker ? `  ${marker}` : ""}`;
+// The cells and pills of a row.
+function rowStatus(record: ChangeRow, color: boolean): string {
+  return [documentCells(record, color), ...changePills(record, color)].join(" ");
 }
 
 // A time from the watcher's state file as HH:MM in local time.
@@ -628,19 +700,68 @@ export function failureMarker(record: ChangeRow, failures: WatcherFailures | und
   return short ? "retrying" : `retrying since ${clockTime(failing.since)} (${host}: ${oneLine(failing.reason)})`;
 }
 
+// A failure marker in its tone: needs you in danger, retrying in warning.
+function markerText(marker: string, color: boolean): string {
+  return paint(marker, [marker.startsWith("needs you") ? "danger" : "warning"], color);
+}
+
+// The minimum slug that a cut row keeps, without the "…".
+const MIN_SLUG = 8;
+
+// One change as list lines of at most width columns, without the selection
+// bar. From 60 columns a row shows the name, cells, pills, and the long
+// marker; the marker goes on a line of its own when it does not fit. A name
+// that does not fit drops the ticket, then cuts the slug to at least eight
+// characters and "…", then leaves the slug out. From 40 to 59 columns a row
+// shows the ID, cells, and the short marker.
+export function changeRowLines(
+  record: ChangeRow,
+  failures: WatcherFailures | undefined,
+  width: number,
+  color: boolean,
+  narrow = false,
+): string[] {
+  if (narrow) {
+    const short = failureMarker(record, failures, true);
+    return [`${record.id}  ${documentCells(record, color)}${short ? `  ${markerText(short, color)}` : ""}`];
+  }
+  const status = rowStatus(record, color);
+  const marker = failureMarker(record, failures, false);
+  const names = rowNames(record);
+  const fits = (text: string) => visibleWidth(text) <= width;
+  if (marker) {
+    for (const name of names) {
+      const row = `${name}  ${status}  ${markerText(marker, color)}`;
+      if (fits(row)) return [row];
+    }
+  }
+  const markerLines = marker ? [`  ${markerText(fitText(marker, Math.max(1, width - 2)).trimEnd(), color)}`] : [];
+  for (const name of names) {
+    const row = `${name}  ${status}`;
+    if (fits(row)) return [row, ...markerLines];
+  }
+  if (!isUnrecorded(record)) {
+    const room = width - visibleWidth(`${record.id}   ${status}`);
+    if (room >= MIN_SLUG + 1) {
+      const slug = Array.from(record.slug).slice(0, room - 1).join("");
+      return [`${record.id} ${slug}…  ${status}`, ...markerLines];
+    }
+  }
+  return [`${record.id}  ${status}`, ...markerLines];
+}
+
 // The section heading of a recorded change's repository, with its volume when
 // the Logbook gives one.
 function repositoryHeading(record: ChangeRow): string {
   return record.volume ? `${record.repository} · ${record.volume}` : record.repository;
 }
 
-// The changes panel's rows. The row rules follow ruleWidth: below 40
-// columns no rows, from 40 to 59 the ID and markers, and from 60 all fields.
-// A row wider than fitWidth drops its name in the compact form of the split
-// layout, and otherwise puts its status on lines of its own.
-function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWidth: number, compact = false): DisplayLine[] {
+// The list's lines below its heading. The row rules follow ruleWidth:
+// below 40 columns no rows, from 40 to 59 the ID and cells, and from 60
+// all fields. Rows are cut to width; the selection bar comes on top.
+function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, width: number): DisplayLine[] {
   if (ruleWidth < 40) return [{ text: "Pane too narrow" }];
-  const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
+  const section = (text: string) => ({ text, section: true });
   const body: DisplayLine[] = [];
   let heading = "";
   let unrecorded = false;
@@ -648,50 +769,26 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, fitWid
     if (isUnrecorded(record)) {
       if (!unrecorded) {
         unrecorded = true;
-        body.push({ text: section("Unrecorded") });
+        body.push(section("Unrecorded"));
       }
     } else if (repositoryHeading(record) !== heading) {
       heading = repositoryHeading(record);
-      body.push({ text: section(heading) });
+      body.push(section(heading));
     }
-    const pointer = record.id === state.selectedId ? "> " : "  ";
-    const marker = failureMarker(record, state.failures, false);
-    const shortMarker = failureMarker(record, state.failures, true);
-    if (ruleWidth < 60) {
-      body.push({ text: `${pointer}${shortRow(record, state.color, shortMarker)}`, id: record.id });
-    } else {
-      const row = `${pointer}${fullRow(record, state.color)}`;
-      const markedRow = `${pointer}${fullRow(record, state.color, marker)}`;
-      const compactRow = `${pointer}${record.id}  ${statusText(record, state.color, shortMarker)}`;
-      // A marker that does not fit on the row gets a line of its own.
-      const markerLine = { text: `    ${marker}` };
-      if (visibleWidth(markedRow) <= fitWidth) {
-        body.push({ text: markedRow, id: record.id });
-      } else if (visibleWidth(row) <= fitWidth) {
-        body.push({ text: row, id: record.id }, markerLine);
-      } else if (compact && visibleWidth(compactRow) <= fitWidth) {
-        body.push({ text: compactRow, id: record.id });
-      } else {
-        body.push({ text: `${pointer}${rowName(record)}`, id: record.id });
-        if (isBlocked(record) || workflowMarker(record)) {
-          body.push({ text: `  ${markersText(record, state.color)}${isBlocked(record) ? "  blocked" : ""}${workflowMarker(record)}` });
-          body.push({ text: `  mr=${record.mergeRequestStatus ?? "-"}` });
-        } else {
-          body.push({ text: `  ${statusText(record, state.color)}` });
-        }
-        if (marker) body.push(markerLine);
-      }
-    }
+    const [row, ...rest] = changeRowLines(record, state.failures, width, state.color, ruleWidth < 60);
+    body.push({ text: row, id: record.id }, ...rest.map((text) => ({ text })));
   }
   if (body.length === 0) body.push({ text: "No changes match." });
   return body;
 }
 
-// The content of the changes panel: an optional error line, then the rows,
-// scrolled so the selected row stays in view and shown in reverse video.
-function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean, compact = false): string[] {
-  const headers = error && state.error ? [`Error: ${state.error}`] : [];
-  let body = listBody(state, visibleRows(state), ruleWidth, width, compact);
+// The list's lines of the given width: an optional error line, then the
+// rows, scrolled so the selected row stays in view. Section headings are
+// strips on the darker surface, and the selected row is filled.
+function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean): string[] {
+  const headers = error && state.error ? [fitText(` ${paint(`Error: ${state.error}`, ["danger"], state.color)}`, width)] : [];
+  const rowWidth = Math.max(1, width - 3);
+  let body = listBody(state, visibleRows(state), ruleWidth, rowWidth);
   const bodyHeight = Math.max(0, height - headers.length);
   const selectedAt = body.findIndex((line) => line.id === state.selectedId);
   if (bodyHeight > 0 && body.length > bodyHeight && selectedAt >= 0) {
@@ -701,9 +798,14 @@ function changesContent(state: ViewState, ruleWidth: number, width: number, heig
     body = body.slice(0, bodyHeight);
   }
   return [...headers, ...body.map((line) => {
-    if (line.id !== state.selectedId || !state.color) return line.text;
-    return reverseVideo(fitText(line.text, width));
+    if (line.section) return sectionText(line.text, width, state.color);
+    return selectedRowText(fitText(line.text, rowWidth).trimEnd(), width, line.id !== undefined && line.id === state.selectedId, state.color);
   })];
+}
+
+// A section heading as a strip on the darker surface.
+function sectionText(text: string, width: number, color: boolean): string {
+  return fillLine(` ${paint(text, ["subtext", "bold"], color)}`, width, "base", color);
 }
 
 function changesTitle(state: ViewState): string {
@@ -711,9 +813,15 @@ function changesTitle(state: ViewState): string {
   return `Changes (${state.showAll ? "all" : "open"}, ${visibleRows(state).length})${filter}`;
 }
 
-// Names the three documents and marks the current one: [spec] plan tasks.
-function documentTitle(documentKind: DocumentKind): string {
-  return DOCUMENT_KINDS.map((kind) => (kind === documentKind ? `[${kind}]` : kind)).join(" ");
+// The document switcher: the three documents as tabs on a strip, with the
+// current one filled in the accent colour, or [spec] plan tasks without
+// colour.
+function switcherText(documentKind: DocumentKind, width: number, color: boolean): string {
+  const tabs = DOCUMENT_KINDS.map((kind) => {
+    if (kind === documentKind) return pillText(kind, "accent", color);
+    return color ? paint(` ${kind} `, ["subtext"], true) : kind;
+  });
+  return fillLine(` ${tabs.join(" ")}`, width, "surface0", color);
 }
 
 function selectedRecord(state: ViewState): ChangeRow | undefined {
@@ -728,17 +836,21 @@ const READER_HELP_COMPACT = "s sync · ←/→ pan · m raw";
 const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · r ready · s sync";
 const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
 
-function watcherLabel(watcher: WatcherState, failures?: WatcherFailures): string {
+// The watcher pill: on, retrying since a time, stopped on error, off, or
+// stopping.
+export function watcherPill(watcher: WatcherState, failures?: WatcherFailures): { label: string; tone: Tone } {
   switch (watcher.status) {
     case "on": return failures?.watcher
-      ? `watcher retrying since ${clockTime(failures.watcher.since)} (${oneLine(failures.watcher.reason)})`
-      : "watcher on";
-    case "off": return "watcher off";
-    case "error": return "watcher stopped on error";
-    case "stopping": return "stopping watcher…";
+      ? { label: `retrying since ${clockTime(failures.watcher.since)}`, tone: "warning" }
+      : { label: "watcher on", tone: "success" };
+    case "off": return { label: "watcher off", tone: "neutral" };
+    case "error": return { label: "stopped on error", tone: "danger" };
+    case "stopping": return { label: "stopping…", tone: "neutral" };
   }
 }
 
+// The status bar: the screen's keys, the action, the watcher pill, and the
+// sync pills in the room that is left.
 function helpLine(
   base: string,
   watcher: WatcherState,
@@ -746,26 +858,18 @@ function helpLine(
   action = "l log",
   options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean; failures?: WatcherFailures } = { color: true },
 ): string {
-  const label = watcherLabel(watcher, options.failures);
-  const suffix = watcher.status === "error" || width < 60 ? `${action} ${label}` : `${action} · ${label}`;
-  if (width < visibleWidth(suffix)) {
-    const required = watcher.status === "error" && action === "l log" ? `${action} ${label}` : label;
-    return fitText(required, width);
-  }
-  const room = width - visibleWidth(suffix) - 3;
-  if (room <= 0) return suffix;
-  const compact = width < 40
+  const keys = width < 40
     ? (base.startsWith("j/k") || base.startsWith("s sync") ? "s sync q" : "↑↓ j/k")
     : base;
-  const prefix = fitText(compact, room).trimEnd();
-  const keyHelp = prefix ? `${prefix} · ${suffix}` : suffix;
-  const syncRoom = width - visibleWidth(keyHelp) - 3;
-  const items = syncItems(options.volumes ?? [], {
+  return statusBarText({
+    keys,
+    action,
+    watcher: watcherPill(watcher, options.failures),
+    sync: (room) => syncItems(options.volumes ?? [], { color: options.color, width: room, syncing: options.syncing }),
+    keepAction: watcher.status === "error" && action === "l log",
+    width,
     color: options.color,
-    width: syncRoom,
-    syncing: options.syncing,
   });
-  return items ? `${keyHelp} · ${items}` : keyHelp;
 }
 
 function stateHelpLine(state: ViewState, base: string, action = "l log"): string {
@@ -777,83 +881,107 @@ function stateHelpLine(state: ViewState, base: string, action = "l log"): string
   });
 }
 
-// The size of a screen's one panel: the full width, and the rows between the
-// tab bar and the help line, without the warning line.
-function fullPanel(state: ViewState): { width: number; height: number } {
+// The size of a screen's area: the full width, and the rows between the tab
+// bar and the status bar, without the warning line.
+function screenArea(state: ViewState): { width: number; height: number } {
   const footerRows = state.warning ? 2 : 1;
   return { width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows - TAB_ROWS) };
 }
 
 export const SPLIT_MIN_WIDTH = 100;
 const LEFT_MIN_WIDTH = 44;
-const CHANGES_MIN_CONTENT = 3;
+// The document keeps this many rows before the card shrinks below its
+// content.
+const DOCUMENT_MIN_ROWS = 3;
 // The tab bar takes the first row of every screen.
 export const TAB_ROWS = 1;
+// The document switcher is one strip between the card and the document.
+const SWITCHER_ROWS = 1;
 
-// The sizes of the split layout's panels. The left column holds the changes
-// panel above the details panel, and the document panel fills the rest.
-export type SplitSizes = { left: number; right: number; area: number; changes: number; details: number };
+// The sizes of the changes screen. In the split layout the list takes the
+// left column, and the right column holds the card, the switcher, and the
+// document. In the single layout left is 0 and the reader is right.
+export type SplitSizes = { left: number; right: number; area: number; card: number; document: number };
 
-// Splits the rows between the tab bar and the help line, without reserved
-// rows such as the warning line, into the panels. The left column is a third
-// of the width and at least 44 columns. The details panel fits its content
-// and shrinks first when the screen is short; the changes panel keeps at
-// least three content rows.
-export function splitSizes(width: number, height: number, detailsHeight: number, reservedRows = 0): SplitSizes {
+// Splits the rows between the tab bar and the status bar, without reserved
+// rows such as the warning line. The left column is a third of the width and
+// at least 44 columns; with split false there is none. The card fits its
+// content and shrinks first when the screen is short; the document keeps at
+// least three rows.
+export function splitSizes(width: number, height: number, cardHeight: number, reservedRows = 0, split = true): SplitSizes {
   const screenWidth = Math.max(0, width);
   const area = Math.max(0, height - TAB_ROWS - 1 - Math.max(0, reservedRows));
-  const left = Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3)));
-  const room = area - (CHANGES_MIN_CONTENT + 2);
-  let details = Math.min(Math.max(0, detailsHeight) + 2, room);
-  if (details < 3) details = 0;
-  return { left, right: screenWidth - left, area, changes: area - details, details };
+  const left = split ? Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3))) : 0;
+  const switcher = Math.min(SWITCHER_ROWS, area);
+  const card = Math.max(0, Math.min(Math.max(0, cardHeight), area - switcher - DOCUMENT_MIN_ROWS));
+  return { left, right: screenWidth - left, area, card, document: area - switcher - card };
 }
 
-// The split layout, with the details panel sized to the selected change.
-function splitGeometry(state: ViewState): { sizes: SplitSizes; details: string[] } {
+// The geometry of the changes screen with the card sized to the selected
+// change.
+function changesGeometry(state: ViewState): { sizes: SplitSizes; card: string[] } {
   const warningRows = state.warning ? 1 : 0;
-  const left = splitSizes(state.width, state.height, 0, warningRows).left;
-  const details = detailLines(selectedRecord(state), left - 2);
-  return { sizes: splitSizes(state.width, state.height, details.length, warningRows), details };
+  const split = layoutFor(state.width) === "split";
+  const right = splitSizes(state.width, state.height, 0, warningRows, split).right;
+  const focus: Focus = !split ? "only" : state.screen === "reader" ? "focused" : "unfocused";
+  const card = cardLines(selectedRecord(state), Math.max(1, right - 2), state.color, focus);
+  return { sizes: splitSizes(state.width, state.height, card.length, warningRows, split), card };
 }
 
-// Where the document goes. headers stay in place; prefix scrolls with the
-// document, which gets width columns and height rows below the headers.
-type DocumentArea = { headers: string[]; prefix: string[]; width: number; height: number };
+// Where the document goes: headers stay in place, and the document gets
+// width columns and height rows below them.
+type DocumentArea = { headers: string[]; width: number; height: number };
 
 function documentArea(state: ViewState, geometry?: { sizes: SplitSizes }): DocumentArea {
-  const headers = state.error ? [`Error: ${state.error}`] : [];
-  if (layoutFor(state.width) === "split") {
-    const { right, area } = (geometry ?? splitGeometry(state)).sizes;
-    return { headers, prefix: [], width: Math.max(0, right - 2), height: Math.max(0, area - 2 - headers.length) };
-  }
-  const panel = fullPanel(state);
-  const width = Math.max(0, panel.width - 2);
-  const separator = "─".repeat(width);
-  const prefix = [...detailLines(selectedRecord(state), width), state.color ? `${DIM}${separator}${RESET}` : separator];
-  return { headers, prefix, width, height: Math.max(0, panel.height - 2 - headers.length) };
+  const headers = state.error ? [paint(`Error: ${state.error}`, ["danger"], state.color)] : [];
+  const { right, document } = (geometry ?? changesGeometry(state)).sizes;
+  return { headers, width: Math.max(0, right - 2), height: Math.max(0, document - headers.length) };
 }
 
 function documentContent(state: ViewState, area: DocumentArea): string[] {
-  const lines = [...area.prefix, ...styledDocumentLines(state, area.width)];
+  const lines = styledDocumentLines(state, area.width);
   const maxScroll = Math.max(0, lines.length - area.height);
   const start = Math.min(Math.max(0, state.scroll), maxScroll);
   return [...area.headers, ...lines.slice(start, start + area.height)];
 }
 
-// A screen with one panel: its content and size, and the help line.
-export type SingleView = { panel: PanelView; width: number; height: number; help: string };
+// A filled area of a screen: its lines, size, tone, and the columns of
+// padding on each side. Lines that fill themselves use no padding.
+export type SurfaceView = { lines: string[]; width: number; height: number; tone: Token; padding: number };
 
-// The list of the single layout: the changes panel over the whole screen.
-export function listView(state: ViewState): SingleView {
-  const { width, height } = fullPanel(state);
+// A screen's surfaces, side by side in a row or stacked in a column.
+export type LayoutView = SurfaceView | { direction: "row" | "column"; width: number; height: number; children: LayoutView[] };
+
+// A screen between the tab bar and the status bar: its surfaces and the
+// status bar's text.
+export type ScreenView = { body: LayoutView; help: string };
+
+function column(width: number, height: number, children: LayoutView[]): LayoutView {
+  return { direction: "column", width, height, children };
+}
+
+// The list: its heading, an optional error line, and the rows.
+function listSurface(state: ViewState, width: number, height: number, focus: Focus): SurfaceView {
+  const heading = fillLine(` ${headingText(changesTitle(state), focus, state.color)}`, width, "surface0", state.color);
+  const rows = changesContent(state, state.width, width, Math.max(0, height - 1), true);
+  return { lines: [heading, ...rows], width, height, tone: "surface0", padding: 0 };
+}
+
+// The reader: the card above the switcher and the document.
+function readerColumn(state: ViewState, geometry: { sizes: SplitSizes; card: string[] }): LayoutView {
+  const { right, area, card, document } = geometry.sizes;
+  return column(right, area, [
+    { lines: geometry.card, width: right, height: card, tone: "surface1", padding: 1 },
+    { lines: [switcherText(state.documentKind, right, state.color)], width: right, height: Math.min(SWITCHER_ROWS, area), tone: "surface0", padding: 0 },
+    { lines: documentContent(state, documentArea(state, geometry)), width: right, height: document, tone: "base", padding: 1 },
+  ]);
+}
+
+// The list of the single layout over the whole screen.
+export function listView(state: ViewState): ScreenView {
+  const { width, height } = screenArea(state);
   const base = state.width < 60 ? LIST_HELP_COMPACT : state.width < 100 ? LIST_HELP_MEDIUM : LIST_HELP;
-  return {
-    panel: { title: changesTitle(state), lines: changesContent(state, state.width, width - 2, height - 2, true), focused: true },
-    width,
-    height,
-    help: stateHelpLine(state, base),
-  };
+  return { body: listSurface(state, width, height, "only"), help: stateHelpLine(state, base) };
 }
 
 function rawDocumentLines(text: string, width: number, color: boolean): RenderedLine[] {
@@ -873,14 +1001,14 @@ function rawDocumentLines(text: string, width: number, color: boolean): Rendered
   return result;
 }
 
-// In the split layout the document panel shows only the selected change's
-// document; until it arrives the panel stays empty.
+// In the split layout the document shows only the selected change's
+// document; until it arrives the area stays empty.
 export function cachedDocumentLines(state: ViewState, width: number): RenderedLine[] {
   const split = layoutFor(state.width) === "split";
   if (split && !state.selectedId) return [{ text: "No change selected", mode: "wrap" }];
   const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
   const text = documentText ?? `${state.documentKind}.md does not exist yet`;
-  const key = JSON.stringify([text, width, state.color, state.raw]);
+  const key = JSON.stringify([text, width, state.color, state.color ? getColorDepth() : "none", state.raw]);
   const cached = RENDERED_DOCUMENT_CACHE.get(key);
   if (cached) return cached;
   const lines = state.raw ? rawDocumentLines(text, width, state.color) : renderMarkdown(text, width, state.color);
@@ -920,40 +1048,40 @@ function panLine(line: string, start: number, width: number, color: boolean): st
 function styledDocumentLines(state: ViewState, width: number): string[] {
   const lines = cachedDocumentLines(state, width);
   const offset = Math.min(state.pan, maxDocumentPan(state, width));
-  return lines.map((line) => line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text);
+  return lines.map((line) => {
+    const text = line.mode === "pan" ? panLine(line.text, offset, width, state.color) : line.text;
+    return line.fill ? fillLine(text, width, line.fill, state.color) : text;
+  });
 }
 
-// The reader of the single layout: the change's details above its document,
-// in one panel over the whole screen.
-export function readerView(state: ViewState): SingleView {
-  const record = selectedRecord(state);
-  const name = record
-    ? (isUnrecorded(record) ? record.id : `${record.repository}/${record.id}-${record.slug}`)
-    : state.selectedId ?? "Logbook";
-  const { width, height } = fullPanel(state);
+// The reader of the single layout: the change's card above the switcher and
+// its document, over the whole screen.
+export function readerView(state: ViewState): ScreenView {
   const base = state.width < 100 ? READER_HELP_COMPACT : READER_HELP;
-  return {
-    panel: { title: `${name} · ${documentTitle(state.documentKind)}`, lines: documentContent(state, documentArea(state)), focused: true },
-    width,
-    height,
-    help: stateHelpLine(state, base),
-  };
+  return { body: readerColumn(state, changesGeometry(state)), help: stateHelpLine(state, base) };
 }
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
 
-// The watcher log over the whole screen, scrolled to logScroll, below its
-// notice and error lines.
-export function logView(state: ViewState): SingleView {
-  const { width, height } = fullPanel(state);
+// The log's strip with the date and the watcher pill takes its first row.
+const LOG_STRIP_ROWS = 1;
+
+// The watcher log over the whole screen: a strip with the log's date and
+// the watcher pill, then the notice and error lines, then the log scrolled
+// to logScroll.
+export function logView(state: ViewState): ScreenView {
+  const { width, height } = screenArea(state);
   const headers = logHeaders(state);
   const content = logContent(state, Math.max(1, width - 2));
-  const contentHeight = Math.max(0, height - 2 - headers.length);
+  const contentHeight = logPageSize(state);
   const start = Math.min(state.logScroll, Math.max(0, content.length - contentHeight));
+  const pill = watcherPill(state.watcher, state.failures);
+  const strip = stripText(` ${headingText(`Watcher log ${state.logDate}`, "only", state.color)}`, pillText(pill.label, pill.tone, state.color), width, "surface1", state.color);
   return {
-    panel: { title: `Watcher log ${state.logDate}`, lines: [...headers, ...content.slice(start, start + contentHeight)], focused: true },
-    width,
-    height,
+    body: column(width, height, [
+      { lines: [strip], width, height: Math.min(LOG_STRIP_ROWS, height), tone: "surface1", padding: 0 },
+      { lines: [...headers, ...content.slice(start, start + contentHeight)], width, height: Math.max(0, height - LOG_STRIP_ROWS), tone: "surface0", padding: 1 },
+    ]),
     help: stateHelpLine(state, LOG_HELP, "Esc/l back"),
   };
 }
@@ -966,35 +1094,20 @@ export function readinessAge(checkedAt: string, now = new Date()): string {
   return `${Math.floor(elapsed / 86_400_000)}d`;
 }
 
-// The shared parts the readiness screen draws with. The screen passes the
-// Ink parts' text functions; view.ts measures with plain stand-ins of the
-// same width, so it never loads Ink before the startup checks.
-export type ReadinessParts = {
-  badge(label: string, tone: ColorName, color: boolean): string;
-  bar(parts: Array<{ count: number; tone: ColorName }>, width: number, color: boolean): string;
-  row(text: string, width: number, selected: boolean, color: boolean): string;
-};
-
-const MEASURE_PARTS: ReadinessParts = {
-  badge: (label) => `[${label}]`,
-  bar: (_parts, width) => " ".repeat(Math.max(0, width)),
-  row: (text, width, selected, color) => fitText(color ? text : `${selected ? "> " : "  "}${text}`, width),
-};
-
-const STATUS_TONE: Record<ReadinessStatus, ColorName> = {
-  ready: "green",
-  "partly ready": "yellow",
-  "not ready": "red",
-  "check failed": "magenta",
-  "not checked": "gray",
+const STATUS_TONE: Record<ReadinessStatus, Tone> = {
+  ready: "success",
+  "partly ready": "warning",
+  "not ready": "danger",
+  "check failed": "danger",
+  "not checked": "neutral",
 };
 
 const STATUS_ICON: Record<ReadinessStatus, { icon: string; styles: Style[] }> = {
-  ready: { icon: "●", styles: ["green"] },
-  "partly ready": { icon: "◐", styles: ["yellow"] },
-  "not ready": { icon: "○", styles: ["red"] },
-  "check failed": { icon: "⚠", styles: ["magenta"] },
-  "not checked": { icon: "–", styles: ["dim"] },
+  ready: { icon: "●", styles: ["success"] },
+  "partly ready": { icon: "◐", styles: ["warning"] },
+  "not ready": { icon: "○", styles: ["danger"] },
+  "check failed": { icon: "⚠", styles: ["danger"] },
+  "not checked": { icon: "–", styles: ["subtext"] },
 };
 
 const TOTAL_KEY: Record<ReadinessStatus, keyof ReadinessReport["totals"]> = {
@@ -1005,30 +1118,9 @@ const TOTAL_KEY: Record<ReadinessStatus, keyof ReadinessReport["totals"]> = {
   "not checked": "not_checked",
 };
 
-// The list panel keeps this many content rows before the overview drops
-// its per-check lines.
+// The list keeps this many content rows before the overview drops its
+// per-check lines.
 const READINESS_LIST_MIN_CONTENT = 8;
-
-// Puts items on lines of at most width columns, separated by separator.
-// Lines after the first are indented by the prefix's width.
-function wrapItems(prefix: string, items: string[], width: number, separator = " · "): string[] {
-  const indent = " ".repeat(visibleWidth(prefix));
-  const lines: string[] = [];
-  let line = prefix;
-  let empty = true;
-  for (const item of items) {
-    const candidate = empty ? `${line}${item}` : `${line}${separator}${item}`;
-    if (!empty && visibleWidth(candidate) > width) {
-      lines.push(line);
-      line = `${indent}${item}`;
-    } else {
-      line = candidate;
-    }
-    empty = false;
-  }
-  lines.push(line);
-  return lines;
-}
 
 function readinessStatusLines(state: ViewState, width: number): string[] {
   const checking = state.readinessCheck.status === "checking";
@@ -1041,7 +1133,7 @@ function readinessStatusLines(state: ViewState, width: number): string[] {
 // The overview: the running or failed check, a badge per status, the
 // report's age, a stacked bar of the checked statuses, and how many checked
 // repositories pass each check. Without perCheck the last part is left out.
-function readinessOverviewLines(state: ViewState, width: number, parts: ReadinessParts, perCheck: boolean): string[] {
+function readinessOverviewLines(state: ViewState, width: number, perCheck: boolean): string[] {
   const report = state.readiness;
   const status = readinessStatusLines(state, width);
   if (!report) {
@@ -1052,14 +1144,14 @@ function readinessOverviewLines(state: ViewState, width: number, parts: Readines
       ...wrapLine("Press s to start a check.", width),
     ];
   }
-  const badges = STATUS_ORDER.map((value) => parts.badge(`${value} ${report.totals[TOTAL_KEY[value]]}`, STATUS_TONE[value], state.color));
+  const badges = STATUS_ORDER.map((value) => pillText(`${value} ${report.totals[TOTAL_KEY[value]]}`, STATUS_TONE[value], state.color));
   const checked = CHECKED_STATUSES.map((value) => ({ count: report.totals[TOTAL_KEY[value]], tone: STATUS_TONE[value] }));
   const lines = [
     ...status,
     ...wrapItems("", badges, width, " "),
     ...wrapLine(`checked ${readinessAge(report.checked_at)} ago · ${report.checked_at}`, width),
   ];
-  if (checked.some(({ count }) => count > 0)) lines.push(parts.bar(checked, width, state.color));
+  if (checked.some(({ count }) => count > 0)) lines.push(stackedBarText(checked, width, state.color));
   if (perCheck) {
     const counts = checkPassCounts(report);
     for (const [kind, prefix] of [["required", "Required: "], ["recommended", "Recommended: "]] as const) {
@@ -1089,8 +1181,8 @@ function styled(text: string, styles: Style[], color: boolean): string {
 }
 
 function checkMark(passed: boolean, kind: CheckKind, color: boolean): string {
-  if (passed) return styled("●", ["green"], color);
-  return styled("○", kind === "required" ? ["red"] : ["dim"], color);
+  if (passed) return styled("●", ["success"], color);
+  return styled("○", kind === "required" ? ["danger"] : ["subtext"], color);
 }
 
 // One list row: the status icon, the ID shortened to fit, and for a
@@ -1107,20 +1199,21 @@ function readinessRowText(repository: ReadinessRepository, width: number, color:
   return `${styled(icon, styles, color)} ${id}${marks ? ` ${marks}` : ""}`;
 }
 
-// The list's lines: a heading per section and one row per repository,
-// scrolled so the selected row stays in view.
-function readinessListLines(state: ViewState, width: number, height: number, parts: ReadinessParts): string[] {
+// The list's lines of the given width: a strip per section and one row per
+// repository, scrolled so the selected row stays in view.
+function readinessListLines(state: ViewState, width: number, height: number): string[] {
   const rows = readinessRows(state.readiness);
   if (rows.length === 0) return [];
   const selected = readinessSelectedId(state);
-  const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
-  const rowWidth = state.color ? width : Math.max(0, width - 2);
+  // The row keeps the width it had before the readiness screen lost its
+  // borders, so its text is the same.
+  const rowWidth = Math.max(0, width - 4);
   const body: DisplayLine[] = [];
   let current: string | undefined;
   for (const row of rows) {
     if (row.section !== current) {
       if (current !== undefined) body.push({ text: "" });
-      body.push({ text: section(row.section === "checked" ? "Checked" : OTHER_SECTION_TITLE) });
+      body.push({ text: row.section === "checked" ? "Checked" : OTHER_SECTION_TITLE, section: true });
       current = row.section;
     }
     body.push({ text: readinessRowText(row.repository, rowWidth, state.color), id: row.repository.id });
@@ -1129,20 +1222,17 @@ function readinessListLines(state: ViewState, width: number, height: number, par
   const start = height > 0 && body.length > height && selectedAt >= 0
     ? Math.max(0, Math.min(selectedAt - Math.floor(height / 2), body.length - height))
     : 0;
-  return body.slice(start, start + Math.max(0, height)).map((line) =>
-    line.id === undefined ? line.text : parts.row(line.text, width, line.id === selected, state.color));
+  return body.slice(start, start + Math.max(0, height)).map((line) => {
+    if (line.section) return sectionText(line.text, width, state.color);
+    return line.id === undefined ? line.text : selectedRowText(line.text, width, line.id === selected, state.color);
+  });
 }
 
 // The selected repository's detail: its badge, and its checks with a fix
 // hint under each failed one, or the reason it was not checked.
-export function readinessDetailLines(
-  repository: ReadinessRepository | undefined,
-  width: number,
-  color: boolean,
-  parts: ReadinessParts = MEASURE_PARTS,
-): string[] {
+export function readinessDetailLines(repository: ReadinessRepository | undefined, width: number, color: boolean): string[] {
   if (!repository) return [];
-  const lines = [parts.badge(repository.status, STATUS_TONE[repository.status], color)];
+  const lines = [pillText(repository.status, STATUS_TONE[repository.status], color)];
   if (!isChecked(repository)) {
     lines.push("", ...wrapLine(oneLine(repository.reason ?? "The report gives no reason."), width));
     return lines;
@@ -1155,28 +1245,23 @@ export function readinessDetailLines(
   for (const [kind, heading] of [["required", "Required"], ["recommended", "Recommended"]] as const) {
     lines.push("", styled(heading, ["bold"], color));
     for (const check of repository.checks.filter((item) => item.kind === kind)) {
-      const mark = check.passed
-        ? styled("✓", ["green"], color)
-        : styled("✗", kind === "required" ? ["red"] : ["yellow"], color);
+      const mark = check.passed ? styled("✓", ["success"], color) : styled("✗", ["danger"], color);
       lines.push(...wrapItems(`${mark} `, [check.name], width));
       const hint = check.passed ? undefined : fixHint(check.name);
-      if (hint) lines.push(...wrapLine(hint, Math.max(1, width - 4)).map((line) => styled(`    ${line}`, ["dim"], color)));
+      if (hint) lines.push(...wrapLine(hint, Math.max(1, width - 4)).map((line) => styled(`    ${line}`, ["subtext"], color)));
     }
   }
   return lines;
 }
 
-export type SizedPanel = { panel: PanelView; width: number; height: number };
-
 // The readiness screen: the overview above the list, with the detail beside
 // the list from 100 columns; or, below 100 columns, the detail alone once
-// Enter opened it.
-export type ReadinessView = {
+// Enter opened it. An area that is not shown has no size.
+export type ReadinessView = ScreenView & {
   detailOpen: boolean;
-  overview: SizedPanel;
-  list: SizedPanel;
-  detail: SizedPanel;
-  help: string;
+  overview: SurfaceView;
+  list: SurfaceView;
+  detail: SurfaceView;
 };
 
 const READINESS_LIST_HELP = "↑↓ j/k select · s check · l log";
@@ -1189,70 +1274,82 @@ function readinessDetailOpen(state: ViewState): boolean {
 }
 
 function maxReadinessDetailScroll(state: ViewState): number {
-  const { width, height } = fullPanel(state);
-  return Math.max(0, readinessDetailLines(selectedRepository(state), Math.max(1, width - 2), state.color).length - Math.max(0, height - 2));
+  const { width, height } = screenArea(state);
+  return Math.max(0, readinessDetailLines(selectedRepository(state), Math.max(1, width - 2), state.color).length - Math.max(0, height - 1));
 }
 
-export function readinessView(state: ViewState, parts: ReadinessParts = MEASURE_PARTS): ReadinessView {
-  const { width, height: area } = fullPanel(state);
+const NO_SURFACE: SurfaceView = { lines: [], width: 0, height: 0, tone: "base", padding: 0 };
+
+export function readinessView(state: ViewState): ReadinessView {
+  const { width, height: area } = screenArea(state);
   const inner = Math.max(1, width - 2);
   const repository = selectedRepository(state);
   const checking = state.readinessCheck.status === "checking" ? "checking… · " : "";
-  const empty: SizedPanel = { panel: { title: "", lines: [], focused: false }, width: 0, height: 0 };
   if (readinessDetailOpen(state)) {
-    const lines = readinessDetailLines(repository, inner, state.color, parts);
-    const contentHeight = Math.max(0, area - 2);
+    const lines = readinessDetailLines(repository, inner, state.color);
+    const contentHeight = Math.max(0, area - 1);
     const start = Math.min(state.readinessDetailScroll, Math.max(0, lines.length - contentHeight));
+    const heading = headingText(repository?.id ?? "Repository", "only", state.color);
+    const detail: SurfaceView = { lines: [heading, ...lines.slice(start, start + contentHeight)], width, height: area, tone: "base", padding: 1 };
     return {
       detailOpen: true,
-      overview: empty,
-      list: empty,
-      detail: {
-        panel: { title: repository?.id ?? "Repository", lines: lines.slice(start, start + contentHeight), focused: true },
-        width,
-        height: area,
-      },
+      overview: NO_SURFACE,
+      list: NO_SURFACE,
+      detail,
+      body: detail,
       help: stateHelpLine(state, `${checking}${READINESS_DETAIL_HELP}`, "Esc/q list"),
     };
   }
   const split = layoutFor(state.width) === "split";
-  let overview = readinessOverviewLines(state, inner, parts, true);
-  if (area - (overview.length + 2) < READINESS_LIST_MIN_CONTENT + 2) overview = readinessOverviewLines(state, inner, parts, false);
-  const overviewHeight = Math.min(area, overview.length + 2);
+  let overviewLines = readinessOverviewLines(state, inner, true);
+  if (area - (overviewLines.length + 1) < READINESS_LIST_MIN_CONTENT + 1) overviewLines = readinessOverviewLines(state, inner, false);
+  const overviewHeight = Math.min(area, overviewLines.length + 1);
   const rest = Math.max(0, area - overviewHeight);
   const left = split ? splitSizes(state.width, state.height, 0).left : width;
-  const listInner = Math.max(0, left - 2);
   const rows = readinessRows(state.readiness);
+  const overview: SurfaceView = {
+    lines: [headingText("Agent readiness", "only", state.color), ...overviewLines],
+    width,
+    height: overviewHeight,
+    tone: "surface1",
+    padding: 1,
+  };
+  const listHeading = fillLine(` ${headingText(`Repositories (${rows.length})`, split ? "focused" : "only", state.color)}`, left, "surface0", state.color);
+  const list: SurfaceView = {
+    lines: [listHeading, ...readinessListLines(state, left, Math.max(0, rest - 1))],
+    width: left,
+    height: rest,
+    tone: "surface0",
+    padding: 0,
+  };
+  const detail: SurfaceView = split
+    ? {
+      lines: [
+        headingText(repository?.id ?? "Repository", "unfocused", state.color),
+        ...readinessDetailLines(repository, Math.max(1, width - left - 2), state.color),
+      ],
+      width: width - left,
+      height: rest,
+      tone: "base",
+      padding: 1,
+    }
+    : NO_SURFACE;
   return {
     detailOpen: false,
-    overview: { panel: { title: "Agent readiness", lines: overview, focused: false }, width, height: overviewHeight },
-    list: {
-      panel: {
-        title: `Repositories (${rows.length})`,
-        lines: readinessListLines(state, listInner, Math.max(0, rest - 2), parts),
-        focused: true,
-      },
-      width: left,
-      height: rest,
-    },
-    detail: split
-      ? {
-        panel: {
-          title: repository?.id ?? "Repository",
-          lines: readinessDetailLines(repository, Math.max(1, width - left - 2), state.color, parts),
-          focused: false,
-        },
-        width: width - left,
-        height: rest,
-      }
-      : empty,
+    overview,
+    list,
+    detail,
+    body: column(width, area, [
+      overview,
+      { direction: "row", width, height: rest, children: split ? [list, detail] : [list] },
+    ]),
     help: stateHelpLine(state, `${checking}${split ? READINESS_LIST_HELP : READINESS_LIST_HELP_SINGLE}`, "r/Esc back"),
   };
 }
 
-// The rows the list panel shows at once, for PgUp and PgDn.
+// The rows the list shows at once below its heading, for PgUp and PgDn.
 function readinessPageSize(state: ViewState): number {
-  return Math.max(1, readinessView(state).list.height - 2);
+  return Math.max(1, readinessView(state).list.height - 1);
 }
 
 // Keeps the selected repository ID across reports, or selects the first
@@ -1265,30 +1362,22 @@ export function applyReadinessRefresh(state: ViewState, readiness: ReadinessRepo
   return { ...withSelection, readinessDetailScroll: Math.min(withSelection.readinessDetailScroll, maxReadinessDetailScroll(withSelection)) };
 }
 
-// What a panel shows: its title, its content lines, and whether it has focus.
-export type PanelView = { title: string; lines: string[]; focused: boolean };
-
-export type SplitView = { sizes: SplitSizes; changes: PanelView; details: PanelView; document: PanelView; help: string };
-
-// The split layout: the changes panel top left, the details panel bottom
-// left, the document panel on the right, and the help line last.
-export function splitView(state: ViewState): SplitView {
-  const geometry = splitGeometry(state);
-  const { sizes, details } = geometry;
+// The split layout: the list on the left, and the card, the switcher, and
+// the document on the right. The focused side's heading is in the accent
+// colour.
+export function splitView(state: ViewState): ScreenView & { sizes: SplitSizes } {
+  const geometry = changesGeometry(state);
+  const { sizes } = geometry;
   return {
     sizes,
-    changes: {
-      title: changesTitle(state),
-      // The split layout is at least 100 columns wide, so its rows keep the
-      // blocked and mr= badges of today's wide rows.
-      lines: changesContent(state, state.width, sizes.left - 2, sizes.changes - 2, false, true),
-      focused: state.screen === "list",
-    },
-    details: { title: "Details", lines: details, focused: false },
-    document: {
-      title: documentTitle(state.documentKind),
-      lines: documentContent(state, documentArea(state, geometry)),
-      focused: state.screen === "reader",
+    body: {
+      direction: "row",
+      width: state.width,
+      height: sizes.area,
+      children: [
+        listSurface(state, sizes.left, sizes.area, state.screen === "list" ? "focused" : "unfocused"),
+        readerColumn(state, geometry),
+      ],
     },
     help: stateHelpLine(state, state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP),
   };

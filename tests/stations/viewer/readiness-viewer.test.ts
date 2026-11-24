@@ -5,10 +5,11 @@ import { applyReadinessRefresh, handleKey, readinessView, type ViewerOptions, ty
 import { readinessRows } from "../../../src/stations/viewer/readiness-screen.ts";
 import { runViewer } from "../../../src/stations/viewer/ui/app.ts";
 import { h } from "../../../src/stations/viewer/ui/parts.ts";
+import { colorCode, setColorDepth, type Token } from "../../../src/stations/viewer/ui/palette.ts";
 import { ReadinessScreen } from "../../../src/stations/viewer/ui/screens/readiness.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { exampleReport, NOT_CHECKED_IDS, NOT_CHECKED_REASON } from "./readiness-fixture.ts";
-import { renderLines, stylesAt } from "./ui/render-lines.ts";
+import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
 function report(): ReadinessReport {
   return {
@@ -138,15 +139,15 @@ function press(current: ViewState, ...keys: string[]): ViewState {
   return keys.reduce((next, key) => handleKey(next, key).state, current);
 }
 
-// The text inside the list panel and inside the detail panel of the split
-// layout, without borders and trailing spaces.
+// The text of the list and of the detail of the split layout below their
+// headings, without the detail's padding and trailing spaces.
 function columns(lines: string[], left: number): { list: string[]; detail: string[] } {
   const rows = lines.map(plain);
   const top = rows.findIndex((line) => line.includes("Repositories ("));
-  const body = rows.slice(top + 1, -2);
+  const body = rows.slice(top + 1, -1);
   return {
-    list: body.map((line) => Array.from(line).slice(1, left - 1).join("").trimEnd()),
-    detail: body.map((line) => Array.from(line).slice(left + 1, -1).join("").trimEnd()),
+    list: body.map((line) => Array.from(line).slice(0, left).join("").trimEnd()),
+    detail: body.map((line) => Array.from(line).slice(left + 1).join("").trimEnd()),
   };
 }
 
@@ -169,7 +170,7 @@ test("j moves from the last checked row into the second section, and g and G rea
 test("PgUp and PgDn move the selection by the visible list height", () => {
   const current = readinessState({ width: 80, height: 24 });
   const view = readinessView(current);
-  const page = view.list.height - 2;
+  const page = view.list.height - 1;
   const rows = readinessRows(current.readiness);
   assert.equal(press(current, "pagedown").readinessSelected, rows[page].repository.id);
   assert.equal(press(current, "pagedown", "pageup").readinessSelected, rows[0].repository.id);
@@ -218,7 +219,8 @@ test("r, Esc, and q leave the list, and l opens the log", () => {
 test("the overview shows the status counts, the report time, and the per-check counts", () => {
   const checkedAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
   const lines = draw(readinessState({ readiness: exampleReport(checkedAt) })).map(plain);
-  const overview = lines.slice(1, lines.findIndex((line) => line.startsWith("╰")) + 1).join("\n");
+  const overview = lines.slice(1, lines.findIndex((line) => line.includes("Repositories ("))).join("\n");
+  assert.match(lines[1], /^ Agent readiness/);
   const badges = ["[ready 5]", "[partly ready 15]", "[not ready 0]", "[check failed 0]", "[not checked 7]"].map((badge) => overview.indexOf(badge));
   assert.ok(badges.every((index) => index >= 0), overview);
   assert.deepEqual(badges, [...badges].sort((left, right) => left - right));
@@ -253,13 +255,13 @@ test("on a short screen the overview drops its per-check lines first", () => {
 
 test("the list has two sections, and rows in the second have no marks", () => {
   const { list } = columns(draw(readinessState({ height: 60 })), LEFT_160);
-  assert.equal(list[0], "Checked");
+  assert.equal(list[0], " Checked");
   assert.match(list[1], /^> ◐ backstage-templates +●●○○ ○○○$/);
   const herdr = list.findIndex((line) => line.includes("herdr-config"));
   const lastPartly = list.map((line) => line.includes("◐")).lastIndexOf(true);
   assert.ok(herdr > lastPartly);
   assert.match(list[herdr], /^  ● herdr-config +●●●● ○○○$/);
-  const other = list.indexOf("Not checked or failed");
+  const other = list.indexOf(" Not checked or failed");
   assert.ok(other > herdr);
   const notChecked = list.slice(other + 1, other + 8);
   assert.deepEqual(notChecked, NOT_CHECKED_IDS.map((id) => `  – ${id}`));
@@ -286,7 +288,7 @@ test("a long ID is shortened with an ellipsis, and the list scrolls to the selec
 
 test("the detail shows a checked repository's counts, checks, and fix hints", () => {
   const lines = draw(readinessState({ readinessSelected: "herdr-config" }));
-  assert.match(plain(lines.find((line) => plain(line).includes("Repositories (")) ?? ""), /╭─ herdr-config ─/);
+  assert.match(plain(lines.find((line) => plain(line).includes("Repositories (")) ?? "").slice(LEFT_160), /^ herdr-config +$/);
   const { detail } = columns(lines, LEFT_160);
   assert.equal(detail[0], "[ready]");
   assert.equal(detail[1], "Required 4/4 · Recommended 0/3");
@@ -320,7 +322,7 @@ test("below 100 columns the list opens a full detail screen that scrolls and ret
   const opened = handleKey(list, "enter").state;
   assert.equal(opened.readinessDetail, true);
   const detail = draw(opened).map(plain);
-  assert.match(detail[1], /^╭─ \* herdr-config ─+╮$/);
+  assert.equal(detail[1].trimEnd(), " herdr-config");
   assert.match(detail.join("\n"), /Required 4\/4 · Recommended 0\/3/);
   assert.doesNotMatch(detail.join("\n"), /Agent readiness|Repositories/);
 
@@ -344,7 +346,7 @@ test("below 100 columns the list opens a full detail screen that scrolls and ret
 
 test("the help line names the keys of the list and the detail", () => {
   const split = plain(draw(readinessState()).at(-1) ?? "");
-  assert.match(split, /^↑↓ j\/k select · s check · l log · r\/Esc back · watcher off/);
+  assert.match(split, /^↑↓ j\/k select · s check · l log · r\/Esc back +\[watcher off\]/);
   const single = plain(draw(readinessState({ width: 80, height: 24 })).at(-1) ?? "");
   assert.match(single, /^↑↓ j\/k select · Enter detail · s check · l log · r\/Esc back/);
   const detail = readinessState({ width: 80, height: 24, readinessDetail: true });
@@ -367,20 +369,38 @@ function readinessScreens(color: boolean): Array<{ name: string; lines: string[]
   ];
 }
 
-test("with colour the readiness screen uses only the 16 ANSI colours", () => {
-  for (const { name, lines } of readinessScreens(true)) {
-    const output = lines.join("\n");
-    assert.match(output, /\u001b\[/, name);
-    assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5|38;2|48;2)/, name);
+test("with colour the readiness screen draws pills, palette tones, and fills without borders", () => {
+  const previous = setColorDepth(24);
+  try {
+    for (const { name, lines } of readinessScreens(true)) {
+      const output = lines.join("\n");
+      assert.match(output, /\u001b\[[0-9;]*48;2;/, name);
+      assert.doesNotMatch(lines.map(plain).join("\n"), /[╭╮╰╯│─]/, name);
+    }
+    const bg = (token: Token) => colorCode(token, "bg", 24);
+    const fg = (token: Token) => colorCode(token, "fg", 24);
+    const split = draw(readinessState({ color: true, readinessSelected: "herdr-config" }));
+    const line = (text: string) => split.find((candidate) => plain(candidate).includes(text)) ?? "";
+    assert.ok(stylesAt(line(" ready 5 "), " ready 5 ")?.has(bg("success")), "the ready pill is filled in success");
+    assert.ok(stylesAt(line(" partly ready 15 "), " partly ready 15 ")?.has(bg("warning")));
+    assert.ok(stylesAt(line("Agent readiness"), "Agent readiness")?.has(bg("surface1")), "the overview is a surface");
+    const bar = split.find((candidate) => /^ █+ *$/.test(plain(candidate))) ?? "";
+    const tones = new Set(styledChars(bar).filter(({ char }) => char === "█").map(({ styles }) => [fg("success"), fg("warning"), fg("danger")].find((code) => styles.has(code))));
+    assert.deepEqual([...tones], [fg("success"), fg("warning")], "the bar uses the success and warning tones");
+    const selected = split.find((candidate) => plain(candidate).startsWith("▌ ● herdr-config")) ?? "";
+    assert.ok(stylesAt(selected, "herdr-config")?.has(bg("surface2")), "the selected row is filled");
+    assert.ok(stylesAt(selected, "▌")?.has(fg("accent")));
+    const passed = styledChars(selected).filter(({ char }) => char === "●").slice(1);
+    assert.ok(passed.every(({ styles }) => styles.has(fg("success"))), "passed checks are success");
+    const failed = line("✗ GLOSSARY.md");
+    assert.ok(stylesAt(failed, "✗")?.has(fg("danger")), "failed checks are danger");
+    assert.ok(stylesAt(line("✓ README.md"), "✓")?.has(fg("success")));
+    const listRow = line("backstage-templates");
+    assert.ok(stylesAt(listRow, "backstage-templates")?.has(bg("surface0")));
+    assert.ok(stylesAt(failed, "GLOSSARY")?.has(bg("base")), "the list and the detail sit on different surfaces");
+  } finally {
+    setColorDepth(previous);
   }
-  const split = draw(readinessState({ color: true, readinessSelected: "herdr-config" }));
-  const badge = split.find((line) => plain(line).includes(" ready 5 "));
-  assert.ok(badge);
-  const styles = stylesAt(badge, " ready 5 ");
-  assert.ok(styles?.has(7) && styles.has(32), "the ready badge is green in reverse video");
-  const selected = split.find((line) => plain(line).includes("herdr-config") && !plain(line).includes("╭"));
-  assert.ok(selected);
-  assert.ok(stylesAt(selected, "herdr-config")?.has(7), "the selected row is in reverse video");
 });
 
 test("with NO_COLOR the readiness screen writes no escapes and keeps its shapes", () => {
@@ -393,8 +413,7 @@ test("with NO_COLOR the readiness screen writes no escapes and keeps its shapes"
     for (const badge of ["[ready 5]", "[partly ready 15]", "[not ready 0]", "[check failed 0]", "[not checked 7]"]) {
       assert.ok(text.includes(badge), badge);
     }
-    const rows = lines.map((line) => Array.from(line).slice(1).join(""));
-    const selected = rows.filter((line) => line.startsWith("> "));
+    const selected = lines.filter((line) => line.startsWith("> "));
     assert.equal(selected.length, 1, text);
     assert.match(selected[0], /^> ● herdr-config +●●●● ○○○/);
     assert.match(text, /◐ [a-z-]+ +●[●○]{3} [●○]{3}/);
