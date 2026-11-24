@@ -142,7 +142,7 @@ export async function main(
     });
   }
   if (command === "watch") {
-    const { runWatch } = await import("../src/stations/radio/watch.ts");
+    const { runWatch } = await import("../src/stations/conn/watch.ts");
     const { delegateQueued } = await import("../src/stations/helm/helm.ts");
     return runWatch(args, {
       runner,

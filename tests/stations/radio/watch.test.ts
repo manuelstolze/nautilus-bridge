@@ -6,9 +6,9 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { harnessInstalled } from "../../../src/stations/radio/queued.ts";
+import { harnessInstalled } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
-import { runWatch, type WatchDependencies } from "../../../src/stations/radio/watch.ts";
+import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 const GITHUB = "git@github.com:example/demo.git";

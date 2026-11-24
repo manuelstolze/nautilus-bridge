@@ -9,9 +9,11 @@ import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from
 import { hostTool, type HostTool } from "../../shared/remote.ts";
 import { expiredLogFiles, legacyLogDate, logFileName, stateDirectory, watcherLockPath } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
+import { delegateQueued } from "../helm/helm.ts";
+import { HOST_TIMEOUT_MS } from "../radio/refresh.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
-import { HOST_TIMEOUT_MS, refreshChange, type RefreshResult } from "./refresh.ts";
+import { refreshChange, type RefreshResult } from "./refresh.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -32,7 +34,8 @@ export type WatchDependencies = {
   stderr?: (text: string) => void;
   // The host name for the machine name; the system's by default.
   hostname?: () => string;
-  // Delegates a claimed change as `bridge delegate` would.
+  // Delegates a claimed change as `bridge delegate` would; the helm's
+  // delegateQueued by default.
   delegate?: WatchDelegate;
   renderError?: (error: BridgeError) => number;
 };
@@ -387,7 +390,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     available,
     machine: machine.name,
     maxAgents: parsed.maxAgents,
-    delegate: dependencies.delegate,
+    delegate: dependencies.delegate ??
+      ((request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory })),
     stateDirectory: directory,
     now,
     log,
