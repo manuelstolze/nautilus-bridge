@@ -217,7 +217,7 @@ Everything runs on the change owner's machines, one watcher on each, and the Bri
 - **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to the target repository's constitution within the plan deviation limits, or stops and asks, and opens a draft merge request with the label `nautilus`, assigned to the change owner. For a recorded change, the body ends with a `## Nautilus` section that links the approved documents at the volume commit of the claim ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)); see [Document links](delegate.md#document-links). See [Delegation prompt](delegate.md#delegation-prompt) and [Ticket scope](delegate.md#ticket-scope).
 - **Merge and done.** The change owner merges the merge request on the host, and the watcher then marks the change `done` and cleans up its worktree ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)); see [Watch](watch.md#watch).
 
-The watcher moves into a new station, the Conn, which orders the helm and listens to the radio. This is decided in [ADR 0020](adr/0020-the-conn-owns-the-watcher.md) and not built yet; today the radio holds the watcher.
+The watcher lives in its own station, the Conn, which orders the helm and listens to the radio ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
 The change owner keeps writing and approving every document and merging every change. Rule I stays. Every other part of this workflow that has been decided is built, except the watcher retries in [Current limitations](#current-limitations).
 

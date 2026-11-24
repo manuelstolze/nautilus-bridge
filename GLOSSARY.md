@@ -60,6 +60,10 @@ _Avoid_: Watchdog, daemon, scheduler
 The record of one machine's watcher events, one line per event, each about the watcher itself or about one change. It covers one day per part and keeps only the recent days.
 _Avoid_: Watch log, radio log
 
+**Conn**:
+The Bridge station that keeps the watch: it runs the watcher, decides which merged changes are done and which worktrees to remove, and gives the helm its orders.
+_Avoid_: Watch station, orchestrator
+
 **Claim**:
 The record that one machine has taken a change for delegation. A change has at most one claim, which counts only once every other machine can see it. Claims never expire; only the change owner releases one.
 _Avoid_: Lock, lease, reservation
@@ -160,7 +164,7 @@ A module that drives work across other modules, for example the Bridge or Sonar.
 _Avoid_: Orchestrator, hub
 
 **Station**:
-One part of a workflow module with its own job, named after a station on a ship, for example the helm or the radio in the Bridge. Record modules have no stations. A station is a part of a module; a stage is a step in a change.
+One part of a workflow module with its own job, named after a station on a ship, for example the helm or the Conn in the Bridge. Record modules have no stations. A station is a part of a module; a stage is a step in a change.
 _Avoid_: Submodule, component, stage
 
 **Record module**:

@@ -48,14 +48,16 @@ export type HerdrPane = {
   keys: string[];
 };
 
-export type HerdrWorktree = { branch: string; path: string; workspaceId?: string };
+// `linked` and `repoRoot` describe a linked worktree of the repository at
+// `repoRoot`; `worktree list` and `workspace list` report them when set.
+export type HerdrWorktree = { branch: string; path: string; workspaceId?: string; linked?: boolean; repoRoot?: string };
 
 export type NewPane = Partial<Omit<HerdrPane, "workspaceId" | "sent" | "keys">> & {
   workspaceId?: string;
 };
 
 export type HerdrCommand =
-  | "worktree list" | "worktree create" | "worktree open"
+  | "worktree list" | "worktree create" | "worktree open" | "worktree remove" | "workspace list"
   | "pane list" | "pane get" | "pane read" | "pane run" | "pane send-text" | "pane process-info"
   | "agent start";
 
@@ -138,7 +140,24 @@ export class InMemoryHerdr implements Runner {
     }
     switch (name) {
       case "worktree list":
-        return json({ worktrees: this.worktrees.map(({ branch, path, workspaceId }) => ({ branch, path, open_workspace_id: workspaceId })) });
+        return json({ worktrees: this.worktrees.map(({ branch, path, workspaceId, linked }) => ({
+          branch, path, open_workspace_id: workspaceId, is_linked_worktree: linked,
+        })) });
+      case "workspace list":
+        return json({ workspaces: this.worktrees.filter((worktree) => worktree.workspaceId).map((worktree) => ({
+          workspace_id: worktree.workspaceId,
+          worktree: { is_linked_worktree: worktree.linked === true, repo_root: worktree.repoRoot },
+        })) });
+      case "worktree remove": {
+        const workspaceId = rest[rest.indexOf("--workspace") + 1];
+        const index = this.worktrees.findIndex((candidate) => candidate.workspaceId === workspaceId);
+        if (index < 0) return result(1, "", `no workspace ${workspaceId}`);
+        this.worktrees.splice(index, 1);
+        for (let pane = this.panes.length - 1; pane >= 0; pane -= 1) {
+          if (this.panes[pane].workspaceId === workspaceId) this.panes.splice(pane, 1);
+        }
+        return json({});
+      }
       case "worktree create": {
         const branch = rest[rest.indexOf("--branch") + 1];
         const worktree = this.addWorktree(branch, this.worktreePath(branch));

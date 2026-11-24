@@ -89,6 +89,11 @@ nautilus-bridge/
 │   │   ├── versions.ts          # supported module version ranges
 │   │   └── watcher-files.ts     # watcher lock and daily log files
 │   └── stations/
+│       ├── conn/                # the watcher
+│       │   ├── cleanup.ts       # keep or remove a done change's worktree
+│       │   ├── queued.ts        # queued delegation and stale claims
+│       │   ├── refresh.ts       # record merge requests and mark changes done
+│       │   └── watch.ts
 │       ├── lookout/             # repository agent readiness
 │       │   ├── checks.ts
 │       │   ├── readers.ts
@@ -99,12 +104,10 @@ nautilus-bridge/
 │       │   ├── harness-types.ts # harness types and Herdr agent names
 │       │   ├── helm.ts
 │       │   ├── queue.ts         # bridge queue and unqueue
-│       │   └── repository.ts    # target repository lookup
+│       │   ├── repository.ts    # target repository lookup
+│       │   └── worktree.ts      # find, inspect, and remove a worktree
 │       ├── radio/
-│       │   ├── cleanup.ts
-│       │   ├── queued.ts        # queued delegation and stale claims
-│       │   ├── refresh.ts
-│       │   └── watch.ts
+│       │   └── refresh.ts       # find a branch's merge request
 │       └── viewer/
 │           ├── diagram.ts
 │           ├── markdown.ts
@@ -137,6 +140,10 @@ nautilus-bridge/
 │   │   ├── versions.test.ts
 │   │   └── watcher-files.test.ts
 │   └── stations/
+│       ├── conn/
+│       │   ├── cli.test.ts
+│       │   ├── refresh.test.ts
+│       │   └── watch.test.ts
 │       ├── helm/
 │       │   ├── agent-pane.test.ts
 │       │   ├── bridge.test.ts
@@ -144,15 +151,14 @@ nautilus-bridge/
 │       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
 │       │   ├── queue.test.ts
 │       │   ├── repository.test.ts
-│       │   └── start-agent.test.ts
+│       │   ├── start-agent.test.ts
+│       │   └── worktree.test.ts
 │       ├── lookout/
 │       │   ├── checks.test.ts
 │       │   ├── readers.test.ts
 │       │   └── readiness.test.ts
 │       ├── radio/
-│       │   ├── cli.test.ts
-│       │   ├── refresh.test.ts
-│       │   └── watch.test.ts
+│       │   └── refresh.test.ts
 │       └── viewer/
 │           ├── diagram.test.ts
 │           ├── markdown.test.ts
@@ -179,11 +185,12 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 | --- | --- | --- | --- |
 | Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
 | Helm | `src/stations/helm/` | `delegate`, `queue`, `unqueue` | `bridge-delegate` |
-| Radio | `src/stations/radio/` | `watch` (refresh, cleanup, and queued delegation), `watch --once` | None |
+| Conn | `src/stations/conn/` | `watch` (refresh, cleanup, and queued delegation), `watch --once` | None |
+| Radio | `src/stations/radio/` | None; finds merge requests for the Conn | None |
 | Lookout | `src/stations/lookout/` | `readiness [--json]` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the radio and viewer stations. `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the radio station with its cleanup and queued delegation, because one poll loop runs them in order ([ADR 0013](adr/0013-the-radio-owns-the-watcher.md)).
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the Conn and viewer stations. `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
 ## Other modules
 
@@ -201,7 +208,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 
 The Bridge reaches other modules only through their commands, with text in and out and no path into their stores ([ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md)). Before it uses Logbook or Charts, it checks that the command reports a supported version. For recorded changes, the Bridge uses Logbook commands to create and write documents, record approvals and implementation fields, read document text, and mark changes done. It uses no Logbook store paths. The [skills](../.agents/skills/) describe the commands for each stage.
 
-`src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, radio, and viewer use typed change values through this interface. `src/shared/modules.ts` resolves commands and adds JSON arguments. `src/shared/versions.ts` checks module versions. Tests use an in-memory version of the Logbook interface.
+`src/shared/logbook.ts` defines the Bridge's only Logbook interface. The helm, Conn, and viewer use typed change values through this interface. `src/shared/modules.ts` resolves commands and adds JSON arguments. `src/shared/versions.ts` checks module versions. Tests use an in-memory version of the Logbook interface.
 
 ### Command errors
 

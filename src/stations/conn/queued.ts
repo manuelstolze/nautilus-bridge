@@ -11,9 +11,8 @@ import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 
-// What the watcher asks `delegate` to do for a claimed change. The Helm
-// station provides the function; scripts/bridge.ts passes it in, because a
-// station does not import another station.
+// What the watcher asks `delegate` to do for a claimed change. The helm's
+// delegateQueued does it unless the watcher is given another function.
 export type QueuedDelegation = {
   changeId: string;
   branch: string;

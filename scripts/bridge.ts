@@ -142,13 +142,11 @@ export async function main(
     });
   }
   if (command === "watch") {
-    const { runWatch } = await import("../src/stations/radio/watch.ts");
-    const { delegateQueued } = await import("../src/stations/helm/helm.ts");
+    const { runWatch } = await import("../src/stations/conn/watch.ts");
     return runWatch(args, {
       runner,
       environment,
       homeDirectory: homedir(),
-      delegate: (request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory: homedir() }),
       renderError: (error) => renderError(error, false),
     });
   }

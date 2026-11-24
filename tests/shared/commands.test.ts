@@ -9,7 +9,7 @@ import {
 } from "../../src/shared/commands.ts";
 import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
 import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
-import { WATCH_OPTIONS } from "../../src/stations/radio/watch.ts";
+import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
 import { READINESS_OPTIONS } from "../../src/stations/lookout/readiness.ts";
 import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
 import type { Runner } from "../../src/shared/types.ts";
