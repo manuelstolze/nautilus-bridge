@@ -75,6 +75,7 @@ nautilus-bridge/
 │   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── commands.ts          # command schemas and descriptions
 │   │   ├── errors.ts            # typed errors and shared exit codes
+│   │   ├── failure-class.ts     # watcher failure classes and login failures
 │   │   ├── frontmatter.ts
 │   │   ├── json.ts
 │   │   ├── logbook.ts           # the only Logbook interface
@@ -87,9 +88,10 @@ nautilus-bridge/
 │   │   ├── scope.ts
 │   │   ├── types.ts
 │   │   ├── versions.ts          # supported module version ranges
-│   │   └── watcher-files.ts     # watcher lock and daily log files
+│   │   └── watcher-files.ts     # watcher lock, daily log, and state files
 │   └── stations/
 │       ├── conn/                # the watcher
+│       │   ├── backoff.ts       # retry waits per change, host, and poll
 │       │   ├── cleanup.ts       # keep or remove a done change's worktree
 │       │   ├── queued.ts        # queued delegation and stale claims
 │       │   ├── refresh.ts       # record merge requests and mark changes done
@@ -128,6 +130,7 @@ nautilus-bridge/
 │   │   ├── bridge-bin.test.ts
 │   │   ├── commands.test.ts
 │   │   ├── charts.test.ts
+│   │   ├── failure-class.test.ts
 │   │   ├── import-rules.test.ts
 │   │   ├── in-memory-logbook.test.ts
 │   │   ├── in-memory-logbook.ts # Logbook model for tests
@@ -141,6 +144,7 @@ nautilus-bridge/
 │   │   └── watcher-files.test.ts
 │   └── stations/
 │       ├── conn/
+│       │   ├── backoff.test.ts
 │       │   ├── cli.test.ts
 │       │   ├── refresh.test.ts
 │       │   └── watch.test.ts
@@ -190,7 +194,7 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 | Lookout | `src/stations/lookout/` | `readiness [--json]` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, and daily-log file rules used by the Conn and viewer stations. `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, daily-log, and watcher state file rules used by the Conn and viewer stations. `src/shared/failure-class.ts` sorts a failure into retry, stop, or skip for the Conn and tells a login failure of `gh`, `glab`, or `git` for the radio and helm ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
 ## Other modules
 
@@ -212,7 +216,7 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 ### Command errors
 
-A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `bridge describe --json` lists the commands and error codes.
+A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `unauthenticated`, an external failure with exit code 4, means a tool's login is missing or was rejected, such as `gh` exiting with code 4 or a known login message from `glab` or `git`; the watcher stops on it ([Errors](watch.md#errors)). `bridge describe --json` lists the commands and error codes.
 
 The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add` and `charts set` and never replaces a key. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
 
