@@ -25,6 +25,7 @@ export const ERROR_CODES = {
   "invalid-document": { category: "refused", exitCode: 3, meaning: "a document fails validation" },
   "approval-order": { category: "refused", exitCode: 3, meaning: "a document must be approved first" },
   "remote-unreachable": { category: "external", exitCode: 4, meaning: "the change volume remote cannot be reached" },
+  unauthenticated: { category: "external", exitCode: 4, meaning: "a tool's login is missing or was rejected" },
 } as const satisfies Record<string, {
   category: ErrorCategory;
   exitCode: number;

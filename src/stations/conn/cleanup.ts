@@ -68,7 +68,7 @@ function helm<T>(subject: string, step: () => T): T {
   try {
     return step();
   } catch (error) {
-    if (error instanceof WorktreeError) throw new WatchStop(subject, error.message);
+    if (error instanceof WorktreeError) throw new WatchStop(subject, error.message, error.failure);
     throw error;
   }
 }

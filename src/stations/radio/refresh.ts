@@ -1,6 +1,8 @@
+import { bridgeError, type BridgeError } from "../../shared/errors.ts";
+import { toolLoginFailure } from "../../shared/failure-class.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import { remoteLocation, toolForHost } from "../../shared/remote.ts";
-import type { JsonRecord, Runner } from "../../shared/types.ts";
+import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
 
 export type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
 export type FoundMergeRequest = { url: string; status: MergeRequestStatus; createdAt: number; headSha?: string; targetBranch?: string };
@@ -12,17 +14,33 @@ export type RefreshErrorKind = "host" | "logbook" | "data";
 // A host that does not answer must not block the refresh of other changes.
 export const HOST_TIMEOUT_MS = 60_000;
 
+// `failure` is set when the error has a typed code, such as
+// `unauthenticated` for a host tool whose login is missing or was rejected.
 export class RefreshError extends Error {
   readonly kind: RefreshErrorKind;
+  readonly failure?: BridgeError;
 
-  constructor(kind: RefreshErrorKind, message: string) {
+  constructor(kind: RefreshErrorKind, message: string, failure?: BridgeError) {
     super(message);
     this.kind = kind;
+    if (failure) this.failure = failure;
   }
 }
 
 export function hostError(error: unknown): RefreshError {
   return error instanceof RefreshError ? error : new RefreshError("host", error instanceof Error ? error.message : String(error));
+}
+
+// The output of a successful host command. A failed command whose tool needs
+// a new login throws an `unauthenticated` RefreshError.
+function hostOutput(tool: "gh" | "glab", result: CommandResult, label: string): string {
+  try {
+    return successful(result, label);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (toolLoginFailure(tool, result)) throw new RefreshError("host", message, bridgeError("unauthenticated", message));
+    throw error;
+  }
 }
 
 function field<T>(item: JsonRecord, name: string, type: "string" | "boolean" | "number", label: string): T {
@@ -79,7 +97,8 @@ function gitlabDraft(item: JsonRecord, label: string): boolean {
 // the merge request's head commit and target branch: `headRefOid` and
 // `baseRefName` from gh, `sha` and `target_branch` from glab.
 // Throws a RefreshError: `data` for an unknown remote or invalid target branch,
-// `host` for command failures and other malformed host output.
+// `host` for command failures and other malformed host output, with an
+// `unauthenticated` failure when the host tool needs a new login.
 export function findMergeRequest(
   runner: Runner,
   remote: string,
@@ -93,7 +112,7 @@ export function findMergeRequest(
     if (toolForHost(location.host) === "gh") {
       const label = "gh pr list";
       const fields = `url,state,isDraft,createdAt,isCrossRepository${options.headSha ? ",headRefOid,baseRefName" : ""}`;
-      const output = successful(runner.run("gh", [
+      const output = hostOutput("gh", runner.run("gh", [
         "pr", "list", "--repo", `${location.host}/${location.path}`, "--head", branch,
         "--state", "all", "--json", fields,
       ], { timeoutMs: HOST_TIMEOUT_MS }), label);
@@ -109,7 +128,7 @@ export function findMergeRequest(
       }));
     } else {
       const label = "glab mr list";
-      const output = successful(runner.run("glab", [
+      const output = hostOutput("glab", runner.run("glab", [
         "mr", "list", "--repo", `https://${location.host}/${location.path}`, "--source-branch", branch,
         "--all", "--output", "json",
       ], { timeoutMs: HOST_TIMEOUT_MS }), label);
