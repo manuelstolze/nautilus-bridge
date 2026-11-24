@@ -42,7 +42,7 @@ import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 import { docCellsText, h } from "../../../src/stations/viewer/ui/parts.ts";
-import { colorCode, setColorDepth, type Token } from "../../../src/stations/viewer/ui/palette.ts";
+import { colorCode, colorDepth, setColorDepth, type Token } from "../../../src/stations/viewer/ui/palette.ts";
 import { runViewer } from "../../../src/stations/viewer/ui/app.ts";
 import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
 import { ListScreen } from "../../../src/stations/viewer/ui/screens/list.ts";
@@ -1317,53 +1317,102 @@ test("at 80 by 24 the list and the reader sit one row below the tab bar", () => 
 });
 
 // Every screen of the viewer at 160 and 80 columns, with the tab that is
-// active on it.
-function everyScreen(color: boolean): Array<{ name: string; lines: string[]; tab: string }> {
-  const documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
+// active on it: the list, the reader, the split layout, the log, and the
+// readiness screen.
+function everyScreen(color: boolean, documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"): Array<{ name: string; lines: string[]; tab: string }> {
+  const records = splitState().records.map((row) => row.id === "NBR-0030" ? { ...row, queued: true } : row);
   const shared = {
     color,
+    records,
     documentText,
     warning: "a sync warning",
     syncVolumes: [{ name: "private", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } }],
     failures: FAILING,
     readiness: readinessReport([{ id: "alpha", status: "ready" }, { id: "beta", status: "not ready" }]),
     logExists: true,
-    logLines: ["first entry"],
+    logLines: ["2026-11-24T20:27:36Z NBR-0029 merged https://example.test/pull/7, marked done", "first entry"],
   };
   return [160, 80].flatMap((width) => [
-    { name: `list ${width}`, lines: render(splitState({ ...shared, width, height: 24 })), tab: "Changes" },
-    { name: `reader ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "reader" })), tab: "Changes" },
+    { name: `${width < 100 ? "list" : "split list"} ${width}`, lines: render(splitState({ ...shared, width, height: 24 })), tab: "Changes" },
+    { name: `${width < 100 ? "reader" : "split reader"} ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "reader" })), tab: "Changes" },
     { name: `log ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "log" })), tab: "l Log" },
     { name: `readiness ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "readiness" })), tab: "r Readiness" },
   ]);
 }
 
-test("with colour every screen uses only the 16 ANSI colours", () => {
-  const previous = setColorDepth(16);
+// Renders every screen at the colour depth that the environment gives.
+function everyScreenAt(env: Record<string, string>, documentText?: string): Array<{ name: string; lines: string[]; tab: string }> {
+  const depth = colorDepth(env);
+  if (depth === "none") return everyScreen(false, documentText);
+  const previous = setColorDepth(depth);
   try {
-  for (const { name, lines, tab } of everyScreen(true)) {
-    const output = lines.join("\n");
-    assert.match(output, /\u001b\[/, name);
-    assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5|38;2|48;2)/, name);
-    const row = plain(lines[0]);
-    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
-    for (const label of ["Changes", "l Log", "r Readiness"]) {
-      assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(colorCode("accent", "bg", 16))), label === tab, `${name}: ${label}`);
-    }
-  }
+    return everyScreen(true, documentText);
   } finally {
     setColorDepth(previous);
   }
+}
+
+test("with COLORTERM=truecolor every screen fills with palette colours and draws no borders", () => {
+  const env = { COLORTERM: "truecolor", TERM: "xterm-256color" };
+  for (const { name, lines, tab } of everyScreenAt(env, "---\nstatus: approved\n---\n\n# Specification\n\nBody.")) {
+    const output = lines.join("\n");
+    assert.match(output, /\u001b\[[0-9;]*48;2;/, name);
+    for (const token of ["base", "surface0", "surface1"] as const) assert.ok(output.includes(bg(token)), `${name}: ${token}`);
+    assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5)/, name);
+    assert.doesNotMatch(lines.map(plain).join("\n"), /[╭╮╰╯│─]/, name);
+    const row = plain(lines[0]);
+    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
+    for (const label of ["Changes", "l Log", "r Readiness"]) {
+      assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(bg("accent"))), label === tab, `${name}: ${label}`);
+    }
+    assert.ok(styledChars(lines.at(-1) ?? "").every(({ styles }) => [...styles].some((value) => typeof value === "string" && value.startsWith("48;2;"))), `${name}: the status bar is filled`);
+  }
+  const output = everyScreenAt(env).map(({ lines }) => lines.join("\n")).join("\n");
+  assert.match(output, /[┌╭]/, "a Mermaid diagram keeps its box art");
 });
 
-test("with NO_COLOR no screen writes an escape sequence and the active tab is in brackets", () => {
-  for (const { name, lines, tab } of everyScreen(false)) {
+test("with TERM=xterm-256color every screen writes only 256-colour codes", () => {
+  for (const { name, lines } of everyScreenAt({ TERM: "xterm-256color" })) {
+    const output = lines.join("\n");
+    assert.match(output, /\u001b\[[0-9;]*48;5;/, name);
+    assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;2|48;2)/, name);
+  }
+});
+
+test("with TERM=xterm every screen writes only the 16 ANSI colours", () => {
+  for (const { name, lines, tab } of everyScreenAt({ TERM: "xterm" })) {
+    const output = lines.join("\n");
+    assert.match(output, /\u001b\[/, name);
+    assert.doesNotMatch(output, /\u001b\[[0-9;]*;[25];/, name);
+    assert.doesNotMatch(output, /\u001b\[(?:38|48);[25];/, name);
+    assert.ok(stylesAt(lines[0], ` ${tab} `)?.has(colorCode("accent", "bg", 16)), name);
+  }
+});
+
+test("with NO_COLOR no screen writes an escape sequence and every part has its plain form", () => {
+  const screens = everyScreenAt({ NO_COLOR: "1", COLORTERM: "truecolor" });
+  for (const { name, lines, tab } of screens) {
     assert.doesNotMatch(lines.join("\n"), /\u001b/, name);
     const row = lines[0];
     assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
     assert.ok(row.includes(`[${tab}]`), `${name}: ${row}`);
     assert.equal((row.match(/\[/g) ?? []).length, 1, `${name}: ${row}`);
+    assert.match(lines.at(-1) ?? "", /\[watcher off\]/, name);
+    if (name.endsWith("160")) assert.match(lines.at(-1) ?? "", /\[watcher off\] \[private ahead 1\]/, name);
   }
+  const byName = (name: string) => screens.find((screen) => screen.name === name)?.lines.join("\n") ?? "";
+  for (const name of ["split list 160", "list 80"]) {
+    const text = byName(name);
+    assert.match(text, /^> NBR-0029/m, name);
+    assert.match(text, /● ○ ·/, name);
+    assert.match(text, /\[queued\]/, name);
+    assert.match(text, /\[blocked\] \[mr open\]/, name);
+  }
+  assert.match(byName("reader 80"), /\[spec approved\] \[plan draft\] \[tasks missing\]/);
+  assert.match(byName("reader 80"), /\[spec\] plan tasks/);
+  assert.match(byName("log 80"), /20:27:36 \[merged\] NBR-0029/);
+  assert.match(byName("readiness 80"), /^> ○ beta/m);
+  assert.match(byName("readiness 160"), /\[ready 1\]/);
 });
 
 test("with NO_COLOR no styles or borders are written, and markers, pills, and the focus star stay", () => {
