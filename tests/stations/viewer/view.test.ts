@@ -11,7 +11,6 @@ import {
   applyReadinessRefresh,
   applySyncRefresh,
   cachedDocumentLines,
-  frameOutput,
   parseViewArguments,
   detailLines,
   failureMarker,
@@ -20,10 +19,8 @@ import {
   handleKey,
   loadRecorded,
   loadVolumes,
-  layoutFor,
   loadRows,
   loadUnrecorded,
-  runViewer,
   startupProblem,
   splitSizes,
   readinessAge,
@@ -43,11 +40,13 @@ import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 import { h } from "../../../src/stations/viewer/ui/parts.ts";
+import { runViewer } from "../../../src/stations/viewer/ui/app.ts";
 import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
 import { ListScreen } from "../../../src/stations/viewer/ui/screens/list.ts";
 import { ReaderScreen } from "../../../src/stations/viewer/ui/screens/reader.ts";
 import { LogScreen } from "../../../src/stations/viewer/ui/screens/log.ts";
 import { ReadinessScreen } from "../../../src/stations/viewer/ui/screens/readiness.ts";
+import { ViewerScreen } from "../../../src/stations/viewer/ui/screens/viewer.ts";
 import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
@@ -184,13 +183,8 @@ function isFocus(styles: ReadonlySet<number> | undefined): boolean {
   return Boolean(styles?.has(1) && styles.has(32));
 }
 
-// Draws the screen for the layout that fits the width.
-function render(current: ViewState): string[] {
-  if (current.screen === "log") return renderLog(current);
-  if (current.screen === "readiness") return renderReadiness(current);
-  if (layoutFor(current.width) === "split") return renderSplit(current);
-  return current.screen === "list" ? renderList(current) : renderReader(current);
-}
+// Draws the screen for the state: the log, readiness, split, list, or reader.
+const render = screen(ViewerScreen);
 
 function plain(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, "");
@@ -2199,6 +2193,10 @@ test("a failing read of a recorded plan listed as draft still shows the Logbook'
 
 // Runs the viewer as if in a terminal, recording what it writes. Raw mode
 // would only be set once the screen is drawn.
+// What the running viewer has written so far, for tests that look at the
+// screen before quitting.
+let writtenSoFar = (): string => "";
+
 async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
   const saved = {
     inputTTY: process.stdin.isTTY,
@@ -2211,6 +2209,7 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
   let stdout = "";
   let stderr = "";
   let raw = false;
+  writtenSoFar = () => stdout;
   process.stdin.isTTY = true;
   process.stdout.isTTY = true;
   process.stdin.setRawMode = ((mode: boolean) => {
@@ -2273,11 +2272,17 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
   });
   const originalVolumes = logbookApi.volumes.bind(logbookApi);
   let reads = 0;
+  let beforeQuit = "";
   logbookApi.volumes = async () => {
     const result = await originalVolumes();
     const age = ages[Math.min(reads, ages.length - 1)];
     reads += 1;
-    if (reads === quitAfterReads) setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 50);
+    if (reads === quitAfterReads) {
+      setTimeout(() => {
+        beforeQuit = writtenSoFar();
+        process.stdin.emit("keypress", "q", { name: "q" });
+      }, 50);
+    }
     if (!result.ok) return result;
     return { ...result, value: result.value.map((volume) => ({ ...volume, sync: { ...volume.sync!, lastFetchSecondsAgo: age } })) };
   };
@@ -2289,7 +2294,7 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
       temporaryDirectory: "/nowhere/tmp",
       logbookApi,
     });
-    return { ...result, reads };
+    return { ...result, reads, beforeQuit };
   } finally {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
@@ -2297,13 +2302,14 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
 }
 
 const SCREEN_ON = "\u001b[?1049h\u001b[?25l";
-const SCREEN_OFF = "\u001b[?25h\u001b[?1049l";
+const SCREEN_OFF = "\u001b[?1049l\u001b[?25h";
 
+// The synchronized updates written on the alternate screen, up to leaving it.
 function framesOf(stdout: string): string[] {
   const start = stdout.indexOf(SCREEN_ON);
   assert.notEqual(start, -1);
-  const end = stdout.lastIndexOf(SCREEN_OFF);
-  assert.notEqual(end, -1);
+  const off = stdout.lastIndexOf(SCREEN_OFF);
+  const end = off < 0 ? stdout.length : off;
   return stdout.slice(start + SCREEN_ON.length, end).split("\u001b[?2026h").slice(1);
 }
 
@@ -2313,16 +2319,16 @@ test("a running viewer redraws a changed frame without clearing the screen", asy
   assert.equal(result.code, 0);
   assert.equal(result.reads, 2);
   const afterSwitch = result.stdout.slice(result.stdout.indexOf(SCREEN_ON));
-  assert.doesNotMatch(afterSwitch, /\u001b\[2J/);
-  const frames = framesOf(result.stdout);
+  assert.doesNotMatch(afterSwitch, /\u001b\[[23]J/, "neither the viewport nor the scrollback is cleared");
+  const frames = framesOf(result.beforeQuit);
   assert.equal(frames.length, 2);
   assert.match(plain(frames[0]), /private (✓|synced) <1m/);
-  assert.match(plain(frames[1]), /private (✓|synced) 1m/);
-  assert.ok(frames[1].startsWith("\u001b[H"));
-  assert.ok(frames[1].endsWith("\u001b[J\u001b[?2026l"));
-  const lines = frames[1].slice("\u001b[H".length, -"\u001b[J\u001b[?2026l".length).split("\r\n");
-  assert.ok(lines.length > 1);
-  for (const line of lines) assert.ok(line.endsWith("\u001b[K"), JSON.stringify(line));
+  // The changed frame rewrites only what changed, here the age, inside a
+  // synchronized update.
+  assert.match(plain(frames[1]), /1m/);
+  assert.doesNotMatch(plain(frames[1]), /<1m/);
+  assert.ok(frames[1].endsWith("\u001b[?2026l"));
+  assert.doesNotMatch(plain(frames[1]), /Changes \(open|╭─ Details/);
 });
 
 test("quiet refreshes within the same minute write nothing after the first frame", async () => {
@@ -2330,11 +2336,10 @@ test("quiet refreshes within the same minute write nothing after the first frame
 
   assert.equal(result.code, 0);
   assert.equal(result.reads, 3);
-  const start = result.stdout.indexOf(SCREEN_ON) + SCREEN_ON.length;
-  const firstEnd = result.stdout.indexOf("\u001b[?2026l", start) + "\u001b[?2026l".length;
-  assert.ok(firstEnd > start);
-  assert.match(plain(result.stdout.slice(start, firstEnd)), /private (✓|synced) 1m/);
-  assert.equal(result.stdout.slice(firstEnd), SCREEN_OFF);
+  const frames = framesOf(result.beforeQuit);
+  assert.equal(frames.length, 1);
+  assert.match(plain(frames[0]), /private (✓|synced) 1m/);
+  assert.ok(result.stdout.endsWith(SCREEN_OFF));
 });
 
 test("a forced sync runs once without blocking keys", async () => {
@@ -2390,26 +2395,6 @@ test("a forced sync runs once without blocking keys", async () => {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
   }
-});
-
-test("a frame is written over the previous one inside a synchronized update", () => {
-  const output = frameOutput(["ab", "c"]);
-  assert.equal(output, "\u001b[?2026h\u001b[H" + "ab\u001b[K\r\nc\u001b[K" + "\u001b[J\u001b[?2026l");
-  assert.doesNotMatch(output, /\u001b\[2J/);
-});
-
-test("a shorter frame erases what an earlier, longer frame left behind", () => {
-  const longer = frameOutput(["first long line", "second long line", "third long line"]);
-  const shorter = frameOutput(["x"]);
-  // The shorter frame starts at the same home position as the longer one,
-  // erases the rest of its only row, and erases the two rows below it.
-  assert.ok(longer.startsWith("\u001b[?2026h\u001b[H") && shorter.startsWith("\u001b[?2026h\u001b[H"));
-  assert.equal(longer.split("\r\n").length, 3);
-  assert.equal(shorter, "\u001b[?2026h\u001b[Hx\u001b[K\u001b[J\u001b[?2026l");
-});
-
-test("an empty frame line is still followed by erase-to-end-of-line", () => {
-  assert.equal(frameOutput(["a", "", "b"]), "\u001b[?2026h\u001b[Ha\u001b[K\r\n\u001b[K\r\nb\u001b[K\u001b[J\u001b[?2026l");
 });
 
 test("a stale document load is dropped after the selected document changes", () => {
@@ -2591,6 +2576,77 @@ test("quitting waits for the watcher and ignores another quit key and SIGHUP", a
   assert.match(result.stdout, /stopping watcher…/);
   assert.equal(kills, 1);
   assert.equal(result.raw, false);
+});
+
+// Runs the viewer with a fake watcher child. The child's SIGTERM records
+// what the viewer had written by then, and the child exits soon after.
+async function runWithChild(options: Partial<ViewerOptions>, onStart: () => void) {
+  class Child extends EventEmitter {
+    readonly stderr = new EventEmitter();
+  }
+  const child = new Child();
+  const kills: string[] = [];
+  const result = await runInTerminal({
+    logbook: { command: "logbook", args: [], available: true, overridden: false },
+    temporaryDirectory: "/nowhere/tmp",
+    logbookApi: createInMemoryLogbook(),
+    ...options,
+    startWatcher: {
+      command: "node",
+      args: ["bridge.ts", "watch"],
+      directory: "/state",
+      watcherRunning: () => false,
+      spawn: () => {
+        setTimeout(onStart, 20);
+        return child as unknown as WatcherChild;
+      },
+      kill: (_child, signal) => {
+        kills.push(`${signal} after ${JSON.stringify(writtenSoFar().slice(-40))}`);
+        assert.doesNotMatch(writtenSoFar(), /\u001b\[\?1049l/, "the child is stopped before the screen is restored");
+        setTimeout(() => child.emit("exit", 0, null), 5);
+      },
+    },
+  });
+  return { ...result, kills };
+}
+
+// After the viewer ends, the terminal is on the main screen with the cursor
+// shown and raw mode off.
+function assertRestored(result: { stdout: string; raw: boolean; kills: string[] }): void {
+  assert.equal(result.kills.length, 1, "the watcher child received SIGTERM once");
+  assert.match(result.kills[0], /^SIGTERM /);
+  assert.ok(result.stdout.includes(SCREEN_ON));
+  assert.ok(result.stdout.endsWith(SCREEN_OFF), JSON.stringify(result.stdout.slice(-40)));
+  assert.equal(result.raw, false);
+}
+
+test("after q the watcher is stopped first, then the terminal is restored", async () => {
+  const result = await runWithChild({}, () => process.stdin.emit("keypress", "q", { name: "q" }));
+  assert.equal(result.code, 0);
+  assertRestored(result);
+});
+
+test("after SIGTERM the watcher is stopped first, then the terminal is restored", async () => {
+  const result = await runWithChild({}, () => process.emit("SIGTERM"));
+  assert.equal(result.code, 143);
+  assertRestored(result);
+});
+
+test("an error while drawing stops the watcher and restores the terminal before it is reported", async () => {
+  // Reading the watcher's failures for a row throws while the list is drawn.
+  const failing = new Proxy({} as WatcherFailures, {
+    get: (_target, property) => {
+      if (property === "needsOwner") throw new Error("drawing failed");
+      return undefined;
+    },
+  });
+  const result = await runWithChild({
+    logbookApi: createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] }),
+    readWatcherFailures: () => failing,
+  }, () => {});
+  assert.equal(result.code, 4);
+  assertRestored(result);
+  assert.match(result.stderr, /ERROR: drawing failed\n$/);
 });
 
 test("the log screen reads the new UTC day's file after midnight with --no-watch", async () => {

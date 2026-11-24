@@ -48,3 +48,9 @@ export function paint(text: string, styles: Style[], color: boolean): string {
   if (!color || styles.length === 0 || text === "") return text;
   return `${sgr(...styles)}${text}${RESET}`;
 }
+
+// Reverse video across a whole line, also after the resets of styled parts.
+export function reverseVideo(text: string): string {
+  const reverse = sgr("reverse");
+  return `${reverse}${text.replaceAll(RESET, `${RESET}${reverse}`)}${RESET}`;
+}

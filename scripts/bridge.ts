@@ -118,7 +118,8 @@ export async function main(
     return 0;
   }
   if (command === "view") {
-    const { parseViewArguments, runViewer, viewUsage } = await import("../src/stations/viewer/view.ts");
+    const { parseViewArguments, viewUsage } = await import("../src/stations/viewer/view.ts");
+    const { runViewer } = await import("../src/stations/viewer/ui/app.ts");
     const parsed = parseViewArguments(args);
     if ("help" in parsed) {
       process.stdout.write(`${viewUsage()}\n`);

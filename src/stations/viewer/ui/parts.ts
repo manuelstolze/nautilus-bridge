@@ -9,8 +9,8 @@
 
 import React from "react";
 import { Box, Text } from "ink";
-import { paint, sgr, type ColorName } from "./palette.ts";
-import { fitText, RESET, visibleWidth } from "./text.ts";
+import { paint, reverseVideo, type ColorName } from "./palette.ts";
+import { fitText, visibleWidth } from "./text.ts";
 
 export const h = React.createElement;
 
@@ -153,13 +153,6 @@ export function stackedBarText(parts: BarPart[], width: number, color: boolean):
 
 export function StackedBar({ parts, width, color }: { parts: BarPart[]; width: number; color: boolean }): React.ReactElement {
   return h(Row, { text: stackedBarText(parts, width, color) });
-}
-
-const REVERSE = sgr("reverse");
-
-// Reverse video across a whole line, also after the resets of styled parts.
-export function reverseVideo(text: string): string {
-  return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
 // A row of a list fitted to the width. The selected row is in reverse video

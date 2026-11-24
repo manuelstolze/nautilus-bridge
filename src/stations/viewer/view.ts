@@ -1,33 +1,22 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { emitKeypressEvents } from "node:readline";
 import { join, resolve } from "node:path";
-import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import { logFileName, stateDirectory, type WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
+import type { WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
 import { remoteLocation } from "../../shared/remote.ts";
-import { readReadiness as readStoredReadiness, READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../shared/readiness-file.ts";
-import { createLogbook, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
-import { moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
+import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../shared/readiness-file.ts";
+import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import React from "react";
-import { renderToString } from "ink";
-import { reverseVideo } from "./ui/parts.ts";
-import { SplitScreen } from "./ui/screens/split.ts";
-import { ListScreen } from "./ui/screens/list.ts";
-import { ReaderScreen } from "./ui/screens/reader.ts";
-import { LogScreen } from "./ui/screens/log.ts";
-import { ReadinessScreen } from "./ui/screens/readiness.ts";
+import { reverseVideo } from "./ui/palette.ts";
 import { fitText, RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
-import { createWatcherController, liveWatcherFailures, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
-import { createReadinessCheckController, type ReadinessCheckControllerOptions, type ReadinessCheckState } from "./readiness-check.ts";
+import type { WatcherControllerOptions, WatcherState } from "./watcher.ts";
+import type { ReadinessCheckControllerOptions, ReadinessCheckState } from "./readiness-check.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
@@ -127,15 +116,6 @@ type KeyResult = { state: ViewState; effect?: ViewEffect };
 type DisplayLine = { text: string; id?: string };
 
 const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
-const ALT_SCREEN_ON = "\u001b[?1049h";
-const ALT_SCREEN_OFF = "\u001b[?1049l";
-const CURSOR_HIDE = "\u001b[?25l";
-const CURSOR_SHOW = "\u001b[?25h";
-const SYNC_UPDATE_ON = "\u001b[?2026h";
-const SYNC_UPDATE_OFF = "\u001b[?2026l";
-const CURSOR_HOME = "\u001b[H";
-const ERASE_LINE_END = "\u001b[K";
-const ERASE_BELOW = "\u001b[J";
 const DIM = "\u001b[2m";
 const BOLD = "\u001b[1m";
 const SECTION_STYLE = "\u001b[1;2m";
@@ -1061,22 +1041,6 @@ export function warningMessage(state: Pick<ViewState, "warning">): string | unde
   return state.warning ? printable(errorMessage(state.warning)) : undefined;
 }
 
-// Draws an Ink screen as full screen lines for the terminal loop.
-function inkLines(element: React.ReactElement, state: ViewState): string[] {
-  const height = Math.max(1, state.height);
-  const lines = renderToString(element, { columns: Math.max(1, state.width) }).split("\n").slice(0, height);
-  while (lines.length < height) lines.push("");
-  return lines;
-}
-
-// Draws the screen for the layout that fits the width.
-export function render(state: ViewState): string[] {
-  if (state.screen === "log") return inkLines(React.createElement(LogScreen, { state }), state);
-  if (state.screen === "readiness") return inkLines(React.createElement(ReadinessScreen, { state }), state);
-  if (layoutFor(state.width) === "split") return inkLines(React.createElement(SplitScreen, { state }), state);
-  return inkLines(React.createElement(state.screen === "list" ? ListScreen : ReaderScreen, { state }), state);
-}
-
 export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
 
 export function terminalKey(text: string | undefined, key: TerminalKey): string {
@@ -1102,7 +1066,7 @@ const COMMAND_TIMEOUT_MS = 30_000;
 // Runs a command without blocking the screen while the viewer waits for it.
 // The signal stops a running command when the viewer quits; the timeout ends
 // a hanging one, so later refreshes run again.
-function commandRunner(signal?: AbortSignal): LogbookRunner {
+export function commandRunner(signal?: AbortSignal): LogbookRunner {
   return (command, args, env) =>
     new Promise((resolveResult) => {
       const options = {
@@ -1238,7 +1202,7 @@ export type LoadedRows = { records: ChangeRow[]; errors: string[]; warnings: str
 
 // Errors are shown on one header line, so line breaks in a command's output
 // must not break the screen layout.
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
 }
 
@@ -1324,7 +1288,7 @@ export function applyDocumentLoad(
   };
 }
 
-async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
+export async function readDocument(source: ViewSource, state: ViewState): Promise<DocumentResult> {
   const record = state.records.find((item) => item.id === state.selectedId);
   if (!record) return { text: null };
   return source.readDocument(record, state.documentKind);
@@ -1421,333 +1385,4 @@ export async function startupProblem(
   return noVolume
     ? bridgeError("refused", "The Logbook has no volume. Create one with `logbook init <name>`.")
     : undefined;
-}
-
-// Draws a frame over the previous one without clearing the screen first,
-// so the terminal never shows a blank between frames.
-export function frameOutput(lines: string[]): string {
-  const body = lines.map((line) => `${line}${ERASE_LINE_END}`).join("\r\n");
-  return `${SYNC_UPDATE_ON}${CURSOR_HOME}${body}${ERASE_BELOW}${SYNC_UPDATE_OFF}`;
-}
-
-export async function runViewer(options: ViewerOptions): Promise<number> {
-  const fail = (error: BridgeError): number => {
-    if (options.renderError) return options.renderError(error);
-    process.stderr.write(`${error.message}\n`);
-    return errorExitCode(error);
-  };
-  if (!process.stdin.isTTY || !process.stdout.isTTY || typeof process.stdin.setRawMode !== "function") {
-    return fail(bridgeError("external", "view needs an interactive terminal"));
-  }
-
-  const commands = new AbortController();
-  const run = options.run ?? commandRunner(commands.signal);
-  if (!options.logbookApi && options.logbook.available) {
-    const version = await checkModuleVersion(options.logbook, "logbook", run);
-    if (!version.supported) {
-      return fail(bridgeError("module-version-unsupported", logbookVersionMessage(version), {
-        module: "logbook",
-        version: version.version ?? "unknown",
-        supported_range: MODULE_VERSION_RANGES.logbook,
-      }));
-    }
-  }
-  const logbook = options.logbookApi ?? createLogbook(options.logbook, moduleTransport(run));
-  const problem = await startupProblem(options.logbook, logbook);
-  if (problem) return fail(problem);
-
-  const source = viewSource(logbook, options.temporaryDirectory);
-  const [loaded, loadedVolumes] = await Promise.all([
-    loadRows(source, []),
-    loadVolumes(logbook, []),
-  ]);
-  const now = options.now ?? (() => new Date());
-  const watcher = options.startWatcher
-    ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
-    : undefined;
-  const readinessCheck = createReadinessCheckController(options.readinessCheck);
-  const bridgeStateDirectory = stateDirectory(process.env, homedir());
-  const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
-  const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
-  const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
-  const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
-    try {
-      return await readFile(join(logDirectory, logFileName(date)), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw error;
-    }
-  });
-  const input = process.stdin;
-  const output = process.stdout;
-  let viewState: ViewState = {
-    screen: "list",
-    records: [],
-    showAll: false,
-    filter: "",
-    filterEditing: false,
-    selectedId: null,
-    documentKind: "spec",
-    documentText: null,
-    documentFor: null,
-    scroll: 0,
-    raw: false,
-    pan: 0,
-    layout: layoutFor(output.columns || 80),
-    width: output.columns || 80,
-    height: output.rows || 24,
-    color: !Object.hasOwn(process.env, "NO_COLOR"),
-    watcher: watcher?.state() ?? { status: "off" },
-    failures: readFailures(),
-    logLines: [],
-    logDate: now().toISOString().slice(0, 10),
-    logExists: false,
-    logReturn: "list",
-    logScroll: 0,
-    readiness: readReadiness(),
-    readinessScroll: 0,
-    readinessReturn: "list",
-    readinessCheck: readinessCheck.state(),
-  };
-  viewState = applyLoad(viewState, loaded);
-  viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
-
-  return new Promise<number>((resolveResult) => {
-    let restored = false;
-    let finished = false;
-    let stopping = false;
-    let lastFrame = "";
-    let documentLoad = 0;
-    let polling = false;
-    let forceSyncPending = false;
-    let interval: NodeJS.Timeout;
-
-    const restore = () => {
-      if (restored) return;
-      restored = true;
-      clearInterval(interval);
-      commands.abort();
-      input.off("keypress", onKeypress);
-      output.off("resize", onResize);
-      process.off("SIGINT", onSigint);
-      process.off("SIGTERM", onSigterm);
-      process.off("SIGHUP", onSighup);
-      process.off("uncaughtException", onUncaught);
-      process.off("unhandledRejection", onUncaught);
-      try {
-        if (input.isRaw) input.setRawMode(false);
-      } catch {
-        // Keep cleanup going if the terminal has already closed.
-      }
-      try {
-        output.write(`${CURSOR_SHOW}${ALT_SCREEN_OFF}`);
-      } catch {
-        // The terminal may be closed while the viewer exits.
-      }
-      input.pause();
-    };
-
-    const finish = (code: number, error?: unknown) => {
-      if (finished) return;
-      finished = true;
-      restore();
-      if (error !== undefined) {
-        process.stderr.write(`ERROR: ${errorMessage(error)}\n`);
-      }
-      resolveResult(code);
-    };
-
-    const draw = () => {
-      // A load that ends after quitting must not draw on the restored terminal.
-      if (finished) return;
-      viewState = {
-        ...viewState,
-        watcher: watcher?.state() ?? { status: "off" },
-        readinessCheck: readinessCheck.state(),
-      };
-      const lines = render(viewState);
-      const frame = lines.join("\r\n");
-      if (frame === lastFrame) return;
-      lastFrame = frame;
-      output.write(frameOutput(lines));
-    };
-
-    const requestStop = async (code: number, error?: unknown): Promise<void> => {
-      if (finished || stopping) return;
-      stopping = true;
-      if (interval) clearInterval(interval);
-      commands.abort();
-      let pending: Promise<void>;
-      let watcherPending: Promise<void> = Promise.resolve();
-      let readinessPending: Promise<void> = Promise.resolve();
-      try {
-        watcherPending = watcher?.stop() ?? Promise.resolve();
-      } catch (stopError) {
-        watcherPending = Promise.reject(stopError);
-      }
-      try {
-        readinessPending = readinessCheck.stop();
-      } catch (stopError) {
-        readinessPending = Promise.reject(stopError);
-      }
-      pending = Promise.all([watcherPending, readinessPending]).then(() => undefined);
-      draw();
-      let exitCode = code;
-      try {
-        await pending;
-      } catch (stopError) {
-        if (error === undefined) {
-          error = stopError;
-          exitCode = 4;
-        }
-      }
-      finish(exitCode, error);
-    };
-
-    const refreshWatcherLog = async (): Promise<void> => {
-      if (viewState.screen !== "log") return;
-      const date = now();
-      const name = date.toISOString().slice(0, 10);
-      try {
-        const text = await readWatcherLog(date);
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, text);
-      } catch (error) {
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, undefined, errorMessage(error));
-      }
-    };
-
-    const loadCurrentDocument = async () => {
-      if (!showsDocument(viewState) || !viewState.selectedId) return;
-      const loadId = ++documentLoad;
-      const selectedId = viewState.selectedId;
-      const documentKind = viewState.documentKind;
-      const result = await readDocument(source, viewState);
-      viewState = applyDocumentLoad(viewState, documentLoad, { id: loadId, selectedId, documentKind }, result);
-      draw();
-    };
-
-    const refresh = async () => {
-      if (polling || finished || stopping) return;
-      const syncNow = forceSyncPending;
-      forceSyncPending = false;
-      polling = true;
-      try {
-        // Each result is applied to the state as it is then, so keys pressed
-        // while a load runs are kept.
-        const [loaded, loadedVolumes] = await Promise.all([
-          loadRows(source, viewState.records, syncNow ? { syncNow: true } : undefined),
-          loadVolumes(logbook, viewState.syncVolumes ?? []),
-        ]);
-        viewState = { ...applyLoad(viewState, loaded), failures: readFailures() };
-        const documentWarnings: string[] = [];
-        // The refresh re-reads the document of the current selection.
-        if (showsDocument(viewState) && viewState.selectedId) {
-          const request = { id: ++documentLoad, selectedId: viewState.selectedId, documentKind: viewState.documentKind };
-          const result = await readDocument(source, viewState);
-          const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
-          documentWarnings.push(...(result.warnings ?? []));
-          viewState = applyDocumentLoad(viewState, documentLoad, request, {
-            text: result.text,
-            error: errors.join("; ") || undefined,
-            warnings: result.warnings,
-          });
-        }
-        viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
-        if (viewState.screen === "log") await refreshWatcherLog();
-        if (viewState.screen === "readiness") viewState = applyReadinessRefresh(viewState, readReadiness());
-      } catch (error) {
-        viewState = { ...viewState, error: errorMessage(error) };
-      } finally {
-        if (syncNow) viewState = { ...viewState, syncing: false };
-        polling = false;
-        draw();
-        if (forceSyncPending) void refresh();
-      }
-    };
-
-    const onKeypress = (text: string | undefined, key: TerminalKey) => {
-      if (stopping) return;
-      const pressed = terminalKey(text, key);
-      const result = handleKey(viewState, pressed);
-      viewState = result.state;
-      if (result.effect?.type === "quit") {
-        void requestStop(pressed === "ctrl-c" ? 130 : 0);
-        return;
-      }
-      if (result.effect?.type === "toggle-watcher") {
-        try {
-          const toggled = watcher?.toggle();
-          if (toggled?.result === "elsewhere") {
-            viewState = { ...viewState, logNotice: "The watcher runs elsewhere; the viewer does not stop it." };
-          }
-          draw();
-          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(4, error); });
-        } catch (error) {
-          void requestStop(4, error);
-        }
-        return;
-      }
-      if (result.effect?.type === "load-readiness") {
-        viewState = applyReadinessRefresh(viewState, readReadiness());
-        draw();
-        return;
-      }
-      if (result.effect?.type === "start-readiness") {
-        const completion = readinessCheck.start();
-        viewState = { ...viewState, readinessCheck: readinessCheck.state() };
-        draw();
-        if (completion) void completion.then(() => {
-          if (finished) return;
-          viewState = { ...viewState, readinessCheck: readinessCheck.state() };
-          viewState = applyReadinessRefresh(viewState, readReadiness());
-          draw();
-        }).catch((error) => { void requestStop(1, error); });
-        return;
-      }
-      draw();
-      if (result.effect?.type === "force-sync") {
-        forceSyncPending = true;
-        void refresh();
-      }
-      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
-      if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
-    };
-
-    // The split layout shows the selected change's document, so it is read
-    // when the viewer starts or a resize reaches the split layout.
-    const syncDocument = () => {
-      if (stopping || !showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
-      void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
-    };
-
-    const onResize = () => {
-      viewState = withLayout({ ...viewState, width: output.columns || 80, height: output.rows || 24 });
-      draw();
-      syncDocument();
-    };
-    const onSigint = () => { void requestStop(130); };
-    const onSigterm = () => { void requestStop(143); };
-    const onSighup = () => { void requestStop(129); };
-    const onUncaught = (error: unknown) => { void requestStop(4, error); };
-
-    try {
-      emitKeypressEvents(input);
-      input.setRawMode(true);
-      input.resume();
-      input.on("keypress", onKeypress);
-      output.on("resize", onResize);
-      process.on("SIGINT", onSigint);
-      process.on("SIGTERM", onSigterm);
-      process.on("SIGHUP", onSighup);
-      process.once("uncaughtException", onUncaught);
-      process.once("unhandledRejection", onUncaught);
-      output.write(`${ALT_SCREEN_ON}${CURSOR_HIDE}`);
-      watcher?.start();
-      draw();
-      syncDocument();
-      interval = setInterval(() => void refresh(), 2_000);
-    } catch (error) {
-      void requestStop(4, error);
-    }
-  });
 }
