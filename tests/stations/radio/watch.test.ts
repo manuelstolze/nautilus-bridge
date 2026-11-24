@@ -333,6 +333,41 @@ test("starts with one tool missing and logs one warning after the started line",
   }
 });
 
+const TIMED_OUT = (tool: string): CommandResult => ({ code: 1, stdout: "", stderr: `spawnSync ${tool} ETIMEDOUT` });
+
+test("both login checks have the host time limit", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    const checks = fixture.runner.calls.filter(({ command, args }) =>
+      (command === "gh" || command === "glab") && args.join(" ") === "auth status");
+    assert.deepEqual(checks.map(({ command, options }) => [command, options?.timeoutMs]), [["gh", 60_000], ["glab", 60_000]]);
+    assert.equal(HOST_TIMEOUT_MS, 60_000);
+  });
+});
+
+test("a timed-out gh login check counts as a failed check, with or without --once", async () => {
+  for (const args of [[], ["--once"]]) {
+    await withFixture([], async (fixture) => {
+      fixture.runner.override = (command, commandArgs) =>
+        command === "gh" && commandArgs[0] === "auth" ? TIMED_OUT("gh") : undefined;
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 0, run.stderr);
+      const until = args.length ? "" : " until the watcher restarts";
+      const warning = `watch warning: gh is not available: spawnSync gh ETIMEDOUT. Changes on github.com are skipped${until}.`;
+      assert.equal(run.lines.filter((line) => line.split(" ").slice(1).join(" ") === warning).length, 1, args.join(" "));
+    });
+  }
+});
+
+test("refuses to start when both login checks time out", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command, args) =>
+      (command === "gh" || command === "glab") && args[0] === "auth" ? TIMED_OUT(command) : undefined;
+    await assertRefused(fixture, /neither gh nor glab is available \(gh: spawnSync gh ETIMEDOUT; glab: spawnSync glab ETIMEDOUT\)/);
+  });
+});
+
 test("with both tools available, no warning follows the started line", async () => {
   await withFixture([], async (fixture) => {
     const run = await watch(fixture);
