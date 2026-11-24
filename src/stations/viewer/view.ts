@@ -17,11 +17,12 @@ import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import React from "react";
 import { renderToString } from "ink";
-import { compose, drawPanel, type Rect } from "./panels.ts";
 import { reverseVideo } from "./ui/parts.ts";
 import { SplitScreen } from "./ui/screens/split.ts";
 import { ListScreen } from "./ui/screens/list.ts";
 import { ReaderScreen } from "./ui/screens/reader.ts";
+import { LogScreen } from "./ui/screens/log.ts";
+import { ReadinessScreen } from "./ui/screens/readiness.ts";
 import { fitText, RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
@@ -737,12 +738,6 @@ function helpLine(
   return items ? `${keyHelp} · ${items}` : keyHelp;
 }
 
-function warningLine(state: ViewState): string | undefined {
-  if (!state.warning) return undefined;
-  const prefix = state.color ? "⚠ " : "warning: ";
-  return fitText(`${prefix}${printable(errorMessage(state.warning))}`, state.width).trimEnd();
-}
-
 function stateHelpLine(state: ViewState, base: string, action = "l log"): string {
   return helpLine(base, state.watcher, state.width, action, {
     color: state.color,
@@ -754,10 +749,9 @@ function stateHelpLine(state: ViewState, base: string, action = "l log"): string
 
 // The size of a screen's one panel: the full width, and the rows between the
 // tab bar and the help line, without the warning line.
-function fullPanel(state: ViewState): Rect {
+function fullPanel(state: ViewState): { width: number; height: number } {
   const footerRows = state.warning ? 2 : 1;
-  const tabRows = state.screen === "log" || state.screen === "readiness" ? 0 : TAB_ROWS;
-  return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows - tabRows) };
+  return { width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows - TAB_ROWS) };
 }
 
 export const SPLIT_MIN_WIDTH = 100;
@@ -918,28 +912,20 @@ export function readerView(state: ViewState): SingleView {
 
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
 
-export function renderLog(state: ViewState): string[] {
-  const rect = fullPanel(state);
-  const width = Math.max(0, rect.width - 2);
+// The watcher log over the whole screen, scrolled to logScroll, below its
+// notice and error lines.
+export function logView(state: ViewState): SingleView {
+  const { width, height } = fullPanel(state);
   const headers = logHeaders(state);
-  const content = logContent(state, Math.max(1, width));
-  const contentHeight = Math.max(0, rect.height - 2 - headers.length);
+  const content = logContent(state, Math.max(1, width - 2));
+  const contentHeight = Math.max(0, height - 2 - headers.length);
   const start = Math.min(state.logScroll, Math.max(0, content.length - contentHeight));
-  const lines = [...headers, ...content.slice(start, start + contentHeight)];
-  const rows = drawPanel({
-    rect,
-    title: `Watcher log ${state.logDate}`,
-    lines,
-    focused: true,
-    color: state.color,
-  });
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, LOG_HELP, "Esc/l back"),
-    warningLine(state),
-  );
+  return {
+    panel: { title: `Watcher log ${state.logDate}`, lines: [...headers, ...content.slice(start, start + contentHeight)], focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, LOG_HELP, "Esc/l back"),
+  };
 }
 
 const READINESS_STATUS_ORDER: Record<ReadinessStatus, number> = {
@@ -1004,29 +990,22 @@ export function applyReadinessRefresh(state: ViewState, readiness: ReadinessRepo
   return { ...next, readinessScroll: Math.min(state.readinessScroll, maxReadinessScroll(next)) };
 }
 
-export function renderReadiness(state: ViewState): string[] {
-  const rect = fullPanel(state);
-  const width = Math.max(1, rect.width - 2);
-  const content = readinessContent(state, width);
-  const contentHeight = Math.max(0, rect.height - 2);
+// The last readiness result over the whole screen, scrolled to
+// readinessScroll.
+export function readinessView(state: ViewState): SingleView {
+  const { width, height } = fullPanel(state);
+  const content = readinessContent(state, Math.max(1, width - 2));
+  const contentHeight = Math.max(0, height - 2);
   const start = Math.min(state.readinessScroll, Math.max(0, content.length - contentHeight));
-  const rows = drawPanel({
-    rect,
-    title: "Agent readiness",
-    lines: content.slice(start, start + contentHeight),
-    focused: true,
-    color: state.color,
-  });
   const help = state.readinessCheck.status === "checking"
     ? "checking… · ↑/↓ or j/k scroll · PgUp/PgDn · g/G"
     : READINESS_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    [{ rect, rows }],
-    stateHelpLine(state, help, "r/Esc back"),
-    warningLine(state),
-  );
+  return {
+    panel: { title: "Agent readiness", lines: content.slice(start, start + contentHeight), focused: true },
+    width,
+    height,
+    help: stateHelpLine(state, help, "r/Esc back"),
+  };
 }
 
 // What a panel shows: its title, its content lines, and whether it has focus.
@@ -1079,8 +1058,8 @@ function inkLines(element: React.ReactElement, state: ViewState): string[] {
 
 // Draws the screen for the layout that fits the width.
 export function render(state: ViewState): string[] {
-  if (state.screen === "log") return renderLog(state);
-  if (state.screen === "readiness") return renderReadiness(state);
+  if (state.screen === "log") return inkLines(React.createElement(LogScreen, { state }), state);
+  if (state.screen === "readiness") return inkLines(React.createElement(ReadinessScreen, { state }), state);
   if (layoutFor(state.width) === "split") return inkLines(React.createElement(SplitScreen, { state }), state);
   return inkLines(React.createElement(state.screen === "list" ? ListScreen : ReaderScreen, { state }), state);
 }

@@ -21,14 +21,11 @@ import {
   loadRecorded,
   loadVolumes,
   layoutFor,
-  render as renderStrings,
   loadRows,
   loadUnrecorded,
   runViewer,
   startupProblem,
   splitSizes,
-  renderLog,
-  renderReadiness,
   readinessAge,
   statusMarker,
   terminalKey,
@@ -49,6 +46,8 @@ import { h } from "../../../src/stations/viewer/ui/parts.ts";
 import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
 import { ListScreen } from "../../../src/stations/viewer/ui/screens/list.ts";
 import { ReaderScreen } from "../../../src/stations/viewer/ui/screens/reader.ts";
+import { LogScreen } from "../../../src/stations/viewer/ui/screens/log.ts";
+import { ReadinessScreen } from "../../../src/stations/viewer/ui/screens/readiness.ts";
 import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
@@ -175,6 +174,8 @@ function screen(component: (props: { state: ViewState }) => React.ReactElement):
 const renderSplit = screen(SplitScreen);
 const renderList = screen(ListScreen);
 const renderReader = screen(ReaderScreen);
+const renderLog = screen(LogScreen);
+const renderReadiness = screen(ReadinessScreen);
 
 const BORDER = "╭╮╰╯│─";
 
@@ -185,7 +186,8 @@ function isFocus(styles: ReadonlySet<number> | undefined): boolean {
 
 // Draws the screen for the layout that fits the width.
 function render(current: ViewState): string[] {
-  if (current.screen === "log" || current.screen === "readiness") return renderStrings(current);
+  if (current.screen === "log") return renderLog(current);
+  if (current.screen === "readiness") return renderReadiness(current);
   if (layoutFor(current.width) === "split") return renderSplit(current);
   return current.screen === "list" ? renderList(current) : renderReader(current);
 }
@@ -512,7 +514,7 @@ test("log scrolling follows new lines at the end and clamps when the log gets sh
   const current = state({
     screen: "log",
     width: 40,
-    height: 8,
+    height: 9,
     logDate: "2026-11-17",
     logExists: true,
     logLines: lines,
@@ -545,6 +547,29 @@ test("log rendering shows the day, wrapped lines, a missing-file message, and wa
   assert.match(missing, /No watcher log for 2026-11-17 yet\./);
   const failed = renderLog({ ...current, watcher: { status: "error", reason: "no login" } }).map(plain).join("\n");
   assert.match(failed, /Watcher stopped on error: no login/);
+});
+
+test("at 160 and 80 columns the log and readiness screens sit one row below the tab bar", () => {
+  for (const width of [160, 80]) {
+    const log = renderLog(state({
+      screen: "log", width, height: 24, logDate: "2026-11-17", logExists: true, logLines: ["first entry", "second entry"],
+    })).map(plain);
+    assert.match(log[0], /^ Changes +\[l Log\] +r Readiness/);
+    assert.match(log[1], /^╭─ \* Watcher log 2026-11-17 ─+╮$/);
+    assert.deepEqual(log.slice(2, 4).map(inside), ["first entry", "second entry"]);
+    assert.match(log[22], /^╰─+╯$/);
+    assert.match(log[23], /Esc\/l back · watcher off/);
+
+    const readiness = renderReadiness(state({
+      screen: "readiness", width, height: 24, readiness: readinessReport([{ id: "alpha", status: "ready" }]),
+    })).map(plain);
+    assert.match(readiness[0], /^ Changes +l Log +\[r Readiness\]/);
+    assert.match(readiness[1], /^╭─ \* Agent readiness ─+╮$/);
+    assert.match(inside(readiness[2]), /^Last result age: <1m/);
+    assert.ok(readiness.some((line) => inside(line).startsWith("alpha | ready | 4/7")), readiness.join("\n"));
+    assert.match(readiness[22], /^╰─+╯$/);
+    assert.match(readiness[23], /r\/Esc back · watcher off/);
+  }
 });
 
 test("the log help shows the watcher toggle at width 100", () => {
