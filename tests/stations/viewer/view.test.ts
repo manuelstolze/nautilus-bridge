@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import type React from "react";
 import {
   applyDocumentLoad,
   applyLog,
@@ -19,17 +20,18 @@ import {
   handleKey,
   loadRecorded,
   loadVolumes,
-  render,
+  layoutFor,
+  render as renderStrings,
   loadRows,
   loadUnrecorded,
   runViewer,
   startupProblem,
   renderList,
+  splitSizes,
   renderLog,
   renderReadiness,
   renderReader,
   readinessAge,
-  renderSplit,
   statusMarker,
   terminalKey,
   visibleRows,
@@ -45,6 +47,9 @@ import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } fro
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
+import { h } from "../../../src/stations/viewer/ui/parts.ts";
+import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
+import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
 const LOGBOOK = "/work/nautilus-logbook";
 
@@ -160,6 +165,26 @@ function readinessReport(rows: Array<{ id: string; status: ReadinessStatus; pass
     };
   });
   return { checked_at: new Date().toISOString(), totals, repositories };
+}
+
+// Draws a viewer screen as the terminal shows it, one line per row.
+function screen(component: (props: { state: ViewState }) => React.ReactElement): (current: ViewState) => string[] {
+  return (current) => renderLines(h(component, { state: current }), current.width, Math.max(1, current.height));
+}
+
+const renderSplit = screen(SplitScreen);
+
+const BORDER = "╭╮╰╯│─";
+
+// A focused panel's border is green and bold.
+function isFocus(styles: ReadonlySet<number> | undefined): boolean {
+  return Boolean(styles?.has(1) && styles.has(32));
+}
+
+// Draws the screen for the layout that fits the width.
+function render(current: ViewState): string[] {
+  if (current.screen !== "log" && current.screen !== "readiness" && layoutFor(current.width) === "split") return renderSplit(current);
+  return renderStrings(current);
 }
 
 function plain(text: string): string {
@@ -977,14 +1002,14 @@ test("at 120 by 40 the split layout shows three titled panels in place and the h
   assert.equal(lines.length, 40);
   for (const line of lines) assert.equal(Array.from(line).length, 120);
   // The left column is 44 columns: the changes panel above the details panel.
-  assert.match(lines[0], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
-  assert.equal(lines[0].indexOf("╮"), 43);
-  assert.match(lines[2], /^│> NBR-0029 {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
+  assert.match(lines[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(lines[1].indexOf("╮"), 43);
+  assert.match(lines[3], /^│> NBR-0029 {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
   // A row that fits keeps its name; one that does not drops it but keeps its badges.
-  assert.match(lines[3], /^│ {2}NBR-0030 later {2}● ● ○ {2}mr=- +││/);
+  assert.match(lines[4], /^│ {2}NBR-0030 later {2}● ● ○ {2}mr=- +││/);
   assert.match(lines.join("\n"), /│ {2}demo\/draft {2}○ · · +││/);
   const details = lines.findIndex((line) => line.startsWith("╭─ Details "));
-  assert.ok(details > 5, lines.join("\n"));
+  assert.ok(details > 6, lines.join("\n"));
   const detailRows = lines.slice(details + 1, 38).map((line) => line.slice(1, 43).trimEnd());
   assert.deepEqual(detailRows, [
     "Change     NBR-0029",
@@ -1001,42 +1026,93 @@ test("at 120 by 40 the split layout shows three titled panels in place and the h
   ]);
   assert.match(lines[38], /^╰─+╯╰─+╯$/);
   assert.match(lines[39], /^↑↓ j\/k · Tab\/Enter doc/);
-  assert.doesNotMatch(lines.slice(1, 8).join("\n"), /Blocked by/, "the document panel has no blocked line");
+  assert.doesNotMatch(lines.slice(2, 9).join("\n"), /Blocked by/, "the document panel has no blocked line");
   // An unrecorded change has no merge request, branch, or remote details.
   const draft = render(splitState({ selectedId: "demo/draft", documentFor: "demo/draft" })).map(plain).join("\n");
   assert.match(draft, /Change     demo\/draft/);
   assert.doesNotMatch(draft, /MR status|MR {9}|Branch|Remote|Blocked by/);
 });
 
+test("the split layout gives the left column a third of the width and at least 44 columns", () => {
+  for (const [width, height, left] of [[100, 30, 44], [120, 40, 44], [300, 60, 100], [133, 40, 44], [150, 40, 50]] as const) {
+    const sizes = splitSizes(width, height, 6);
+    assert.equal(sizes.left, left, `${width}x${height}`);
+    assert.equal(sizes.right, width - left);
+    assert.equal(sizes.area, height - 2, "the tab bar and the help line take a row each");
+    assert.equal(sizes.details, 8, "the details panel fits six content rows and its border");
+    assert.equal(sizes.changes + sizes.details, sizes.area);
+  }
+});
+
+test("on a short screen the details panel shrinks first and the changes panel keeps three content rows", () => {
+  const roomy = splitSizes(120, 20, 10);
+  assert.equal(roomy.details, 12);
+  assert.equal(roomy.changes, 6);
+
+  const short = splitSizes(120, 12, 10);
+  assert.equal(short.changes, 5, "three content rows and the border");
+  assert.equal(short.details, 5);
+
+  const tiny = splitSizes(120, 7, 10);
+  assert.equal(tiny.changes, 5);
+  assert.equal(tiny.details, 0, "no room for a details row");
+});
+
+test("the split layout draws at 160 by 40, at 100 columns, and keeps three changes rows at 100 by 12", () => {
+  const wide = render(splitState({ width: 160 })).map(plain);
+  assert.equal(wide.length, 40);
+  assert.match(wide[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(wide[1].indexOf("╮"), 52, "a third of 160 columns");
+  assert.match(wide[3], /^│> NBR-0029 viewer-panels {2}● ○ · {2}blocked {2}mr=open +││status: approved +│$/);
+  assert.match(wide[39], /^↑↓ j\/k · Tab\/Enter doc/);
+
+  const narrow = render(splitState({ width: 100, height: 30 })).map(plain);
+  assert.match(narrow[1], /^╭─ \* Changes \(open, 3\) ─+╮╭─ \[spec\] plan tasks ─+╮$/);
+  assert.equal(narrow[1].indexOf("╮"), 43);
+  assert.ok(narrow.some((line) => line.startsWith("╭─ Details ")));
+
+  const short = render(splitState({ width: 100, height: 12 })).map(plain);
+  assert.equal(short.length, 12);
+  const details = short.findIndex((line) => line.startsWith("╭─ Details "));
+  assert.equal(details, 6, "the changes panel keeps its border and three rows below the tab bar");
+  assert.deepEqual(short.slice(2, 5).map((line) => line.slice(1, 43).trimEnd()), [
+    "nautilus-bridge",
+    "> NBR-0029  ● ○ ·  blocked  mr=open",
+    "  NBR-0030 later  ● ● ○  mr=-",
+  ]);
+  assert.match(short[10], /^╰─+╯╰─+╯$/);
+  assert.match(short[11], /^↑↓ j\/k/);
+});
+
 test("focus moves the green border and changes the help line", () => {
   const list = render(splitState({ color: true }));
   const reader = render(splitState({ color: true, screen: "reader" }));
-  assert.ok(list[0].startsWith("\u001b[1;32m╭─ Changes"), list[0]);
-  assert.ok(!reader[0].startsWith("\u001b[1;32m"), reader[0]);
-  assert.match(reader[0], /\u001b\[1;32m╭─ \[spec\] plan tasks/);
-  assert.doesNotMatch(list[0], /\u001b\[1;32m╭─ \[spec\]/);
+  assert.ok(isFocus(stylesAt(list[1], "╭─ Changes")), list[1]);
+  assert.ok(!isFocus(stylesAt(reader[1], "╭─ Changes")), reader[1]);
+  assert.ok(isFocus(stylesAt(reader[1], "╭─ [spec] plan tasks")), reader[1]);
+  assert.ok(!isFocus(stylesAt(list[1], "╭─ [spec]")), list[1]);
   // Only the focused panel's border is green.
-  const greenRows = (lines: string[]) => lines.filter((line) => line.includes("\u001b[1;32m")).length;
-  const changesHeight = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
+  const greenRows = (lines: string[]) => lines.filter((line) => styledChars(line).some(({ char, styles }) => BORDER.includes(char) && isFocus(styles))).length;
+  const changesHeight = list.findIndex((line) => plain(line).startsWith("╭─ Details")) - 1;
   assert.equal(greenRows(list), changesHeight);
-  assert.equal(greenRows(reader), 39);
-  assert.ok(reader.slice(0, 39).every((line) => !line.startsWith("\u001b[1;32m")), "the left column is not green");
+  assert.equal(greenRows(reader), 38);
+  assert.ok(reader.slice(1, 39).every((line) => !isFocus(styledChars(line)[0].styles)), "the left column is not green");
   // The details panel is never focused.
   const details = list.findIndex((line) => plain(line).startsWith("╭─ Details"));
-  assert.doesNotMatch(list[details], /^\u001b\[1;32m/);
-  assert.doesNotMatch(reader[details], /^\u001b\[1;32m/);
+  assert.ok(!isFocus(styledChars(list[details])[0].styles));
+  assert.ok(!isFocus(styledChars(reader[details])[0].styles));
   assert.notEqual(plain(list.at(-1) ?? ""), plain(reader.at(-1) ?? ""));
   assert.match(plain(reader.at(-1) ?? ""), /Shift-Tab\/h\/Esc\/q/);
   // Without colour, the star marks the focused panel.
   const plainReader = render(splitState({ screen: "reader" }));
-  assert.match(plainReader[0], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
+  assert.match(plainReader[1], /^╭─ Changes \(open, 3\) ─+╮╭─ \* \[spec\] plan tasks ─+╮$/);
 });
 
 test("the split document panel scrolls within its own height and waits for the selected change's document", () => {
   const documentText = Array.from({ length: 100 }, (_, index) => `Line ${index}`).join("\n");
   const reader = splitState({ screen: "reader", documentText, height: 20 });
   const last = handleKey(reader, "G").state;
-  assert.equal(last.scroll, 100 - 17, "19 panel rows minus the border");
+  assert.equal(last.scroll, 100 - 16, "18 panel rows below the tab bar, minus the border");
   const lines = render(last).map(plain);
   assert.match(lines[17], /│Line 99 +│$/);
   // A document of another change is not shown under the new selection.
@@ -1048,7 +1124,7 @@ test("the split document panel scrolls within its own height and waits for the s
 });
 
 test("the changes title shows the open/all mode, the count, and the filter", () => {
-  const title = (current: ViewState) => plain(render(current)[0]);
+  const title = (current: ViewState) => plain(render(current)[1]);
   assert.match(title(splitState()), /Changes \(open, 3\) ─/);
   assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) ─/);
   assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo ─/);
@@ -1058,9 +1134,10 @@ test("the changes title shows the open/all mode, the count, and the filter", () 
 
 test("repository headers are bold and dimmed and the selected row is in reverse video", () => {
   const lines = render(splitState({ color: true }));
-  assert.ok(lines[1].includes("\u001b[1;2mnautilus-bridge\u001b[0m"), lines[1]);
-  assert.ok(lines.some((line) => line.includes("\u001b[1;2mUnrecorded\u001b[0m")));
-  assert.ok(lines[2].includes("\u001b[7m> NBR-0029"), lines[2]);
+  const boldDim = (styles: ReadonlySet<number> | undefined) => styles?.has(1) && styles.has(2);
+  assert.ok(boldDim(stylesAt(lines[2], "nautilus-bridge")), lines[2]);
+  assert.ok(boldDim(stylesAt(lines.find((line) => plain(line).includes("Unrecorded")) ?? "", "Unrecorded")));
+  assert.ok(stylesAt(lines[3], "> NBR-0029")?.has(7), lines[3]);
 });
 
 test("below 100 columns the list and reader are one bordered panel each", () => {
@@ -2328,7 +2405,7 @@ test("a resize across 100 columns switches the layout and keeps the selection", 
   const narrow = state({ records, selectedId: "NBR-0002", width: 80, height: 24 });
   const wide = { ...narrow, width: 120 };
   assert.equal(handleKey(wide, "x").state.layout, "split");
-  assert.match(plain(render(wide)[0]), /╮╭─ \[spec\] plan tasks/);
+  assert.match(plain(render(wide)[1]), /╮╭─ \[spec\] plan tasks/);
   assert.match(render(wide).map(plain).join("\n"), /│> NBR-0002/);
   const back = { ...wide, width: 99 };
   assert.match(plain(render(back)[0]), /^╭─ \* Changes \(open, 2\) ─+╮$/);
@@ -2345,8 +2422,8 @@ test("PgDn and PgUp page by the rows the document panel shows", () => {
     records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
     screen: "reader", documentText, documentFor: "NBR-0001", width: 120, height: 24, error: "boom",
   });
-  // 23 panel rows, minus the border and the error line.
-  assert.equal(handleKey(split, "pagedown").state.scroll, 20);
+  // 22 panel rows below the tab bar, minus the border and the error line.
+  assert.equal(handleKey(split, "pagedown").state.scroll, 19);
 });
 
 test("opening another document forgets which change the cleared text belonged to", () => {

@@ -24,7 +24,6 @@ export type PlacedPanel = { rect: Rect; rows: string[] };
 
 const FOCUS_STYLE = "\u001b[1;32m";
 
-export const SPLIT_MIN_WIDTH = 100;
 const LEFT_MIN_WIDTH = 44;
 const CHANGES_MIN_CONTENT = 3;
 

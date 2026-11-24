@@ -15,7 +15,11 @@ import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { compose, drawPanel, splitLayout, SPLIT_MIN_WIDTH, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import React from "react";
+import { renderToString } from "ink";
+import { compose, drawPanel, type Rect } from "./panels.ts";
+import { reverseVideo } from "./ui/parts.ts";
+import { SplitScreen } from "./ui/screens/split.ts";
 import { fitText, RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
@@ -664,7 +668,7 @@ function changesContent(state: ViewState, ruleWidth: number, width: number, heig
   }
   return [...headers, ...body.map((line) => {
     if (line.id !== state.selectedId || !state.color) return line.text;
-    return reverse(fitText(line.text, width));
+    return reverseVideo(fitText(line.text, width));
   })];
 }
 
@@ -680,13 +684,6 @@ function documentTitle(documentKind: DocumentKind): string {
 
 function selectedRecord(state: ViewState): ChangeRow | undefined {
   return state.records.find((item) => item.id === state.selectedId);
-}
-
-const REVERSE = "\u001b[7m";
-
-// Reverse video across a whole line, also after the resets of styled parts.
-function reverse(text: string): string {
-  return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
 const LIST_HELP = "↑↓ j/k move · s sync · Enter open · a all · / filter · r ready · q quit";
@@ -758,23 +755,48 @@ function fullPanel(state: ViewState): Rect {
   return { x: 0, y: 0, width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows) };
 }
 
+export const SPLIT_MIN_WIDTH = 100;
+const LEFT_MIN_WIDTH = 44;
+const CHANGES_MIN_CONTENT = 3;
+// The tab bar takes the first row of every screen.
+export const TAB_ROWS = 1;
+
+// The sizes of the split layout's panels. The left column holds the changes
+// panel above the details panel, and the document panel fills the rest.
+export type SplitSizes = { left: number; right: number; area: number; changes: number; details: number };
+
+// Splits the rows between the tab bar and the help line, without reserved
+// rows such as the warning line, into the panels. The left column is a third
+// of the width and at least 44 columns. The details panel fits its content
+// and shrinks first when the screen is short; the changes panel keeps at
+// least three content rows.
+export function splitSizes(width: number, height: number, detailsHeight: number, reservedRows = 0): SplitSizes {
+  const screenWidth = Math.max(0, width);
+  const area = Math.max(0, height - TAB_ROWS - 1 - Math.max(0, reservedRows));
+  const left = Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3)));
+  const room = area - (CHANGES_MIN_CONTENT + 2);
+  let details = Math.min(Math.max(0, detailsHeight) + 2, room);
+  if (details < 3) details = 0;
+  return { left, right: screenWidth - left, area, changes: area - details, details };
+}
+
 // The split layout, with the details panel sized to the selected change.
-function splitGeometry(state: ViewState): { layout: SplitLayout; details: string[] } {
+function splitGeometry(state: ViewState): { sizes: SplitSizes; details: string[] } {
   const warningRows = state.warning ? 1 : 0;
-  const left = splitLayout(state.width, state.height, 0, warningRows).changes.width;
+  const left = splitSizes(state.width, state.height, 0, warningRows).left;
   const details = detailLines(selectedRecord(state), left - 2);
-  return { layout: splitLayout(state.width, state.height, details.length, warningRows), details };
+  return { sizes: splitSizes(state.width, state.height, details.length, warningRows), details };
 }
 
 // Where the document goes. headers stay in place; prefix scrolls with the
 // document, which gets width columns and height rows below the headers.
 type DocumentArea = { headers: string[]; prefix: string[]; width: number; height: number };
 
-function documentArea(state: ViewState, geometry?: { layout: SplitLayout }): DocumentArea {
+function documentArea(state: ViewState, geometry?: { sizes: SplitSizes }): DocumentArea {
   const headers = state.error ? [`Error: ${state.error}`] : [];
   if (layoutFor(state.width) === "split") {
-    const { document } = (geometry ?? splitGeometry(state)).layout;
-    return { headers, prefix: [], width: Math.max(0, document.width - 2), height: Math.max(0, document.height - 2 - headers.length) };
+    const { right, area } = (geometry ?? splitGeometry(state)).sizes;
+    return { headers, prefix: [], width: Math.max(0, right - 2), height: Math.max(0, area - 2 - headers.length) };
   }
   const panel = fullPanel(state);
   const width = Math.max(0, panel.width - 2);
@@ -1003,55 +1025,59 @@ export function renderReadiness(state: ViewState): string[] {
   );
 }
 
+// What a panel shows: its title, its content lines, and whether it has focus.
+export type PanelView = { title: string; lines: string[]; focused: boolean };
+
+export type SplitView = { sizes: SplitSizes; changes: PanelView; details: PanelView; document: PanelView; help: string };
+
 // The split layout: the changes panel top left, the details panel bottom
 // left, the document panel on the right, and the help line last.
-export function renderSplit(state: ViewState): string[] {
+export function splitView(state: ViewState): SplitView {
   const geometry = splitGeometry(state);
-  const { layout, details } = geometry;
-  const inner = layout.changes.width - 2;
-  const panels: PlacedPanel[] = [
-    {
-      rect: layout.changes,
-      rows: drawPanel({
-        rect: layout.changes,
-        title: changesTitle(state),
-        // The split layout is at least 100 columns wide, so its rows keep
-        // the blocked and mr= badges of today's wide rows.
-        lines: changesContent(state, state.width, inner, layout.changes.height - 2, false, true),
-        focused: state.screen === "list",
-        color: state.color,
-      }),
+  const { sizes, details } = geometry;
+  return {
+    sizes,
+    changes: {
+      title: changesTitle(state),
+      // The split layout is at least 100 columns wide, so its rows keep the
+      // blocked and mr= badges of today's wide rows.
+      lines: changesContent(state, state.width, sizes.left - 2, sizes.changes - 2, false, true),
+      focused: state.screen === "list",
     },
-    {
-      rect: layout.details,
-      rows: drawPanel({ rect: layout.details, title: "Details", lines: details, focused: false, color: state.color }),
+    details: { title: "Details", lines: details, focused: false },
+    document: {
+      title: documentTitle(state.documentKind),
+      lines: documentContent(state, documentArea(state, geometry)),
+      focused: state.screen === "reader",
     },
-    {
-      rect: layout.document,
-      rows: drawPanel({
-        rect: layout.document,
-        title: documentTitle(state.documentKind),
-        lines: documentContent(state, documentArea(state, geometry)),
-        focused: state.screen === "reader",
-        color: state.color,
-      }),
-    },
-  ];
-  const base = state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP;
-  return compose(
-    state.width,
-    Math.max(1, state.height),
-    panels,
-    stateHelpLine(state, base),
-    warningLine(state),
-  );
+    help: stateHelpLine(state, state.screen === "list" ? SPLIT_LIST_HELP : SPLIT_READER_HELP),
+  };
+}
+
+// The tab of the current screen: Changes for the list, the reader, and the
+// split layout, then the log and the readiness screen.
+export function screenTab(state: Pick<ViewState, "screen">): number {
+  return state.screen === "log" ? 1 : state.screen === "readiness" ? 2 : 0;
+}
+
+// The warning line's message, if there is a warning.
+export function warningMessage(state: Pick<ViewState, "warning">): string | undefined {
+  return state.warning ? printable(errorMessage(state.warning)) : undefined;
+}
+
+// Draws an Ink screen as full screen lines for the terminal loop.
+function inkLines(element: React.ReactElement, state: ViewState): string[] {
+  const height = Math.max(1, state.height);
+  const lines = renderToString(element, { columns: Math.max(1, state.width) }).split("\n").slice(0, height);
+  while (lines.length < height) lines.push("");
+  return lines;
 }
 
 // Draws the screen for the layout that fits the width.
 export function render(state: ViewState): string[] {
   if (state.screen === "log") return renderLog(state);
   if (state.screen === "readiness") return renderReadiness(state);
-  if (layoutFor(state.width) === "split") return renderSplit(state);
+  if (layoutFor(state.width) === "split") return inkLines(React.createElement(SplitScreen, { state }), state);
   return state.screen === "list" ? renderList(state) : renderReader(state);
 }
 
