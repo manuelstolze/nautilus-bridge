@@ -1,0 +1,198 @@
+import { resolve } from "node:path";
+import { fastForwardDefaultBranch, gitError } from "../../shared/default-branch.ts";
+import { parseJson, record, successful } from "../../shared/json.ts";
+import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
+
+// A failure of a Herdr or Git command that finding, inspecting, or removing a
+// worktree relies on. The message is the text the caller reports.
+export class WorktreeError extends Error {}
+
+export type Worktree = { path: string; branch: string; linked: boolean; workspace?: string };
+
+// Herdr's answers that stay the same until a worktree is removed, so that the
+// caller does not ask Herdr again for every change.
+export type WorktreeCache = {
+  worktrees: Map<string, Worktree[]>;
+  linkedRoots?: string[];
+};
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function runResult(runner: Runner, command: string, args: string[], options?: { timeoutMs?: number }): CommandResult {
+  try {
+    return runner.run(command, args, options);
+  } catch (error) {
+    throw new WorktreeError(message(error));
+  }
+}
+
+function output(label: string, result: CommandResult): string {
+  try {
+    return successful(result, label);
+  } catch (error) {
+    throw new WorktreeError(message(error));
+  }
+}
+
+function run(runner: Runner, label: string, command: string, args: string[], options?: { timeoutMs?: number }): string {
+  return output(label, runResult(runner, command, args, options));
+}
+
+function herdrResult(text: string, label: string): JsonRecord {
+  try {
+    const parsed = record(parseJson(text, label));
+    if (!parsed) throw new Error(`${label} returned an invalid response`);
+    return record(parsed.result) ?? parsed;
+  } catch (error) {
+    throw new WorktreeError(message(error));
+  }
+}
+
+// The worktrees Herdr lists for the repository.
+export function listWorktrees(runner: Runner, cache: WorktreeCache, repository: string): Worktree[] {
+  const cached = cache.worktrees.get(repository);
+  if (cached) return cached;
+  const label = "herdr worktree list";
+  const result = herdrResult(run(runner, label, "herdr", ["worktree", "list", "--cwd", repository]), label);
+  if (!Array.isArray(result.worktrees)) throw new WorktreeError(`${label} returned no worktree list`);
+  const list = result.worktrees.flatMap((value) => {
+    const item = record(value);
+    if (!item || typeof item.path !== "string" || typeof item.branch !== "string") return [];
+    return [{
+      path: resolve(item.path),
+      branch: item.branch,
+      linked: item.is_linked_worktree === true,
+      workspace: typeof item.open_workspace_id === "string" ? item.open_workspace_id : undefined,
+    }];
+  });
+  cache.worktrees.set(repository, list);
+  return list;
+}
+
+// The repositories of open Herdr workspaces on a linked worktree.
+function linkedRoots(runner: Runner, cache: WorktreeCache): string[] {
+  if (cache.linkedRoots) return cache.linkedRoots;
+  const label = "herdr workspace list";
+  const result = herdrResult(run(runner, label, "herdr", ["workspace", "list"]), label);
+  if (!Array.isArray(result.workspaces)) throw new WorktreeError(`${label} returned no workspace list`);
+  const roots = new Set<string>();
+  for (const value of result.workspaces) {
+    const worktree = record(record(value)?.worktree);
+    if (worktree?.is_linked_worktree === true && typeof worktree.repo_root === "string") roots.add(worktree.repo_root);
+  }
+  cache.linkedRoots = [...roots];
+  return cache.linkedRoots;
+}
+
+// Without a known path, the repository is the one of an open Herdr workspace
+// whose linked worktree is on the branch.
+export function findRepository(runner: Runner, cache: WorktreeCache, branch: string): string | undefined {
+  for (const root of linkedRoots(runner, cache)) {
+    if (listWorktrees(runner, cache, root).some((item) => item.branch === branch && item.linked && item.workspace)) {
+      return root;
+    }
+  }
+  return undefined;
+}
+
+// Whether the worktree holds uncommitted changes or untracked files.
+export function hasUncommittedWork(runner: Runner, worktree: Worktree): boolean {
+  return run(runner, "git status", "git", ["-C", worktree.path, "status", "--porcelain", "--untracked-files=all"]) !== "";
+}
+
+// Makes sure the commit is in the worktree, and fetches it from origin when it
+// is missing, within the time limit. Returns the first line of the fetch
+// failure, or undefined.
+export function fetchCommit(
+  runner: Runner,
+  repository: string,
+  worktree: Worktree,
+  sha: string,
+  timeoutMs: number,
+): string | undefined {
+  const present = runner.run("git", ["-C", worktree.path, "cat-file", "-e", `${sha}^{commit}`]);
+  if (present.code === 0) return undefined;
+  let fetched: CommandResult;
+  try {
+    fetched = runner.run("git", ["-C", repository, "fetch", "origin", sha], { timeoutMs });
+  } catch (error) {
+    fetched = { code: 1, stdout: "", stderr: message(error) };
+  }
+  return fetched.code === 0 ? undefined : gitError(fetched).split(/\r?\n/)[0];
+}
+
+// The number of commits in the worktree after the commit.
+export function commitsAfter(runner: Runner, worktree: Worktree, sha: string): number {
+  const count = run(runner, "git rev-list", "git", ["-C", worktree.path, "rev-list", "--count", `${sha}..HEAD`]);
+  if (!/^\d+$/.test(count)) throw new WorktreeError(`git rev-list returned no count: ${count || "empty output"}`);
+  return Number(count);
+}
+
+function openWorkspace(runner: Runner, repository: string, worktree: Worktree): string {
+  if (worktree.workspace) return worktree.workspace;
+  const label = "herdr worktree open";
+  const result = herdrResult(run(runner, label, "herdr", [
+    "worktree", "open", "--cwd", repository, "--path", worktree.path, "--no-focus",
+  ]), label);
+  const workspace = record(result.workspace);
+  const workspaceId = workspace?.workspace_id ?? workspace?.id ?? record(result.root_pane)?.workspace_id;
+  if (typeof workspaceId !== "string") throw new WorktreeError(`${label} returned no workspace`);
+  return workspaceId;
+}
+
+// Removes the worktree's Herdr workspace, the worktree, and its local branch.
+export function removeWorktree(runner: Runner, cache: WorktreeCache, repository: string, worktree: Worktree): void {
+  const workspace = openWorkspace(runner, repository, worktree);
+  run(runner, "herdr worktree remove", "herdr", ["worktree", "remove", "--workspace", workspace]);
+  cache.worktrees.delete(repository);
+  cache.linkedRoots = undefined;
+  run(runner, "git branch -D", "git", ["-C", repository, "branch", "-D", worktree.branch]);
+}
+
+// Whether the repository has a remote named origin.
+export function hasOrigin(runner: Runner, repository: string): boolean {
+  const remotes = runResult(runner, "git", ["-C", repository, "remote"]);
+  if (remotes.code !== 0) {
+    throw new WorktreeError(`git remote failed: ${remotes.stderr.trim() || remotes.stdout.trim() || `exit code ${remotes.code}`}`);
+  }
+  return remotes.stdout.split(/\r?\n/).includes("origin");
+}
+
+// Refreshes origin's base branch, and drops the remote-tracking ref of a
+// branch that origin no longer has. Host calls use the time limit. Returns the
+// failed fetch of the base, or undefined.
+export function refreshRemoteRefs(
+  runner: Runner,
+  repository: string,
+  base: string,
+  branch: string,
+  timeoutMs: number,
+): CommandResult | undefined {
+  let fetched: CommandResult;
+  try {
+    fetched = runner.run("git", [
+      "-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`,
+    ], { timeoutMs });
+  } catch (error) {
+    fetched = { code: 1, stdout: "", stderr: message(error) };
+  }
+  if (fetched.code !== 0) return fetched;
+
+  const remoteBranch = runResult(runner, "git", [
+    "-C", repository, "ls-remote", "--exit-code", "--heads", "origin", branch,
+  ], { timeoutMs });
+  if (remoteBranch.code === 2) {
+    run(runner, "git update-ref", "git", ["-C", repository, "update-ref", "-d", `refs/remotes/origin/${branch}`]);
+    return undefined;
+  }
+  output("git ls-remote", remoteBranch);
+  return undefined;
+}
+
+// Fast-forwards the local default branch after a removal. Returns a warning
+// to report, or undefined.
+export function fastForward(runner: Runner, repository: string, defaultBranch: string, mergedIntoDefault: boolean): string | undefined {
+  return fastForwardDefaultBranch(runner, repository, defaultBranch, mergedIntoDefault);
+}

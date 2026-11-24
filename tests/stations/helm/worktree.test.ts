@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import {
+  commitsAfter,
+  fetchCommit,
+  findRepository,
+  hasOrigin,
+  hasUncommittedWork,
+  listWorktrees,
+  refreshRemoteRefs,
+  removeWorktree,
+  WorktreeError,
+  type WorktreeCache,
+} from "../../../src/stations/helm/worktree.ts";
+import { InMemoryHerdr } from "./in-memory-herdr.ts";
+
+const REPOSITORY = "/repositories/demo";
+const BRANCH = "feat/NBR-0006-sample";
+const PATH = "/worktrees/feat-NBR-0006-sample";
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const TIMEOUT = 60_000;
+
+const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
+const failed = (stderr: string, code = 1): CommandResult => ({ code, stdout: "", stderr });
+
+// Herdr commands go to the in-memory Herdr; Git commands get the answer that
+// `git` gives for their subcommand, or succeed with no output.
+class Machine implements Runner {
+  readonly herdr = new InMemoryHerdr(() => 0);
+  readonly git = new Map<string, CommandResult>();
+  readonly gitCalls: Array<{ args: string[]; timeoutMs?: number }> = [];
+
+  run(command: string, args: string[], options?: { timeoutMs?: number }): CommandResult {
+    if (command !== "git") return this.herdr.run(command, args);
+    this.gitCalls.push({ args, timeoutMs: options?.timeoutMs });
+    return this.git.get(args[2]) ?? ok();
+  }
+
+  gitCommands(): string[] {
+    return this.gitCalls.map(({ args }) => args.slice(2).join(" "));
+  }
+}
+
+function cache(): WorktreeCache {
+  return { worktrees: new Map() };
+}
+
+function machineWithWorktree(): Machine {
+  const machine = new Machine();
+  const worktree = machine.herdr.addWorktree(BRANCH, PATH, "workspace-7");
+  worktree.linked = true;
+  worktree.repoRoot = REPOSITORY;
+  machine.herdr.addPane(worktree);
+  machine.herdr.addWorktree("main", REPOSITORY).linked = false;
+  return machine;
+}
+
+test("the helm finds a change's worktree and its repository through Herdr", () => {
+  const machine = machineWithWorktree();
+  const answers = cache();
+  assert.equal(findRepository(machine, answers, BRANCH), REPOSITORY);
+  assert.equal(findRepository(machine, answers, "feat/other"), undefined);
+  assert.deepEqual(listWorktrees(machine, answers, REPOSITORY), [
+    { path: PATH, branch: BRANCH, linked: true, workspace: "workspace-7" },
+    { path: REPOSITORY, branch: "main", linked: false, workspace: undefined },
+  ]);
+  // Each answer is asked for once.
+  assert.equal(machine.herdr.herdrCalls().filter((args) => args[1] === "list").length, 2);
+});
+
+test("the helm reports a Herdr failure with the command's message", () => {
+  const machine = machineWithWorktree();
+  machine.herdr.failures["worktree list"] = { stderr: "herdr is not running" };
+  assert.throws(() => listWorktrees(machine, cache(), REPOSITORY),
+    (error: unknown) => error instanceof WorktreeError && error.message === "herdr worktree list failed: herdr is not running");
+});
+
+test("the helm inspects a clean, uncommitted, and unpushed worktree", () => {
+  const machine = machineWithWorktree();
+  const [worktree] = listWorktrees(machine, cache(), REPOSITORY);
+  machine.git.set("rev-list", ok("0\n"));
+  assert.equal(hasUncommittedWork(machine, worktree), false);
+  assert.equal(fetchCommit(machine, REPOSITORY, worktree, SHA, TIMEOUT), undefined);
+  assert.equal(commitsAfter(machine, worktree, SHA), 0);
+  assert.deepEqual(machine.gitCommands(), [
+    "status --porcelain --untracked-files=all",
+    `cat-file -e ${SHA}^{commit}`,
+    `rev-list --count ${SHA}..HEAD`,
+  ]);
+
+  machine.git.set("status", ok(" M notes.md\n"));
+  machine.git.set("rev-list", ok("2\n"));
+  assert.equal(hasUncommittedWork(machine, worktree), true);
+  assert.equal(commitsAfter(machine, worktree, SHA), 2);
+
+  machine.git.set("rev-list", ok("not a count"));
+  assert.throws(() => commitsAfter(machine, worktree, SHA),
+    (error: unknown) => error instanceof WorktreeError && error.message === "git rev-list returned no count: not a count");
+});
+
+test("the helm fetches a missing merge request head and reports a failed fetch", () => {
+  const machine = machineWithWorktree();
+  const [worktree] = listWorktrees(machine, cache(), REPOSITORY);
+  machine.git.set("cat-file", failed("missing"));
+  assert.equal(fetchCommit(machine, REPOSITORY, worktree, SHA, TIMEOUT), undefined);
+  const fetch = machine.gitCalls.at(-1)!;
+  assert.deepEqual(fetch.args, ["-C", REPOSITORY, "fetch", "origin", SHA]);
+  assert.equal(fetch.timeoutMs, TIMEOUT);
+
+  machine.git.set("fetch", failed("fatal: remote error\nmore detail"));
+  assert.equal(fetchCommit(machine, REPOSITORY, worktree, SHA, TIMEOUT), "fatal: remote error");
+});
+
+test("the helm removes the workspace, the worktree, and the branch, and refreshes origin", () => {
+  const machine = machineWithWorktree();
+  const answers = cache();
+  findRepository(machine, answers, BRANCH);
+  const [worktree] = listWorktrees(machine, answers, REPOSITORY);
+  removeWorktree(machine, answers, REPOSITORY, worktree);
+  assert.deepEqual(machine.herdr.worktrees.map(({ branch }) => branch), ["main"]);
+  assert.equal(machine.herdr.panes.length, 0);
+  assert.equal(answers.worktrees.size, 0);
+  assert.equal(answers.linkedRoots, undefined);
+
+  machine.git.set("remote", ok("origin\nupstream\n"));
+  assert.equal(hasOrigin(machine, REPOSITORY), true);
+  machine.git.set("ls-remote", failed("", 2));
+  assert.equal(refreshRemoteRefs(machine, REPOSITORY, "main", BRANCH, TIMEOUT), undefined);
+  assert.deepEqual(machine.gitCommands(), [
+    `branch -D ${BRANCH}`,
+    "remote",
+    "fetch origin refs/heads/main:refs/remotes/origin/main",
+    `ls-remote --exit-code --heads origin ${BRANCH}`,
+    `update-ref -d refs/remotes/origin/${BRANCH}`,
+  ]);
+
+  machine.git.set("fetch", failed("could not reach origin"));
+  assert.equal(refreshRemoteRefs(machine, REPOSITORY, "main", BRANCH, TIMEOUT)?.stderr, "could not reach origin");
+  machine.git.set("remote", failed("not a repository"));
+  assert.throws(() => hasOrigin(machine, REPOSITORY),
+    (error: unknown) => error instanceof WorktreeError && error.message === "git remote failed: not a repository");
+});
+
+test("the helm opens a worktree without a workspace before it removes it", () => {
+  const machine = new Machine();
+  machine.herdr.addWorktree(BRANCH, PATH).linked = true;
+  const answers = cache();
+  const [worktree] = listWorktrees(machine, answers, REPOSITORY);
+  removeWorktree(machine, answers, REPOSITORY, worktree);
+  assert.deepEqual(machine.herdr.herdrCalls().map((args) => args.slice(0, 2).join(" ")), [
+    "worktree list", "worktree open", "worktree remove",
+  ]);
+  assert.equal(machine.herdr.worktrees.length, 0);
+});
