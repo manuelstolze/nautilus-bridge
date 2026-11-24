@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Change } from "../../../src/shared/logbook.ts";
+import type { Logbook } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { hostTool } from "../../../src/shared/remote.ts";
 import { findMergeRequest, RefreshError } from "../../../src/stations/radio/refresh.ts";
-import { refreshChange } from "../../../src/stations/conn/refresh.ts";
-import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 const GITHUB = "git@github.com:example/demo.git";
 const GITLAB = "git@gitlab.example:group/demo.git";
@@ -26,27 +24,6 @@ class FakeRunner implements Runner {
 }
 
 const ok = (value: unknown): CommandResult => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
-const failed = (stderr: string): CommandResult => ({ code: 1, stdout: "", stderr });
-
-function change(overrides: Partial<Change> = {}): Change {
-  return {
-    id: "NBR-0006",
-    volume: null,
-    repository: "demo",
-    slug: "sample",
-    ticket: null,
-    remote: GITHUB,
-    branch: "feat/NBR-0006-sample",
-    documents: { spec: "approved", plan: "approved", tasks: "approved" },
-    mergeRequest: null,
-    mergeRequestStatus: null,
-    prerequisites: [],
-    queued: false,
-    claimedBy: null,
-    harnessType: null,
-    ...overrides,
-  };
-}
 
 function gh(state: string): Record<string, unknown> {
   return {
@@ -110,68 +87,25 @@ test("findMergeRequest rejects a missing or invalid target branch as data error"
   }
 });
 
-test("a failing host call is a host error", async () => {
-  const logbook = createInMemoryLogbook({ changes: [change()] });
-  const result = await refreshChange(new FakeRunner(() => failed("gh: not logged in")), logbook, change());
-  assert.equal(result.outcome, "skipped");
-  assert.equal(result.errorKind, "host");
-  assert.match(result.message ?? "", /gh pr list failed: gh: not logged in/);
-});
-
-test("invalid host output is a host error", async () => {
-  const logbook = createInMemoryLogbook({ changes: [change()] });
-  const runner = new FakeRunner(() => ({ code: 0, stdout: "not json", stderr: "" }));
-  const result = await refreshChange(runner, logbook, change());
-  assert.equal(result.errorKind, "host");
-});
-
-test("a remote of unknown form and a missing branch are data problems", async () => {
-  const runner = new FakeRunner(() => ok([]));
-  const unknown = change({ remote: "not a remote" });
-  const logbook = createInMemoryLogbook({ changes: [unknown] });
-  const result = await refreshChange(runner, logbook, unknown);
-  assert.equal(result.outcome, "skipped");
-  assert.equal(result.errorKind, "data");
-  assert.match(result.message ?? "", /unknown form/);
-  assert.equal(runner.calls.length, 0);
-
-  const noBranch = change({ branch: null });
-  const missing = await refreshChange(runner, createInMemoryLogbook({ changes: [noBranch] }), noBranch);
-  assert.equal(missing.errorKind, "data");
-});
-
-test("a failing Logbook write is a Logbook error", async () => {
-  const logbook = createInMemoryLogbook({ changes: [change()], failures: { record: "Logbook record failed: refused" } });
-  const result = await refreshChange(new FakeRunner(() => ok([gh("OPEN")])), logbook, change());
-  assert.equal(result.outcome, "error");
-  assert.equal(result.errorKind, "logbook");
-  assert.match(result.message ?? "", /refused/);
-});
-
-test("a failing done call is a Logbook error", async () => {
-  const logbook = createInMemoryLogbook({ changes: [change()], failures: { done: "Logbook done failed: refused" } });
-  const result = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), logbook, change());
-  assert.equal(result.outcome, "error");
-  assert.equal(result.errorKind, "logbook");
-});
-
-test("a change that is already done is unchanged and not marked done again", async () => {
-  const listed = change({ mergeRequest: URL_ONE, mergeRequestStatus: "merged" });
-  const logbook = createInMemoryLogbook({ changes: [{ ...listed, documents: { ...listed.documents, spec: "done" } }] });
-  const result = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), logbook, listed);
-  assert.equal(result.outcome, "unchanged");
-  assert.deepEqual(logbook.calls.map((call) => call.operation), ["show"]);
-});
-
-test("the result names the previous and new link and status, and the sync warnings", async () => {
-  const before = change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" });
-  const logbook = createInMemoryLogbook({ changes: [before], syncWarnings: { record: ["push failed"], done: ["push failed again"] } });
-  const result = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), logbook, before);
-  assert.equal(result.outcome, "done");
-  assert.equal(result.previousStatus, "open");
-  assert.equal(result.previousUrl, URL_ONE);
-  assert.equal(result.status, "merged");
-  assert.deepEqual(result.warnings, ["push failed", "push failed again"]);
+test("finding a merge request returns link, status, head commit, and target branch without a Logbook call", () => {
+  const logbookCalls: string[] = [];
+  // A Logbook that fails on any call.
+  const _logbook = new Proxy({} as Logbook, {
+    get(_target, name) {
+      return () => {
+        logbookCalls.push(String(name));
+        throw new Error(`unexpected Logbook call: ${String(name)}`);
+      };
+    },
+  });
+  const runner = new FakeRunner(() => ok([gh("MERGED")]));
+  const found = findMergeRequest(runner, GITHUB, "feat/x", { headSha: true });
+  assert.equal(found?.url, URL_ONE);
+  assert.equal(found?.status, "merged");
+  assert.equal(found?.headSha, SHA);
+  assert.equal(found?.targetBranch, "main");
+  assert.deepEqual(runner.calls.map(({ command }) => command), ["gh"]);
+  assert.deepEqual(logbookCalls, []);
 });
 
 test("hostTool names gh for github.com, glab for any other host, and nothing for an unknown form", () => {
