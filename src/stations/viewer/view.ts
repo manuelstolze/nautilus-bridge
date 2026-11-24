@@ -15,7 +15,8 @@ import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MIN_WIDTH, visibleWidth, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import { compose, drawPanel, splitLayout, SPLIT_MIN_WIDTH, type PlacedPanel, type Rect, type SplitLayout } from "./panels.ts";
+import { fitText, RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
 import { createWatcherController, liveWatcherFailures, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";

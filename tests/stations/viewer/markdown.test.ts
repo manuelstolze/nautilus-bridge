@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { printable, renderMarkdown } from "../../../src/stations/viewer/markdown.ts";
-import { visibleWidth } from "../../../src/stations/viewer/panels.ts";
+import { visibleWidth } from "../../../src/stations/viewer/ui/text.ts";
 
 const fixture = await readFile(new URL("../../fixtures/viewer-markdown.md", import.meta.url), "utf8");
 

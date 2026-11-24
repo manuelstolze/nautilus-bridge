@@ -1,5 +1,5 @@
 import { renderMermaidASCII, type AsciiRenderOptions } from "beautiful-mermaid";
-import { RESET } from "./panels.ts";
+import { RESET } from "./ui/text.ts";
 
 const DIM = "\u001b[2m";
 const FLOWCHART_LR = /^\s*flowchart\s+LR(?:\s|$)/im;

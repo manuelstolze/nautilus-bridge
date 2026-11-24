@@ -1,6 +1,6 @@
 import { marked, type Token, type Tokens } from "marked";
 import { renderDiagram } from "./diagram.ts";
-import { RESET, sliceColumns, visibleWidth } from "./panels.ts";
+import { RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 
 export type RenderedLine = { text: string; mode: "wrap" | "pan" };
 
