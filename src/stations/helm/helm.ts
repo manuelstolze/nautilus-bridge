@@ -17,6 +17,7 @@ import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { documentLink } from "../../shared/remote.ts";
 import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
 import {
+  baseCommitExists,
   findRepository,
   invalidBranchName,
   originRemote,
@@ -437,6 +438,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const origin = originRemote(runner, repositoryPath);
   const resolvedBase = resolveBase(runner, repositoryPath, options.base, origin !== undefined);
   if (!resolvedBase.ok) return stop("external", resolvedBase.error, baseDetails);
+  // Before the claim and the fast-forward: resolveBase keeps a base origin
+  // does not have as given, so a misspelled base must stop here.
+  if (!baseCommitExists(runner, repositoryPath, resolvedBase.ref)) {
+    return stop("usage", `Base ${options.base} does not name a commit in ${repositoryPath}. Nothing was delegated.`, baseDetails);
+  }
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
   const warning = !options.unrecorded && origin !== undefined && !trackable
     ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and the watcher cannot find the merge request.`

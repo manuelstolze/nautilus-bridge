@@ -1159,6 +1159,81 @@ test("a watcher delegation with an invalid recorded branch fails with usage befo
   });
 });
 
+// The `rev-parse --verify` call that checks the base names a commit.
+function baseCheckIndex(runner: FakeRunner, ref: string): number {
+  return runner.calls.findIndex(({ command, args }) =>
+    command === "git" && args[2] === "rev-parse" && args[3] === "--verify" && args[5] === `${ref}^{commit}`);
+}
+
+test("refuses a base that does not resolve, with and without --resume, before the claim", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      runner.remoteBranchCode = 2;
+      runner.missingRefs.add("mian");
+      if (resume) resumeExisting(runner);
+
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "mian", "--json",
+        ...(resume ? ["--resume"] : []),
+      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+
+      assert.equal(code, 1);
+      const report = JSON.parse(output) as { error: { code: string; message: string } };
+      assert.equal(report.error.code, "usage");
+      assert.equal(report.error.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
+      assert.ok(baseCheckIndex(runner, "mian") >= 0);
+      assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
+      assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])), false);
+      assert.equal(preparedPane(runner), false);
+    });
+  }
+});
+
+test("checks origin/<base> after the fetch and continues when the base resolves", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    const logbook = logbookFor(runner);
+    let callsAtClaim = -1;
+    const claim = logbook.claim.bind(logbook);
+    logbook.claim = async (...args) => {
+      callsAtClaim = runner.calls.length;
+      return claim(...args);
+    };
+
+    const result = await delegate(options(), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    const fetchIndex = runner.calls.findIndex(({ command, args }) => command === "git" && args[2] === "fetch");
+    const checkIndex = baseCheckIndex(runner, "origin/main");
+    assert.ok(fetchIndex >= 0 && checkIndex > fetchIndex, "the base check follows the fetch");
+    assert.ok(checkIndex < callsAtClaim, "the base check comes before the claim");
+  });
+});
+
+test("a watcher delegation with a base that does not resolve fails with usage before Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 2;
+    runner.missingRefs.add("mian");
+
+    const result = await delegateQueued(
+      { changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "mian", harnessType: "pi", repoPath: fixture.repository },
+      logbookFor(runner),
+      { runner, environment: environment(fixture), homeDirectory: fixture.root, runtime: fakeRuntime() },
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
+    assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim"), false);
+    assert.equal(calledHerdr(runner), false);
+  });
+});
+
 test("stops before delegation when not inside Herdr", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
