@@ -524,10 +524,10 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
       screen: "readiness", width, height: 24, readiness: readinessReport([{ id: "alpha", status: "ready" }]),
     })).map(plain);
     assert.match(readiness[0], /^ Changes +l Log +\[r Readiness\]/);
-    assert.match(readiness[1], /^╭─ Agent readiness ─+╮$/);
-    assert.match(inside(readiness[2]), /^\[ready 1\]/);
-    assert.ok(readiness.some((line) => /> ● alpha/.test(inside(line))), readiness.join("\n"));
-    assert.match(readiness[22], /^╰─+╯/);
+    assert.equal(readiness[1].trimEnd(), " Agent readiness");
+    assert.match(inside(readiness[2]), /^ \[ready 1\]/);
+    assert.ok(readiness.some((line) => /^> ● alpha/.test(inside(line))), readiness.join("\n"));
+    assert.doesNotMatch(readiness.join("\n"), /[╭╮╰╯│─]/);
     assert.match(readiness[23], /r\/Esc back +\[watcher off\]/);
   }
 });

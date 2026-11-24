@@ -4,7 +4,7 @@
 // colour flag, with a form without colour for NO_COLOR. view.ts measures and
 // builds screens with them without loading Ink; ui/parts.ts draws them.
 
-import { paint, sgr, type ColorName, type Token, type Tone } from "./palette.ts";
+import { paint, sgr, type Token, type Tone } from "./palette.ts";
 import { fitText, RESET, visibleWidth } from "./text.ts";
 
 // A line cut or padded to the width on a filled background. Styled parts
@@ -112,8 +112,7 @@ export function selectedRowText(text: string, width: number, selected: boolean, 
   return fillLine(`${paint("▌", ["accent"], true)} ${text}`, width, "surface2", true);
 }
 
-// ColorName is accepted until the readiness screen uses the tones.
-export type BarPart = { count: number; tone: Tone | ColorName };
+export type BarPart = { count: number; tone: Tone };
 
 // The shades that tell the parts apart without colour, in part order.
 export const BAR_SHADES = ["█", "▓", "░"] as const;

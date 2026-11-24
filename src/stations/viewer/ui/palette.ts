@@ -122,43 +122,16 @@ export function colorCode(token: Token, layer: "fg" | "bg", depth: Exclude<Color
   return String(layer === "fg" ? base : base + 10);
 }
 
-// The old 16-colour names, kept until every screen uses the tokens.
-const FOREGROUND = {
-  black: 30,
-  red: 31,
-  green: 32,
-  yellow: 33,
-  blue: 34,
-  magenta: 35,
-  cyan: 36,
-  white: 37,
-  gray: 90,
-  brightRed: 91,
-  brightGreen: 92,
-  brightYellow: 93,
-  brightBlue: 94,
-  brightMagenta: 95,
-  brightCyan: 96,
-  brightWhite: 97,
-} as const;
+const ATTRIBUTES = { bold: 1, dim: 2 } as const;
 
-const ATTRIBUTES = { bold: 1, dim: 2, reverse: 7 } as const;
-
-export type ColorName = keyof typeof FOREGROUND;
 export type Attribute = keyof typeof ATTRIBUTES;
 // A text style: an attribute, a token as the foreground, or bg: and a token
 // as the background.
-export type Style = Attribute | Token | `bg:${Token}` | ColorName | `bg:${ColorName}`;
-
-export const COLOR_NAMES = Object.keys(FOREGROUND) as ColorName[];
+export type Style = Attribute | Token | `bg:${Token}`;
 
 function code(style: Style): string {
   if (Object.hasOwn(ATTRIBUTES, style)) return String(ATTRIBUTES[style as Attribute]);
-  const background = style.startsWith("bg:");
-  const name = background ? style.slice(3) : style;
-  if (Object.hasOwn(PALETTE, name)) return colorCode(name as Token, background ? "bg" : "fg");
-  const value = FOREGROUND[name as ColorName];
-  return String(background ? value + 10 : value);
+  return style.startsWith("bg:") ? colorCode(style.slice(3) as Token, "bg") : colorCode(style as Token, "fg");
 }
 
 // One SGR sequence for the styles, in the given order.
@@ -170,10 +143,4 @@ export function sgr(...styles: Style[]): string {
 export function paint(text: string, styles: Style[], color: boolean): string {
   if (!color || styles.length === 0 || text === "") return text;
   return `${sgr(...styles)}${text}${RESET}`;
-}
-
-// Reverse video across a whole line, also after the resets of styled parts.
-export function reverseVideo(text: string): string {
-  const reverse = sgr("reverse");
-  return `${reverse}${text.replaceAll(RESET, `${RESET}${reverse}`)}${RESET}`;
 }

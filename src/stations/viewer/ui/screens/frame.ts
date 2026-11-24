@@ -4,8 +4,8 @@
 
 import type React from "react";
 import { Box } from "ink";
-import { h, Line, Panel, TabBar, WarningLine, type Tab } from "../parts.ts";
-import { screenTab, warningMessage, type SingleView, type ViewState } from "../../view.ts";
+import { h, Line, TabBar, WarningLine, type Tab } from "../parts.ts";
+import { screenTab, warningMessage, type ViewState } from "../../view.ts";
 
 export const VIEWER_TABS: Tab[] = [
   { label: "Changes" },
@@ -25,15 +25,5 @@ export function ScreenFrame({ state, help, children }: ScreenFrameProps): React.
     children,
     warning === undefined ? null : h(WarningLine, { message: warning, width: state.width, color: state.color }),
     h(Line, { text: help, width: state.width }),
-  );
-}
-
-// A screen with one panel over the whole width between the tab bar and the
-// help line.
-export function PanelScreen({ state, view }: { state: ViewState; view: SingleView }): React.ReactElement {
-  return h(
-    ScreenFrame,
-    { state, help: view.help },
-    h(Panel, { ...view.panel, width: view.width, height: view.height, color: state.color }),
   );
 }

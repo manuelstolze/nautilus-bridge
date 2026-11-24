@@ -11,8 +11,21 @@ import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../..
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
-import { getColorDepth, paint, reverseVideo, type ColorName, type Style, type Token, type Tone } from "./ui/palette.ts";
-import { cardText, docCellsText, docPillsText, fillLine, headingText, pillText, selectedRowText, statusBarText, stripText, type Focus } from "./ui/style.ts";
+import { getColorDepth, paint, type Style, type Token, type Tone } from "./ui/palette.ts";
+import {
+  cardText,
+  docCellsText,
+  docPillsText,
+  fillLine,
+  headingText,
+  pillText,
+  selectedRowText,
+  stackedBarText,
+  statusBarText,
+  stripText,
+  wrapItems,
+  type Focus,
+} from "./ui/style.ts";
 import {
   CHECKED_STATUSES,
   checkPassCounts,
@@ -31,8 +44,8 @@ import type { ReadinessCheckControllerOptions, ReadinessCheckState } from "./rea
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
-// layout both are shown, and the screen names the focused panel: "list" the
-// changes panel and "reader" the document panel.
+// layout both are shown, and the screen names the focused side: "list" the
+// changes list and "reader" the card and document.
 export type ViewScreen = "list" | "reader" | "log" | "readiness";
 export type ViewLayout = "split" | "single";
 
@@ -133,7 +146,6 @@ type DisplayLine = { text: string; id?: string; section?: boolean };
 const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
 const DIM = "\u001b[2m";
 const BOLD = "\u001b[1m";
-const SECTION_STYLE = "\u001b[1;2m";
 const RENDERED_DOCUMENT_CACHE = new Map<string, RenderedLine[]>();
 const MAX_DOCUMENT_CACHE = 64;
 
@@ -196,7 +208,7 @@ function maxReaderScroll(state: ViewState): number {
   return Math.max(0, styledDocumentLines(state, area.width).length - area.height);
 }
 
-// A page is the number of document rows the panel shows.
+// A page is the number of document rows the screen shows.
 function pageSize(state: ViewState): number {
   return Math.max(1, documentArea(state).height);
 }
@@ -362,7 +374,7 @@ function readinessKey(state: ViewState, key: string): KeyResult {
     const scroll = (value: number) => ({
       state: { ...state, readinessDetailScroll: Math.max(0, Math.min(maxReadinessDetailScroll(state), value)) },
     });
-    const page = Math.max(1, fullPanel(state).height - 2);
+    const page = Math.max(1, screenArea(state).height - 1);
     if (lower === "up" || lower === "k") return scroll(state.readinessDetailScroll - 1);
     if (lower === "down" || lower === "j") return scroll(state.readinessDetailScroll + 1);
     if (lower === "pageup" || lower === "pgup") return scroll(state.readinessDetailScroll - page);
@@ -509,7 +521,7 @@ function logHeaders(state: ViewState): string[] {
 
 // The rows the log shows below its strip and headers.
 function logPageSize(state: ViewState): number {
-  return Math.max(0, fullPanel(state).height - LOG_STRIP_ROWS - logHeaders(state).length);
+  return Math.max(0, screenArea(state).height - LOG_STRIP_ROWS - logHeaders(state).length);
 }
 
 function maxLogScroll(state: ViewState): number {
@@ -869,9 +881,9 @@ function stateHelpLine(state: ViewState, base: string, action = "l log"): string
   });
 }
 
-// The size of a screen's one panel: the full width, and the rows between the
-// tab bar and the help line, without the warning line.
-function fullPanel(state: ViewState): { width: number; height: number } {
+// The size of a screen's area: the full width, and the rows between the tab
+// bar and the status bar, without the warning line.
+function screenArea(state: ViewState): { width: number; height: number } {
   const footerRows = state.warning ? 2 : 1;
   return { width: Math.max(0, state.width), height: Math.max(0, Math.max(1, state.height) - footerRows - TAB_ROWS) };
 }
@@ -967,7 +979,7 @@ function readerColumn(state: ViewState, geometry: { sizes: SplitSizes; card: str
 
 // The list of the single layout over the whole screen.
 export function listView(state: ViewState): ScreenView {
-  const { width, height } = fullPanel(state);
+  const { width, height } = screenArea(state);
   const base = state.width < 60 ? LIST_HELP_COMPACT : state.width < 100 ? LIST_HELP_MEDIUM : LIST_HELP;
   return { body: listSurface(state, width, height, "only"), help: stateHelpLine(state, base) };
 }
@@ -989,8 +1001,8 @@ function rawDocumentLines(text: string, width: number, color: boolean): Rendered
   return result;
 }
 
-// In the split layout the document panel shows only the selected change's
-// document; until it arrives the panel stays empty.
+// In the split layout the document shows only the selected change's
+// document; until it arrives the area stays empty.
 export function cachedDocumentLines(state: ViewState, width: number): RenderedLine[] {
   const split = layoutFor(state.width) === "split";
   if (split && !state.selectedId) return [{ text: "No change selected", mode: "wrap" }];
@@ -1049,9 +1061,6 @@ export function readerView(state: ViewState): ScreenView {
   return { body: readerColumn(state, changesGeometry(state)), help: stateHelpLine(state, base) };
 }
 
-// A screen with one panel: its content and size, and the status bar.
-export type SingleView = { panel: PanelView; width: number; height: number; help: string };
-
 const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
 
 // The log's strip with the date and the watcher pill takes its first row.
@@ -1061,7 +1070,7 @@ const LOG_STRIP_ROWS = 1;
 // the watcher pill, then the notice and error lines, then the log scrolled
 // to logScroll.
 export function logView(state: ViewState): ScreenView {
-  const { width, height } = fullPanel(state);
+  const { width, height } = screenArea(state);
   const headers = logHeaders(state);
   const content = logContent(state, Math.max(1, width - 2));
   const contentHeight = logPageSize(state);
@@ -1085,35 +1094,20 @@ export function readinessAge(checkedAt: string, now = new Date()): string {
   return `${Math.floor(elapsed / 86_400_000)}d`;
 }
 
-// The shared parts the readiness screen draws with. The screen passes the
-// Ink parts' text functions; view.ts measures with plain stand-ins of the
-// same width, so it never loads Ink before the startup checks.
-export type ReadinessParts = {
-  badge(label: string, tone: ColorName, color: boolean): string;
-  bar(parts: Array<{ count: number; tone: ColorName }>, width: number, color: boolean): string;
-  row(text: string, width: number, selected: boolean, color: boolean): string;
-};
-
-const MEASURE_PARTS: ReadinessParts = {
-  badge: (label) => `[${label}]`,
-  bar: (_parts, width) => " ".repeat(Math.max(0, width)),
-  row: (text, width, selected) => fitText(`${selected ? "> " : "  "}${text}`, width),
-};
-
-const STATUS_TONE: Record<ReadinessStatus, ColorName> = {
-  ready: "green",
-  "partly ready": "yellow",
-  "not ready": "red",
-  "check failed": "magenta",
-  "not checked": "gray",
+const STATUS_TONE: Record<ReadinessStatus, Tone> = {
+  ready: "success",
+  "partly ready": "warning",
+  "not ready": "danger",
+  "check failed": "danger",
+  "not checked": "neutral",
 };
 
 const STATUS_ICON: Record<ReadinessStatus, { icon: string; styles: Style[] }> = {
-  ready: { icon: "●", styles: ["green"] },
-  "partly ready": { icon: "◐", styles: ["yellow"] },
-  "not ready": { icon: "○", styles: ["red"] },
-  "check failed": { icon: "⚠", styles: ["magenta"] },
-  "not checked": { icon: "–", styles: ["dim"] },
+  ready: { icon: "●", styles: ["success"] },
+  "partly ready": { icon: "◐", styles: ["warning"] },
+  "not ready": { icon: "○", styles: ["danger"] },
+  "check failed": { icon: "⚠", styles: ["danger"] },
+  "not checked": { icon: "–", styles: ["subtext"] },
 };
 
 const TOTAL_KEY: Record<ReadinessStatus, keyof ReadinessReport["totals"]> = {
@@ -1124,30 +1118,9 @@ const TOTAL_KEY: Record<ReadinessStatus, keyof ReadinessReport["totals"]> = {
   "not checked": "not_checked",
 };
 
-// The list panel keeps this many content rows before the overview drops
-// its per-check lines.
+// The list keeps this many content rows before the overview drops its
+// per-check lines.
 const READINESS_LIST_MIN_CONTENT = 8;
-
-// Puts items on lines of at most width columns, separated by separator.
-// Lines after the first are indented by the prefix's width.
-function wrapItems(prefix: string, items: string[], width: number, separator = " · "): string[] {
-  const indent = " ".repeat(visibleWidth(prefix));
-  const lines: string[] = [];
-  let line = prefix;
-  let empty = true;
-  for (const item of items) {
-    const candidate = empty ? `${line}${item}` : `${line}${separator}${item}`;
-    if (!empty && visibleWidth(candidate) > width) {
-      lines.push(line);
-      line = `${indent}${item}`;
-    } else {
-      line = candidate;
-    }
-    empty = false;
-  }
-  lines.push(line);
-  return lines;
-}
 
 function readinessStatusLines(state: ViewState, width: number): string[] {
   const checking = state.readinessCheck.status === "checking";
@@ -1160,7 +1133,7 @@ function readinessStatusLines(state: ViewState, width: number): string[] {
 // The overview: the running or failed check, a badge per status, the
 // report's age, a stacked bar of the checked statuses, and how many checked
 // repositories pass each check. Without perCheck the last part is left out.
-function readinessOverviewLines(state: ViewState, width: number, parts: ReadinessParts, perCheck: boolean): string[] {
+function readinessOverviewLines(state: ViewState, width: number, perCheck: boolean): string[] {
   const report = state.readiness;
   const status = readinessStatusLines(state, width);
   if (!report) {
@@ -1171,14 +1144,14 @@ function readinessOverviewLines(state: ViewState, width: number, parts: Readines
       ...wrapLine("Press s to start a check.", width),
     ];
   }
-  const badges = STATUS_ORDER.map((value) => parts.badge(`${value} ${report.totals[TOTAL_KEY[value]]}`, STATUS_TONE[value], state.color));
+  const badges = STATUS_ORDER.map((value) => pillText(`${value} ${report.totals[TOTAL_KEY[value]]}`, STATUS_TONE[value], state.color));
   const checked = CHECKED_STATUSES.map((value) => ({ count: report.totals[TOTAL_KEY[value]], tone: STATUS_TONE[value] }));
   const lines = [
     ...status,
     ...wrapItems("", badges, width, " "),
     ...wrapLine(`checked ${readinessAge(report.checked_at)} ago · ${report.checked_at}`, width),
   ];
-  if (checked.some(({ count }) => count > 0)) lines.push(parts.bar(checked, width, state.color));
+  if (checked.some(({ count }) => count > 0)) lines.push(stackedBarText(checked, width, state.color));
   if (perCheck) {
     const counts = checkPassCounts(report);
     for (const [kind, prefix] of [["required", "Required: "], ["recommended", "Recommended: "]] as const) {
@@ -1208,8 +1181,8 @@ function styled(text: string, styles: Style[], color: boolean): string {
 }
 
 function checkMark(passed: boolean, kind: CheckKind, color: boolean): string {
-  if (passed) return styled("●", ["green"], color);
-  return styled("○", kind === "required" ? ["red"] : ["dim"], color);
+  if (passed) return styled("●", ["success"], color);
+  return styled("○", kind === "required" ? ["danger"] : ["subtext"], color);
 }
 
 // One list row: the status icon, the ID shortened to fit, and for a
@@ -1226,20 +1199,21 @@ function readinessRowText(repository: ReadinessRepository, width: number, color:
   return `${styled(icon, styles, color)} ${id}${marks ? ` ${marks}` : ""}`;
 }
 
-// The list's lines: a heading per section and one row per repository,
-// scrolled so the selected row stays in view.
-function readinessListLines(state: ViewState, width: number, height: number, parts: ReadinessParts): string[] {
+// The list's lines of the given width: a strip per section and one row per
+// repository, scrolled so the selected row stays in view.
+function readinessListLines(state: ViewState, width: number, height: number): string[] {
   const rows = readinessRows(state.readiness);
   if (rows.length === 0) return [];
   const selected = readinessSelectedId(state);
-  const section = (text: string) => (state.color ? `${SECTION_STYLE}${text}${RESET}` : text);
-  const rowWidth = Math.max(0, width - 2);
+  // The row keeps the width it had before the readiness screen lost its
+  // borders, so its text is the same.
+  const rowWidth = Math.max(0, width - 4);
   const body: DisplayLine[] = [];
   let current: string | undefined;
   for (const row of rows) {
     if (row.section !== current) {
       if (current !== undefined) body.push({ text: "" });
-      body.push({ text: section(row.section === "checked" ? "Checked" : OTHER_SECTION_TITLE) });
+      body.push({ text: row.section === "checked" ? "Checked" : OTHER_SECTION_TITLE, section: true });
       current = row.section;
     }
     body.push({ text: readinessRowText(row.repository, rowWidth, state.color), id: row.repository.id });
@@ -1248,20 +1222,17 @@ function readinessListLines(state: ViewState, width: number, height: number, par
   const start = height > 0 && body.length > height && selectedAt >= 0
     ? Math.max(0, Math.min(selectedAt - Math.floor(height / 2), body.length - height))
     : 0;
-  return body.slice(start, start + Math.max(0, height)).map((line) =>
-    line.id === undefined ? line.text : parts.row(line.text, width, line.id === selected, state.color));
+  return body.slice(start, start + Math.max(0, height)).map((line) => {
+    if (line.section) return sectionText(line.text, width, state.color);
+    return line.id === undefined ? line.text : selectedRowText(line.text, width, line.id === selected, state.color);
+  });
 }
 
 // The selected repository's detail: its badge, and its checks with a fix
 // hint under each failed one, or the reason it was not checked.
-export function readinessDetailLines(
-  repository: ReadinessRepository | undefined,
-  width: number,
-  color: boolean,
-  parts: ReadinessParts = MEASURE_PARTS,
-): string[] {
+export function readinessDetailLines(repository: ReadinessRepository | undefined, width: number, color: boolean): string[] {
   if (!repository) return [];
-  const lines = [parts.badge(repository.status, STATUS_TONE[repository.status], color)];
+  const lines = [pillText(repository.status, STATUS_TONE[repository.status], color)];
   if (!isChecked(repository)) {
     lines.push("", ...wrapLine(oneLine(repository.reason ?? "The report gives no reason."), width));
     return lines;
@@ -1274,28 +1245,23 @@ export function readinessDetailLines(
   for (const [kind, heading] of [["required", "Required"], ["recommended", "Recommended"]] as const) {
     lines.push("", styled(heading, ["bold"], color));
     for (const check of repository.checks.filter((item) => item.kind === kind)) {
-      const mark = check.passed
-        ? styled("✓", ["green"], color)
-        : styled("✗", kind === "required" ? ["red"] : ["yellow"], color);
+      const mark = check.passed ? styled("✓", ["success"], color) : styled("✗", ["danger"], color);
       lines.push(...wrapItems(`${mark} `, [check.name], width));
       const hint = check.passed ? undefined : fixHint(check.name);
-      if (hint) lines.push(...wrapLine(hint, Math.max(1, width - 4)).map((line) => styled(`    ${line}`, ["dim"], color)));
+      if (hint) lines.push(...wrapLine(hint, Math.max(1, width - 4)).map((line) => styled(`    ${line}`, ["subtext"], color)));
     }
   }
   return lines;
 }
 
-export type SizedPanel = { panel: PanelView; width: number; height: number };
-
 // The readiness screen: the overview above the list, with the detail beside
 // the list from 100 columns; or, below 100 columns, the detail alone once
-// Enter opened it.
-export type ReadinessView = {
+// Enter opened it. An area that is not shown has no size.
+export type ReadinessView = ScreenView & {
   detailOpen: boolean;
-  overview: SizedPanel;
-  list: SizedPanel;
-  detail: SizedPanel;
-  help: string;
+  overview: SurfaceView;
+  list: SurfaceView;
+  detail: SurfaceView;
 };
 
 const READINESS_LIST_HELP = "↑↓ j/k select · s check · l log";
@@ -1308,70 +1274,82 @@ function readinessDetailOpen(state: ViewState): boolean {
 }
 
 function maxReadinessDetailScroll(state: ViewState): number {
-  const { width, height } = fullPanel(state);
-  return Math.max(0, readinessDetailLines(selectedRepository(state), Math.max(1, width - 2), state.color).length - Math.max(0, height - 2));
+  const { width, height } = screenArea(state);
+  return Math.max(0, readinessDetailLines(selectedRepository(state), Math.max(1, width - 2), state.color).length - Math.max(0, height - 1));
 }
 
-export function readinessView(state: ViewState, parts: ReadinessParts = MEASURE_PARTS): ReadinessView {
-  const { width, height: area } = fullPanel(state);
+const NO_SURFACE: SurfaceView = { lines: [], width: 0, height: 0, tone: "base", padding: 0 };
+
+export function readinessView(state: ViewState): ReadinessView {
+  const { width, height: area } = screenArea(state);
   const inner = Math.max(1, width - 2);
   const repository = selectedRepository(state);
   const checking = state.readinessCheck.status === "checking" ? "checking… · " : "";
-  const empty: SizedPanel = { panel: { title: "", lines: [], focused: false }, width: 0, height: 0 };
   if (readinessDetailOpen(state)) {
-    const lines = readinessDetailLines(repository, inner, state.color, parts);
-    const contentHeight = Math.max(0, area - 2);
+    const lines = readinessDetailLines(repository, inner, state.color);
+    const contentHeight = Math.max(0, area - 1);
     const start = Math.min(state.readinessDetailScroll, Math.max(0, lines.length - contentHeight));
+    const heading = headingText(repository?.id ?? "Repository", "only", state.color);
+    const detail: SurfaceView = { lines: [heading, ...lines.slice(start, start + contentHeight)], width, height: area, tone: "base", padding: 1 };
     return {
       detailOpen: true,
-      overview: empty,
-      list: empty,
-      detail: {
-        panel: { title: repository?.id ?? "Repository", lines: lines.slice(start, start + contentHeight), focused: true },
-        width,
-        height: area,
-      },
+      overview: NO_SURFACE,
+      list: NO_SURFACE,
+      detail,
+      body: detail,
       help: stateHelpLine(state, `${checking}${READINESS_DETAIL_HELP}`, "Esc/q list"),
     };
   }
   const split = layoutFor(state.width) === "split";
-  let overview = readinessOverviewLines(state, inner, parts, true);
-  if (area - (overview.length + 2) < READINESS_LIST_MIN_CONTENT + 2) overview = readinessOverviewLines(state, inner, parts, false);
-  const overviewHeight = Math.min(area, overview.length + 2);
+  let overviewLines = readinessOverviewLines(state, inner, true);
+  if (area - (overviewLines.length + 1) < READINESS_LIST_MIN_CONTENT + 1) overviewLines = readinessOverviewLines(state, inner, false);
+  const overviewHeight = Math.min(area, overviewLines.length + 1);
   const rest = Math.max(0, area - overviewHeight);
   const left = split ? splitSizes(state.width, state.height, 0).left : width;
-  const listInner = Math.max(0, left - 2);
   const rows = readinessRows(state.readiness);
+  const overview: SurfaceView = {
+    lines: [headingText("Agent readiness", "only", state.color), ...overviewLines],
+    width,
+    height: overviewHeight,
+    tone: "surface1",
+    padding: 1,
+  };
+  const listHeading = fillLine(` ${headingText(`Repositories (${rows.length})`, split ? "focused" : "only", state.color)}`, left, "surface0", state.color);
+  const list: SurfaceView = {
+    lines: [listHeading, ...readinessListLines(state, left, Math.max(0, rest - 1))],
+    width: left,
+    height: rest,
+    tone: "surface0",
+    padding: 0,
+  };
+  const detail: SurfaceView = split
+    ? {
+      lines: [
+        headingText(repository?.id ?? "Repository", "unfocused", state.color),
+        ...readinessDetailLines(repository, Math.max(1, width - left - 2), state.color),
+      ],
+      width: width - left,
+      height: rest,
+      tone: "base",
+      padding: 1,
+    }
+    : NO_SURFACE;
   return {
     detailOpen: false,
-    overview: { panel: { title: "Agent readiness", lines: overview, focused: false }, width, height: overviewHeight },
-    list: {
-      panel: {
-        title: `Repositories (${rows.length})`,
-        lines: readinessListLines(state, listInner, Math.max(0, rest - 2), parts),
-        focused: true,
-      },
-      width: left,
-      height: rest,
-    },
-    detail: split
-      ? {
-        panel: {
-          title: repository?.id ?? "Repository",
-          lines: readinessDetailLines(repository, Math.max(1, width - left - 2), state.color, parts),
-          focused: false,
-        },
-        width: width - left,
-        height: rest,
-      }
-      : empty,
+    overview,
+    list,
+    detail,
+    body: column(width, area, [
+      overview,
+      { direction: "row", width, height: rest, children: split ? [list, detail] : [list] },
+    ]),
     help: stateHelpLine(state, `${checking}${split ? READINESS_LIST_HELP : READINESS_LIST_HELP_SINGLE}`, "r/Esc back"),
   };
 }
 
-// The rows the list panel shows at once, for PgUp and PgDn.
+// The rows the list shows at once below its heading, for PgUp and PgDn.
 function readinessPageSize(state: ViewState): number {
-  return Math.max(1, readinessView(state).list.height - 2);
+  return Math.max(1, readinessView(state).list.height - 1);
 }
 
 // Keeps the selected repository ID across reports, or selects the first
@@ -1383,9 +1361,6 @@ export function applyReadinessRefresh(state: ViewState, readiness: ReadinessRepo
   const withSelection = { ...next, readinessSelected, readinessDetailScroll: moved ? 0 : state.readinessDetailScroll };
   return { ...withSelection, readinessDetailScroll: Math.min(withSelection.readinessDetailScroll, maxReadinessDetailScroll(withSelection)) };
 }
-
-// What a panel shows: its title, its content lines, and whether it has focus.
-export type PanelView = { title: string; lines: string[]; focused: boolean };
 
 // The split layout: the list on the left, and the card, the switcher, and
 // the document on the right. The focused side's heading is in the accent

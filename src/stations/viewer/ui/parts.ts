@@ -10,7 +10,7 @@
 
 import React from "react";
 import { Box, Text } from "ink";
-import { paint, type ColorName, type Token, type Tone } from "./palette.ts";
+import { type Token, type Tone } from "./palette.ts";
 import {
   cardText,
   docCellsText,
@@ -27,7 +27,7 @@ import {
   type StatusBarProps,
   type Tab,
 } from "./style.ts";
-import { fitText, visibleWidth } from "./text.ts";
+import { fitText } from "./text.ts";
 
 export * from "./style.ts";
 
@@ -111,64 +111,3 @@ export function StatusBar(props: StatusBarProps): React.ReactElement {
 export function WarningLine({ message, width, color }: { message: string; width: number; color: boolean }): React.ReactElement {
   return h(Rows, { lines: [warningText(message, width, color)], width, height: 1 });
 }
-
-// The parts below are the boxed design that the screens leave one by one.
-
-const FOCUS: Parameters<typeof paint>[1] = ["bold", "green"];
-
-export type PanelProps = {
-  title: string;
-  lines: string[];
-  width: number;
-  height: number;
-  focused: boolean;
-  color: boolean;
-};
-
-export type PanelBorder = { top: string; side: string; bottom: string };
-
-export function panelBorder({ title, width, focused, color }: Pick<PanelProps, "title" | "width" | "focused" | "color">): PanelBorder {
-  const inner = Math.max(0, width - 2);
-  const border = (text: string) => paint(text, focused ? FOCUS : [], color);
-  const label = focused && !color ? `* ${title}` : title;
-  const spaced = ` ${label} `;
-  const titleText = inner < 3 ? "" : visibleWidth(spaced) > inner - 2 ? fitText(spaced, inner - 2) : spaced;
-  const titleWidth = titleText ? visibleWidth(titleText) + 1 : 0;
-  return {
-    top: border(`╭${titleText ? `─${titleText}` : ""}${"─".repeat(Math.max(0, inner - titleWidth))}╮`),
-    side: border("│"),
-    bottom: border(`╰${"─".repeat(inner)}╯`),
-  };
-}
-
-export function Panel({ title, lines, width, height, focused, color }: PanelProps): React.ReactElement {
-  const boxWidth = Math.max(0, width);
-  const boxHeight = Math.max(0, height);
-  if (boxWidth < 2 || boxHeight === 0) return h(Box, { width: boxWidth, height: boxHeight, flexShrink: 0 });
-  const inner = boxWidth - 2;
-  const inside = Math.max(0, boxHeight - 2);
-  const { top, side, bottom } = panelBorder({ title, width: boxWidth, focused, color });
-  const sides = Array.from({ length: inside }, () => side).join("\n");
-  const content = lines.slice(0, inside);
-  const body = Array.from({ length: inside }, (_, index) => fitText(content[index] ?? "", inner)).join("\n");
-  return h(
-    Box,
-    { flexDirection: "column", width: boxWidth, height: boxHeight, flexShrink: 0 },
-    h(Row, { text: top }),
-    inside > 0
-      ? h(
-        Box,
-        { flexDirection: "row", height: inside },
-        h(Text, null, sides),
-        inner > 0 ? h(Box, { width: inner, height: inside, overflow: "hidden" }, h(Text, { wrap: "truncate-end" }, body)) : null,
-        h(Text, null, sides),
-      )
-      : null,
-    boxHeight >= 2 ? h(Row, { text: bottom }) : null,
-  );
-}
-
-export function badgeText(label: string, tone: ColorName, color: boolean): string {
-  return color ? paint(` ${label} `, ["reverse", "bold", tone], true) : `[${label}]`;
-}
-
