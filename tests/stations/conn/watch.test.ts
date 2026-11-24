@@ -2487,6 +2487,52 @@ test("--once exits 4 when a refresh fails, and 0 when it only notes a data probl
   });
 });
 
+test("--once finishes a healthy change after a failing one and exits 4", async () => {
+  const healthy = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([change(), healthy], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+    failRecord(fixture, "NBR-0006", { error: "Logbook record failed: push failed" });
+    const run = await once(fixture);
+    assert.equal(run.code, 4);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: Logbook record failed: push failed"]);
+    assert.deepEqual(changeLines(run, "NBR-0007"), [`open ${URL_ONE}`]);
+    assert.equal(fixture.logbook.changes.find((item) => item.id === "NBR-0007")?.mergeRequestStatus, "open");
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+    assert.equal(existsSync(statePath(fixture)), false);
+  });
+});
+
+test("--once skips the other changes of a failing host and refreshes other hosts", async () => {
+  const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  const gitlab = change({ id: "NBR-0008", branch: "feat/NBR-0008-lab", remote: GITLAB });
+  await withFixture([change(), second, gitlab], async (fixture) => {
+    fixture.runner.host.set(BRANCH, { error: "HTTP 502: Bad Gateway" });
+    fixture.runner.host.set("feat/NBR-0008-lab", [glab("opened")]);
+    const run = await once(fixture);
+    assert.equal(run.code, 4);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: gh pr list failed: HTTP 502: Bad Gateway"]);
+    assert.deepEqual(changeLines(run, "NBR-0007"), ["skipped: github.com is failing: gh pr list failed: HTTP 502: Bad Gateway"]);
+    assert.deepEqual(changeLines(run, "NBR-0008"), [`open ${URL_GITLAB}`]);
+    assert.equal(fixture.runner.commands("gh", "pr").length, 1);
+  });
+});
+
+test("--once stops on an unauthenticated failure with code 4 and logs the error", async () => {
+  const other = change({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([change({ remote: GITLAB }), other], async (fixture) => {
+    fixture.runner.override = (command, args) => (command === "glab" && args[0] === "mr"
+      ? failed("To authenticate, run `glab auth login`.")
+      : undefined);
+    fixture.runner.host.set("feat/NBR-0007-other", [gh("OPEN")]);
+    const run = await once(fixture);
+    assert.equal(run.code, 4);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["error: glab mr list failed: To authenticate, run `glab auth login`."]);
+    assert.deepEqual(changeLines(run, "NBR-0007"), []);
+    assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
+  });
+});
+
 test("--once with --interval or --max-agents uses the usage exit code", async () => {
   await withFixture([change()], async (fixture) => {
     for (const args of [["--once", "--interval", "60"], ["--once", "--max-agents", "2"], ["--interval", "60", "--once"]]) {
