@@ -54,6 +54,22 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     errors: ["usage", "refused", "external", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
   },
   {
+    name: "readiness",
+    usage: ["[--json]"],
+    summary: "Checks the agent readiness of repositories in Charts.",
+    arguments: noArguments,
+    options: jsonObject({ json: { type: "boolean", description: "print the report as JSON" } }),
+    output: {
+      type: "object",
+      fields: {
+        checked_at: "the time the report was generated",
+        totals: "repository counts by readiness status",
+        repositories: "the readiness checks and results for each repository",
+      },
+    },
+    errors: ["usage", "external", "module-version-unsupported", "unsupported-runtime"],
+  },
+  {
     name: "watch",
     usage: ["[--interval <seconds>] [--max-agents <n>]", "--once"],
     summary: "Runs the watcher in the foreground and checks queued changes.",

@@ -7,6 +7,7 @@ import { bridgeError, errorExitCode } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { logFileName, stateDirectory } from "../../shared/watcher-files.ts";
+import { readReadiness as readStoredReadiness, READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../shared/readiness-file.ts";
 import { createLogbook, type ChangeSummary, type Logbook, type LogbookRunner, type LogbookVolume } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
@@ -17,12 +18,13 @@ import { compose, drawPanel, fitText, RESET, sliceColumns, splitLayout, SPLIT_MI
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
 import { createWatcherController, type WatcherControllerOptions, type WatcherState } from "./watcher.ts";
+import { createReadinessCheckController, type ReadinessCheckControllerOptions, type ReadinessCheckState } from "./readiness-check.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
 // In the single layout the screen is the list or the reader. In the split
 // layout both are shown, and the screen names the focused panel: "list" the
 // changes panel and "reader" the document panel.
-export type ViewScreen = "list" | "reader" | "log";
+export type ViewScreen = "list" | "reader" | "log" | "readiness";
 export type ViewLayout = "split" | "single";
 
 // A recorded change is read by its ID through the Logbook. An unrecorded
@@ -94,6 +96,10 @@ export type ViewState = {
   logScroll: number;
   logNotice?: string;
   logError?: string;
+  readiness: ReadinessReport | undefined;
+  readinessScroll: number;
+  readinessReturn: "list" | "reader";
+  readinessCheck: ReadinessCheckState;
   error?: string;
 };
 
@@ -101,6 +107,8 @@ export type ViewEffect =
   | { type: "quit" }
   | { type: "load-document"; changeId: string; documentKind: DocumentKind }
   | { type: "load-log" }
+  | { type: "load-readiness" }
+  | { type: "start-readiness" }
   | { type: "toggle-watcher" }
   | { type: "force-sync" };
 
@@ -210,7 +218,7 @@ export function withLayout(state: ViewState): ViewState {
 // Whether the screen shows a document: always in the split layout, and in
 // the reader of the single layout.
 export function showsDocument(state: ViewState): boolean {
-  return state.screen !== "log" && (layoutFor(state.width) === "split" || state.screen === "reader");
+  return state.screen !== "log" && state.screen !== "readiness" && (layoutFor(state.width) === "split" || state.screen === "reader");
 }
 
 // 1, 2, and 3 pick a document; [ and ] cycle through them.
@@ -234,6 +242,7 @@ export function handleKey(input: ViewState, key: string): KeyResult {
   const state = withLayout(input);
   if (key === "ctrl-c") return { state, effect: { type: "quit" } };
   if (state.screen === "log") return logKey(state, key);
+  if (state.screen === "readiness") return readinessKey(state, key);
   if (state.screen === "list") {
     const result = listKey(state, key);
     return state.layout === "split" ? followSelection(state, result) : result;
@@ -279,6 +288,7 @@ function listKey(state: ViewState, key: string): KeyResult {
   }
   if (key === "/") return { state: { ...state, filterEditing: true } };
   if (lower === "l") return openLog(state);
+  if (lower === "r") return openReadiness(state);
   if (lower === "a") {
     const next = { ...state, showAll: !state.showAll };
     return { state: keepVisibleSelection(state, next) };
@@ -311,6 +321,38 @@ function openLog(state: ViewState): KeyResult {
   };
 }
 
+function openReadiness(state: ViewState): KeyResult {
+  return {
+    state: { ...state, screen: "readiness", readinessReturn: state.screen as "list" | "reader", readinessScroll: 0 },
+    effect: { type: "load-readiness" },
+  };
+}
+
+function readinessKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (lower === "s") {
+    if (state.readinessCheck.status === "checking") return { state };
+    return { state: { ...state, readinessCheck: { status: "checking" } }, effect: { type: "start-readiness" } };
+  }
+  if (lower === "escape" || key === "\u001b" || lower === "r" || lower === "q") {
+    return { state: { ...state, screen: state.readinessReturn } };
+  }
+  if (lower === "up" || lower === "k") return { state: { ...state, readinessScroll: Math.max(0, state.readinessScroll - 1) } };
+  if (lower === "down" || lower === "j") {
+    return { state: { ...state, readinessScroll: Math.min(maxReadinessScroll(state), state.readinessScroll + 1) } };
+  }
+  const page = readinessPageSize(state);
+  if (lower === "pageup" || lower === "pgup") {
+    return { state: { ...state, readinessScroll: Math.max(0, state.readinessScroll - page) } };
+  }
+  if (lower === "pagedown" || lower === "pgdn") {
+    return { state: { ...state, readinessScroll: Math.min(maxReadinessScroll(state), state.readinessScroll + page) } };
+  }
+  if (key === "g") return { state: { ...state, readinessScroll: 0 } };
+  if (key === "G") return { state: { ...state, readinessScroll: maxReadinessScroll(state) } };
+  return { state };
+}
+
 function readerKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
   if (lower === "s") {
@@ -318,6 +360,7 @@ function readerKey(state: ViewState, key: string): KeyResult {
     return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
   }
   if (lower === "l") return openLog(state);
+  if (lower === "r") return openReadiness(state);
   const back = lower === "escape" || key === "\u001b" || lower === "q" ||
     (state.layout === "split" && (lower === "shift-tab" || lower === "h"));
   if (back) return { state: { ...state, screen: "list" } };
@@ -338,7 +381,7 @@ function readerKey(state: ViewState, key: string): KeyResult {
   }
   if (key === "g") return { state: { ...state, scroll: 0 } };
   if (key === "G") return { state: { ...state, scroll: maxReaderScroll(state) } };
-  if (lower === "r") {
+  if (lower === "m") {
     const next = { ...state, raw: !state.raw, scroll: 0 };
     if (!next.raw) {
       const area = documentArea(next);
@@ -609,13 +652,14 @@ function reverse(text: string): string {
   return `${REVERSE}${text.replaceAll(RESET, `${RESET}${REVERSE}`)}${RESET}`;
 }
 
-const LIST_HELP = "↑/↓ or j/k move · s sync · Enter open · a all/open · / filter · q quit";
-const LIST_HELP_COMPACT = "j/k Enter a q s sync";
-const LIST_HELP_MEDIUM = "j/k Enter open a q s sync";
-const READER_HELP = "s sync · 1-3 [ ] docs · ↑/↓ j/k scroll · ←/→ pan · r raw · PgUp/Dn · g/G · Esc/q list";
-const READER_HELP_COMPACT = "s sync · ←/→ pan · r raw · 1-3 [ ] · ↑↓ j/k · PgUp/Dn · Esc/q";
-const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · s sync · l log · q";
-const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
+const LIST_HELP = "↑↓ j/k move · s sync · Enter open · a all · / filter · r ready · q quit";
+const LIST_HELP_COMPACT = "j/k · a q s sync";
+const LIST_HELP_MEDIUM = "j/k Enter open a q s sync r ready";
+const READER_HELP = "s sync · 1-3 [ ] docs · ↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · g/G · Esc/q list";
+const READER_HELP_COMPACT = "s sync · ←/→ pan · m raw";
+const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · r ready · s sync";
+const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
+const READINESS_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G";
 
 function watcherLabel(watcher: WatcherState): string {
   switch (watcher.status) {
@@ -832,6 +876,86 @@ export function renderLog(state: ViewState): string[] {
   );
 }
 
+const READINESS_STATUS_ORDER: Record<ReadinessStatus, number> = {
+  "not ready": 0,
+  "partly ready": 1,
+  ready: 2,
+  "check failed": 3,
+  "not checked": 4,
+};
+
+export function readinessAge(checkedAt: string, now = new Date()): string {
+  const elapsed = Math.max(0, now.getTime() - Date.parse(checkedAt));
+  if (elapsed < 60_000) return "<1m";
+  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m`;
+  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)}h`;
+  return `${Math.floor(elapsed / 86_400_000)}d`;
+}
+
+function readinessContent(state: ViewState, width: number): string[] {
+  const report = state.readiness;
+  const error = state.readinessCheck.status === "error"
+    ? [`Readiness check failed: ${state.readinessCheck.reason}`]
+    : [];
+  if (!report) return ["No readiness result is stored.", ...error, "Press s to start a check."].flatMap((line) => wrapLine(line, width));
+  const totals = report.totals;
+  const rows = [...report.repositories].sort((left, right) =>
+    READINESS_STATUS_ORDER[left.status] - READINESS_STATUS_ORDER[right.status] || left.id.localeCompare(right.id));
+  const headers = [
+    `Last result age: ${readinessAge(report.checked_at)} · checked ${report.checked_at}`,
+    `Totals: ready ${totals.ready}, partly ready ${totals.partly_ready}, not ready ${totals.not_ready}, check failed ${totals.check_failed}, not checked ${totals.not_checked}`,
+    ["Repository ID", "Status", "Passed", ...READINESS_CHECK_NAMES].join(" | "),
+  ];
+  const mark = (passed: boolean): string => state.color ? (passed ? "✓" : "✗") : (passed ? "yes" : "no");
+  const lines = rows.map((repository) => [
+    repository.id,
+    repository.status,
+    `${repository.passed}/${repository.total}`,
+    ...repository.checks.map((check) => mark(check.passed)),
+  ].join(" | "));
+  return [...headers, ...error, ...lines].flatMap((line) => wrapLine(line, width));
+}
+
+function readinessPageSize(state: ViewState): number {
+  return Math.max(1, fullPanel(state).height - 2);
+}
+
+function maxReadinessScroll(state: ViewState): number {
+  const contentHeight = Math.max(0, fullPanel(state).height - 2);
+  const content = readinessContent(state, Math.max(1, state.width - 2));
+  return Math.max(0, content.length - contentHeight);
+}
+
+export function applyReadinessRefresh(state: ViewState, readiness: ReadinessReport | undefined): ViewState {
+  const next = { ...state, readiness };
+  return { ...next, readinessScroll: Math.min(state.readinessScroll, maxReadinessScroll(next)) };
+}
+
+export function renderReadiness(state: ViewState): string[] {
+  const rect = fullPanel(state);
+  const width = Math.max(1, rect.width - 2);
+  const content = readinessContent(state, width);
+  const contentHeight = Math.max(0, rect.height - 2);
+  const start = Math.min(state.readinessScroll, Math.max(0, content.length - contentHeight));
+  const rows = drawPanel({
+    rect,
+    title: "Agent readiness",
+    lines: content.slice(start, start + contentHeight),
+    focused: true,
+    color: state.color,
+  });
+  const help = state.readinessCheck.status === "checking"
+    ? "checking… · ↑/↓ or j/k scroll · PgUp/PgDn · g/G"
+    : READINESS_HELP;
+  return compose(
+    state.width,
+    Math.max(1, state.height),
+    [{ rect, rows }],
+    stateHelpLine(state, help, "r/Esc back"),
+    warningLine(state),
+  );
+}
+
 // The split layout: the changes panel top left, the details panel bottom
 // left, the document panel on the right, and the help line last.
 export function renderSplit(state: ViewState): string[] {
@@ -879,6 +1003,7 @@ export function renderSplit(state: ViewState): string[] {
 // Draws the screen for the layout that fits the width.
 export function render(state: ViewState): string[] {
   if (state.screen === "log") return renderLog(state);
+  if (state.screen === "readiness") return renderReadiness(state);
   if (layoutFor(state.width) === "split") return renderSplit(state);
   return state.screen === "list" ? renderList(state) : renderReader(state);
 }
@@ -1142,6 +1267,8 @@ export type ViewerOptions = {
   now?: () => Date;
   readWatcherLog?: (date: Date) => Promise<string | undefined>;
   renderError?: (error: BridgeError) => number;
+  readReadiness?: () => ReadinessReport | undefined;
+  readinessCheck?: ReadinessCheckControllerOptions;
 };
 
 export type ParsedViewArguments = {
@@ -1263,7 +1390,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   const watcher = options.startWatcher
     ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
     : undefined;
-  const logDirectory = options.startWatcher?.directory ?? stateDirectory(process.env, homedir());
+  const readinessCheck = createReadinessCheckController(options.readinessCheck);
+  const bridgeStateDirectory = stateDirectory(process.env, homedir());
+  const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
+  const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
   const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
     try {
       return await readFile(join(logDirectory, logFileName(date)), "utf8");
@@ -1297,6 +1427,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     logExists: false,
     logReturn: "list",
     logScroll: 0,
+    readiness: readReadiness(),
+    readinessScroll: 0,
+    readinessReturn: "list",
+    readinessCheck: readinessCheck.state(),
   };
   viewState = applyLoad(viewState, loaded);
   viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
@@ -1349,7 +1483,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const draw = () => {
       // A load that ends after quitting must not draw on the restored terminal.
       if (finished) return;
-      viewState = { ...viewState, watcher: watcher?.state() ?? { status: "off" } };
+      viewState = {
+        ...viewState,
+        watcher: watcher?.state() ?? { status: "off" },
+        readinessCheck: readinessCheck.state(),
+      };
       const lines = render(viewState);
       const frame = lines.join("\r\n");
       if (frame === lastFrame) return;
@@ -1363,11 +1501,19 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (interval) clearInterval(interval);
       commands.abort();
       let pending: Promise<void>;
+      let watcherPending: Promise<void> = Promise.resolve();
+      let readinessPending: Promise<void> = Promise.resolve();
       try {
-        pending = watcher?.stop() ?? Promise.resolve();
+        watcherPending = watcher?.stop() ?? Promise.resolve();
       } catch (stopError) {
-        pending = Promise.reject(stopError);
+        watcherPending = Promise.reject(stopError);
       }
+      try {
+        readinessPending = readinessCheck.stop();
+      } catch (stopError) {
+        readinessPending = Promise.reject(stopError);
+      }
+      pending = Promise.all([watcherPending, readinessPending]).then(() => undefined);
       draw();
       let exitCode = code;
       try {
@@ -1431,6 +1577,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         }
         viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
         if (viewState.screen === "log") await refreshWatcherLog();
+        if (viewState.screen === "readiness") viewState = applyReadinessRefresh(viewState, readReadiness());
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
       } finally {
@@ -1461,6 +1608,23 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         } catch (error) {
           void requestStop(4, error);
         }
+        return;
+      }
+      if (result.effect?.type === "load-readiness") {
+        viewState = applyReadinessRefresh(viewState, readReadiness());
+        draw();
+        return;
+      }
+      if (result.effect?.type === "start-readiness") {
+        const completion = readinessCheck.start();
+        viewState = { ...viewState, readinessCheck: readinessCheck.state() };
+        draw();
+        if (completion) void completion.then(() => {
+          if (finished) return;
+          viewState = { ...viewState, readinessCheck: readinessCheck.state() };
+          viewState = applyReadinessRefresh(viewState, readReadiness());
+          draw();
+        }).catch((error) => { void requestStop(1, error); });
         return;
       }
       draw();

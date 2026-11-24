@@ -152,6 +152,10 @@ export async function main(
       renderError: (error) => renderError(error, false),
     });
   }
+  if (command === "readiness") {
+    const { runReadiness } = await import("../src/stations/lookout/readiness.ts");
+    return runReadiness(args, { runner, environment, homeDirectory: homedir(), renderError });
+  }
   if (command === "queue" || command === "unqueue") {
     const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
     const dependencies = { runner, environment, homeDirectory: homedir(), logbook, renderError };

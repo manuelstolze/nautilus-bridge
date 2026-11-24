@@ -38,3 +38,4 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0016: Commits and branches use the ticket as their scope](0016-commits-and-branches-use-the-ticket-as-their-scope.md) (accepted)
 - [ADR 0017: Module commands are versioned commands on PATH](0017-module-commands-are-versioned-commands-on-path.md) (accepted)
 - [ADR 0018: Merge requests link the approved documents](0018-merge-requests-link-the-approved-documents.md) (accepted)
+- [ADR 0019: Agent readiness lives in the Bridge and reads repositories through shallow clones](0019-agent-readiness-lives-in-the-bridge.md) (accepted)

@@ -5,6 +5,15 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+6.2.0 (2026-11-20)
+- Version: 6.1.1 → 6.2.0
+- Changed rules: III. Each module's command runs from `PATH`, and the Bridge checks
+  a module's version before it relies on it (ADR 0006, ADR 0017).
+- Affected guidance: .agents/skills/bridge-*, README.md, CONTRIBUTING.md,
+  docs/overview.md, docs/delegate.md, docs/watch.md, docs/view.md, docs/structure.md,
+  docs/herdr-setup.md, and docs/adr/0017-module-commands-are-versioned-commands-on-path.md.
+- Open follow-up: none.
+
 6.1.1 (2026-11-19)
 - Version: 6.1.0 → 6.1.1
 - Changed rules: I. An approval of a recorded change is committed in the change's
