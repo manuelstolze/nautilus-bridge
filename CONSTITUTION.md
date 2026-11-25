@@ -1,18 +1,23 @@
 <!--
 Sync Impact Report
 
-7.1.0 (2026-11-24)
-- Version: 7.0.0 → 7.1.0
-- Changed rules: IV. The viewer may pause and resume the watcher's delegation
-  on its machine. It still writes nothing itself (ADR 0012, ADR 0019, ADR 0026).
+8.0.0 (2026-11-25)
+- Version: 7.1.0 → 8.0.0
+- Changed rules: IV. "Reviewing code" leaves the list of things the Bridge is
+  not responsible for. The Bridge starts an advisory, local review of a
+  delegated change when the change owner asks for it, with read-only review
+  agents, and never approves, marks ready, or merges a merge request
+  (ADR 0027). The change owner still checks every merge request (ADR 0022).
 - Affected guidance: docs/constitution-history.md, docs/adr/README.md,
-  GLOSSARY.md, docs/watch.md, docs/view.md, docs/structure.md, and package.json.
+  docs/adr/0027-the-bridge-opens-one-review-agent-per-axis.md, GLOSSARY.md,
+  docs/review.md, docs/structure.md, docs/overview.md, docs/view.md,
+  CONTRIBUTING.md, and package.json.
 - Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 7.1.0
+Version 8.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -54,6 +59,7 @@ The Bridge is responsible for:
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
 - Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, pause and resume the watcher's delegation on its machine, and show the last readiness result and start a readiness check, but writes nothing itself (ADR 0012, ADR 0019, ADR 0026).
 - Checking the agent readiness of every repository in Charts on its default branch, through a temporary shallow clone or a usable local checkout, without writing to it (ADR 0019).
+- Starting an advisory, local review of a delegated change when the change owner asks for it, with read-only review agents. The review never approves, marks ready, or merges a merge request, and the change owner still checks every merge request (ADR 0022, ADR 0027).
 - Keeping the overview of all Nautilus modules.
 
 The Bridge is not responsible for:
@@ -61,7 +67,6 @@ The Bridge is not responsible for:
 - Storing specifications, plans, and task lists, or defining their format. The Logbook does both. The Bridge keeps unrecorded changes only in the temporary folder, and their section lists follow the Logbook's templates.
 - The system catalog, which is Charts, or storing knowledge, which is the Library.
 - Contacting a ticket tracker. A ticket is only an optional reference on a change (ADR 0003).
-- Reviewing code.
 - Merging, approving, or marking a merge request ready. The change owner does this on the host.
 
 Work that belongs to another module goes to that module.

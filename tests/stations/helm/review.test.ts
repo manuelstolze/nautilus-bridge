@@ -1,0 +1,399 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { bridgeErrorOutput, errorExitCode } from "../../../src/shared/errors.ts";
+import type { Change } from "../../../src/shared/logbook.ts";
+import type { ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
+import { createReviewTabs, type Runtime } from "../../../src/stations/helm/agent-pane.ts";
+import {
+  parseReviewOptions,
+  REVIEW_TEMPLATE_PATH,
+  renderReviewPrompt,
+  review,
+  reviewAxes,
+  runReviewCommand,
+  type ReviewDependencies,
+  type ReviewOptions,
+  type ReviewPromptValues,
+} from "../../../src/stations/helm/review.ts";
+import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
+import { InMemoryHerdr } from "./in-memory-herdr.ts";
+
+const TEMPLATE = readFileSync(REVIEW_TEMPLATE_PATH, "utf8");
+const COMMIT = "a".repeat(40);
+const MERGE_BASE = "c".repeat(40);
+
+function values(axis: string, overrides: Partial<ReviewPromptValues> = {}): ReviewPromptValues {
+  return {
+    change: "NBR-0006",
+    worktree_path: "/worktrees/feat-NBR-0006-sample",
+    branch: "feat/NBR-0006-sample",
+    base: "origin/main",
+    commit: COMMIT,
+    merge_base: MERGE_BASE,
+    document_reading: "Read the specification, plan, and task list with these Logbook commands.",
+    axis_file: `/tmp/nautilus-bridge/reviews/demo/NBR-0006/${COMMIT}/${axis}.md`,
+    uncommitted_changes: false,
+    ...overrides,
+  };
+}
+
+test("the review axes are the template's Axis sections, Spec and Standards", () => {
+  assert.deepEqual(reviewAxes(TEMPLATE), ["spec", "standards"]);
+});
+
+test("a third Axis section in the template yields a third axis", () => {
+  const template = `${TEMPLATE}\n# Axis: security\n\nReview the diff against the security guide.\n`;
+  assert.deepEqual(reviewAxes(template), ["spec", "standards", "security"]);
+  assert.match(renderReviewPrompt(template, "security", values("security")), /security guide/);
+});
+
+test("the Spec prompt names the specification, plan, and task list and the plan deviation limits", () => {
+  const prompt = renderReviewPrompt(TEMPLATE, "spec", values("spec"));
+  assert.match(prompt, /approved specification, plan, and task list/);
+  assert.match(prompt, /Read the specification, plan, and task list with these Logbook commands\./);
+  assert.match(prompt, /requirements and scope stay the same, no dependency is added, and no rule or configuration that others rely on/);
+  assert.match(prompt, /A departure from the plan within these limits is a note\. Anything else that does not match the specification, plan, or task list is a finding\./);
+  assert.doesNotMatch(prompt, /CONTRIBUTING\.md/);
+});
+
+test("the Standards prompt names the repository's standards and no generic baseline", () => {
+  const prompt = renderReviewPrompt(TEMPLATE, "standards", values("standards"));
+  assert.match(prompt, /`CONSTITUTION\.md`/);
+  assert.match(prompt, /`CONTRIBUTING\.md`/);
+  assert.match(prompt, /Do not apply a generic baseline, code smell list, or personal preference/);
+  assert.doesNotMatch(prompt, /plan deviation/i);
+  assert.doesNotMatch(prompt, /long method|magic number|duplicat/i);
+});
+
+test("both prompts carry the read-only rule and name only their own axis file", () => {
+  for (const axis of ["spec", "standards"]) {
+    const prompt = renderReviewPrompt(TEMPLATE, axis, values(axis));
+    assert.match(prompt, /Change no file in the worktree, commit nothing, and push nothing\./);
+    assert.match(prompt, new RegExp(`The only file you may write is your axis file \`[^\`]*/${axis}\\.md\`\\.`));
+    const other = axis === "spec" ? "standards" : "spec";
+    assert.doesNotMatch(prompt, new RegExp(`/${other}\\.md`));
+    assert.match(prompt, new RegExp(`axis: ${axis}`));
+    assert.match(prompt, new RegExp(`commit: ${COMMIT}`));
+  }
+});
+
+test("the prompt names the commit range and, with uncommitted changes, says they are not reviewed", () => {
+  const clean = renderReviewPrompt(TEMPLATE, "spec", values("spec"));
+  assert.match(clean, new RegExp(`diff ${MERGE_BASE} ${COMMIT}`));
+  assert.doesNotMatch(clean, /uncommitted changes/);
+  const dirty = renderReviewPrompt(TEMPLATE, "spec", values("spec", { uncommitted_changes: true }));
+  assert.match(dirty, /The worktree has uncommitted changes\. Do not review them\./);
+});
+
+test("an axis without a section is refused", () => {
+  assert.throws(() => renderReviewPrompt(TEMPLATE, "security", values("security")), /no section for axis 'security'/);
+});
+
+// The command
+
+type World = {
+  root: string;
+  repository: string;
+  herdr: InMemoryHerdr;
+  runner: Runner;
+  logbook: InMemoryLogbook;
+  dependencies: ReviewDependencies;
+};
+
+const BRANCH = "feat/NBR-0006-sample";
+const NO_CHARTS: ModuleDiscovery = {
+  logbook: { command: "logbook", args: [], available: true, overridden: false },
+  charts: { command: "charts", args: [], available: false, overridden: false },
+};
+
+function sh(cwd: string, args: string[]): string {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function change(overrides: Partial<Change> = {}): Change {
+  return {
+    id: "NBR-0006",
+    volume: "nautilus",
+    repository: "demo",
+    slug: "sample",
+    ticket: null,
+    remote: null,
+    branch: BRANCH,
+    documents: { spec: "approved", plan: "approved", tasks: "approved" },
+    mergeRequest: null,
+    mergeRequestStatus: null,
+    prerequisites: [],
+    queued: false,
+    claimedBy: "mbp",
+    harnessType: "claude",
+    ...overrides,
+  };
+}
+
+// A temporary Git repository without origin, checked out on the change's
+// branch one commit after main, and a Herdr worktree for it.
+function world(options: { worktree?: boolean; changes?: Change[] } = {}): World {
+  const root = mkdtempSync(join(tmpdir(), "bridge-review-command-"));
+  const repository = join(root, "repository");
+  mkdirSync(repository);
+  sh(repository, ["init", "-q", "-b", "main"]);
+  sh(repository, ["config", "user.email", "test@example.com"]);
+  sh(repository, ["config", "user.name", "Test"]);
+  sh(repository, ["config", "commit.gpgsign", "false"]);
+  writeFileSync(join(repository, "a.txt"), "one\n");
+  sh(repository, ["add", "."]);
+  sh(repository, ["commit", "-q", "-m", "first"]);
+  sh(repository, ["checkout", "-q", "-b", BRANCH]);
+  writeFileSync(join(repository, "a.txt"), "two\n");
+  sh(repository, ["commit", "-q", "-am", "second"]);
+
+  let time = 0;
+  const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const herdr = new InMemoryHerdr(runtime.now);
+  if (options.worktree !== false) {
+    const worktree = herdr.addWorktree(BRANCH, repository, "workspace-1");
+    herdr.addPane(worktree, { id: "pane-implementation", agent: "pi", status: "done" });
+  }
+  const runner: Runner = {
+    run(command, args) {
+      if (command === "herdr") return herdr.run(command, args);
+      // The Logbook only answers the version check; the in-memory Logbook
+      // answers the rest.
+      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.0.0" }), stderr: "" };
+      const result = spawnSync(command, args, { encoding: "utf8" });
+      return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+    },
+  };
+  const logbook = createInMemoryLogbook({ changes: options.changes ?? [change()] });
+  return {
+    root,
+    repository,
+    herdr,
+    runner,
+    logbook,
+    dependencies: {
+      runner,
+      environment: { HERDR_ENV: "1" },
+      homeDirectory: root,
+      templatePath: REVIEW_TEMPLATE_PATH,
+      temporaryDirectory: root,
+      logbook,
+      modules: NO_CHARTS,
+      reviewTabs: createReviewTabs({ runner, runtime }),
+      now: () => new Date("2026-11-25T10:00:00.000Z"),
+      timeoutMs: 5_000,
+    },
+  };
+}
+
+function options(overrides: Partial<ReviewOptions> = {}): ReviewOptions {
+  return { changeId: "NBR-0006", unrecorded: false, json: false, ...overrides };
+}
+
+async function withWorld(setup: Parameters<typeof world>[0], body: (world: World) => Promise<void>): Promise<void> {
+  const current = world(setup);
+  try {
+    await body(current);
+  } finally {
+    rmSync(current.root, { recursive: true, force: true });
+  }
+}
+
+function tabPanes(herdr: InMemoryHerdr) {
+  return herdr.tabs.map((tab) => ({ label: tab.label, workspace: tab.workspaceId, pane: herdr.pane(tab.paneId)! }));
+}
+
+test("a recorded change opens one tab per axis in its worktree, each with its axis prompt", async () => {
+  await withWorld({}, async ({ herdr, repository, logbook, root, dependencies }) => {
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.ok, true, report.message);
+    const tabs = tabPanes(herdr);
+    assert.deepEqual(tabs.map(({ label, workspace }) => ({ label, workspace })), [
+      { label: "review spec", workspace: "workspace-1" },
+      { label: "review standards", workspace: "workspace-1" },
+    ]);
+    for (const [index, axis] of ["spec", "standards"].entries()) {
+      const { pane } = tabs[index];
+      assert.equal(pane.cwd, repository);
+      assert.deepEqual(pane.keys, ["c"]);
+      const prompt = pane.sent.at(-1)!;
+      assert.match(prompt, new RegExp(`review agent for the ${axis === "spec" ? "Spec" : "Standards"} review axis`));
+      assert.match(prompt, new RegExp(`/${axis}\\.md\``));
+      assert.match(prompt, /logbook show NBR-0006 --document spec --json/);
+    }
+    assert.equal(herdr.pane("pane-implementation")!.sent.length, 0);
+    assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok, tab.harness_type]), [["spec", true, "claude"], ["standards", true, "claude"]]);
+    assert.equal(report.report, join(root, "nautilus-bridge", "reviews", "demo", "NBR-0006", report.commit!));
+    assert.deepEqual(logbook.calls.map((call) => call.operation), ["show"]);
+  });
+});
+
+test("a review covers the branch head against its merge base and records it in review.json", async () => {
+  await withWorld({}, async ({ repository, dependencies }) => {
+    const head = sh(repository, ["rev-parse", "HEAD"]);
+    const mergeBase = sh(repository, ["rev-parse", "main"]);
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.commit, head);
+    assert.equal(report.merge_base, mergeBase);
+    assert.equal(report.base, "main");
+    const written = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8"));
+    assert.deepEqual(written, {
+      repository: "demo",
+      change: "NBR-0006",
+      commit: head,
+      merge_base: mergeBase,
+      base: "main",
+      axes: ["spec", "standards"],
+      started_at: "2026-11-25T10:00:00.000Z",
+      uncommitted_changes: false,
+    });
+  });
+});
+
+test("uncommitted changes are recorded in review.json and named in the prompt", async () => {
+  await withWorld({}, async ({ herdr, repository, dependencies }) => {
+    writeFileSync(join(repository, "b.txt"), "untracked\n");
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.uncommitted_changes, true);
+    assert.equal(JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")).uncommitted_changes, true);
+    for (const { pane } of tabPanes(herdr)) assert.match(pane.sent.at(-1)!, /The worktree has uncommitted changes\. Do not review them\./);
+  });
+});
+
+test("--harness-type overrides the recorded harness type", async () => {
+  await withWorld({}, async ({ herdr, repository, dependencies }) => {
+    const report = await review(options({ repoPath: repository, harnessType: "pi" }), dependencies);
+    assert.equal(report.ok, true, report.message);
+    for (const { pane } of tabPanes(herdr)) assert.deepEqual(pane.keys, ["p"]);
+  });
+});
+
+test("without a given or recorded harness type each tab leaves the picker to the change owner", async () => {
+  await withWorld({ changes: [change({ harnessType: null })] }, async ({ herdr, repository, dependencies }) => {
+    const report = await review(options({ repoPath: repository }), dependencies);
+    const tabs = tabPanes(herdr);
+    assert.equal(tabs.length, 2);
+    for (const { pane } of tabs) {
+      assert.equal(pane.content, "picker");
+      assert.deepEqual(pane.keys, []);
+    }
+    assert.equal(report.ok, false);
+    assert.match(report.message, /No harness type was picked/);
+  });
+});
+
+test("an unrecorded change with --branch opens the same two tabs without a Logbook call", async () => {
+  await withWorld({}, async ({ herdr, repository, logbook, root, dependencies }) => {
+    const folder = join(root, "nautilus-bridge", "demo", "sample");
+    mkdirSync(folder, { recursive: true });
+    for (const name of ["spec", "plan", "tasks"]) writeFileSync(join(folder, `${name}.md`), "---\nstatus: approved\n---\n");
+    const report = await review(options({ changeId: "demo/sample", unrecorded: true, branch: BRANCH, repoPath: repository, harnessType: "pi" }), dependencies);
+    assert.equal(report.ok, true, report.message);
+    assert.equal(tabPanes(herdr).length, 2);
+    assert.match(tabPanes(herdr)[0].pane.sent.at(-1)!, new RegExp(`Specification: \`${join(folder, "spec.md")}\``));
+    assert.equal(report.report, join(root, "nautilus-bridge", "reviews", "demo", "sample", report.commit!));
+    assert.deepEqual(logbook.calls, []);
+  });
+});
+
+test("a repository without origin is reviewed against its local base", async () => {
+  await withWorld({}, async ({ repository, dependencies }) => {
+    assert.equal(spawnSync("git", ["-C", repository, "remote"], { encoding: "utf8" }).stdout.trim(), "");
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.ok, true, report.message);
+    assert.equal(report.base, "main");
+  });
+});
+
+test("without a worktree on this machine the review stops with worktree-missing and opens no tab", async () => {
+  await withWorld({ worktree: false }, async ({ herdr, repository, root, dependencies }) => {
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "worktree-missing");
+    assert.equal(errorExitCode(report.error!), 1);
+    assert.match(report.message, new RegExp(`No worktree for branch ${BRANCH} exists on this machine`));
+    assert.equal(herdr.herdrCalls().some((args) => args[0] === "tab"), false);
+    assert.equal(existsSync(join(root, "nautilus-bridge", "reviews")), false);
+  });
+});
+
+test("with --json a missing worktree follows the shared error shape", async () => {
+  await withWorld({ worktree: false }, async ({ runner, repository, logbook, dependencies }) => {
+    const result = await runReviewCommand(
+      ["NBR-0006", "--repo-path", repository, "--json"],
+      runner,
+      { HERDR_ENV: "1", PATH: "" },
+      { logbook, reviewTabs: dependencies.reviewTabs, modules: NO_CHARTS, temporaryDirectory: dependencies.temporaryDirectory },
+    );
+    assert.equal(result.kind, "report");
+    const { code, report, json } = result as Extract<typeof result, { kind: "report" }>;
+    assert.equal(code, 1);
+    assert.equal(json, true);
+    assert.deepEqual(Object.keys(bridgeErrorOutput(report.error!).error), ["code", "message", "details"]);
+    assert.equal(bridgeErrorOutput(report.error!).error.code, "worktree-missing");
+  });
+});
+
+test("an unsafe report path stops before any Herdr tab", async () => {
+  await withWorld({}, async ({ herdr, repository, root, dependencies }) => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "bridge-review-elsewhere-"));
+    try {
+      mkdirSync(join(root, "nautilus-bridge", "reviews"), { recursive: true });
+      symlinkSync(elsewhere, join(root, "nautilus-bridge", "reviews", "demo"));
+      const report = await review(options({ repoPath: repository }), dependencies);
+      assert.equal(report.ok, false);
+      assert.equal(report.error?.code, "refused");
+      assert.match(report.message, /is a link/);
+      assert.equal(herdr.herdrCalls().some((args) => args[0] === "tab"), false);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+});
+
+test("a failed second tab keeps the first and reports both outcomes", async () => {
+  await withWorld({}, async ({ herdr, repository, dependencies }) => {
+    herdr.failures["tab create"] = { stderr: "too many tabs", times: 0 };
+    let opened = 0;
+    const tabs = dependencies.reviewTabs;
+    dependencies.reviewTabs = {
+      async open(tabOptions) {
+        opened += 1;
+        if (opened === 2) herdr.failures["tab create"] = { stderr: "too many tabs" };
+        return tabs.open(tabOptions);
+      },
+    };
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "external");
+    assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok]), [["spec", true], ["standards", false]]);
+    assert.match(report.message, /Review started in 1 of 2 tabs\. standards: Could not open a Herdr tab: too many tabs/);
+    assert.equal(herdr.tabs.length, 1);
+    assert.match(herdr.pane(herdr.tabs[0].paneId)!.sent.at(-1)!, /Spec review axis/);
+  });
+});
+
+test("a recorded branch that differs from --branch is refused", async () => {
+  await withWorld({}, async ({ herdr, repository, dependencies }) => {
+    const report = await review(options({ repoPath: repository, branch: "other" }), dependencies);
+    assert.equal(report.error?.code, "branch-mismatch");
+    assert.equal(herdr.herdrCalls().length, 0);
+  });
+});
+
+test("an unknown option is a usage error", async () => {
+  const result = await runReviewCommand(["NBR-0006", "--resume"], { run: () => ({ code: 1, stdout: "", stderr: "" }) }, {});
+  assert.equal(result.kind, "report");
+  const { code, report } = result as Extract<typeof result, { kind: "report" }>;
+  assert.equal(code, 1);
+  assert.equal(report.error?.code, "usage");
+  assert.equal(report.message, "unknown option: --resume");
+  assert.throws(() => parseReviewOptions(["NBR-0006", "--harness-type", "vim"]), /--harness-type must be one of/);
+  assert.equal(parseReviewOptions(["--help"]), "help");
+});

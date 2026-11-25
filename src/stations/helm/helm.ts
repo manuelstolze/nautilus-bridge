@@ -204,6 +204,18 @@ const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is not
 const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
 
+// How the agent reads the change documents: Logbook commands for a recorded
+// change, absolute paths for an unrecorded one. The review prompt reuses it.
+export function documentReading(
+  logbook: ModuleLocation,
+  changeId: string,
+  unrecordedPaths?: { spec: string; plan: string; tasks: string },
+): string {
+  return unrecordedPaths
+    ? `Read these change documents at their absolute paths:\n\n- Specification: \`${unrecordedPaths.spec}\`\n- Plan: \`${unrecordedPaths.plan}\`\n- Tasks: \`${unrecordedPaths.tasks}\``
+    : recordedDocumentInstructions(logbook, changeId);
+}
+
 function recordedDocumentInstructions(logbook: ModuleLocation, changeId: string): string {
   return [
     "Read the specification, plan, and task list with these Logbook commands.",
@@ -293,7 +305,7 @@ function hasConstitution(runner: Runner, repositoryPath: string, base: string): 
 }
 
 // A section runs from its heading line to the next `# ` heading.
-function templateSection(template: string, heading: string): string {
+export function templateSection(template: string, heading: string): string {
   const lines = template.split(/\r?\n/);
   const start = lines.findIndex((line) => line.trimEnd() === heading);
   if (start < 0) throw new Error(`prompt template is missing '${heading}'`);
@@ -317,7 +329,7 @@ function specificationTitle(text: string, fallback: string): string {
   return title?.trim() || fallback;
 }
 
-function fillTemplate(content: string, values: Record<string, string>): string {
+export function fillTemplate(content: string, values: Record<string, string>): string {
   return content.replace(/\{\{([a-z_]+)\}\}/g, (match, key: string) => {
     const value = values[key];
     if (value === undefined) throw new Error(`prompt template uses unknown value ${match}`);
@@ -325,7 +337,7 @@ function fillTemplate(content: string, values: Record<string, string>): string {
   });
 }
 
-function oneLinePrompt(prompt: string): string {
+export function oneLinePrompt(prompt: string): string {
   return prompt.replace(/\s+/g, " ").trim();
 }
 
@@ -472,9 +484,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       change_id: options.unrecorded ? "" : options.changeId,
       scope,
       change_trailer: changeTrailer,
-      document_reading: options.unrecorded
-        ? `Read these change documents at their absolute paths:\n\n- Specification: \`${unrecordedPaths!.spec}\`\n- Plan: \`${unrecordedPaths!.plan}\`\n- Tasks: \`${unrecordedPaths!.tasks}\``
-        : recordedDocumentInstructions(modules.logbook, options.changeId),
+      document_reading: documentReading(modules.logbook, options.changeId, options.unrecorded ? unrecordedPaths : undefined),
       spec_reference: options.unrecorded
         ? `at \`${unrecordedPaths!.spec}\``
         : `with \`${logbookShellCommand(modules.logbook, ["show", options.changeId, "--document", "spec"])}\``,

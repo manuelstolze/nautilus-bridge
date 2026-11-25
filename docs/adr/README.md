@@ -46,3 +46,4 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0024: The viewer draws with Ink](0024-the-viewer-draws-with-ink.md) (partly superseded by ADR 0025)
 - [ADR 0025: The viewer uses its own palette](0025-the-viewer-uses-its-own-palette.md) (accepted)
 - [ADR 0026: The change owner pauses the watcher's delegation](0026-the-change-owner-pauses-the-watchers-delegation.md) (accepted)
+- [ADR 0027: The Bridge opens one review agent per review axis](0027-the-bridge-opens-one-review-agent-per-axis.md) (accepted)

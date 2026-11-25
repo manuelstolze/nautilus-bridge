@@ -1,0 +1,78 @@
+# Review
+
+`bridge review` starts an advisory [review](../GLOSSARY.md) of a delegated change: one review agent per review axis, each in a fresh session in its own Herdr tab in the change's worktree ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). The review is separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)). It never approves, marks ready, or merges a merge request; the change owner still checks every merge request ([constitution](../CONSTITUTION.md), rule IV).
+
+```text
+bridge review <change-id> [options]
+bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--harness-type <pi\|claude>` | Harness for the review agents. Default: the change's recorded harness type, else the harness picker stays open in each tab. |
+| `--repo-path <path>` | The target repository's path when Charts has no usable one. |
+| `--branch <branch>` | The change's branch when none is recorded, and always for an unrecorded change. A branch that differs from the recorded one stops with `branch-mismatch`. |
+| `--base <ref>` | The base to compare with. Default: the Charts default branch, else `origin/HEAD`, else `main`. |
+| `--unrecorded` | Read an [unrecorded change](structure.md#unrecorded-changes) from the temporary folder. |
+| `--json` | Print the result, or the [shared error shape](structure.md#command-errors), as JSON. |
+
+The command runs inside Herdr. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
+
+## What review does
+
+1. **Finds the worktree.** It looks up the branch with `herdr worktree list` in the target repository. Without a worktree on this machine, it stops with `worktree-missing` (exit code 1) and opens nothing.
+2. **Reads the commit range.** The review covers the worktree's head commit, compared with its merge base with the base. The base is `origin/<base>` when the worktree has it, else `<base>`; the command does not fetch. Uncommitted changes are not reviewed; when the worktree has any, the review report and both prompts say so.
+3. **Prepares the review report.** It creates the report folder for the head commit, or empties it when that commit was reviewed before, and writes `review.json`. A link or a folder of another user in the report path stops the command before any tab opens.
+4. **Opens one tab per review axis.** A new Herdr tab runs a plain shell, so the command starts the [harness picker](herdr-setup.md#the-harness-picker) in it and answers it with the harness type, or leaves it for the change owner. Each review agent then gets its axis prompt. A failed tab keeps the others, and the result names every tab's outcome.
+
+## Review axes
+
+The axes come from the `# Axis:` sections of [`src/stations/helm/review-prompt.md`](../src/stations/helm/review-prompt.md). A new axis is one more section, and its agent writes one more axis file.
+
+| Axis | Reviews | Against |
+| --- | --- | --- |
+| `spec` | The diff and its commit messages | The approved specification, plan, and task list. A departure from the plan within the plan deviation limits is a note; any other mismatch is a finding. |
+| `standards` | The diff | The target repository's `CONSTITUTION.md`, `CONTRIBUTING.md`, and other documented coding standards, and no generic baseline. |
+
+Every prompt tells its review agent to change no file in the worktree, commit nothing, push nothing, and write only its own axis file. No harness enforces this.
+
+## The review report
+
+```text
+${TMPDIR:-/tmp}/nautilus-bridge/reviews/<repository-id>/<change>/<commit>/
+├── review.json     # repository, change, commit, merge_base, base, axes, started_at, uncommitted_changes
+├── spec.md         # written by the Spec review agent
+└── standards.md    # written by the Standards review agent
+```
+
+`<change>` is the change ID, or the slug of an unrecorded change. The report lives outside the worktree, so it survives the worktree's removal, but not a restart. `src/shared/review-report.ts` holds the folder, format, and verdict rules.
+
+Each axis file starts with frontmatter `axis`, `commit`, and `verdict` (`clean` or `findings`), then `## Findings` and `## Notes`, each a list with one item per entry or `- None.`:
+
+```markdown
+---
+axis: spec
+commit: <commit>
+verdict: findings
+---
+
+## Findings
+
+- `src/stations/helm/review.ts:42` misses the merge base for an unrecorded change (spec R3)
+
+## Notes
+
+- T04 was split into two commits.
+```
+
+A finding names the file and line, what is wrong, and the document its rule or requirement comes from. A note does not affect the verdict.
+
+## Verdict
+
+| Verdict | When |
+| --- | --- |
+| `clean` | Every axis file says `clean`. |
+| `findings` | At least one axis file says `findings`. |
+| `incomplete` | An axis file is missing, or unreadable: it breaks the format, names another axis or commit, or says `clean` while it lists findings. |
+
+The latest review of a change is the report folder whose `review.json` has the newest start time. The [viewer](view.md#review) shows its verdict and opens its axis files.

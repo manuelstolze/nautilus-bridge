@@ -12,7 +12,7 @@ The Bridge owns the process. After the change owner approves the specification a
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook; then one queue confirmation line. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
-The implementation agent can open a draft **Merge request** once its checks pass, as the [delegation prompt](delegate.md#delegation-prompt) sets out; code review is not part of it ([ADR 0022](adr/0022-review-is-a-separate-step.md)). After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
+The implementation agent can open a draft **Merge request** once its checks pass, as the [delegation prompt](delegate.md#delegation-prompt) sets out; code review is not part of it ([ADR 0022](adr/0022-review-is-a-separate-step.md)). On the change owner's request, [`bridge review`](review.md) runs an advisory review of the branch with one review agent per review axis ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
 
 ## Layout
 
@@ -65,13 +65,15 @@ nautilus-bridge/
 │   │   ├── 0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md
 │   │   ├── 0024-the-viewer-draws-with-ink.md
 │   │   ├── 0025-the-viewer-uses-its-own-palette.md
-│   │   └── 0026-the-change-owner-pauses-the-watchers-delegation.md
+│   │   ├── 0026-the-change-owner-pauses-the-watchers-delegation.md
+│   │   └── 0027-the-bridge-opens-one-review-agent-per-axis.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr and harness picker setup
 │   ├── overview.md              # all Nautilus modules
 │   ├── structure.md             # this document
 │   ├── readiness.md             # repository readiness checks
+│   ├── review.md                # review, the review axes, and the review report
 │   ├── view.md                  # the viewer
 │   └── watch.md                 # watch and watch --once
 ├── scripts/
@@ -92,6 +94,7 @@ nautilus-bridge/
 │   │   ├── prerequisites.ts
 │   │   ├── remote.ts            # remote parsing and document links
 │   │   ├── readiness-file.ts    # saved agent readiness report
+│   │   ├── review-report.ts     # review report folder, axis files, and verdict
 │   │   ├── scope.ts
 │   │   ├── types.ts
 │   │   ├── versions.ts          # supported module version ranges
@@ -114,6 +117,8 @@ nautilus-bridge/
 │       │   ├── helm.ts
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
+│       │   ├── review-prompt.md # one shared part and one section per review axis
+│       │   ├── review.ts        # bridge review
 │       │   └── worktree.ts      # find, inspect, and remove a worktree
 │       ├── radio/
 │       │   └── refresh.ts       # find a branch's merge request
@@ -162,6 +167,7 @@ nautilus-bridge/
 │   │   ├── prerequisites.test.ts
 │   │   ├── remote.test.ts
 │   │   ├── readiness-file.test.ts
+│   │   ├── review-report.test.ts
 │   │   ├── scope.test.ts
 │   │   ├── versions.test.ts
 │   │   └── watcher-files.test.ts
@@ -178,6 +184,7 @@ nautilus-bridge/
 │       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
 │       │   ├── queue.test.ts
 │       │   ├── repository.test.ts
+│       │   ├── review.test.ts
 │       │   ├── start-agent.test.ts
 │       │   └── worktree.test.ts
 │       ├── lookout/
@@ -192,6 +199,7 @@ nautilus-bridge/
 │           ├── markdown.test.ts
 │           ├── readiness-check.test.ts
 │           ├── readiness-viewer.test.ts
+│           ├── review.test.ts
 │           ├── sync-status.test.ts
 │           ├── ui/
 │           │   ├── parts.test.ts
@@ -217,13 +225,13 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 | Station | Code folder | Commands | Skills |
 | --- | --- | --- | --- |
 | Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
-| Helm | `src/stations/helm/` | `delegate`, `queue`, `unqueue` | `bridge-delegate` |
+| Helm | `src/stations/helm/` | `delegate`, `review`, `queue`, `unqueue` | `bridge-delegate` |
 | Conn | `src/stations/conn/` | `watch` (refresh, cleanup, and queued delegation), `watch --once` | None |
 | Radio | `src/stations/radio/` | None; finds merge requests for the Conn | None |
 | Lookout | `src/stations/lookout/` | `readiness [--json]` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, daily-log, and watcher state file rules used by the Conn and viewer stations. `src/shared/failure-class.ts` sorts a failure into retry, stop, or skip for the Conn and tells a login failure of `gh`, `glab`, or `git` for the radio and helm ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, daily-log, and watcher state file rules used by the Conn and viewer stations. `src/shared/failure-class.ts` sorts a failure into retry, stop, or skip for the Conn and tells a login failure of `gh`, `glab`, or `git` for the radio and helm ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/review-report.ts` holds the review report's folder, format, and verdict, which the helm writes and the viewer reads. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
 ## Other modules
 
@@ -311,13 +319,15 @@ The delegation and resume prompts tell the implementation agent to read all thre
 The command references live in their own documents:
 
 - [docs/delegate.md](delegate.md): `queue`, `unqueue`, `delegate`, and the delegation prompt.
+- [docs/review.md](review.md): `review`, the review axes, the review report, and the verdict.
 - [docs/watch.md](watch.md): `watch` and `watch --once`.
 - [docs/view.md](view.md): `view`, including the `w` key on the watcher log screen.
 - `bridge describe --json`: command schemas and error codes.
 
 ## Not in version 1
 
-- Automated code review of a merge request ([ADR 0022](adr/0022-review-is-a-separate-step.md)).
+- A review that starts without the change owner's request, or that replaces the change owner's check of a merge request ([ADR 0022](adr/0022-review-is-a-separate-step.md), [ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)).
+- Posting review findings as merge request comments.
 - Moving an unrecorded change into the Logbook, or resuming one after a restart.
 - Progress tracking, Beads, or run records.
 - A shared `nautilus` command.
@@ -330,5 +340,5 @@ The command references live in their own documents:
 
 ## Open points
 
-- How the code review works as a step separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)).
+- Starting a review automatically, for example from the watcher or with delegation. Today the change owner starts it with [`bridge review`](review.md) ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)).
 - The Logbook could report uncommitted document edits through `logbook show --json`; `delegate` no longer checks for them.

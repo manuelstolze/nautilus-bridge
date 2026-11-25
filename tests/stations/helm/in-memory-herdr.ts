@@ -59,7 +59,7 @@ export type NewPane = Partial<Omit<HerdrPane, "workspaceId" | "sent" | "keys">> 
 export type HerdrCommand =
   | "worktree list" | "worktree create" | "worktree open" | "worktree remove" | "workspace list"
   | "pane list" | "pane get" | "pane read" | "pane run" | "pane send-text" | "pane process-info"
-  | "agent start";
+  | "agent start" | "tab create";
 
 // A refusal: Herdr's output, and how many calls it refuses (all by default).
 export type HerdrFailure = { stdout?: string; stderr?: string; times?: number };
@@ -81,6 +81,10 @@ export class InMemoryHerdr implements Runner {
   readonly failures: Partial<Record<HerdrCommand, HerdrFailure>> = {};
   // The root pane of the next created or opened worktree.
   newPane: NewPane = { content: "agent", agent: "pi" };
+  // The root pane of the next created tab: a plain shell, as without a layout.
+  newTabPane: NewPane = { content: "shell" };
+  // Tabs that `tab create` opened, with their workspace and root pane.
+  readonly tabs: Array<{ id: string; workspaceId: string; label?: string; paneId: string }> = [];
   private nextId = 1;
   private readonly now: () => number;
   // Where `worktree create` puts a new worktree.
@@ -175,6 +179,20 @@ export class InMemoryHerdr implements Runner {
           worktree: { path: worktree.path },
         });
       }
+      case "tab create": {
+        const workspaceId = rest[rest.indexOf("--workspace") + 1];
+        const cwd = rest[rest.indexOf("--cwd") + 1];
+        const label = rest.includes("--label") ? rest[rest.indexOf("--label") + 1] : undefined;
+        const worktree = this.worktrees.find((candidate) => candidate.workspaceId === workspaceId);
+        if (!worktree) return result(1, "", `no workspace ${workspaceId}`);
+        const tabId = `${workspaceId}:t${this.nextId++}`;
+        const pane = this.addPane(worktree, { cwd, ...this.newTabPane, changes: [...this.newTabPane.changes ?? []] });
+        this.tabs.push({ id: tabId, workspaceId, label, paneId: pane.id });
+        return json({
+          root_pane: { pane_id: pane.id, workspace_id: workspaceId, tab_id: tabId },
+          tab: { tab_id: tabId, workspace_id: workspaceId, label },
+        });
+      }
       case "pane list":
         return json({ panes: this.panes.map((pane) => ({
           pane_id: pane.id,
@@ -241,6 +259,12 @@ export class InMemoryHerdr implements Runner {
         const bytes = Buffer.byteLength(line ?? "");
         if (this.now() < pane.canonicalUntil && bytes > LINE_LIMIT_BYTES) return result(1, "", lineLimitRefusal(bytes));
         pane.sent.push(line ?? "");
+        // The harness picker started at a shell prompt.
+        if (pane.content === "shell" && /start-agent\.sh'?$/.test(line ?? "")) {
+          pane.content = "picker";
+          pane.screen = PICKER_OUTPUT;
+          return result(0, "");
+        }
         pane.status = "working";
         return result(0, "");
       }

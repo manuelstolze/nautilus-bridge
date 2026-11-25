@@ -2861,3 +2861,25 @@ test("the document links pin the pushed claim commit, not a later record", async
     assert.equal(prompt.includes("unpushed"), false);
   });
 });
+
+test("usage output and describe list the review command and worktree-missing", async () => {
+  const help = await captureStdout(() => main(["--help"]));
+  assert.equal(help.code, 0);
+  assert.match(help.output, /bridge review <change-id> \[options\]/);
+  assert.match(help.output, /bridge review <repository-id>\/<slug> --unrecorded --branch <branch> \[options\]/);
+  assert.match(help.output, /review: Starts an advisory review of a delegated change/);
+  const described = await captureStdout(() => main(["describe", "--json"]));
+  const description = JSON.parse(described.output) as { errors: Array<{ code: string; exit_code: number }>; commands: Array<{ name: string; errors: string[] }> };
+  const reviewCommand = description.commands.find((command) => command.name === "review");
+  assert.ok(reviewCommand);
+  assert.ok(reviewCommand.errors.includes("worktree-missing"));
+  assert.deepEqual(description.errors.find((error) => error.code === "worktree-missing")?.exit_code, 1);
+});
+
+test("review help shows its options", async () => {
+  const { code, output } = await captureStdout(() => main(["review", "--help"]));
+  assert.equal(code, 0);
+  assert.match(output, /Usage: bridge review <change-id> \[options\]/);
+  assert.match(output, /--harness-type <pi\|claude>/);
+  assert.match(output, /--base <ref>/);
+});
