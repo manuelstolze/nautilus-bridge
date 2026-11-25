@@ -2883,3 +2883,97 @@ test("review help shows its options", async () => {
   assert.match(output, /--harness-type <pi\|claude>/);
   assert.match(output, /--base <ref>/);
 });
+
+// The review label (NBR-0073)
+
+const REVIEW_LABEL_LINES = [
+  "Also give the merge request the label `nautilus-review`, so the watcher reviews it.",
+  'on `github.com` with `gh label create nautilus-review --description "Reviewed by the Nautilus watcher" --force`',
+  "with `glab label create --name nautilus-review` when `glab label list` does not show it",
+  "On a new merge request, add `--label nautilus-review` to `gh pr create` or `glab mr create`.",
+  "add the label with `gh pr edit feat/NBR-0006-sample --add-label nautilus-review` on `github.com`, and `glab mr update feat/NBR-0006-sample --label nautilus-review` on every other host.",
+  "Unlike the `nautilus` label, a failure to create or add `nautilus-review` does not stop you: note it in your report and finish normally.",
+];
+const UNCHANGED_WARNING = "Then include this warning: > ⚠️ **Code review is not automated yet.** Check the result against the approved specification with `";
+const LABEL_WARNING = "Then include this warning: > ⚠️ **The code review is advisory.** While the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report. Check the review report and the result against the approved specification with `";
+
+test("with --review the merge request step creates and adds the review label, on delegation and resume", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      if (resume) resumeExisting(runner);
+      const result = await delegate(options({ review: true, resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = sentPrompts(runner)[0];
+      for (const line of REVIEW_LABEL_LINES) assert.ok(prompt.includes(line), `${resume}: ${line}`);
+      // The label step follows the failure rule of the merge request step.
+      assert.ok(prompt.indexOf("If the push, the label creation") < prompt.indexOf("Also give the merge request the label `nautilus-review`"));
+      assert.ok(prompt.includes(LABEL_WARNING), prompt);
+      assert.equal(prompt.includes("Code review is not automated yet."), false);
+      assert.ok(prompt.indexOf("The code review is advisory.") < prompt.indexOf("Before you write the report, open the merge request."));
+      assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
+    });
+  }
+});
+
+test("with --review and no origin remote the prompt points to bridge review", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const result = await delegate(options({ review: true }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    const prompt = sentPrompts(runner)[0];
+    assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report. " +
+      "No automatic review can run for this change, because the watcher reviews only a recorded change's merge request. " +
+      "Say in your report that the change owner can start a review with `bridge review NBR-0006`."), prompt);
+    assert.equal(prompt.includes("gh label create nautilus-review"), false);
+  });
+});
+
+test("an unrecorded change with --review gets the bridge review pointer, not the label", async () => {
+  await withFixture(async (fixture) => {
+    const folder = await seedUnrecorded(fixture);
+    await writeSpec(join(folder, "spec.md"));
+    const setup = unrecordedSetup(fixture);
+    setup.runner.origin = "git@gitlab.example:group/demo.git";
+    const result = await delegate(unrecordedOptions({ review: true }), setup.deps);
+    assert.equal(result.ok, true, result.message);
+    const prompt = sentPrompts(setup.runner)[0];
+    assert.ok(prompt.includes("Say in your report that the change owner can start a review with `bridge review demo/sample --unrecorded --branch "), prompt);
+    assert.equal(prompt.includes("glab label create --name nautilus-review"), false);
+  });
+});
+
+test("without --review the warning and the merge request step stay unchanged", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      if (resume) resumeExisting(runner);
+      const result = await delegate(options({ resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = sentPrompts(runner)[0];
+      assert.ok(prompt.includes(UNCHANGED_WARNING), prompt);
+      assert.equal(prompt.includes("nautilus-review"), false);
+      assert.ok(prompt.endsWith("Add the merge request link to your report."), prompt.slice(-200));
+    });
+  }
+});
+
+test("bridge delegate accepts --review", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    const result = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--review"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.report.ok, true, result.report.message);
+    assert.ok(sentPrompts(runner)[0].includes("--label nautilus-review"));
+  });
+});
