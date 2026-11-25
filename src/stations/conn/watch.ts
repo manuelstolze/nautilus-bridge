@@ -30,7 +30,7 @@ import {
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { delegateQueued } from "../helm/helm.ts";
 import { paneStateFor, reviewForWatcher } from "../helm/review.ts";
-import { detectBackend, NOT_IN_HERDR_MESSAGE } from "../helm/backend.ts";
+import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
 import { createBackoff, type Backoff, type BackoffEntry, type BackoffKey } from "./backoff.ts";
@@ -521,6 +521,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   };
   const context: PollContext = {
     runner,
+    backend,
     logbook,
     chartsModule,
     available,
@@ -663,6 +664,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
 type PollContext = {
   runner: Runner;
+  // The watcher's backend, for cleanup and the end of reviews.
+  backend: Backend;
   logbook: Logbook;
   chartsModule?: ModuleLocation;
   // The host tools that passed the start check.

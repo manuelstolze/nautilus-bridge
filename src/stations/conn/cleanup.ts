@@ -21,6 +21,9 @@ import {
   type WorktreeCache,
 } from "../helm/worktree.ts";
 import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
+import type { Backend } from "../helm/backend.ts";
+import { listGitWorktrees, removeGitWorktree } from "../helm/git-worktree.ts";
+import { endHcTerminals, hcHoldsChange } from "../helm/hc-agent-pane.ts";
 
 // A failure of a command the watcher relies on. The watcher classifies it by
 // its failure's code (ADR 0021): it retries it, skips the change, or stops.
@@ -67,6 +70,8 @@ export function newPollCache(): PollCache {
 export type CleanupContext = {
   runner: Runner;
   cache: PollCache;
+  // The watcher's backend; Herdr TUI when unset.
+  backend?: Backend;
   // The resolved Charts command, when Charts is available.
   chartsModule?: ModuleLocation;
   log(subject: string, text: string): void;
@@ -144,9 +149,10 @@ export type ChangeWorktree = {
 };
 
 // The change's worktree on this machine: in the repository at its Charts
-// path, or else in the repository Herdr knows for its branch. Undefined
-// without a branch, repository, or worktree; a repository that Charts does
-// not list is noted as skipped.
+// path, or else in the repository Herdr knows for its branch. Inside
+// herdr-core, Git lists the worktrees and Herdr is asked only when it
+// answers. Undefined without a branch, repository, or worktree; a
+// repository that Charts does not list is noted as skipped.
 export function findChangeWorktree(context: CleanupContext, change: Change): ChangeWorktree | undefined {
   const { id, branch } = change;
   const { runner, cache } = context;
@@ -156,18 +162,61 @@ export function findChangeWorktree(context: CleanupContext, change: Change): Cha
     context.note(id, `skipped: Charts does not list ${change.repository}`);
     return undefined;
   }
-  const repository = chartsAnswer?.path ?? helm(id, () => findRepository(runner, cache, branch));
+  const onHc = context.backend === "hc";
+  const repository = chartsAnswer?.path ?? (onHc ? herdrRepository(context, branch) : helm(id, () => findRepository(runner, cache, branch)));
   if (!repository) return undefined;
-  const worktree = helm(id, () => listWorktrees(runner, cache, repository)).find((item) => item.branch === branch);
+  const worktree = helm(id, () => onHc ? listGitWorktrees(runner, repository) : listWorktrees(runner, cache, repository))
+    .find((item) => item.branch === branch);
   if (!worktree) return undefined;
   return { ...(chartsAnswer ? { chartsAnswer } : {}), repository, worktree };
 }
 
-// Removes the Herdr workspace, the worktree, and the local branch of a done
-// change whose merge request is merged, when its worktree is on this machine
-// and holds no uncommitted or unpushed work. The source checkout is never
-// removed, and a repository that Charts does not list is skipped. Throws
-// WatchStop when a command fails; the watcher retries the change.
+function herdrRepository(context: CleanupContext, branch: string): string | undefined {
+  try {
+    return findRepository(context.runner, context.cache, branch);
+  } catch {
+    return undefined;
+  }
+}
+
+// Where a merged change's worktree is removed: on the backend that started
+// the change (D3). Inside Herdr TUI, a worktree with a Herdr workspace is
+// Herdr's, and one without is herdr-core's when hc holds a terminal of the
+// change. Inside herdr-core, hc terminals mean herdr-core, a Herdr workspace
+// means Herdr TUI, and neither means no terminals are left, so Git removes
+// it; while Herdr does not answer, the change is skipped.
+function removalBackend(context: CleanupContext, change: Change, repository: string, worktree: Worktree): { backend: Backend; worktree: Worktree } | { skip: string } {
+  const { runner } = context;
+  if (context.backend !== "hc") {
+    return { backend: !worktree.workspace && hcHoldsChange(runner, change.id) ? "hc" : "herdr", worktree };
+  }
+  if (hcHoldsChange(runner, change.id)) return { backend: "hc", worktree };
+  let herdrWorktree: Worktree | undefined;
+  try {
+    herdrWorktree = listWorktrees(runner, context.cache, repository).find((item) => item.branch === worktree.branch);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { skip: `skipped: ${change.id} has no hc terminal and herdr does not answer (${reason}), so it may belong to Herdr TUI` };
+  }
+  return herdrWorktree?.workspace ? { backend: "herdr", worktree: herdrWorktree } : { backend: "hc", worktree };
+}
+
+// Ends the change's hc terminals, then removes the worktree and its branch
+// with Git.
+function removeOnHc(context: CleanupContext, change: Change, repository: string, worktree: Worktree): void {
+  const ended = endHcTerminals(context.runner, change.id);
+  if (ended !== undefined) throw new WatchStop(change.id, ended);
+  helm(change.id, () => removeGitWorktree(context.runner, repository, worktree));
+  context.cache.worktrees.delete(repository);
+  context.cache.linkedRoots = undefined;
+}
+
+// Removes the Herdr workspace, or ends the hc terminals, and removes the
+// worktree and the local branch of a done change whose merge request is
+// merged, when its worktree is on this machine and holds no uncommitted or
+// unpushed work. The source checkout is never removed, and a repository that
+// Charts does not list is skipped. Throws WatchStop when a command fails; the
+// watcher retries the change.
 export function cleanUp(context: CleanupContext, change: Change): void {
   const { id } = change;
   const { runner, cache } = context;
@@ -184,7 +233,13 @@ export function cleanUp(context: CleanupContext, change: Change): void {
     context.note(id, decision.keep.startsWith("skipped: ") ? decision.keep : `kept ${worktree.path}: ${decision.keep}`);
     return;
   }
-  helm(id, () => removeWorktree(runner, cache, repository, worktree));
+  const removal = removalBackend(context, change, repository, worktree);
+  if ("skip" in removal) {
+    context.note(id, removal.skip);
+    return;
+  }
+  if (removal.backend === "hc") removeOnHc(context, change, repository, worktree);
+  else helm(id, () => removeWorktree(runner, cache, repository, removal.worktree));
   context.log(id, `cleaned up ${worktree.path}`);
   const refreshFailure = helm(id, () => hasOrigin(runner, repository))
     ? helm(id, () => refreshRemoteRefs(runner, repository, decision.base, branch, HOST_TIMEOUT_MS))

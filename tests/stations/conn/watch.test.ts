@@ -21,6 +21,7 @@ import {
 import { bridgeError } from "../../../src/shared/errors.ts";
 import type { WatcherState } from "../../../src/shared/watcher-files.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
+import { InMemoryHc } from "../helm/in-memory-hc.ts";
 
 const GITHUB = "git@github.com:example/demo.git";
 const URL_ONE = "https://github.com/example/demo/pull/7";
@@ -3341,5 +3342,105 @@ test("outside both backends the watcher refuses with not-in-herdr naming both, a
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(writes(fixture), ["record", "done"]);
     assertKept(fixture);
+  });
+});
+
+// Cleanup on herdr-core: Git lists the worktrees, and hc holds the terminals.
+function gitWorktrees(args: string[]): CommandResult | undefined {
+  if (args[2] !== "worktree") return undefined;
+  if (args[3] === "list") {
+    return ok(`worktree ${REPO}\nHEAD ${SHA}\nbranch refs/heads/main\n\nworktree ${WORKTREE}\nHEAD ${SHA}\nbranch refs/heads/${BRANCH}\n\n`);
+  }
+  return ok();
+}
+
+function hcCleanup(fixture: Fixture, hc: InMemoryHc, herdr: "answers" | "down" = "down"): void {
+  local(fixture, { workspace: undefined });
+  fixture.runner.override = (command, args) => {
+    if (command === "hc") {
+      if (args[0] === "--version") return ok("hc 0.1.22\n");
+      return hc.run(command, args);
+    }
+    if (command === "git") return gitWorktrees(args);
+    if (command === "herdr" && herdr === "down" && args[0] === "worktree") return failed("cannot connect to the herdr socket");
+    return undefined;
+  };
+}
+
+const LABELS = { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" };
+
+test("inside herdr-core a merged change's hc terminals end, and Git removes its worktree and branch", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
+    const review = hc.addTerminal({ argv: ["claude"], status: "done", labels: { "nautilus.change": "NBR-0006", "nautilus.axis": "spec" } });
+    hcCleanup(fixture, hc);
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.deepEqual([live.state, review.state], ["finished", "finished"]);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), [["-C", REPO, "worktree", "remove", WORKTREE]]);
+    assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
+    assert.deepEqual(removals(fixture), []);
+  });
+});
+
+test("inside herdr-core a Herdr TUI change is cleaned up through Herdr when it answers", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    hcCleanup(fixture, new InMemoryHc(() => 0), "answers");
+    fixture.runner.worktrees.get(REPO)![1].workspace = "wK";
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
+  });
+});
+
+test("inside herdr-core a change without hc terminals is skipped with exactly one line while Herdr is down", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    hcCleanup(fixture, new InMemoryHc(() => 0), "down");
+    const run = await watch(fixture, [], 3, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^skipped: NBR-0006 has no hc terminal and herdr does not answer \(.*cannot connect to the herdr socket\), so it may belong to Herdr TUI$/);
+    assertKept(fixture);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
+  });
+});
+
+test("inside Herdr TUI a merged change that hc holds is cleaned up through hc and Git", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    const live = hc.addTerminal({ argv: ["pi"], status: "idle", labels: LABELS });
+    hcCleanup(fixture, hc, "answers");
+    const run = await watch(fixture);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.equal(live.state, "finished");
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), [["-C", REPO, "worktree", "remove", WORKTREE]]);
+    assert.deepEqual(removals(fixture), []);
+  });
+});
+
+test("inside herdr-core the watcher delegates a queued change on herdr-core", async () => {
+  await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
+    const path = charted(fixture);
+    const hc = new InMemoryHc(() => 0);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+      if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
+      if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
+      return undefined;
+    };
+    const run = await watch(fixture, [], 1, { environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath } });
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(changeLines(run, "NBR-0006").join("\n"), /delegated/);
+    assert.equal(hc.terminals.length, 1);
+    assert.deepEqual(hc.terminals[0].argv, ["claude"]);
+    assert.equal(hc.terminals[0].labels["nautilus.change"], "NBR-0006");
+    assert.equal(hc.terminals[0].sent.length, 1);
+    assert.deepEqual(fixture.runner.commands("herdr"), []);
   });
 });

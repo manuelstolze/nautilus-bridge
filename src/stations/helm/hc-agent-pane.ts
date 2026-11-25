@@ -363,3 +363,22 @@ export function hcReviewPaneState(runner: Runner, address: string): PaneState {
   if (terminal.error || terminal.status === "unknown") return "unknown";
   return terminal.status;
 }
+
+// Ends the programs of the change's live hc terminals, for the cleanup of a
+// merged change. Returns the first failure, or undefined.
+export function endHcTerminals(runner: Runner, changeId: string): string | undefined {
+  const terminals = hcTerminals(runner, { [CHANGE_LABEL]: changeId });
+  if (!terminals.ok) return terminals.error;
+  for (const address of terminals.addresses) {
+    const killed = runner.run("hc", ["kill", address, "--json"]);
+    if (killed.code !== 0) return `hc kill ${address} failed: ${errorText(killed.stdout, killed.stderr) || `exit code ${killed.code}`}`;
+  }
+  return undefined;
+}
+
+// Whether hc lists a terminal of the change, finished ones too. A hc that
+// does not answer lists none.
+export function hcHoldsChange(runner: Runner, changeId: string): boolean {
+  const terminals = hcTerminals(runner, { [CHANGE_LABEL]: changeId }, true);
+  return terminals.ok && terminals.addresses.length > 0;
+}
