@@ -14,6 +14,7 @@ import {
   renderReviewPrompt,
   review,
   reviewAxes,
+  hcReviewPaneState,
   reviewPaneState,
   runReviewCommand,
   type ReviewDependencies,
@@ -22,6 +23,9 @@ import {
 } from "../../../src/stations/helm/review.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { InMemoryHerdr } from "./in-memory-herdr.ts";
+import { InMemoryHc } from "./in-memory-hc.ts";
+import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
+import { createHcReviewTabs } from "../../../src/stations/helm/hc-agent-pane.ts";
 
 const TEMPLATE = readFileSync(REVIEW_TEMPLATE_PATH, "utf8");
 const COMMIT = "a".repeat(40);
@@ -442,4 +446,97 @@ test("the review pane state is the agent status, gone for a pane Herdr no longer
     herdr.failures["pane list"] = {};
     assert.equal(reviewPaneState(runner, pane), "unknown");
   });
+});
+
+// herdr-core
+
+// A repository on main, a linked Git worktree on the change's branch one
+// commit later at the Herdr TUI path, and an in-memory hc. Git runs for real.
+function hcWorld(changes: Change[] = [change()]) {
+  const root = mkdtempSync(join(tmpdir(), "bridge-review-hc-"));
+  const repository = join(root, "repository");
+  mkdirSync(repository);
+  for (const args of [
+    ["init", "-q", "-b", "main"], ["config", "user.email", "test@example.com"], ["config", "user.name", "Test"],
+    ["config", "commit.gpgsign", "false"], ["commit", "-q", "--allow-empty", "-m", "first"],
+  ]) sh(repository, args);
+  const home = join(root, "home");
+  const worktree = createGitWorktree(gitRunner, repository, BRANCH, "main", home).path;
+  writeFileSync(join(worktree, "a.txt"), "two\n");
+  sh(worktree, ["add", "."]);
+  sh(worktree, ["commit", "-q", "-m", "second"]);
+
+  let time = 0;
+  const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const hc = new InMemoryHc(runtime.now, {
+    run(command, args) {
+      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.0.0" }), stderr: "" };
+      return gitRunner.run(command, args);
+    },
+  });
+  const logbook = createInMemoryLogbook({ changes });
+  const dependencies: ReviewDependencies = {
+    runner: hc,
+    environment: { HC_TERMINAL_ID: "t0", HERDR_ENV: "1" },
+    homeDirectory: root,
+    templatePath: REVIEW_TEMPLATE_PATH,
+    temporaryDirectory: root,
+    logbook,
+    modules: NO_CHARTS,
+    reviewTabs: createHcReviewTabs({ runner: hc, runtime }),
+    now: () => new Date("2026-11-25T10:00:00.000Z"),
+    timeoutMs: 5_000,
+  };
+  return { root, repository, worktree, hc, dependencies, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+const gitRunner: Runner = {
+  run(command, args) {
+    if (command !== "git") return { code: 2, stdout: "", stderr: `unexpected command: ${command}` };
+    const result = spawnSync(command, args, { encoding: "utf8" });
+    return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  },
+};
+
+test("on herdr-core a review opens one labelled hc terminal per axis and records their addresses", async () => {
+  const world = hcWorld();
+  try {
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, true, report.message);
+    assert.equal(report.worktree, world.worktree);
+    assert.equal(report.workspace, undefined);
+    assert.deepEqual(world.hc.terminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]), [
+      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude" }],
+      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude" }],
+    ]);
+    for (const [index, axis] of ["spec", "standards"].entries()) {
+      const { sent } = world.hc.terminals[index];
+      assert.equal(sent.length, 1);
+      assert.match(sent[0], new RegExp(`/${axis}\\.md\``));
+    }
+    assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok, tab.pane, tab.harness_type]), [
+      ["spec", true, "t1", "claude"], ["standards", true, "t2", "claude"],
+    ]);
+    const recorded = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")) as { panes: Record<string, string> };
+    assert.deepEqual(recorded.panes, { spec: "t1", standards: "t2" });
+    assert.equal(world.hc.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(hcReviewPaneState(world.hc, "t1"), "working");
+    world.hc.terminals[0].state = "finished";
+    assert.equal(hcReviewPaneState(world.hc, "t1"), "gone");
+    assert.equal(hcReviewPaneState(world.hc, "t99"), "gone");
+  } finally {
+    world.cleanup();
+  }
+});
+
+test("on herdr-core a review without a harness type opens no terminal, because there is no picker", async () => {
+  const world = hcWorld([change({ harnessType: null })]);
+  try {
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, false);
+    assert.match(report.message, /herdr-core has no harness picker\. Pass --harness-type <pi\|claude>/);
+    assert.equal(world.hc.terminals.length, 0);
+  } finally {
+    world.cleanup();
+  }
 });

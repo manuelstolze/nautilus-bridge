@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { parseJson, record } from "../../shared/json.ts";
 import type { JsonRecord, Runner } from "../../shared/types.ts";
+import type { PaneState } from "../../shared/review-report.ts";
 import type {
   AgentPane,
   AgentStatus,
@@ -8,6 +9,9 @@ import type {
   PaneFailure,
   PrepareOptions,
   ReadyPane,
+  ReviewTab,
+  ReviewTabOptions,
+  ReviewTabs,
   Runtime,
 } from "./agent-pane.ts";
 import { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType } from "./harness-types.ts";
@@ -23,6 +27,7 @@ import { createGitWorktree, listGitWorktrees } from "./git-worktree.ts";
 export const CHANGE_LABEL = "nautilus.change";
 export const ROLE_LABEL = "nautilus.role";
 export const HARNESS_LABEL = "nautilus.harness";
+export const AXIS_LABEL = "nautilus.axis";
 
 const POLL_INTERVAL_MS = 1_000;
 const SETUP_GUIDE = "docs/herdr-setup.md";
@@ -299,4 +304,62 @@ async function prepare(
       },
     },
   };
+}
+
+// Review terminals: one hc terminal per review axis in the worktree, each with
+// a fresh agent session, labelled with the change ID and the axis (ADR 0027).
+// herdr-core has no harness picker, so a review there needs a harness type.
+export function createHcReviewTabs({ runner, runtime }: { runner: Runner; runtime: Runtime }): ReviewTabs {
+  return { open: async (options) => openReviewTerminal(runner, runtime, options) };
+}
+
+function openReviewTerminal(
+  runner: Runner,
+  runtime: Runtime,
+  options: ReviewTabOptions,
+): { ok: true; tab: ReviewTab } | PaneFailure {
+  const details: PaneDetails = { worktree: options.worktreePath };
+  const agent = options.harnessType;
+  if (!agent) {
+    return failure(`herdr-core has no harness picker. Pass --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`, details);
+  }
+  if (!options.changeId || !options.axis) return failure("An hc review terminal needs the change ID and the axis to label it.", details);
+  const started = startHcAgent(runner, {
+    cwd: options.worktreePath,
+    agent,
+    labels: { [CHANGE_LABEL]: options.changeId, [ROLE_LABEL]: "review", [AXIS_LABEL]: options.axis },
+  });
+  if (!started.ok) return failure(started.error, { ...details, agent_status: "missing" });
+  const address = started.address;
+  return {
+    ok: true,
+    tab: {
+      pane: address,
+      workspace: options.workspace,
+      async send(prompt) {
+        const waited = await waitForHcAgent(runner, address, options.timeoutMs, runtime);
+        if (waited.timedOut) {
+          return failure(`No ready agent appeared in hc terminal ${address} within ${options.timeoutMs / 1000} seconds. No prompt was sent.`, {
+            ...details, agent, agent_status: waited.status,
+          });
+        }
+        if (!ready(waited.status)) {
+          return failure(notReadyMessage(waited.status, address, "review agent"), { ...details, agent, agent_status: waited.status });
+        }
+        const sent = sendHcPrompt(runner, address, prompt);
+        if (!sent.ok) return failure(sent.error, { ...details, agent, agent_status: sent.status });
+        return { ok: true, harnessType: agent, status: sent.status === "missing" ? waited.status : sent.status };
+      },
+    },
+  };
+}
+
+// The agent status of a review agent's hc terminal for the watcher's end
+// check: `gone` once the terminal or its program is gone, and `unknown` when
+// hc does not answer or the agent reports no status.
+export function hcReviewPaneState(runner: Runner, address: string): PaneState {
+  const terminal = hcTerminal(runner, address);
+  if (terminal.notFound || terminal.status === "missing") return "gone";
+  if (terminal.error || terminal.status === "unknown") return "unknown";
+  return terminal.status;
 }

@@ -6,12 +6,16 @@ import { bridgeError, errorExitCode, type BridgeError } from "../../shared/error
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
-import { axisFile, prepareReviewFolder, updateReviewRecord, type ReviewRecord, type ReviewStarter } from "../../shared/review-report.ts";
+import { axisFile, prepareReviewFolder, updateReviewRecord, type PaneState, type ReviewRecord, type ReviewStarter } from "../../shared/review-report.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { findRepository } from "../../shared/repository.ts";
 import { createReviewTabs, reviewPaneState, type AgentStatus, type ReviewTab, type ReviewTabs, type Runtime } from "./agent-pane.ts";
 export { reviewPaneState } from "./agent-pane.ts";
+import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "./backend.ts";
+import { listGitWorktrees } from "./git-worktree.ts";
+import { createHcReviewTabs, hcReviewPaneState } from "./hc-agent-pane.ts";
+export { hcReviewPaneState } from "./hc-agent-pane.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
 import { invalidBranchName } from "./repository.ts";
@@ -19,7 +23,7 @@ import { listWorktrees, openWorkspace, WorktreeError } from "./worktree.ts";
 
 // `bridge review` starts an advisory review of a delegated change: one
 // review agent per review axis, each in a fresh session in its own Herdr tab
-// in the change's worktree (ADR 0023). It reads the change, finds the
+// or hc terminal in the change's worktree (ADR 0023). It reads the change, finds the
 // worktree, prepares the report folder, and sends each agent its axis
 // prompt. It never claims, writes the Logbook, or touches a merge request,
 // and it checks neither approval nor prerequisites.
@@ -148,11 +152,12 @@ export function reviewUsage(): string {
     "       bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]",
     "",
     "Starts an advisory review of a delegated change: one review agent per review",
-    "axis, each in its own Herdr tab in the change's worktree. The review never",
+    "axis, each in its own Herdr tab or hc terminal in the change's worktree. The review never",
     "approves, marks ready, or merges a merge request.",
     "",
     "Options:",
-    `  --harness-type <${HARNESS_TYPE_NAMES.join("|")}>  Harness for the review agents (default: the recorded one, else the picker).`,
+    `  --harness-type <${HARNESS_TYPE_NAMES.join("|")}>  Harness for the review agents (default: the recorded one, else the picker;`,
+    "                         herdr-core has no picker).",
     "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
     "  --branch <branch>      The change's branch when none is recorded.",
     "  --base <ref>           Compare with this base (default: the repository's default branch).",
@@ -248,9 +253,8 @@ function reviewAgentName(changeId: string, unrecorded: boolean, axis: string): s
 export async function review(options: ReviewOptions, dependencies: ReviewDependencies): Promise<ReviewReport> {
   const { runner, environment } = dependencies;
   const details: Partial<ReviewReport> = { change: options.changeId };
-  if (environment.HERDR_ENV !== "1") {
-    return stop("not-in-herdr", "Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", details);
-  }
+  const backend = detectBackend(environment);
+  if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, details);
   const modules = dependencies.modules ?? discoverModules(environment, dependencies.homeDirectory);
 
   // The change: its repository, branch, and harness type, and how its
@@ -317,19 +321,24 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   const warnings = repository.warning ? [repository.warning] : [];
   if (warnings.length) details.warnings = warnings;
 
-  // The worktree on this machine: no worktree, no review.
+  // The worktree on this machine: no worktree, no review. herdr-core has no
+  // workspaces, so its review terminals need none.
   let worktreePath: string;
-  let workspace: string;
+  let workspace = "";
   try {
-    const found = listWorktrees(runner, { worktrees: new Map() }, repository.path).filter((item) => item.branch === branch);
+    const found = (backend === "hc"
+      ? listGitWorktrees(runner, repository.path)
+      : listWorktrees(runner, { worktrees: new Map() }, repository.path)).filter((item) => item.branch === branch);
     if (found.length === 0) {
       return stop("worktree-missing", `No worktree for branch ${branch} exists on this machine in ${repository.path}. Delegate the change or open its worktree first. Nothing was reviewed.`, details);
     }
-    if (found.length > 1) return stop("external", `More than one Herdr worktree uses branch ${branch}.`, details);
+    if (found.length > 1) return stop("external", `More than one ${backend === "hc" ? "Git" : "Herdr"} worktree uses branch ${branch}.`, details);
     worktreePath = found[0].path;
     details.worktree = worktreePath;
-    workspace = openWorkspace(runner, repository.path, found[0]);
-    details.workspace = workspace;
+    if (backend === "herdr") {
+      workspace = openWorkspace(runner, repository.path, found[0]);
+      details.workspace = workspace;
+    }
   } catch (error) {
     const failure = error instanceof WorktreeError ? error.failure : undefined;
     return stop(failure?.code ?? "external", error instanceof Error ? error.message : String(error), details);
@@ -410,6 +419,8 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       harnessType,
       timeoutMs,
       herdrName: reviewAgentName(options.changeId, options.unrecorded, axis),
+      changeId: options.changeId,
+      axis,
     });
     if (tab.ok) {
       Object.assign(report, { tab: tab.tab.tab, pane: tab.tab.pane });
@@ -419,8 +430,9 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       opened.push({ axis, report });
     }
   }
-  // The panes go into review.json before any prompt is sent, so the watcher
-  // can tell when an axis's agent stops working.
+  // The panes, Herdr pane IDs or hc addresses, go into review.json before
+  // any prompt is sent, so the watcher can tell when an axis's agent stops
+  // working.
   const panes = Object.fromEntries(opened.flatMap((entry) => entry.tab ? [[entry.axis, entry.tab.pane]] : []));
   const recorded = updateReviewRecord(dependencies.temporaryDirectory, prepared.folder, { panes });
   if (!recorded.ok) details.warnings = [...(details.warnings ?? []), recorded.error];
@@ -445,6 +457,16 @@ const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
 };
+
+// The review tabs of the backend: Herdr tabs, or hc terminals.
+export function reviewTabsFor(backend: Backend | undefined, runner: Runner, runtime: Runtime = realRuntime): ReviewTabs {
+  return backend === "hc" ? createHcReviewTabs({ runner, runtime }) : createReviewTabs({ runner, runtime });
+}
+
+// The agent status of a review pane on the backend.
+export function paneStateFor(backend: Backend | undefined, runner: Runner, pane: string): PaneState {
+  return backend === "hc" ? hcReviewPaneState(runner, pane) : reviewPaneState(runner, pane);
+}
 
 // What the watcher asks `review` to do for a change it holds.
 export type WatcherReviewRequest = { changeId: string; repoPath: string; commit: string };
@@ -476,7 +498,7 @@ export async function reviewForWatcher(
     templatePath: REVIEW_TEMPLATE_PATH,
     temporaryDirectory: context.temporaryDirectory,
     logbook,
-    reviewTabs: createReviewTabs({ runner: context.runner, runtime: realRuntime }),
+    reviewTabs: reviewTabsFor(detectBackend(context.environment), context.runner),
   });
 }
 
@@ -527,7 +549,7 @@ export async function runReviewCommand(
     temporaryDirectory: overrides.temporaryDirectory ?? tmpdir(),
     logbook,
     modules,
-    reviewTabs: overrides.reviewTabs ?? createReviewTabs({ runner, runtime: realRuntime }),
+    reviewTabs: overrides.reviewTabs ?? reviewTabsFor(detectBackend(environment), runner),
   });
   return { kind: "report", code: report.ok ? 0 : errorExitCode(report.error!), report, json: options.json };
 }

@@ -26,7 +26,8 @@ export type ReviewEnd = { verdict: Verdict; at: string };
 // What `bridge review` records when it starts a review. `started_by`,
 // `panes`, and `ended` are missing in reports written before NBR-0073; such
 // a report reads as started by the command and not running. `panes` maps
-// each axis to the Herdr pane of its review agent.
+// each axis to the pane ID or hc address of its review agent: a Herdr pane
+// ID on Herdr TUI, an hc terminal address on herdr-core.
 export type ReviewRecord = {
   repository: string;
   change: string;
@@ -256,9 +257,9 @@ export function reviewVerdict(axes: AxisState[]): Verdict {
   return axes.some((axis) => axis.state === "read" && axis.report.verdict === "findings") ? "findings" : "clean";
 }
 
-// The agent status of a review pane, as the watcher reads it from Herdr:
-// `gone` when the pane no longer exists, `unknown` when Herdr does not
-// answer.
+// The agent status of a review pane, as the watcher reads it from Herdr or
+// hc: `gone` when the pane or terminal no longer exists, `unknown` when the
+// backend does not answer.
 export type PaneState = "working" | "idle" | "blocked" | "done" | "gone" | "unknown";
 
 // Whether a running watcher review has ended, and how: `clean` or
