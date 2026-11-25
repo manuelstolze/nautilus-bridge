@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -49,6 +49,9 @@ type RunnerOptions = {
   logbookAvailable?: boolean;
   chartsVersion?: string;
   logbookVersion?: string;
+  logbookChanges?: Change[];
+  logbookVolumes?: LogbookVolume[];
+  logbookWarnings?: string[];
 };
 
 class FakeRunner implements Runner {
@@ -61,6 +64,9 @@ class FakeRunner implements Runner {
   readonly logbookVersion: string;
   readonly failGit: boolean;
   readonly repositoryPath: string;
+  readonly logbookChanges: Change[];
+  readonly logbookVolumes: LogbookVolume[];
+  readonly logbookWarnings: string[];
 
   constructor(repositoryPath: string, options: RunnerOptions = {}) {
     this.repositoryPath = repositoryPath;
@@ -71,6 +77,9 @@ class FakeRunner implements Runner {
     this.chartsVersion = options.chartsVersion ?? "1.0.0";
     this.logbookVersion = options.logbookVersion ?? "1.0.0";
     this.failGit = options.failGit ?? false;
+    this.logbookChanges = options.logbookChanges ?? [];
+    this.logbookVolumes = options.logbookVolumes ?? [{ name: "private" }];
+    this.logbookWarnings = options.logbookWarnings ?? [];
     this.modules = {
       charts: { ...CHARTS, available: options.chartsAvailable ?? true },
       logbook: { ...LOGBOOK, available: options.logbookAvailable ?? true },
@@ -88,6 +97,29 @@ class FakeRunner implements Runner {
       return this.failGit
         ? { code: 128, stdout: "", stderr: "not a Git worktree" }
         : { code: 0, stdout: `${this.repositoryPath}\n`, stderr: "" };
+    }
+    if (command === "logbook" && args[0] === "list") {
+      const changes = this.logbookChanges.map((item) => ({
+        id: item.id,
+        repository: item.repository,
+        slug: item.slug,
+        volume: item.volume,
+        ticket: item.ticket,
+        remote: item.remote,
+        branch: item.branch,
+        documents: Object.fromEntries(Object.entries(item.documents).map(([name, status]) => [name, { status }])),
+      }));
+      return { code: 0, stdout: JSON.stringify(changes), stderr: "" };
+    }
+    if (command === "logbook" && args[0] === "volumes") {
+      return { code: 0, stdout: JSON.stringify(this.logbookVolumes), stderr: "" };
+    }
+    if (command === "logbook" && args[0] === "check") {
+      return {
+        code: 0,
+        stdout: JSON.stringify({ ok: true, errors: [], warnings: this.logbookWarnings }),
+        stderr: "",
+      };
     }
     if (command === "charts" && args[0] === "show") {
       const id = args[1];
@@ -174,6 +206,22 @@ async function runScenario(options: ScenarioOptions = {}): Promise<ScenarioResul
   } finally {
     await rm(fixture.root, { recursive: true, force: true });
   }
+}
+
+async function treeSnapshot(root: string): Promise<string[]> {
+  const result: string[] = [];
+  const visit = async (directory: string): Promise<void> => {
+    for (const name of (await readdir(directory)).sort()) {
+      const path = join(directory, name);
+      const info = await stat(path);
+      const relative = path.slice(root.length + 1);
+      result.push(`${relative}:${info.mode}:${info.size}:${info.mtimeMs}`);
+      if (info.isDirectory()) await visit(path);
+      else result.push(`${relative}:content:${(await readFile(path)).toString("base64")}`);
+    }
+  };
+  await visit(root);
+  return result;
 }
 
 function reportOf(result: ScenarioResult): JsonRecord {
@@ -401,4 +449,40 @@ test("returns an external error when a required Logbook read fails", async () =>
   assert.equal(result.code, 4);
   const body = JSON.parse(result.stdout) as JsonRecord;
   assert.equal((body.error as JsonRecord).code, "external");
+});
+
+test("runs only read commands and leaves the target repository unchanged", async () => {
+  const fixture = await repositoryFixture();
+  try {
+    const before = await treeSnapshot(fixture.root);
+    const runner = new FakeRunner(fixture.repositoryPath, {
+      logbookChanges: [],
+      logbookVolumes: [{ name: "private" }],
+    });
+    let stdout = "";
+    const code = await runPrepare(["demo", "--json"], {
+      runner,
+      environment: {},
+      homeDirectory: fixture.root,
+      modules: runner.modules,
+      stdout: (text) => { stdout += text; },
+      stderr: () => {},
+    });
+
+    const after = await treeSnapshot(fixture.root);
+    assert.equal(code, 0);
+    assert.deepEqual(after, before);
+    assert.equal(stdout.includes("not returned"), false);
+    assert.ok(runner.calls.every(({ command, args }) => {
+      if (command === "git") {
+        return args[0] === "-C" && args[1] === fixture.repositoryPath &&
+          args[2] === "rev-parse" && args[3] === "--show-toplevel";
+      }
+      if (command === "charts") return ["--version", "show", "find"].includes(args[0]);
+      if (command === "logbook") return ["--version", "list", "volumes", "check"].includes(args[0]);
+      return false;
+    }), "prepare ran a command outside the read-only allowlist");
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
 });
