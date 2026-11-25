@@ -9,6 +9,7 @@ import {
   emptyWatcherState,
   expiredLogFiles,
   legacyLogDate,
+  listLogDays,
   logFileName,
   pauseDelegation,
   readDelegationPause,
@@ -90,6 +91,20 @@ test("watcherRunning checks the process ID in the machine lock", async () => {
 test("logFileName uses the UTC date on both sides of midnight", () => {
   assert.equal(logFileName(new Date("2026-11-17T23:59:59Z")), "watch-2026-11-17.log");
   assert.equal(logFileName(new Date("2026-11-18T00:00:00Z")), "watch-2026-11-18.log");
+});
+
+test("listLogDays returns sorted valid daily logs and ignores other files", async () => {
+  await withDirectory(async (directory) => {
+    assert.deepEqual(listLogDays(join(directory, "missing")), []);
+    await writeFile(join(directory, "watch-2026-11-24.log"), "");
+    await writeFile(join(directory, "watch-2026-11-18.log"), "");
+    await writeFile(join(directory, "watch-2026-11-20.log"), "");
+    await writeFile(join(directory, "watch-2026-02-30.log"), "");
+    await writeFile(join(directory, "watch-2026-1-1.log"), "");
+    await writeFile(join(directory, "watch.log"), "");
+    await writeFile(join(directory, "notes.log"), "");
+    assert.deepEqual(listLogDays(directory), ["2026-11-18", "2026-11-20", "2026-11-24"]);
+  });
 });
 
 test("expiredLogFiles keeps 14 UTC days and ignores other names", () => {

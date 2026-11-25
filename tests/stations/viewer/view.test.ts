@@ -121,6 +121,7 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     delegationPaused: false,
     delegationPauseRunning: false,
     logLines: [],
+    logDay: "today",
     logDate: "2026-11-17",
     logExists: false,
     logReturn: "list",
@@ -403,6 +404,11 @@ test("s starts a readiness check once and keeps its existing meaning elsewhere",
   assert.match(renderReadiness(failed).map(plain).join("\n"), /Readiness check failed: last error line/);
   assert.deepEqual(handleKey(state({ screen: "list" }), "s").effect, { type: "force-sync" });
   assert.deepEqual(handleKey(state({ screen: "reader" }), "s").effect, { type: "force-sync" });
+});
+
+test("brackets request the previous and next watcher log day", () => {
+  assert.deepEqual(handleKey(state({ screen: "log" }), "[").effect, { type: "load-log", step: -1 });
+  assert.deepEqual(handleKey(state({ screen: "log" }), "]").effect, { type: "load-log", step: 1 });
 });
 
 test("l opens the log from list and reader, and Esc or l returns to the origin", () => {
@@ -3083,6 +3089,91 @@ test("an error while drawing stops the watcher and restores the terminal before 
   assert.equal(result.code, 4);
   assertRestored(result);
   assert.match(result.stderr, /ERROR: drawing failed\n$/);
+});
+
+test("the log screen steps through kept days, skips gaps, and stays on an earlier day at midnight", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-log-days-"));
+  for (const day of ["2026-11-18", "2026-11-19", "2026-11-20", "2026-11-24"]) {
+    await writeFile(join(directory, `watch-${day}.log`), `${day} fixture\n`);
+  }
+  let currentDate = new Date("2026-11-25T23:59:59Z");
+  const requested: string[] = [];
+  const press = (key: string) => process.stdin.emit("keypress", key, { name: key });
+  const waitForDate = async (day: string, requestCount: number) => {
+    const deadline = Date.now() + 2_000;
+    while (requested.length < requestCount || requested[requestCount - 1] !== day || !writtenSoFar().includes(`Watcher log ${day}`)) {
+      if (Date.now() >= deadline) throw new Error(`viewer did not show ${day}; reads=${requested.join(",")}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  let sequenceFailure: unknown;
+  try {
+    const resultPromise = runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => currentDate,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+        spawn: () => { assert.fail("--no-watch must not spawn a watcher"); },
+      },
+      readWatcherLog: async (date) => {
+        const day = date.toISOString().slice(0, 10);
+        requested.push(day);
+        return `${day} log line\n`;
+      },
+    }, () => {
+      void (async () => {
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          press("l");
+          await waitForDate("2026-11-25", 1);
+          press("[");
+          await waitForDate("2026-11-24", 2);
+          press("[");
+          await waitForDate("2026-11-20", 3);
+          press("[");
+          await waitForDate("2026-11-19", 4);
+          press("[");
+          await waitForDate("2026-11-18", 5);
+          press("[");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          press("]");
+          await waitForDate("2026-11-19", 6);
+          press("]");
+          await waitForDate("2026-11-20", 7);
+          press("]");
+          await waitForDate("2026-11-24", 8);
+          currentDate = new Date("2026-11-26T00:00:01Z");
+          await new Promise((resolve) => setTimeout(resolve, 2_100));
+          assert.ok(!requested.includes("2026-11-26"), "an earlier day does not refresh to today");
+          press("]");
+          await waitForDate("2026-11-26", 9);
+          press("]");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          press("q");
+        } catch (error) {
+          sequenceFailure = error;
+          press("q");
+        }
+      })();
+    });
+
+    const result = await resultPromise;
+
+    assert.equal(result.code, 0);
+    assert.equal(sequenceFailure, undefined, String(sequenceFailure));
+    assert.deepEqual(requested, [
+      "2026-11-25", "2026-11-24", "2026-11-20", "2026-11-19", "2026-11-18",
+      "2026-11-19", "2026-11-20", "2026-11-24", "2026-11-26",
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("the log screen reads the new UTC day's file after midnight with --no-watch", async () => {

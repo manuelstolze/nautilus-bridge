@@ -126,6 +126,7 @@ export type ViewState = {
   // The running watcher's failures from its state file, read on each refresh.
   failures?: WatcherFailures;
   logLines: string[];
+  logDay?: "today" | string;
   logDate: string;
   logExists: boolean;
   logReturn: "list" | "reader";
@@ -146,7 +147,7 @@ export type ViewState = {
 export type ViewEffect =
   | { type: "quit" }
   | { type: "load-document"; changeId: string; documentKind: ReaderDocument }
-  | { type: "load-log" }
+  | { type: "load-log"; step?: -1 | 1 }
   | { type: "load-readiness" }
   | { type: "start-readiness" }
   | { type: "toggle-watcher" }
@@ -568,6 +569,8 @@ function logKey(state: ViewState, key: string): KeyResult {
     };
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
+  if (key === "[") return { state: next, effect: { type: "load-log", step: -1 } };
+  if (key === "]") return { state: next, effect: { type: "load-log", step: 1 } };
   if (lower === "w") return { state: next, effect: { type: "toggle-watcher" } };
   if (lower === "d") {
     if (state.delegationPauseRunning) return { state: next };

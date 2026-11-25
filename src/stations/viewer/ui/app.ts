@@ -17,7 +17,7 @@ import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { readReadiness as readStoredReadiness } from "../../../shared/readiness-file.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
-import { logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
+import { listLogDays, logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
 import { createDelegationPauseController } from "../delegation-pause.ts";
 import { createReadinessCheckController } from "../readiness-check.ts";
 import {
@@ -130,6 +130,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     delegationPauseRunning: false,
     failures: readFailures(),
     logLines: [],
+    logDay: "today",
     logDate: now().toISOString().slice(0, 10),
     logExists: false,
     logReturn: "list",
@@ -151,6 +152,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     let ink: Instance | undefined;
     let drawFailed = false;
     let documentLoad = 0;
+    let logLoad = 0;
     let polling = false;
     let forceSyncPending = false;
     let interval: NodeJS.Timeout;
@@ -278,15 +280,39 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       finish(exitCode, error);
     };
 
-    const refreshWatcherLog = async (): Promise<void> => {
+    const refreshWatcherLog = async (step?: -1 | 1): Promise<void> => {
       if (viewState.screen !== "log") return;
-      const date = now();
+      const today = now();
+      const todayName = today.toISOString().slice(0, 10);
+      let day = viewState.logDay ?? "today";
+      if (step !== undefined) {
+        const currentName = day === "today" ? todayName : day;
+        let days: string[];
+        try {
+          days = listLogDays(logDirectory).filter((value) => value < todayName);
+        } catch (error) {
+          viewState = { ...viewState, logError: errorMessage(error) };
+          return;
+        }
+        const target = step < 0
+          ? days.filter((value) => value < currentName).at(-1)
+          : days.find((value) => value > currentName) ?? (day === "today" ? undefined : "today");
+        if (!target) return;
+        day = target;
+      }
+      const date = day === "today" ? today : new Date(`${day}T00:00:00Z`);
       const name = date.toISOString().slice(0, 10);
+      const load = ++logLoad;
+      viewState = { ...viewState, logDay: day };
       try {
         const text = await readWatcherLog(date);
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, text);
+        if (load === logLoad && viewState.screen === "log" && viewState.logDay === day) {
+          viewState = applyLog(viewState, name, text);
+        }
       } catch (error) {
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, undefined, errorMessage(error));
+        if (load === logLoad && viewState.screen === "log" && viewState.logDay === day) {
+          viewState = applyLog(viewState, name, undefined, errorMessage(error));
+        }
       }
     };
 
@@ -331,7 +357,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           });
         }
         viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
-        if (viewState.screen === "log") await refreshWatcherLog();
+        if (viewState.screen === "log" && (viewState.logDay ?? "today") === "today") await refreshWatcherLog();
         if (viewState.screen === "readiness") viewState = applyReadinessRefresh(viewState, readReadiness());
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
@@ -409,7 +435,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         void refresh();
       }
       if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
-      if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
+      if (result.effect?.type === "load-log") void refreshWatcherLog(result.effect.step).then(draw);
     };
 
     // The split layout shows the selected change's document, so it is read
