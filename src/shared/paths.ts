@@ -12,22 +12,31 @@ export function pathIsWithin(root: string, path: string): boolean {
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
-// Another user can write to a shared /tmp, so every folder and document of an
-// unrecorded change must be the current user's own and must not be a link.
-export function unsafeUnrecordedPath(temporaryRoot: string, changePath: string): string | undefined {
-  const parts = relative(temporaryRoot, changePath).split(sep);
+// Another user can write to a shared /tmp, so every folder from the
+// temporary root down to the path, and every named file in it, must be the
+// current user's own and must not be a link. A path that does not exist yet
+// is safe. Returns the reason a path is unsafe, or undefined.
+export function unsafeTemporaryPath(temporaryRoot: string, path: string, files: string[] = []): string | undefined {
+  const rel = relative(temporaryRoot, path);
+  const parts = rel ? rel.split(sep) : [];
   const paths = [temporaryRoot, ...parts.map((_, index) => join(temporaryRoot, ...parts.slice(0, index + 1)))];
-  paths.push(...["spec", "plan", "tasks"].map((name) => join(changePath, `${name}.md`)));
+  paths.push(...files.map((name) => join(path, name)));
   const user = process.getuid?.();
-  for (const path of paths) {
+  for (const candidate of paths) {
     let info;
     try {
-      info = lstatSync(path);
+      info = lstatSync(candidate);
     } catch {
       continue;
     }
-    if (info.isSymbolicLink()) return `${path} is a link`;
-    if (user !== undefined && info.uid !== user) return `${path} belongs to another user`;
+    if (info.isSymbolicLink()) return `${candidate} is a link`;
+    if (user !== undefined && info.uid !== user) return `${candidate} belongs to another user`;
   }
   return undefined;
+}
+
+// Every folder and document of an unrecorded change must be the current
+// user's own and must not be a link.
+export function unsafeUnrecordedPath(temporaryRoot: string, changePath: string): string | undefined {
+  return unsafeTemporaryPath(temporaryRoot, changePath, ["spec.md", "plan.md", "tasks.md"]);
 }
