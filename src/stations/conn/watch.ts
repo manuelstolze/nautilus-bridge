@@ -377,6 +377,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   }
 
   const startupWarnings: string[] = chartsWarning ? [chartsWarning] : [];
+  const delegationPausedAtStart = !parsed.once && readDelegationPause(directory).paused;
   const legacyPath = join(directory, "watch.log");
   // A once run leaves watch.log to the watcher.
   if (lock && existsSync(legacyPath)) {
@@ -556,7 +557,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       log(WATCH, parsed.once
         ? `started once, machine ${machine.name}, process ID ${processId}`
         : `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
-          `max agents ${parsed.maxAgents}, process ID ${processId}`);
+          `max agents ${parsed.maxAgents}, process ID ${processId}` +
+          (delegationPausedAtStart ? ", delegation paused" : ""));
       for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
       if (lock) tookOver(lock);
       for (const [tool, detail] of missing) {

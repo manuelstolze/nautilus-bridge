@@ -2080,6 +2080,34 @@ test("the start line names the machine and the agent limit", async () => {
   });
 });
 
+test("a paused watcher adds the pause to its start line and --once stays unchanged", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(join(fixture.state, "delegation-paused"), "2026-11-17T10:00:00.000Z\n");
+    const delegated: Delegated[] = [];
+
+    const paused = await watch(fixture, [], 1, fakeDelegate(delegated));
+    assert.equal(paused.code, 0, paused.stderr);
+    assert.match(paused.lines[0], /, delegation paused$/);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+
+    const once = await watch(fixture, ["--once"]);
+    assert.equal(once.code, 0, once.stderr);
+    assert.match(once.lines[0], / watch started once,/);
+    assert.doesNotMatch(once.lines[0], /delegation paused/);
+    assert.deepEqual(claims(fixture), []);
+
+    const resumed = await watch(fixture, ["--resume"]);
+    assert.equal(resumed.code, 0, resumed.stderr);
+    const afterResume = await watch(fixture, [], 1, fakeDelegate(delegated));
+    assert.equal(afterResume.code, 0, afterResume.stderr);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0006"]);
+  });
+});
+
 test("an invalid machine name refuses the start", async () => {
   await withFixture([queued()], async (fixture) => {
     const run = await watch(fixture, [], 1, { environment: { NAUTILUS_MACHINE: "My_Box" } });
