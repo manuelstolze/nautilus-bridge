@@ -1863,6 +1863,108 @@ test("ready changes require delegation eligibility and no blocking prerequisites
   assert.deepEqual(readyChanges(candidates), [ready]);
 });
 
+test("a blocked queued change gets one wait line across two polls", async () => {
+  const blocked = queued({ id: "NBR-0007", prerequisites: [{ id: "NLO-0011", status: "approved" }] });
+  await withFixture([blocked], async (fixture) => {
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 2, fakeDelegate(delegated));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, blocked.id), ["waiting: blocked by NLO-0011 (approved)"]);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+  });
+});
+
+test("wait lines change with blockers and return after a poll without a wait", async () => {
+  const blocked = queued({
+    id: "NBR-0007",
+    prerequisites: [
+      { id: "NLO-0011", status: "approved" },
+      { id: "NLO-0012", status: null },
+    ],
+  });
+  await withFixture([blocked], async (fixture) => {
+    let sleeps = 0;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      sleeps += 1;
+      const current = fixture.logbook.changes[0];
+      if (sleeps === 1) {
+        current.prerequisites = [
+          { id: "NLO-0011", status: "draft" },
+          { id: "NLO-0013", status: "blocked" },
+        ];
+      } else if (sleeps === 2) {
+        current.queued = false;
+        current.prerequisites = [];
+      } else if (sleeps === 3) {
+        current.queued = true;
+        current.prerequisites = [{ id: "NLO-0012", status: "approved" }];
+      }
+    });
+    const run = await watch(fixture, [], 4, {}, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, blocked.id), [
+      "waiting: blocked by NLO-0011 (approved), NLO-0012 (not in the Logbook)",
+      "waiting: blocked by NLO-0011 (draft), NLO-0013 (blocked)",
+      "waiting: blocked by NLO-0012 (approved)",
+    ]);
+  });
+});
+
+test("ineligible blocked changes get no wait line", async () => {
+  const prerequisite = [{ id: "NLO-0011", status: "approved" }];
+  const changes = [
+    queued({ id: "NBR-0007", prerequisites: prerequisite, documents: { spec: "approved", plan: "approved", tasks: "draft" } }),
+    queued({ id: "NBR-0008", prerequisites: prerequisite, queued: false }),
+    queued({ id: "NBR-0009", prerequisites: prerequisite, claimedBy: "laptop-2" }),
+    queued({ id: "NBR-0010", prerequisites: prerequisite, branch: null }),
+    queued({ id: "NBR-0011", prerequisites: prerequisite, harnessType: null }),
+    queued({ id: "NBR-0012", prerequisites: prerequisite, documents: { spec: "done", plan: "approved", tasks: "approved" } }),
+  ];
+  await withFixture(changes, async (fixture) => {
+    const run = await watch(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    for (const candidate of changes) assert.deepEqual(changeLines(run, candidate.id), [], candidate.id);
+    assert.deepEqual(claims(fixture), []);
+  });
+});
+
+test("a blocked change gets a wait line when the agent limit is full", async () => {
+  const held = change({ id: "NBR-0006", claimedBy: "laptop-1" });
+  const blocked = queued({ id: "NBR-0007", prerequisites: [{ id: "NLO-0011", status: "approved" }] });
+  await withFixture([held, blocked], async (fixture) => {
+    const run = await watch(fixture, ["--max-agents", "1"]);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, blocked.id), ["waiting: blocked by NLO-0011 (approved)"]);
+    assert.deepEqual(claims(fixture), []);
+    assert.equal(fixture.logbook.changes[1].queued, true);
+    assert.equal(fixture.logbook.changes[1].claimedBy, null);
+  });
+});
+
+test("a blocked change does not prevent delegation of a ready change", async () => {
+  const blocked = queued({ id: "NBR-0007", prerequisites: [{ id: "NLO-0011", status: "approved" }] });
+  const ready = queued({ id: "NBR-0008", branch: "feat/NBR-0008-sample" });
+  await withFixture([blocked, ready], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, blocked.id), ["waiting: blocked by NLO-0011 (approved)"]);
+    assert.deepEqual(claims(fixture), [ready.id]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), [ready.id]);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+  });
+});
+
 test("a harness is installed only when command -v exits 0 with a path", () => {
   const cases: Array<[CommandResult, boolean]> = [
     [ok("/usr/local/bin/claude\n"), true],

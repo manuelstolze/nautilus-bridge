@@ -81,6 +81,17 @@ export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
     blockingPrerequisites(change.prerequisites).length === 0);
 }
 
+// Notes when a queued change is otherwise ready but waits for prerequisites.
+export function noteWaiting(context: DelegationContext, changes: ChangeSummary[]): void {
+  for (const change of changes) {
+    if (!delegatable(change)) continue;
+    const blocking = blockingPrerequisites(change.prerequisites);
+    if (blocking.length === 0) continue;
+    const reasons = blocking.map(({ id, reason }) => `${id} (${reason})`).join(", ");
+    context.note(change.id, `waiting: blocked by ${reasons}`, `${change.id} delegation`);
+  }
+}
+
 type Repository = { path: string; base: string; ticketKey: string | null };
 type RepositoryLookup =
   | { kind: "not-listed" }
@@ -163,6 +174,7 @@ function yieldToEvents(): Promise<void> {
 // as needing the change owner, and is not retried (ADR 0021).
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   if (context.delegationPaused()) return;
+  noteWaiting(context, changes);
   let held = heldChanges(changes, context.machine).length;
   if (held >= context.maxAgents) return;
   const ready = readyChanges(changes);
