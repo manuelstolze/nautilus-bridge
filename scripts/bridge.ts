@@ -11,6 +11,7 @@ import type { BridgeError } from "../src/shared/errors.ts";
 import { discoverModules } from "../src/shared/modules.ts";
 import { stateDirectory } from "../src/shared/watcher-files.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
+import type { ReviewTabs } from "../src/stations/helm/agent-pane.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
 import { HARNESS_TYPES, runDelegateCommand, type AgentPane, type DelegateReport } from "../src/stations/helm/helm.ts";
 
@@ -43,7 +44,7 @@ function helpText(): string {
     "",
     ...summaries,
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
-    "Run bridge queue --help for its options.",
+    "Run bridge queue --help and bridge review --help for their options.",
     "watch --once runs one poll without delegation, for when no",
     "watcher runs. Run bridge watch --help for its options.",
     "",
@@ -90,6 +91,7 @@ export async function main(
   environment: Environment = process.env,
   logbook?: Logbook,
   agentPane?: AgentPane,
+  reviewTabs?: ReviewTabs,
 ): Promise<number> {
   const [command, ...args] = argv;
   if (command === "--version") {
@@ -154,6 +156,22 @@ export async function main(
   if (command === "readiness") {
     const { runReadiness } = await import("../src/stations/lookout/readiness.ts");
     return runReadiness(args, { runner, environment, homeDirectory: homedir(), renderError });
+  }
+  if (command === "review") {
+    const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review.ts");
+    const result = await runReviewCommand(args, runner, environment, { ...(logbook ? { logbook } : {}), ...(reviewTabs ? { reviewTabs } : {}) });
+    if (result.kind === "help") {
+      process.stdout.write(`${reviewUsage()}\n`);
+      return 0;
+    }
+    if (!result.report.ok) {
+      if (!result.json && result.report.tabs) process.stderr.write(reviewText(result.report));
+      else return renderError(result.report.error!, result.json);
+      return result.code;
+    }
+    if (result.json) process.stdout.write(`${JSON.stringify(result.report)}\n`);
+    else process.stdout.write(reviewText(result.report));
+    return result.code;
   }
   if (command === "queue" || command === "unqueue") {
     const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");

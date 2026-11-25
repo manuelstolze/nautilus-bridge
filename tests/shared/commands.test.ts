@@ -9,6 +9,7 @@ import {
 } from "../../src/shared/commands.ts";
 import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
 import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
+import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
 import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
 import { READINESS_OPTIONS } from "../../src/stations/lookout/readiness.ts";
 import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
@@ -86,6 +87,7 @@ test("command option schemas match the options accepted by each station parser",
     readiness: READINESS_OPTIONS,
     watch: WATCH_OPTIONS,
     delegate: DELEGATE_OPTIONS,
+    review: REVIEW_OPTIONS,
     queue: QUEUE_OPTIONS,
     unqueue: UNQUEUE_OPTIONS,
     describe: DESCRIBE_OPTIONS,
