@@ -12,6 +12,7 @@ import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts
 import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
 import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
 import { READINESS_OPTIONS } from "../../src/stations/lookout/readiness.ts";
+import { PREPARE_OPTIONS } from "../../src/stations/chart-table/prepare.ts";
 import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
 import type { Runner } from "../../src/shared/types.ts";
 
@@ -90,6 +91,7 @@ test("command option schemas match the options accepted by each station parser",
     review: REVIEW_OPTIONS,
     queue: QUEUE_OPTIONS,
     unqueue: UNQUEUE_OPTIONS,
+    prepare: PREPARE_OPTIONS,
     describe: DESCRIBE_OPTIONS,
   };
   for (const [command, options] of Object.entries(parserOptions)) {
@@ -115,6 +117,13 @@ test("describe JSON and top-level help list the same commands", async () => {
   assert.equal(description.version, version);
   assert.deepEqual(description.commands.map((command) => command.name), helpNames);
   assert.deepEqual(helpNames, BRIDGE_COMMANDS.map((command) => command.name));
+});
+
+test("prepare help shows the repository usage without running module commands", async () => {
+  const result = await capture(() => main(["prepare", "--help"], noCommands, {}));
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.match(result.stdout, /Usage: bridge prepare <repository>/);
 });
 
 test("describe requires JSON output and rejects unknown options", async () => {

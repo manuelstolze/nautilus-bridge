@@ -192,6 +192,39 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     ],
   },
   {
+    name: "prepare",
+    usage: ["<repository> [--unrecorded] [--repo-path <path>] [--json]"],
+    summary: "Resolves a repository and reports the facts needed to specify a change.",
+    arguments: {
+      type: "array",
+      prefixItems: [{
+        type: "string",
+        title: "repository",
+        description: "a repository ID, name, or local path",
+      }],
+      items: false,
+      minItems: 1,
+      maxItems: 1,
+    },
+    options: jsonObject({
+      unrecorded: { type: "boolean", description: "skip repository key and Logbook checks" },
+      "repo-path": { type: "string", description: "local path to use when Charts has no usable path" },
+      json: { type: "boolean", description: "print the result as JSON" },
+    }),
+    output: {
+      type: "object",
+      fields: {
+        repository: "the resolved repository ID, name, key when recorded, local path, and ticket key, or null",
+        candidates: "repository IDs and names to choose from",
+        volume: "the selected Logbook volume or null; omitted for unrecorded changes",
+        instructions: "paths to existing instruction files, or null when a file is absent",
+        logbook_check: "Logbook warnings; omitted for unrecorded changes or when Logbook is unavailable",
+        needs_owner: "items that need a change owner, each with a code, message, and details",
+      },
+    },
+    errors: ["usage", "external", "module-version-unsupported"],
+  },
+  {
     name: "queue",
     usage: ["<change-id> --branch <name> --harness-type <type> [--repo-path <path>] [--json]"],
     summary: "Queues an approved change for the watcher.",
