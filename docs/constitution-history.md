@@ -5,6 +5,14 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+7.1.0 (2026-11-24)
+- Version: 7.0.0 → 7.1.0
+- Changed rules: IV. The viewer may pause and resume the watcher's delegation
+  on its machine. It still writes nothing itself (ADR 0012, ADR 0019, ADR 0026).
+- Affected guidance: docs/constitution-history.md, docs/adr/README.md,
+  GLOSSARY.md, docs/watch.md, docs/view.md, docs/structure.md, and package.json.
+- Open follow-up: none.
+
 7.0.0 (2026-11-24)
 - Version: 6.3.0 → 7.0.0
 - Changed rules: IV. The implementation agent opens its draft merge request once
