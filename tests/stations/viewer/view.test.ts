@@ -1964,24 +1964,56 @@ test("queued harness pills show known and unknown values on rows and cards", () 
   assert.match(missing, /\[no harness\]/);
 });
 
-test("the details show a queued or claimed line below the Blocked by line", async () => {
+test("the card shows concise queued and claimed notes below the Blocked by line", async () => {
   const logbook = createInMemoryLogbook({ changes: [
     { ...listed("NBR-0020", "demo", "queued"), queued: true, branch: "feat/q", harnessType: "claude", prerequisites: [{ id: "NLO-0011", status: "approved" }] },
     { ...listed("NBR-0021", "demo", "claimed"), queued: true, claimedBy: "laptop-1", branch: "feat/c", harnessType: "pi" },
     { ...listed("NBR-0022", "demo", "plain") },
-    { ...listed("NBR-0023", "demo", "done"), claimedBy: "laptop-1", documents: { spec: "done", plan: "approved", tasks: "approved" } },
+    { ...listed("NBR-0023", "demo", "done"), queued: true, claimedBy: "laptop-1", harnessType: "pi", documents: { spec: "done", plan: "approved", tasks: "approved" } },
   ] });
   const records = await loadRecorded(logbook);
   const details = (id: string) => cardLines(records.find((record) => record.id === id), 100);
   const queued = details("NBR-0020");
-  assert.deepEqual(queued.slice(-2), ["Blocked by NLO-0011 (approved)", "Queued: branch feat/q, harness type claude"]);
-  assert.equal(details("NBR-0021").at(-1), "Claimed by laptop-1, branch feat/c");
-  assert.doesNotMatch(details("NBR-0022").join("\n"), /Queued:|Claimed by/);
+  assert.deepEqual(queued.slice(-2), ["Blocked by NLO-0011 (approved)", "Queued"]);
+  assert.equal(details("NBR-0021").at(-1), "Claimed by laptop-1");
+  assert.doesNotMatch(`${queued.at(-1)} ${details("NBR-0021").at(-1)}`, /branch/i);
+  assert.doesNotMatch(details("NBR-0022").join("\n"), /Queued|Claimed by/);
   assert.doesNotMatch(details("NBR-0023").join("\n"), /Claimed by/);
   const reader = plain(renderReader(state({
     screen: "reader", records, selectedId: "NBR-0021", documentText: "# Document", width: 99,
   })).join("\n"));
-  assert.match(reader, /Claimed by laptop-1, branch feat\/c/);
+  assert.match(reader, /Claimed by laptop-1/);
+  assert.doesNotMatch(reader, /Claimed by laptop-1, branch/);
+});
+
+test("the card shows Harness for open, done, and abandoned changes only when set", () => {
+  const open = {
+    ...record({ id: "NBR-0031", repository: "demo", slug: "open" }),
+    queued: true,
+    harnessType: "pi",
+    branch: "feat/open",
+    remote: "git@example.test:demo/repo.git",
+    mergeRequest: "https://example.test/pr/1",
+  };
+  const done = {
+    ...record({ id: "NBR-0032", repository: "demo", slug: "done", spec: "done" }),
+    queued: true,
+    harnessType: "pi",
+  };
+  const abandoned = {
+    ...record({ id: "NBR-0033", repository: "demo", slug: "abandoned", spec: "abandoned" }),
+    harnessType: "pi",
+  };
+  const missing = { ...record({ id: "NBR-0034", repository: "demo", slug: "missing" }), harnessType: null };
+  const openLines = cardLines(open, 120);
+  const doneLines = cardLines(done, 120);
+  const abandonedLines = cardLines(abandoned, 120);
+  assert.match(openLines.join("\n"), /Harness\s+pi/);
+  assert.match(doneLines.join("\n"), /Harness\s+pi/);
+  assert.match(abandonedLines.join("\n"), /Harness\s+pi/);
+  assert.doesNotMatch(cardLines(missing, 120).join("\n"), /Harness/);
+  const orderedFacts = openLines.filter((line) => /^(Branch|Remote|MR|Harness)\s/.test(line));
+  assert.deepEqual(orderedFacts.map((line) => line.trim().split(/\s+/)[0]), ["Branch", "Remote", "MR", "Harness"]);
 });
 
 test("the reader shows blocking prerequisites and drops the line after refresh", async () => {

@@ -661,8 +661,8 @@ function changePills(record: ChangeRow, color: boolean): string[] {
 
 function workflowLine(record: ChangeRow): string | undefined {
   if (!isOpenRecorded(record)) return undefined;
-  if (record.claimedBy) return `Claimed by ${record.claimedBy}, branch ${record.branch ?? "(none)"}`;
-  if (record.queued) return `Queued: branch ${record.branch ?? "(none)"}, harness type ${record.harnessType ?? "(none)"}`;
+  if (record.claimedBy) return `Claimed by ${record.claimedBy}`;
+  if (record.queued) return "Queued";
   return undefined;
 }
 
@@ -682,6 +682,7 @@ export function cardLines(record: ChangeRow | undefined, width: number, color = 
       ["Branch", record.branch],
       ["Remote", record.remote],
       ["MR", record.mergeRequest],
+      ["Harness", record.harnessType],
     );
   }
   if (record.review) facts.push(["Review", `${record.review.verdict} at ${record.review.commit.slice(0, 7)}`]);
