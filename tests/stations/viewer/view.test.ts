@@ -560,26 +560,76 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
 
 test("log lines split into time, event, and the rest, and other lines stay whole", () => {
   assert.deepEqual(parseLogLine("2026-11-24T20:27:36Z NBR-0069 merged https://example.test/pull/71, marked done"), {
-    time: "20:27:36", subject: "NBR-0069", event: "merged", rest: "https://example.test/pull/71, marked done",
+    time: "20:27:36", subject: "NBR-0069", event: "merged", rest: "https://example.test/pull/71, marked done", tone: "success",
   });
   assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch warning: glab is not available"), {
-    time: "20:27:27", subject: "watch", event: "warning", rest: "glab is not available",
+    time: "20:27:27", subject: "watch", event: "warning", rest: "glab is not available", tone: "warning",
   });
-  assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch stopped"), { time: "20:27:27", subject: "watch", event: "stopped", rest: "" });
+  assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch stopped"), {
+    time: "20:27:27", subject: "watch", event: "stopped", rest: "", tone: "neutral",
+  });
   assert.equal(parseLogLine("no time here"), null);
   assert.equal(parseLogLine("2026-11-24 watch started"), null);
   const tone = (line: string) => eventTone(parseLogLine(line)!);
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 delegated feat/x with harness type claude"), "info");
-  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 claimed for 24 h without a merge request"), "info");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 claimed for 24 h without a merge request"), "warning");
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0069 merged https://x, marked done"), "success");
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0069 done"), "success");
   assert.equal(tone("2026-11-24T20:27:36Z watch retrying: boom (attempt 2, next in 5m)"), "warning");
   assert.equal(tone("2026-11-24T20:27:36Z watch warning: careful"), "warning");
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 error: delegation failed"), "danger");
-  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 failed to start"), "danger");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 failed to start"), "neutral");
   assert.equal(tone("2026-11-24T20:27:36Z watch stopped on an error"), "danger");
   assert.equal(tone("2026-11-24T20:27:36Z watch stopped"), "neutral");
-  assert.equal(tone("2026-11-24T20:27:36Z NBR-0074 skipped: pi is not installed"), "neutral");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0074 skipped: pi is not installed"), "warning");
+});
+
+test("real watcher phrases get their event labels and tones", () => {
+  const cases: Array<[string, string, string]> = [
+    ["NBR-0047 draft https://example.test/pull/53", "mr draft", "info"],
+    ["NBR-0047 open https://example.test/pull/53", "mr open", "info"],
+    ["NBR-0047 closed https://example.test/pull/53", "mr closed", "info"],
+    ["NBR-0047 closed by its author", "closed", "neutral"],
+    ["NBR-0047 done", "done", "success"],
+    ["NBR-0047 delegated feat/x with harness type pi", "delegated", "info"],
+    ["NBR-0047 claimed", "claimed", "info"],
+    ["watch delegation paused", "delegation paused", "info"],
+    ["watch delegation resumed", "delegation resumed", "info"],
+    ["NBR-0047 review started abc1234", "review started", "info"],
+    ["NBR-0047 review clean abc1234", "review clean", "success"],
+    ["NBR-0047 review findings abc1234", "review findings", "warning"],
+    ["NBR-0047 review incomplete abc1234", "review incomplete", "warning"],
+    ["watch took over the lock of process 681583, which no longer runs", "takeover", "warning"],
+    ["NBR-0037 not claimed: claim refused", "not claimed", "warning"],
+    ["watch cleanup skipped: another watcher is active", "cleanup skipped", "neutral"],
+    ["NBR-0052 skipped: pi is not installed", "skipped", "warning"],
+    ["NBR-0023 merged https://example.test/pull/5, marked done", "merged", "success"],
+    ["NBR-0037 kept /tmp/change: the branch is checked out", "kept", "neutral"],
+    ["NBR-0037 kept local main: could not fetch", "kept local", "warning"],
+    ["watch cleaned up /tmp/nautilus-bridge/change", "cleaned up", "success"],
+    ["watch retrying: failed refresh", "retrying", "warning"],
+    ["watch warning: missing command", "warning", "warning"],
+    ["NBR-0023 recovered after 3 attempts", "recovered", "success"],
+    ["NBR-0023 error: failed refresh", "error", "danger"],
+    ["watch stopped on an error", "stopped", "danger"],
+    ["watch stopped", "stopped", "neutral"],
+    ["watch started, interval 5 seconds", "started", "neutral"],
+    ["NBR-0047 claimed for 24 h without a merge request", "claimed for 24 h", "warning"],
+  ];
+  const lines = cases.map(([text, event, tone]) => {
+    const parsed = parseLogLine(`2026-11-24T20:27:36Z ${text}`);
+    assert.ok(parsed, text);
+    assert.equal(parsed.event, event, text);
+    assert.equal(parsed.tone, tone, text);
+    return `2026-11-24T20:27:36Z ${text}`;
+  });
+  const output = renderLog(state({ screen: "log", width: 100, logExists: true, logLines: [lines[0]] })).map(plain).join("\n");
+  assert.match(output, /\[mr draft\]/);
+
+  const unknown = parseLogLine("2026-11-24T20:27:36Z NBR-0001 frobbed x");
+  assert.equal(unknown?.event, "frobbed");
+  assert.equal(unknown?.tone, "neutral");
+  assert.equal(parseLogLine("a line without a time"), null);
 });
 
 test("the log screen shows a dim time and a coloured event pill per line and plain other lines", () => {

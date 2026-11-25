@@ -464,44 +464,78 @@ function readerKey(state: ViewState, key: string): KeyResult {
   return { state };
 }
 
-// One watcher log line: its time, subject, event word, and the rest.
-export type LogLine = { time: string; subject: string; event: string; rest: string };
+// One watcher log line: its time, subject, event label, remaining text, and tone.
+export type LogLine = { time: string; subject: string; event: string; rest: string; tone: Tone };
 
-const LOG_LINE = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+(\S+)\s+(\S+)(?:\s+(.*))?$/;
+const LOG_LINE = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+(\S+)\s+(\S.*)$/;
 
-// Splits a watcher log line, `<ISO time> <subject> <text>`, into its time
-// of day, subject, and the first word of its text as the event. A line in
-// another form gives null.
+type EventPhrase = { pattern: RegExp; event: string; tone: Tone };
+
+const EVENT_PHRASES: EventPhrase[] = [
+  { pattern: /^merged\b/i, event: "merged", tone: "success" },
+  { pattern: /^draft(?=\s+https?:\/\/\S+)/i, event: "mr draft", tone: "info" },
+  { pattern: /^open(?=\s+https?:\/\/\S+)/i, event: "mr open", tone: "info" },
+  { pattern: /^closed(?=\s+https?:\/\/\S+)/i, event: "mr closed", tone: "info" },
+  { pattern: /^closed\b/i, event: "closed", tone: "neutral" },
+  { pattern: /^done\b/i, event: "done", tone: "success" },
+  { pattern: /^delegated\b/i, event: "delegated", tone: "info" },
+  { pattern: /^not claimed\b/i, event: "not claimed", tone: "warning" },
+  { pattern: /^claimed for 24 h\b/i, event: "claimed for 24 h", tone: "warning" },
+  { pattern: /^claimed\b/i, event: "claimed", tone: "info" },
+  { pattern: /^delegation paused\b/i, event: "delegation paused", tone: "info" },
+  { pattern: /^delegation resumed\b/i, event: "delegation resumed", tone: "info" },
+  { pattern: /^review started\b/i, event: "review started", tone: "info" },
+  { pattern: /^review clean\b/i, event: "review clean", tone: "success" },
+  { pattern: /^review findings\b/i, event: "review findings", tone: "warning" },
+  { pattern: /^review incomplete\b/i, event: "review incomplete", tone: "warning" },
+  { pattern: /^took over the lock\b/i, event: "takeover", tone: "warning" },
+  { pattern: /^cleanup skipped\b/i, event: "cleanup skipped", tone: "neutral" },
+  { pattern: /^skipped\b/i, event: "skipped", tone: "warning" },
+  { pattern: /^kept local\b/i, event: "kept local", tone: "warning" },
+  { pattern: /^kept\b/i, event: "kept", tone: "neutral" },
+  { pattern: /^cleaned up\b/i, event: "cleaned up", tone: "success" },
+  { pattern: /^retrying\b/i, event: "retrying", tone: "warning" },
+  { pattern: /^warning\b/i, event: "warning", tone: "warning" },
+  { pattern: /^recovered\b/i, event: "recovered", tone: "success" },
+  { pattern: /^error\b/i, event: "error", tone: "danger" },
+  { pattern: /^stopped on an error\b/i, event: "stopped", tone: "danger" },
+  { pattern: /^stopped\b/i, event: "stopped", tone: "neutral" },
+  { pattern: /^started\b/i, event: "started", tone: "neutral" },
+];
+
+// Splits a watcher log line and maps known text to the watcher's event label.
+// An unknown event keeps its first word with a neutral tone. Other line forms
+// stay plain text.
 export function parseLogLine(line: string): LogLine | null {
   const match = LOG_LINE.exec(line);
   if (!match) return null;
-  const event = match[3].replace(/[:,.]+$/, "");
+  const text = match[3];
+  const phrase = EVENT_PHRASES.find((item) => item.pattern.test(text));
+  if (phrase) {
+    const consumed = phrase.pattern.exec(text)![0].length;
+    return {
+      time: match[1],
+      subject: match[2],
+      event: phrase.event,
+      rest: text.slice(consumed).replace(/^[\s:,.]+/, ""),
+      tone: phrase.tone,
+    };
+  }
+  const fallback = /^(\S+)(?:\s+(.*))?$/.exec(text);
+  if (!fallback) return null;
+  const event = fallback[1].replace(/[:,.]+$/, "");
   if (!event) return null;
-  return { time: match[1], subject: match[2], event, rest: match[4] ?? "" };
+  return {
+    time: match[1],
+    subject: match[2],
+    event,
+    rest: fallback[2] ?? "",
+    tone: "neutral",
+  };
 }
 
-// The tone of each event word: delegation and claims in info, done and
-// merged in success, retries and warnings in warning, errors and failures in
-// danger. A stop on an error is an error.
-const EVENT_TONES: Record<string, Tone> = {
-  delegated: "info",
-  delegation: "info",
-  claimed: "info",
-  claim: "info",
-  done: "success",
-  merged: "success",
-  retrying: "warning",
-  retry: "warning",
-  warning: "warning",
-  error: "danger",
-  failed: "danger",
-  failure: "danger",
-};
-
-export function eventTone(line: Pick<LogLine, "event" | "rest">): Tone {
-  const event = line.event.toLowerCase();
-  if (event === "stopped" && /\berror\b/.test(line.rest)) return "danger";
-  return Object.hasOwn(EVENT_TONES, event) ? EVENT_TONES[event] : "neutral";
+export function eventTone(line: Pick<LogLine, "tone">): Tone {
+  return line.tone;
 }
 
 // A log line wrapped to the width. A parsed line shows a dim time, an event
