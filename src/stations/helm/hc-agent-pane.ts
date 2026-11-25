@@ -43,14 +43,22 @@ function failure(message: string, details: PaneDetails = {}): PaneFailure {
   return { ok: false, message, details };
 }
 
-function errorText(stdout: string, stderr: string): string {
-  try {
-    const message = record(record(JSON.parse(stdout))?.error)?.message;
-    if (typeof message === "string") return message;
-  } catch {
-    // Not JSON: report the text as it is.
+// hc prints a failure as `{"error":{"kind","message"}}` on standard error.
+function hcError(stdout: string, stderr: string): JsonRecord | undefined {
+  for (const text of [stderr, stdout]) {
+    try {
+      const error = record(record(JSON.parse(text))?.error);
+      if (error) return error;
+    } catch {
+      // Not JSON.
+    }
   }
-  return (stderr || stdout).trim();
+  return undefined;
+}
+
+function errorText(stdout: string, stderr: string): string {
+  const message = hcError(stdout, stderr)?.message;
+  return typeof message === "string" ? message : (stderr || stdout).trim();
 }
 
 function labelArguments(labels: Labels): string[] {
@@ -100,12 +108,7 @@ export type HcTerminalState = {
 export function hcTerminal(runner: Runner, address: string): HcTerminalState {
   const got = runner.run("hc", ["get", address, "--json"]);
   if (got.code !== 0) {
-    let notFound = false;
-    try {
-      notFound = record(record(JSON.parse(got.stdout))?.error)?.kind === "not_found";
-    } catch {
-      // Not JSON: the terminal's state is unknown.
-    }
+    const notFound = hcError(got.stdout, got.stderr)?.kind === "not_found";
     return { status: notFound ? "missing" : "unknown", labels: {}, notFound, error: `hc get failed: ${errorText(got.stdout, got.stderr)}` };
   }
   try {

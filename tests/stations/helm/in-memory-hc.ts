@@ -41,8 +41,9 @@ function json(value: unknown): CommandResult {
   return result(0, JSON.stringify(value));
 }
 
+// hc prints its errors on standard error.
 function hcError(code: number, kind: string, message: string): CommandResult {
-  return result(code, JSON.stringify({ error: { kind, message } }));
+  return result(code, "", JSON.stringify({ error: { kind, message } }));
 }
 
 const VALUE_OPTIONS = new Set(["--name", "--cwd", "--on", "--label", "--parent", "--timeout", "--if"]);

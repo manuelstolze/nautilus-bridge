@@ -43,7 +43,8 @@ test("the fake starts a labelled terminal, lists it by label, reads its state, s
 
   const missing = hc.run("hc", ["get", "t99", "--json"]);
   assert.equal(missing.code, 3);
-  assert.equal((parsed(missing.stdout).error as Record<string, unknown>).kind, "not_found");
+  assert.equal(missing.stdout, "");
+  assert.equal((parsed(missing.stderr).error as Record<string, unknown>).kind, "not_found");
   assert.equal(hc.run("hc", ["server", "status", "--json"]).code, 0);
   assert.equal(hc.run("hc", ["--version"]).stdout, "hc 0.1.22\n");
   assert.equal(hc.hcCalls().length, hc.calls.length);
