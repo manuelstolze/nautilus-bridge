@@ -118,12 +118,10 @@ export class InMemoryHc implements Runner {
   }
 
   run(command: string, args: string[], options?: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv }): CommandResult {
-    if (command !== "hc") {
-      if (this.fallback) return this.fallback.run(command, args, options);
-      this.calls.push({ command, args });
-      return result(2, "", `unexpected command: ${command}`);
-    }
     this.calls.push({ command, args });
+    if (command !== "hc") {
+      return this.fallback ? this.fallback.run(command, args, options) : result(2, "", `unexpected command: ${command}`);
+    }
     this.applyChanges();
     const name = (args[0] === "server" ? `server ${args[1]}` : args[0]) as HcCommand;
     const failure = this.failures[name];

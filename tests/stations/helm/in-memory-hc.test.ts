@@ -55,5 +55,5 @@ test("the fake refuses a command it is told to refuse, and passes other commands
   assert.equal(hc.run("hc", ["server", "status"]).code, 1);
   assert.equal(hc.run("hc", ["server", "status"]).code, 0);
   assert.equal(hc.run("git", ["status"]).stdout, "ran git");
-  assert.equal(hc.calls.length, 2);
+  assert.deepEqual(hc.calls.map((call) => call.command), ["hc", "hc", "git"]);
 });
