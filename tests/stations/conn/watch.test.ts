@@ -2675,6 +2675,20 @@ async function once(fixture: Fixture, extra: Partial<WatchDependencies> = {}): P
   });
 }
 
+test("--once does not log prerequisite wait lines", async () => {
+  const blocked = queued({ id: "NBR-0007", prerequisites: [{ id: "NLO-0011", status: "approved" }] });
+  await withFixture([blocked], async (fixture) => {
+    const run = await once(fixture);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, blocked.id), []);
+    assert.equal(run.lines.some((line) => line.includes("waiting: blocked by")), false);
+    assert.deepEqual(claims(fixture), []);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+  });
+});
+
 test("--once refreshes a change claimed by another machine", async () => {
   const claimed = change({ claimedBy: "laptop-2" });
   await withFixture([claimed], async (fixture) => {
