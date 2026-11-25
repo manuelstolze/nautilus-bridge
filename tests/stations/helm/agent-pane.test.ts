@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAgentPane, type PaneFailure, type PrepareOptions, type ReadyPane, type Runtime } from "../../../src/stations/helm/agent-pane.ts";
+import {
+  createAgentPane,
+  createReviewTabs,
+  type PaneFailure,
+  type PrepareOptions,
+  type ReadyPane,
+  type ReviewTab,
+  type ReviewTabOptions,
+  type Runtime,
+} from "../../../src/stations/helm/agent-pane.ts";
 import { InMemoryHerdr, PICKER_OUTPUT, lineLimitRefusal, type HerdrPane, type NewPane } from "./in-memory-herdr.ts";
 
 const REPOSITORY = "/repositories/demo";
@@ -713,4 +722,102 @@ test("reports the pane's final status, and keeps the last one when Herdr reports
     };
     assert.deepEqual(await ready.send(PROMPT), { ok: true, status: after === "missing" ? "idle" : after, workspace: "workspace-new" });
   }
+});
+
+// Review tabs
+
+const PICKER = "/bridge/scripts/start-agent.sh";
+
+function reviewOptions(overrides: Partial<ReviewTabOptions> = {}): ReviewTabOptions {
+  return {
+    workspace: "workspace-old",
+    worktreePath: WORKTREE,
+    label: "review spec",
+    harnessType: "claude",
+    timeoutMs: 1_000,
+    herdrName: "nbr-0006-review-spec",
+    pickerPath: PICKER,
+    ...overrides,
+  };
+}
+
+function reviewWorld(): Setup {
+  const world = setup();
+  const worktree = world.herdr.addWorktree(BRANCH, WORKTREE, "workspace-old");
+  world.herdr.addPane(worktree, { id: "pane-old", agent: "pi", status: "done" });
+  return world;
+}
+
+test("a review tab opens in the worktree's workspace, answers the picker, and sends the prompt", async () => {
+  const world = reviewWorld();
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions());
+  assert.equal(opened.ok, true, opened.ok ? "" : opened.message);
+  const { tab } = opened as { tab: ReviewTab };
+  assert.equal(tab.workspace, "workspace-old");
+  assert.deepEqual(world.herdr.tabs.map(({ workspaceId, label }) => ({ workspaceId, label })), [
+    { workspaceId: "workspace-old", label: "review spec" },
+  ]);
+  const pane = world.herdr.pane(tab.pane)!;
+  assert.equal(pane.cwd, WORKTREE);
+  assert.deepEqual(pane.keys, ["c"]);
+  const sent = await tab.send(PROMPT);
+  assert.deepEqual(sent, { ok: true, harnessType: "claude", status: "working" });
+  assert.deepEqual(pane.sent, [`'${PICKER}'`, PROMPT]);
+  assert.equal(world.herdr.pane("pane-old")!.sent.length, 0);
+  assert.deepEqual(world.herdr.herdrCalls()[0], [
+    "tab", "create", "--workspace", "workspace-old", "--cwd", WORKTREE, "--label", "review spec", "--no-focus",
+  ]);
+});
+
+test("without a harness type the review tab's picker stays open for the change owner", async () => {
+  const world = reviewWorld();
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions({ harnessType: undefined }));
+  assert.equal(opened.ok, true);
+  const { tab } = opened as { tab: ReviewTab };
+  const pane = world.herdr.pane(tab.pane)!;
+  assert.equal(pane.content, "picker");
+  assert.deepEqual(pane.keys, []);
+  assert.deepEqual(pane.sent, [`'${PICKER}'`]);
+});
+
+test("without a harness type the prompt goes to the agent the change owner picked", async () => {
+  const world = reviewWorld();
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions({ harnessType: undefined }));
+  const { tab } = opened as { tab: ReviewTab };
+  const pane = world.herdr.pane(tab.pane)!;
+  pane.changes.push({ at: 500, agent: "pi", status: "idle" });
+  const sent = await tab.send(PROMPT);
+  assert.deepEqual(sent, { ok: true, harnessType: "pi", status: "working" });
+  assert.equal(pane.sent.at(-1), PROMPT);
+});
+
+test("without a pick before the timeout no review prompt is sent", async () => {
+  const world = reviewWorld();
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions({ harnessType: undefined }));
+  const { tab } = opened as { tab: ReviewTab };
+  const sent = await tab.send(PROMPT);
+  assert.equal(sent.ok, false);
+  assert.match((sent as PaneFailure).message, /No harness type was picked/);
+  assert.deepEqual(world.herdr.pane(tab.pane)!.sent, [`'${PICKER}'`]);
+});
+
+test("a failed review tab returns a pane failure", async () => {
+  const world = reviewWorld();
+  world.herdr.failures["tab create"] = { stderr: "workspace closed" };
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions());
+  assert.deepEqual(opened, {
+    ok: false,
+    message: "Could not open a Herdr tab: workspace closed",
+    details: { workspace: "workspace-old", worktree: WORKTREE },
+  });
+});
+
+test("a Claude review agent that asks about trust is reported as blocked", async () => {
+  const world = reviewWorld();
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions());
+  const { tab } = opened as { tab: ReviewTab };
+  world.herdr.pane(tab.pane)!.status = "blocked";
+  const sent = await tab.send(PROMPT);
+  assert.equal(sent.ok, false);
+  assert.match((sent as PaneFailure).message, /became 'blocked'.*trust the folder/);
 });
