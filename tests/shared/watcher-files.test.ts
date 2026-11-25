@@ -3,13 +3,17 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import {
+  delegationPausePath,
   emptyWatcherState,
   expiredLogFiles,
   legacyLogDate,
   logFileName,
+  pauseDelegation,
+  readDelegationPause,
   readWatcherState,
+  resumeDelegation,
   stateDirectory,
   watcherLockPath,
   watcherRunning,
@@ -30,6 +34,43 @@ async function withDirectory(run: (directory: string) => Promise<void>): Promise
 test("stateDirectory uses XDG_STATE_HOME or the home state folder", () => {
   assert.equal(stateDirectory({ XDG_STATE_HOME: "/state" }, "/home/user"), "/state/nautilus-bridge");
   assert.equal(stateDirectory({ XDG_STATE_HOME: "  " }, "/home/user"), "/home/user/.local/state/nautilus-bridge");
+});
+
+test("delegation pause state is missing by default, can be paused once, and can be resumed", async () => {
+  await withDirectory(async (directory) => {
+    await mkdir(directory, { recursive: true });
+    const path = delegationPausePath(directory);
+    assert.deepEqual(readDelegationPause(directory), { paused: false });
+    assert.equal(pauseDelegation(directory, new Date("2026-11-17T10:05:00.000Z")), true);
+    assert.deepEqual(readDelegationPause(directory), { paused: true, since: "2026-11-17T10:05:00.000Z" });
+    assert.equal(readFileSync(path, "utf8"), "2026-11-17T10:05:00.000Z\n");
+    assert.equal(pauseDelegation(directory, new Date("2026-11-18T10:05:00.000Z")), false);
+    assert.equal(readFileSync(path, "utf8"), "2026-11-17T10:05:00.000Z\n");
+    assert.equal(resumeDelegation(directory), true);
+    assert.deepEqual(readDelegationPause(directory), { paused: false });
+    assert.equal(resumeDelegation(directory), false);
+    assert.deepEqual(readdirSync(directory), []);
+  });
+});
+
+test("an unreadable or invalid delegation pause state fails closed with a warning", async () => {
+  await withDirectory(async (directory) => {
+    await mkdir(directory, { recursive: true });
+    const path = delegationPausePath(directory);
+    await mkdir(path);
+    const unreadable = readDelegationPause(directory);
+    assert.equal(unreadable.paused, true);
+    assert.ok("warning" in unreadable);
+    assert.match(unreadable.warning, /cannot read delegation pause state/);
+    await rm(path, { recursive: true });
+    for (const value of ["", "not a time", "2026-02-30T10:05:00.000Z", " 2026-11-17T10:05:00.000Z"]) {
+      await writeFile(path, value);
+      const state = readDelegationPause(directory);
+      assert.equal(state.paused, true, value);
+      assert.ok("warning" in state, value);
+      assert.match(state.warning, /valid ISO time/, value);
+    }
+  });
 });
 
 test("watcherRunning checks the process ID in the machine lock", async () => {
