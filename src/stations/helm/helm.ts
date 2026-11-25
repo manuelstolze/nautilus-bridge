@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,9 +17,9 @@ import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { documentLink } from "../../shared/remote.ts";
 import { latestReview } from "../../shared/review-report.ts";
 import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
+import { findRepository, hasConstitution } from "../../shared/repository.ts";
 import {
   baseCommitExists,
-  findRepository,
   invalidBranchName,
   originRemote,
   recordableRemote,
@@ -336,11 +336,6 @@ function constitutionSection(template: string, hasConstitution: boolean): string
   const content = templateSection(template, CONSTITUTION_HEADING);
   if (!content) throw new Error(`prompt template has no content for '${CONSTITUTION_HEADING}'`);
   return hasConstitution ? content : "";
-}
-
-function hasConstitution(runner: Runner, repositoryPath: string, base: string): boolean {
-  if (existsSync(join(repositoryPath, "CONSTITUTION.md"))) return true;
-  return runner.run("git", ["-C", repositoryPath, "cat-file", "-e", `${base}:CONSTITUTION.md`]).code === 0;
 }
 
 // A section runs from its heading line to the next `# ` heading.

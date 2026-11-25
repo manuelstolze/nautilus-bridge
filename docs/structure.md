@@ -102,6 +102,7 @@ nautilus-bridge/
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
 │   │   ├── remote.ts            # remote parsing and document links
+│   │   ├── repository.ts        # target repository lookup and constitution detection
 │   │   ├── readiness-file.ts    # saved agent readiness report
 │   │   ├── review-report.ts     # review report folder, axis files, and verdict
 │   │   ├── scope.ts
@@ -109,6 +110,8 @@ nautilus-bridge/
 │   │   ├── versions.ts          # supported module version ranges
 │   │   └── watcher-files.ts     # watcher lock, daily log, and state files
 │   └── stations/
+│       ├── chart-table/         # repository lookup for specifying
+│       │   └── prepare.ts       # bridge prepare
 │       ├── conn/                # the watcher
 │       │   ├── backoff.ts       # retry waits per change, host, and poll
 │       │   ├── cleanup.ts       # keep or remove a done change's worktree
@@ -182,6 +185,8 @@ nautilus-bridge/
 │   │   ├── versions.test.ts
 │   │   └── watcher-files.test.ts
 │   └── stations/
+│       ├── chart-table/
+│       │   └── prepare.test.ts
 │       ├── conn/
 │       │   ├── backoff.test.ts
 │       │   ├── cli.test.ts
@@ -234,7 +239,7 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 
 | Station | Code folder | Commands | Skills |
 | --- | --- | --- | --- |
-| Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
+| Chart table | `src/stations/chart-table/` | `prepare` | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
 | Helm | `src/stations/helm/` | `delegate`, `review`, `queue`, `unqueue` | `bridge-delegate` |
 | Conn | `src/stations/conn/` | `watch` (refresh, cleanup, queued delegation, and reviews), `watch --once` | None |
 | Radio | `src/stations/radio/` | None; finds merge requests for the Conn | None |

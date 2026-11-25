@@ -44,7 +44,7 @@ function helpText(): string {
     "",
     ...summaries,
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
-    "Run bridge queue --help and bridge review --help for their options.",
+    "Run bridge queue --help, bridge review --help, and bridge prepare --help for their options.",
     "watch --once runs one poll without delegation, for when no",
     "watcher runs. Run bridge watch --help for its options.",
     "",
@@ -180,6 +180,10 @@ export async function main(
     const { runQueue, runUnqueue } = await import("../src/stations/helm/queue.ts");
     const dependencies = { runner, environment, homeDirectory: homedir(), logbook, renderError };
     return command === "queue" ? runQueue(args, dependencies) : runUnqueue(args, dependencies);
+  }
+  if (command === "prepare") {
+    const { runPrepare } = await import("../src/stations/chart-table/prepare.ts");
+    return runPrepare(args, { runner, environment, homeDirectory: homedir(), logbook, renderError });
   }
   if (command !== "delegate") {
     if (!command) {

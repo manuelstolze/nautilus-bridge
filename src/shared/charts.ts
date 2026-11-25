@@ -27,6 +27,15 @@ export function showChart(runner: Runner, charts: ModuleLocation, repository: st
   return { listed: true, entry };
 }
 
+export function findCharts(runner: Runner, charts: ModuleLocation, text: string): JsonRecord[] {
+  const label = "charts find";
+  const result = moduleTransport((command, args) => runner.run(command, args))(charts, ["find", text]);
+  if (result.code !== 0) throw new ChartCommandError(moduleFailure(result, label), label);
+  const catalog = record(parseJson(successful(result, label), label));
+  if (!catalog || !Array.isArray(catalog.entries)) throw new Error(`${label} returned an invalid entry list`);
+  return catalog.entries.map(record).filter((entry): entry is JsonRecord => entry !== undefined);
+}
+
 export function listCharts(runner: Runner, charts: ModuleLocation): JsonRecord[] {
   const label = "charts find";
   const result = moduleTransport((command, args) => runner.run(command, args))(charts, ["find"]);
