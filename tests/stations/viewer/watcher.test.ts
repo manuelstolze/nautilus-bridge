@@ -9,6 +9,7 @@ import { createWatcherController, liveWatcherFailures, type WatcherChild, type W
 
 class FakeChild extends EventEmitter {
   readonly stderr = new EventEmitter();
+  pid?: number;
   killCalls: string[] = [];
 
   kill(signal: "SIGTERM"): boolean {
@@ -128,24 +129,175 @@ test("shows a new live watcher after the viewer's child fails", () => {
   assert.deepEqual(controller.state(), { status: "on", reason: "bridge watch: missing login" });
 });
 
-test("uses the last log line when a child exits without error output", () => {
+test("uses the injected own error line when a child exits without stderr", () => {
   const process = child();
+  process.pid = 4242;
   const controller = createWatcherController({
     command: "node",
     args: [],
     directory: "/state",
     watcherRunning: () => false,
     spawn: () => asChild(process),
-    lastLogLine: () => "2026-11-17T10:05:00Z watch stopped on an error",
+    lastLogLine: (directory, date, processId) => {
+      assert.equal(directory, "/state");
+      assert.equal(date.toISOString(), "2026-11-17T10:05:00.000Z");
+      assert.equal(processId, 4242);
+      return "NBR-0047 error: delegation failed after the claim";
+    },
+    now: () => new Date("2026-11-17T10:05:00.000Z"),
   });
 
   controller.start();
-  process.exit(0);
+  process.exit(1);
 
   assert.deepEqual(controller.state(), {
     status: "error",
-    reason: "2026-11-17T10:05:00Z watch stopped on an error",
+    reason: "NBR-0047 error: delegation failed after the claim",
   });
+});
+
+test("uses the last error from this watcher before another process starts", () => {
+  const directory = mkdtempSync(join(tmpdir(), "bridge-view-own-error-"));
+  const process = child();
+  process.pid = 4242;
+  const date = new Date("2026-11-17T10:05:00.000Z");
+  try {
+    writeFileSync(join(directory, "watch-2026-11-17.log"), [
+      "2026-11-17T09:00:00.000Z watch started once, machine host, process ID 681582",
+      "2026-11-17T09:30:00.000Z NBR-0001 error: an earlier process error",
+      "2026-11-17T10:00:00.000Z watch started, interval 300 seconds, machine host, process ID 4242",
+      "2026-11-17T10:01:00.000Z watch started once, machine host, process ID 681583",
+      "2026-11-17T10:01:30.000Z NBR-0047 error: another process error",
+      "2026-11-17T10:02:00.000Z watch stopped on an error",
+    ].join("\n"));
+    const controller = createWatcherController({
+      command: "node",
+      args: [],
+      directory,
+      now: () => date,
+      watcherRunning: () => false,
+      spawn: () => asChild(process),
+    });
+
+    controller.start();
+    process.exit(1);
+
+    assert.deepEqual(controller.state(), { status: "error", reason: "watcher exited with code 1" });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("reads the last matching error written after this watcher starts", () => {
+  const directory = mkdtempSync(join(tmpdir(), "bridge-view-own-error-"));
+  const process = child();
+  process.pid = 4242;
+  const date = new Date("2026-11-17T10:05:00.000Z");
+  try {
+    writeFileSync(join(directory, "watch-2026-11-17.log"), [
+      "2026-11-17T10:00:00.000Z watch started, interval 300 seconds, machine host, process ID 4242",
+      "2026-11-17T10:01:00.000Z NBR-0047 error: first failure",
+      "2026-11-17T10:04:00.000Z NBR-0047 error: delegation failed after the claim",
+      "2026-11-17T10:05:00.000Z watch stopped on an error",
+    ].join("\n"));
+    const controller = createWatcherController({
+      command: "node",
+      args: [],
+      directory,
+      now: () => date,
+      watcherRunning: () => false,
+      spawn: () => asChild(process),
+    });
+
+    controller.start();
+    process.exit(1);
+
+    assert.deepEqual(controller.state(), {
+      status: "error",
+      reason: "NBR-0047 error: delegation failed after the claim",
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("falls back to the child's exit code when there is no own error line", () => {
+  const directory = mkdtempSync(join(tmpdir(), "bridge-view-own-error-"));
+  const process = child();
+  process.pid = 4242;
+  const date = new Date("2026-11-17T10:05:00.000Z");
+  try {
+    writeFileSync(join(directory, "watch-2026-11-17.log"), [
+      "2026-11-17T10:00:00.000Z watch started, interval 300 seconds, machine host, process ID 4242",
+      "2026-11-17T10:01:00.000Z NBR-0047 warning: no error occurred",
+      "2026-11-17T10:05:00.000Z watch stopped on an error",
+    ].join("\n"));
+    const controller = createWatcherController({
+      command: "node",
+      args: [],
+      directory,
+      now: () => date,
+      watcherRunning: () => false,
+      spawn: () => asChild(process),
+    });
+
+    controller.start();
+    process.exit(1);
+
+    assert.deepEqual(controller.state(), { status: "error", reason: "watcher exited with code 1" });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("reads a watcher error from the previous UTC day when it started before midnight", () => {
+  const directory = mkdtempSync(join(tmpdir(), "bridge-view-own-error-"));
+  const process = child();
+  process.pid = 4242;
+  const date = new Date("2026-11-18T00:05:00.000Z");
+  try {
+    writeFileSync(join(directory, "watch-2026-11-17.log"),
+      "2026-11-17T23:59:00.000Z watch started, interval 300 seconds, machine host, process ID 4242\n");
+    writeFileSync(join(directory, "watch-2026-11-18.log"), [
+      "2026-11-18T00:01:00.000Z NBR-0047 error: delegation failed after midnight",
+      "2026-11-18T00:05:00.000Z watch stopped on an error",
+    ].join("\n"));
+    const controller = createWatcherController({
+      command: "node",
+      args: [],
+      directory,
+      now: () => date,
+      watcherRunning: () => false,
+      spawn: () => asChild(process),
+    });
+
+    controller.start();
+    process.exit(1);
+
+    assert.deepEqual(controller.state(), {
+      status: "error",
+      reason: "NBR-0047 error: delegation failed after midnight",
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("uses the child's exit signal when no error output or own error line exists", () => {
+  const process = child();
+  process.pid = 4242;
+  const controller = createWatcherController({
+    command: "node",
+    args: [],
+    directory: "/missing",
+    watcherRunning: () => false,
+    spawn: () => asChild(process),
+  });
+
+  controller.start();
+  process.exit(null, "SIGTERM");
+
+  assert.deepEqual(controller.state(), { status: "error", reason: "watcher exited with SIGTERM" });
 });
 
 test("treats a lock refusal as a watcher started elsewhere", () => {
