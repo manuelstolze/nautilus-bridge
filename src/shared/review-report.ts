@@ -16,7 +16,17 @@ export const REVIEW_FILE = "review.json";
 export type AxisVerdict = "clean" | "findings";
 export type Verdict = AxisVerdict | "incomplete";
 
-// What `bridge review` records when it starts a review.
+// Who started a review: the change owner with `bridge review`, or the
+// watcher.
+export type ReviewStarter = "watcher" | "command";
+
+// How a watcher review ended, written once by the watcher.
+export type ReviewEnd = { verdict: Verdict; at: string };
+
+// What `bridge review` records when it starts a review. `started_by`,
+// `panes`, and `ended` are missing in reports written before NBR-0073; such
+// a report reads as started by the command and not running. `panes` maps
+// each axis to the Herdr pane of its review agent.
 export type ReviewRecord = {
   repository: string;
   change: string;
@@ -26,6 +36,9 @@ export type ReviewRecord = {
   axes: string[];
   started_at: string;
   uncommitted_changes: boolean;
+  started_by?: ReviewStarter;
+  panes?: Record<string, string>;
+  ended?: ReviewEnd;
 };
 
 // One axis file: its verdict, findings, and notes. A finding or note is the
@@ -106,11 +119,19 @@ export function prepareReviewFolder(temporaryDirectory: string, review: ReviewRe
     const after = unsafeReviewPath(temporaryDirectory, folder);
     if (after) return { ok: false, error: `The review report folder is not safe to use: ${after}.` };
     for (const entry of readdirSync(folder)) rmSync(join(folder, entry), { recursive: true, force: true });
-    writeFileSync(join(folder, REVIEW_FILE), `${JSON.stringify(review, null, 2)}\n`, { mode: 0o600 });
+    writeRecord(folder, review);
   } catch (error) {
     return { ok: false, error: `Could not prepare the review report folder ${folder}: ${error instanceof Error ? error.message : String(error)}` };
   }
   return { ok: true, folder };
+}
+
+function writeRecord(folder: string, review: ReviewRecord): void {
+  writeFileSync(join(folder, REVIEW_FILE), `${JSON.stringify(review, null, 2)}\n`, { mode: 0o600 });
+}
+
+function isVerdict(value: unknown): value is Verdict {
+  return value === "clean" || value === "findings" || value === "incomplete";
 }
 
 // Reads review.json, or undefined when it is missing or invalid.
@@ -128,7 +149,47 @@ export function readReviewRecord(folder: string): ReviewRecord | undefined {
   if (!Array.isArray(item.axes) || !item.axes.every((axis) => typeof axis === "string" && SEGMENT.test(axis))) return undefined;
   if (typeof item.uncommitted_changes !== "boolean") return undefined;
   if (Number.isNaN(Date.parse(item.started_at as string))) return undefined;
+  if (item.started_by !== undefined && item.started_by !== "watcher" && item.started_by !== "command") return undefined;
+  if (item.panes !== undefined) {
+    const panes = record(item.panes);
+    if (!panes || Object.values(panes).some((pane) => typeof pane !== "string")) return undefined;
+  }
+  if (item.ended !== undefined) {
+    const ended = record(item.ended);
+    if (!ended || !isVerdict(ended.verdict) || typeof ended.at !== "string") return undefined;
+  }
   return item as ReviewRecord;
+}
+
+// Who started the review; a report without `started_by` was started by the
+// command.
+export function reviewStarter(review: ReviewRecord): ReviewStarter {
+  return review.started_by ?? "command";
+}
+
+// A review the watcher started runs until the watcher writes its end. A
+// review started by the command is never running for the watcher.
+export function reviewRunning(review: ReviewRecord): boolean {
+  return reviewStarter(review) === "watcher" && review.ended === undefined;
+}
+
+// Rewrites review.json in a report folder with more fields, after the same
+// safety check as its preparation.
+export function updateReviewRecord(
+  temporaryDirectory: string,
+  folder: string,
+  fields: Pick<ReviewRecord, "panes" | "ended">,
+): { ok: true } | { ok: false; error: string } {
+  const unsafe = unsafeReviewPath(temporaryDirectory, folder, [REVIEW_FILE]);
+  if (unsafe) return { ok: false, error: `The review report folder is not safe to use: ${unsafe}.` };
+  const current = readReviewRecord(folder);
+  if (!current) return { ok: false, error: `${join(folder, REVIEW_FILE)} is missing or invalid.` };
+  try {
+    writeRecord(folder, { ...current, ...fields });
+  } catch (error) {
+    return { ok: false, error: `Could not write ${join(folder, REVIEW_FILE)}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  return { ok: true };
 }
 
 // The list items of a `## <heading>` section. "None" items do not count.
@@ -193,6 +254,67 @@ function readAxis(temporaryDirectory: string, folder: string, axis: string, comm
 export function reviewVerdict(axes: AxisState[]): Verdict {
   if (axes.length === 0 || axes.some((axis) => axis.state !== "read")) return "incomplete";
   return axes.some((axis) => axis.state === "read" && axis.report.verdict === "findings") ? "findings" : "clean";
+}
+
+// The agent status of a review pane, as the watcher reads it from Herdr:
+// `gone` when the pane no longer exists, `unknown` when Herdr does not
+// answer.
+export type PaneState = "working" | "idle" | "blocked" | "done" | "gone" | "unknown";
+
+// Whether a running watcher review has ended, and how: `clean` or
+// `findings` once every axis file is read, `incomplete` once an axis file
+// is missing or unreadable while that axis's agent is no longer working or
+// its pane is gone, and undefined while it still runs. A pane Herdr cannot
+// read keeps the review running, so a Herdr hiccup does not end it.
+export function reviewEnd(review: Review, paneState: (pane: string) => PaneState): Verdict | undefined {
+  if (review.verdict !== "incomplete") return review.verdict;
+  const panes = review.record.panes ?? {};
+  let ended = review.axes.length === 0;
+  for (const axis of review.axes) {
+    if (axis.state === "read") continue;
+    const pane = panes[axis.axis];
+    const state = pane === undefined ? "gone" : paneState(pane);
+    if (state === "working" || state === "unknown") return undefined;
+    ended = true;
+  }
+  return ended ? "incomplete" : undefined;
+}
+
+// Every review the watcher started that has not ended, in all report
+// folders of this machine.
+export function runningReviews(temporaryDirectory: string): Review[] {
+  const root = reviewsRoot(temporaryDirectory);
+  if (unsafeReviewPath(temporaryDirectory, root)) return [];
+  const folders = (path: string, pattern: RegExp): string[] => {
+    try {
+      return readdirSync(path, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && pattern.test(entry.name))
+        .map((entry) => join(path, entry.name))
+        .sort();
+    } catch {
+      return [];
+    }
+  };
+  const running: Review[] = [];
+  for (const repository of folders(root, SEGMENT)) {
+    for (const change of folders(repository, SEGMENT)) {
+      for (const folder of folders(change, COMMIT)) {
+        const review = readReview(temporaryDirectory, folder);
+        if (review && reviewRunning(review.record)) running.push(review);
+      }
+    }
+  }
+  return running;
+}
+
+// Whether a report folder exists for the commit, whoever started its review.
+export function reviewFolderExists(temporaryDirectory: string, repositoryId: string, change: string, commit: string): boolean {
+  try {
+    lstatSync(reviewFolder(temporaryDirectory, repositoryId, change, commit));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Reads the review in a report folder, or undefined without a valid

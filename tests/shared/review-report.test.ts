@@ -10,8 +10,16 @@ import {
   parseAxisReport,
   prepareReviewFolder,
   readReview,
+  readReviewRecord,
+  reviewEnd,
   reviewFolder,
+  reviewFolderExists,
+  reviewRunning,
+  reviewStarter,
   reviewsRoot,
+  runningReviews,
+  updateReviewRecord,
+  type PaneState,
   type ReviewRecord,
 } from "../../src/shared/review-report.ts";
 
@@ -220,6 +228,128 @@ test("the unrecorded path check keeps its behaviour", () => {
     assert.equal(unsafeUnrecordedPath(temporaryRoot, change), undefined);
     symlinkSync(join(change, "missing"), join(change, "spec.md"));
     assert.match(unsafeUnrecordedPath(temporaryRoot, change) ?? "", /spec\.md is a link/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Review state (NBR-0073)
+
+const PANES = { spec: "pane-spec", standards: "pane-standards" };
+
+function watcherReview(root: string, overrides: Partial<ReviewRecord> = {}): string {
+  return prepared(root, { started_by: "watcher", panes: PANES, ...overrides });
+}
+
+function states(values: Record<string, PaneState>): (pane: string) => PaneState {
+  return (pane) => values[pane] ?? "gone";
+}
+
+test("a watcher review ends clean or findings once every axis file is present", () => {
+  const root = temporary();
+  try {
+    const folder = watcherReview(root);
+    writeFileSync(axisFile(folder, "spec"), axisText("spec", "clean"));
+    writeFileSync(axisFile(folder, "standards"), axisText("standards", "clean"));
+    const working = states({ "pane-spec": "working", "pane-standards": "working" });
+    assert.equal(reviewEnd(readReview(root, folder)!, working), "clean");
+    writeFileSync(axisFile(folder, "standards"), axisText("standards", "findings", ["Rule broken."]));
+    assert.equal(reviewEnd(readReview(root, folder)!, working), "findings");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a watcher review keeps running while an axis file is missing and its agent works", () => {
+  const root = temporary();
+  try {
+    const folder = watcherReview(root);
+    writeFileSync(axisFile(folder, "spec"), axisText("spec", "clean"));
+    const review = readReview(root, folder)!;
+    assert.equal(reviewEnd(review, states({ "pane-spec": "idle", "pane-standards": "working" })), undefined);
+    // Herdr not answering is no reason to end the review.
+    assert.equal(reviewEnd(review, states({ "pane-spec": "idle", "pane-standards": "unknown" })), undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a watcher review ends incomplete when an axis file is missing and its agent is idle or its pane is gone", () => {
+  const root = temporary();
+  try {
+    const folder = watcherReview(root);
+    writeFileSync(axisFile(folder, "spec"), axisText("spec", "clean"));
+    const review = readReview(root, folder)!;
+    for (const state of ["idle", "blocked", "done", "gone"] as const) {
+      assert.equal(reviewEnd(review, states({ "pane-spec": "working", "pane-standards": state })), "incomplete", state);
+    }
+    // An axis whose tab never opened has no pane.
+    const noPane = readReview(root, watcherReview(root, { commit: OTHER_COMMIT, panes: { spec: "pane-spec" } }))!;
+    assert.equal(reviewEnd(noPane, states({ "pane-spec": "working" })), undefined);
+    assert.equal(reviewEnd(noPane, states({ "pane-spec": "idle" })), "incomplete");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a review.json without the new fields reads as started by the command and not running", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    const record = readReviewRecord(folder)!;
+    assert.equal(record.started_by, undefined);
+    assert.equal(reviewStarter(record), "command");
+    assert.equal(reviewRunning(record), false);
+    assert.deepEqual(runningReviews(root), []);
+    assert.equal(reviewFolderExists(root, "nautilus-bridge", "NBR-0072", COMMIT), true);
+    assert.equal(reviewFolderExists(root, "nautilus-bridge", "NBR-0072", OTHER_COMMIT), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a watcher review runs until its end is written, and the end survives a new read", () => {
+  const root = temporary();
+  try {
+    const folder = watcherReview(root);
+    prepared(root, { commit: OTHER_COMMIT, change: "NBR-0001" });
+    assert.deepEqual(runningReviews(root).map((review) => review.folder), [folder]);
+    const ended = { verdict: "incomplete" as const, at: "2026-11-25T11:00:00.000Z" };
+    assert.deepEqual(updateReviewRecord(root, folder, { ended }), { ok: true });
+    const record = readReviewRecord(folder)!;
+    assert.deepEqual(record.ended, ended);
+    assert.deepEqual(record.panes, PANES);
+    assert.equal(reviewRunning(record), false);
+    assert.deepEqual(runningReviews(root), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a review.json with an invalid starter, pane, or end is invalid", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    for (const fields of [{ started_by: "someone" }, { panes: { spec: 3 } }, { ended: { verdict: "done", at: "x" } }]) {
+      writeFileSync(join(folder, "review.json"), JSON.stringify({ ...reviewRecord(), ...fields }));
+      assert.equal(readReviewRecord(folder), undefined, JSON.stringify(fields));
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the latest review across several commits is found whatever its commit or starter", () => {
+  const root = temporary();
+  try {
+    prepared(root, { commit: COMMIT, started_at: "2026-11-25T09:00:00.000Z" });
+    const newest = watcherReview(root, { commit: OTHER_COMMIT, started_at: "2026-11-25T12:00:00.000Z" });
+    writeFileSync(axisFile(newest, "spec"), axisText("spec", "clean", [], [], OTHER_COMMIT));
+    writeFileSync(axisFile(newest, "standards"), axisText("standards", "findings", ["Rule broken."], [], OTHER_COMMIT));
+    const latest = latestReview(root, "nautilus-bridge", "NBR-0072");
+    assert.equal(latest?.record.commit, OTHER_COMMIT);
+    assert.equal(latest?.verdict, "findings");
+    assert.deepEqual(latest?.axes.map((axis) => axis.path), [axisFile(newest, "spec"), axisFile(newest, "standards")]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

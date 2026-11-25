@@ -252,7 +252,20 @@ test("a review covers the branch head against its merge base and records it in r
       axes: ["spec", "standards"],
       started_at: "2026-11-25T10:00:00.000Z",
       uncommitted_changes: false,
+      started_by: "command",
+      panes: Object.fromEntries(report.tabs!.map((tab) => [tab.axis, tab.pane])),
     });
+    assert.deepEqual(report.tabs!.map((tab) => typeof tab.pane), ["string", "string"]);
+  });
+});
+
+test("a review the watcher starts records it as the starter", async () => {
+  await withWorld({}, async ({ repository, dependencies }) => {
+    const report = await review(options({ repoPath: repository, startedBy: "watcher" }), dependencies);
+    assert.equal(report.ok, true, report.message);
+    const written = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8"));
+    assert.equal(written.started_by, "watcher");
+    assert.equal(written.ended, undefined);
   });
 });
 

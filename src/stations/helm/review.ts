@@ -6,7 +6,7 @@ import { bridgeError, errorExitCode, type BridgeError } from "../../shared/error
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
-import { axisFile, prepareReviewFolder, type ReviewRecord } from "../../shared/review-report.ts";
+import { axisFile, prepareReviewFolder, updateReviewRecord, type ReviewRecord, type ReviewStarter } from "../../shared/review-report.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { createReviewTabs, type AgentStatus, type ReviewTab, type ReviewTabs, type Runtime } from "./agent-pane.ts";
@@ -85,6 +85,9 @@ export type ReviewOptions = {
   repoPath?: string;
   harnessType?: HarnessType;
   json: boolean;
+  // Who starts the review; the command unless the watcher says so. No
+  // command-line option sets it.
+  startedBy?: ReviewStarter;
 };
 
 // One axis's tab and whether its prompt was sent.
@@ -361,6 +364,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
     axes,
     started_at: (dependencies.now?.() ?? new Date()).toISOString(),
     uncommitted_changes: status.output !== "",
+    started_by: options.startedBy ?? "command",
   };
   const prepared = prepareReviewFolder(dependencies.temporaryDirectory, record);
   if (!prepared.ok) return stop("refused", prepared.error, details);
@@ -405,6 +409,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       opened.push({ axis, report });
     }
   }
+  // The panes go into review.json before any prompt is sent, so the watcher
+  // can tell when an axis's agent stops working.
+  const panes = Object.fromEntries(opened.flatMap((entry) => entry.tab ? [[entry.axis, entry.tab.pane]] : []));
+  const recorded = updateReviewRecord(dependencies.temporaryDirectory, prepared.folder, { panes });
+  if (!recorded.ok) details.warnings = [...(details.warnings ?? []), recorded.error];
   for (const [index, entry] of opened.entries()) {
     if (!entry.tab) continue;
     const sent = await entry.tab.send(prompts[index]);
