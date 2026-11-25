@@ -31,7 +31,7 @@ export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
-import { createHcAgentPane } from "./hc-agent-pane.ts";
+import { createHcAgentPane, hcVersionProblem } from "./hc-agent-pane.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -402,6 +402,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   const backend = detectBackend(environment);
   if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, baseDetails);
+  const hcProblem = backend === "hc" ? hcVersionProblem(runner) : undefined;
+  if (hcProblem) return stop("external", `${hcProblem} Nothing was delegated.`, baseDetails);
   // Before any Logbook call, fetch, or Herdr call: a branch Git refuses would
   // otherwise fail only at the worktree, after the claim recorded it.
   if (invalidBranchName(runner, options.branch)) {

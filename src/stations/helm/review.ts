@@ -14,7 +14,7 @@ import { createReviewTabs, reviewPaneState, type AgentStatus, type ReviewTab, ty
 export { reviewPaneState } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { listGitWorktrees } from "./git-worktree.ts";
-import { createHcReviewTabs, hcReviewPaneState } from "./hc-agent-pane.ts";
+import { createHcReviewTabs, hcReviewPaneState, hcVersionProblem } from "./hc-agent-pane.ts";
 export { hcReviewPaneState } from "./hc-agent-pane.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
@@ -255,6 +255,8 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   const details: Partial<ReviewReport> = { change: options.changeId };
   const backend = detectBackend(environment);
   if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, details);
+  const hcProblem = backend === "hc" ? hcVersionProblem(runner) : undefined;
+  if (hcProblem) return stop("external", `${hcProblem} Nothing was reviewed.`, details);
   const modules = dependencies.modules ?? discoverModules(environment, dependencies.homeDirectory);
 
   // The change: its repository, branch, and harness type, and how its

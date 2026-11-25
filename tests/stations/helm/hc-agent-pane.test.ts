@@ -189,3 +189,18 @@ test("Pi is started in an hc terminal like Claude, and its reported status leads
     assert.deepEqual(terminal.sent, ["the prompt"]);
   });
 });
+
+test("hcVersionProblem accepts hc 0.1.22 and later 0.1 releases, and names an unsupported or silent hc", async () => {
+  const { hcVersionProblem } = await import("../../../src/stations/helm/hc-agent-pane.ts");
+  const hc = new InMemoryHc(() => 0);
+  for (const version of ["0.1.22", "0.1.30"]) {
+    hc.version = version;
+    assert.equal(hcVersionProblem(hc), undefined);
+  }
+  for (const version of ["0.1.21", "0.2.0", "1.0.0"]) {
+    hc.version = version;
+    assert.match(hcVersionProblem(hc)!, new RegExp(`^hc ${version.replaceAll(".", "\\.")} is not supported; the Bridge needs hc \\^0\\.1\\.22\\.`));
+  }
+  hc.failures["--version"] = { stderr: "hc: command not found", code: 127 };
+  assert.equal(hcVersionProblem(hc), "hc does not answer: hc: command not found");
+});

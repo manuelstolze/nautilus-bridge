@@ -592,3 +592,16 @@ test("review with both HC_TERMINAL_ID and HERDR_ENV uses herdr-core, and outside
     world.cleanup();
   }
 });
+
+test("on herdr-core an unsupported hc version stops the review", async () => {
+  const world = hcWorld();
+  try {
+    world.hc.version = "0.0.9";
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.error?.code, "external");
+    assert.match(report.message, /^hc 0\.0\.9 is not supported.* Nothing was reviewed\.$/);
+    assert.equal(world.hc.terminals.length, 0);
+  } finally {
+    world.cleanup();
+  }
+});

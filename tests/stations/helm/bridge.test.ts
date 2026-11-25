@@ -3172,3 +3172,15 @@ test("--resume from Herdr TUI of a change delegated on herdr-core stops and name
     assert.equal(preparedPane(fake), false);
   });
 });
+
+test("on herdr-core an unsupported hc version stops delegate before any other command", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    hc.version = "0.2.0";
+    const result = await delegate(options(), { ...dependencies(fixture, fake, { ...environment(fixture), HC_TERMINAL_ID: "t0" }), runner: hc });
+    assert.equal(result.error?.code, "external");
+    assert.match(result.message, /^hc 0\.2\.0 is not supported; the Bridge needs hc \^0\.1\.22\..* Nothing was delegated\.$/);
+    assert.deepEqual(hc.calls.map((call) => call.args), [["--version"]]);
+  });
+});

@@ -3444,3 +3444,12 @@ test("inside herdr-core the watcher delegates a queued change on herdr-core", as
     assert.deepEqual(fixture.runner.commands("herdr"), []);
   });
 });
+
+test("inside herdr-core the watcher refuses to start with an unsupported hc", async () => {
+  await withFixture([], async (fixture) => {
+    hcAnswers(fixture, (args) => (args[0] === "--version" ? ok("hc 0.2.0\n") : undefined));
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /hc 0\.2\.0 is not supported/);
+  });
+});

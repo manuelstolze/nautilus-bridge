@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { parseJson, record } from "../../shared/json.ts";
 import type { JsonRecord, Runner } from "../../shared/types.ts";
+import { supportsVersion } from "../../shared/versions.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import type {
   AgentPane,
@@ -28,6 +29,10 @@ export const CHANGE_LABEL = "nautilus.change";
 export const ROLE_LABEL = "nautilus.role";
 export const HARNESS_LABEL = "nautilus.harness";
 export const AXIS_LABEL = "nautilus.axis";
+
+// The hc versions whose JSON the Bridge reads. hc is at 0.x, so a new minor
+// version may change it.
+export const HC_VERSION_RANGE = "^0.1.22";
 
 const POLL_INTERVAL_MS = 1_000;
 const SETUP_GUIDE = "docs/herdr-setup.md";
@@ -116,6 +121,16 @@ export function hcTerminal(runner: Runner, address: string): HcTerminalState {
   } catch {
     return { status: "unknown", labels: {}, error: "hc returned invalid terminal details" };
   }
+}
+
+// Why hc cannot be used, or undefined: it does not answer, or its version is
+// outside HC_VERSION_RANGE.
+export function hcVersionProblem(runner: Runner): string | undefined {
+  const result = runner.run("hc", ["--version"]);
+  if (result.code !== 0) return `hc does not answer: ${errorText(result.stdout, result.stderr) || `exit code ${result.code}`}`;
+  const version = /^hc\s+(\S+)/.exec(result.stdout.trim())?.[1];
+  if (supportsVersion(version, HC_VERSION_RANGE)) return undefined;
+  return `hc ${version ?? "with an unknown version"} is not supported; the Bridge needs hc ${HC_VERSION_RANGE}. Install a supported hc, for example with hc update --version 0.1.22.`;
 }
 
 export function hcBlockedHint(status: AgentStatus, address: string): string {

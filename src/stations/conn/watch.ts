@@ -31,6 +31,7 @@ import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts"
 import { delegateQueued } from "../helm/helm.ts";
 import { paneStateFor, reviewForWatcher } from "../helm/review.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
+import { hcVersionProblem } from "../helm/hc-agent-pane.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
 import { createBackoff, type Backoff, type BackoffEntry, type BackoffKey } from "./backoff.ts";
@@ -375,7 +376,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const tool = backend === "hc" ? "hc" : "herdr";
   const probe = backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
   const herdrProblem = probe.code === 0
-    ? undefined
+    ? backend === "hc" ? hcVersionProblem(runner) : undefined
     : `${tool} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
   if (herdrProblem !== undefined && !parsed.once) return refuse("not-in-herdr", herdrProblem);
 
