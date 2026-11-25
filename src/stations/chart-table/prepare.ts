@@ -365,7 +365,9 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
       id: entry.id,
       name: typeof entry.name === "string" ? entry.name : null,
       local_path: local.path ?? null,
-      local_path_status: local.path ? "ok" : String(entry.local_path_status ?? "unusable"),
+      local_path_status: local.path ? "ok"
+        : entry.local_path_status === "ok" ? "unusable"
+        : String(entry.local_path_status ?? "unusable"),
       resolved_ticket_key: typeof entry.resolved_ticket_key === "string" ? entry.resolved_ticket_key : null,
     };
     if (!parsed.unrecorded) {

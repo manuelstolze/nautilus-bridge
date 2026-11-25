@@ -319,6 +319,15 @@ test("reports an unusable local path", async () => {
   assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["local-path-unusable"]);
 });
 
+test("marks a Charts path unusable when it is not a Git worktree", async () => {
+  const result = await runScenario({ failGit: true });
+  const report = reportOf(result);
+  assert.equal(result.code, 0);
+  assert.deepEqual(ownerItems(report).map((item) => item.code), ["local-path-unusable"]);
+  assert.equal((report.repository as JsonRecord).local_path, null);
+  assert.equal((report.repository as JsonRecord).local_path_status, "unusable");
+});
+
 test("uses a usable --repo-path when Charts has no usable path", async () => {
   const result = await runScenario({
     useRepoPathOption: true,
