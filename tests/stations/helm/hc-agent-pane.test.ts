@@ -172,3 +172,20 @@ test("a working agent in the worktree's terminal is left alone", async () => {
     if (!prepared.ok) assert.equal(prepared.message, "The existing worktree has an agent with status 'working'. No prompt was sent.");
   });
 });
+
+// The T01 spike on 2026-11-25 saw Pi 1.6.1 report `status.state: idle` to hc;
+// the change owner decided to wire Pi like Claude.
+test("Pi is started in an hc terminal like Claude, and its reported status leads to the prompt", async () => {
+  await withWorld(async (world) => {
+    world.hc.newTerminal = { status: undefined, changes: [{ at: 1_000, status: "idle" }] };
+    const prepared = await pane(world).prepare(options(world, { harnessType: "pi" }));
+    assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
+    if (!prepared.ok) return;
+    assert.equal(prepared.ready.harnessType, "pi");
+    const [terminal] = world.hc.terminals;
+    assert.deepEqual(terminal.argv, ["pi"]);
+    assert.equal(terminal.labels["nautilus.harness"], "pi");
+    assert.deepEqual(await prepared.ready.send("the prompt"), { ok: true, status: "working" });
+    assert.deepEqual(terminal.sent, ["the prompt"]);
+  });
+});
