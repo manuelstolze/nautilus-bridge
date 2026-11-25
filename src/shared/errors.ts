@@ -17,7 +17,7 @@ export const ERROR_CODES = {
   "logbook-unavailable": { category: "external", exitCode: 4, meaning: "the Logbook command is not available" },
   "module-version-unsupported": { category: "external", exitCode: 4, meaning: "a required module version is not supported" },
   "repository-unavailable": { category: "external", exitCode: 4, meaning: "the target repository is not available" },
-  "not-in-herdr": { category: "external", exitCode: 4, meaning: "the command is not running inside Herdr" },
+  "not-in-herdr": { category: "external", exitCode: 4, meaning: "the command is not running inside Herdr TUI or herdr-core" },
   "unsupported-runtime": { category: "external", exitCode: 4, meaning: "the Node.js runtime is not supported" },
   "claim-held": { category: "refused", exitCode: 3, meaning: "another machine holds the change claim" },
   "claim-raced": { category: "refused", exitCode: 3, meaning: "the remote changed during the claim" },
