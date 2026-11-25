@@ -53,7 +53,7 @@ A recorded change with an approved task list that the change owner has flagged f
 _Avoid_: Auto change, scheduled change
 
 **Watcher**:
-The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
+The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
 
 **Delegation pause**:
@@ -116,8 +116,12 @@ A request on the target repository's host to merge a change's branch into its ba
 _Avoid_: Pull request, PR, MR (in prose)
 
 **Review**:
-The advisory check of one commit of a change's branch by review agents, separate from the implementation agent. The change owner starts it with `bridge review`; it never approves, marks ready, or merges a merge request.
+The advisory check of one commit of a change's branch by review agents, separate from the implementation agent. The change owner starts it with `bridge review`, or the watcher starts it for each new head commit of a merge request with the review label; it never approves, marks ready, or merges a merge request.
 _Avoid_: Code review (for this step), self-review
+
+**Review label**:
+The label `nautilus-review` on a merge request, which asks the watcher on the machine that holds the change for a review of each new head commit. The implementation agent adds it when the change is delegated with `--review`; the change owner can add or remove it on the host.
+_Avoid_: Review tag, auto-review flag
 
 **Review axis**:
 One independent perspective of a review: Spec, against the specification, plan, and task list, or Standards, against the target repository's documented coding standards.

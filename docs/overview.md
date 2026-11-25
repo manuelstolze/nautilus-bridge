@@ -134,6 +134,8 @@ flowchart TD
     Implement -.->|spec or plan does not fit| Owner([Agent stops and asks the change owner])
     Implement -->|checks pass| Open[Agent pushes and opens a draft<br/>merge request assigned to the change owner]
     Open --> Report[Agent reports changed files, checks,<br/>the review warning, and the link]
+    Open -.->|nautilus-review label| Reviewed[Watcher starts an advisory review<br/>of each new head commit]
+    Reviewed -.-> Review
     Report --> Review[Change owner reviews the merge request<br/>and merges it on the host]
     Review --> Recorded{Recorded<br/>change?}
     Recorded -->|yes| Done([bridge watch marks it done<br/>and cleans up its worktree])
@@ -147,7 +149,7 @@ flowchart TD
 3. **Queue.** After task approval, `bridge-tasks` proposes queuing the change in one confirmation line. The change owner can ask for `bridge-delegate` later as a fallback; see [Queue](delegate.md#queue).
 4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the change owner can directly ask for `bridge-delegate`, which creates a Herdr worktree of the target repository and starts the implementation agent there. The agent implements the tasks in order and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
 
-The change is finished outside the Bridge. Once its checks pass, the implementation agent pushes its branch and opens a draft merge request, and its report warns that code review is not automated yet ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner can run an advisory [review](review.md) of the branch with `bridge review` ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)), and then reviews and merges it on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
+The change is finished outside the Bridge. Once its checks pass, the implementation agent pushes its branch and opens a draft merge request, and its report warns that code review is not automated yet ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner can run an advisory [review](review.md) of the branch with `bridge review` ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). When the merge request has the label `nautilus-review`, which the agent adds for a change delegated with `--review`, the watcher on the machine that holds the change starts that review for each new head commit; see [Reviews](watch.md#reviews). A resumed agent can get the latest review report with `bridge delegate --resume --with-review`. The change owner then reviews and merges the merge request on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
 
 At the end of specifying, the Bridge offers to hand knowledge found along the way to the Library as drafts, which wait in the Library's review queue.
 
@@ -215,6 +217,7 @@ Everything runs on the change owner's machines, one watcher on each, and the Bri
 - **Prerequisites.** The specification names the change's prerequisites: other changes, in any target repository, that must be done before this one may be delegated. A prerequisite is recorded only on the change it blocks. The Bridge shows a change as blocked while any prerequisite is not `done`, and the change owner revises or abandons a change whose prerequisite is abandoned.
 - **Queue and claim.** The watcher delegates a queued change once it is ready, after claiming it for its machine through the Logbook ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)); see [Delegation](watch.md#delegation).
 - **Implement.** The implementation agent works in a local Herdr worktree. It adapts the change to the target repository's constitution within the plan deviation limits, or stops and asks, and opens a draft merge request with the label `nautilus`, assigned to the change owner. For a recorded change, the body ends with a `## Nautilus` section that links the approved documents at the volume commit of the claim ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)); see [Document links](delegate.md#document-links). See [Delegation prompt](delegate.md#delegation-prompt) and [Ticket scope](delegate.md#ticket-scope).
+- **Review.** A merge request with the label `nautilus-review` gets an advisory review of each new head commit from the watcher that holds the change, and the watcher log says when each review starts and how it ends; see [Reviews](watch.md#reviews) and [The review label](review.md#the-review-label).
 - **Merge and done.** The change owner merges the merge request on the host, and the watcher then marks the change `done` and cleans up its worktree ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)); see [Watch](watch.md#watch).
 
 The watcher lives in its own station, the Conn, which orders the helm and listens to the radio ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
@@ -228,11 +231,11 @@ Not in the target:
 - Handling review comments or failed CI on a merge request. The change owner handles them.
 - A relation between changes other than prerequisite.
 
-Still open: who approves documents if the change owner ever stops doing it, who starts a change, and whether a review starts without the change owner's request. The review separate from the implementation agent is [`bridge review`](review.md) ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)).
+Still open: who approves documents if the change owner ever stops doing it, who starts a change, and whether a review starts without the change owner's request, which today is `bridge review` or the `nautilus-review` label. The review separate from the implementation agent is [`bridge review`](review.md) ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)).
 
 ## Current limitations
 
-- **The review is advisory and started by hand.** No implementation agent reviews its branch ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner can start a [review](review.md) with `bridge review`, but still checks every merge request against its specification, and review reports are lost at restart ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)); see [Not in version 1](structure.md#not-in-version-1) and [Open points](structure.md#open-points).
+- **The review is advisory and needs the change owner's request.** No implementation agent reviews its branch ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner can start a [review](review.md) with `bridge review`, or let the watcher start one for each new head commit with the `nautilus-review` label, but still checks every merge request against its specification, and review reports are lost at restart ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)); see [Not in version 1](structure.md#not-in-version-1) and [Open points](structure.md#open-points).
 - **No progress tracking.** There are no run records and no Beads, so the change owner follows the agent in its Herdr pane; see [Not in version 1](structure.md#not-in-version-1).
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr, the Bridge cannot open a worktree or start an agent.

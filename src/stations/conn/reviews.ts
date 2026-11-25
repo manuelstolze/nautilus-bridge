@@ -11,7 +11,7 @@ import {
 import { findMergeRequest } from "../radio/refresh.ts";
 import { findChangeWorktree, newPollCache, type CleanupContext } from "./cleanup.ts";
 
-// The watcher's review step (ADR 0023): it ends the watcher reviews whose
+// The watcher's review step (ADR 0022, ADR 0027): it ends the watcher reviews whose
 // agents have finished, then starts a review of each new head commit of a
 // held change whose merge request carries the review label. The review is
 // advisory; the change owner still checks every merge request.

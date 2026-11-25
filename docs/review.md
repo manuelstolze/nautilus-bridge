@@ -18,6 +18,10 @@ bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]
 
 The command runs inside Herdr. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
 
+## The review label
+
+A merge request with the label `nautilus-review` gets a review of each new head commit from the [watcher](watch.md#reviews) on the machine that holds the change, as this command would start it. The implementation agent adds the label when the change is delegated with [`--review`](delegate.md#review-label); the change owner can also add it, or remove it to stop reviews of later commits, on the host. The watcher reviews only recorded changes with an `origin` remote and an open merge request; it records itself as the starter in `review.json` and logs when each review starts and how it ends. A review the change owner starts with this command is never ended by the watcher, and its report folder keeps the watcher from reviewing the same commit. `bridge delegate --resume --with-review` gives a resumed agent the latest review report; see [Resume with the review](delegate.md#resume-with-the-review).
+
 ## What review does
 
 1. **Finds the worktree.** It looks up the branch with `herdr worktree list` in the target repository. Without a worktree on this machine, it stops with `worktree-missing` (exit code 1) and opens nothing.
@@ -40,12 +44,15 @@ Every prompt tells its review agent to change no file in the worktree, commit no
 
 ```text
 ${TMPDIR:-/tmp}/nautilus-bridge/reviews/<repository-id>/<change>/<commit>/
-├── review.json     # repository, change, commit, merge_base, base, axes, started_at, uncommitted_changes
+├── review.json     # repository, change, commit, merge_base, base, axes, started_at, uncommitted_changes,
+│                   # started_by, panes, and, for a watcher review, ended
 ├── spec.md         # written by the Spec review agent
 └── standards.md    # written by the Standards review agent
 ```
 
 `<change>` is the change ID, or the slug of an unrecorded change. The report lives outside the worktree, so it survives the worktree's removal, but not a restart. `src/shared/review-report.ts` holds the folder, format, and verdict rules.
+
+`started_by` is `watcher` or `command`. `panes` maps each axis to the Herdr pane of its review agent, written after the tabs open. `ended` holds the verdict and time once the watcher ends a review it started; a watcher review without it is running. A `review.json` written before these fields existed reads as started by the command and not running.
 
 Each axis file starts with frontmatter `axis`, `commit`, and `verdict` (`clean` or `findings`), then `## Findings` and `## Notes`, each a list with one item per entry or `- None.`:
 
