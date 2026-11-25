@@ -35,7 +35,16 @@ nautilus-bridge/
 │       ├── grill-with-docs/
 │       ├── grilling/
 │       └── update-constitution/
-├── .claude/skills/bridge-charts # tracked link to the skill for Claude Code
+├── .claude/skills/             # tracked relative symlinks for Claude Code
+│   ├── bridge-charts -> ../../.agents/skills/bridge-charts
+│   ├── bridge-delegate -> ../../.agents/skills/bridge-delegate
+│   ├── bridge-specify -> ../../.agents/skills/bridge-specify
+│   ├── bridge-tasks -> ../../.agents/skills/bridge-tasks
+│   ├── domain-modeling -> ../../.agents/skills/engineering/domain-modeling
+│   ├── grill-me -> ../../.agents/skills/engineering/grill-me
+│   ├── grill-with-docs -> ../../.agents/skills/engineering/grill-with-docs
+│   ├── grilling -> ../../.agents/skills/engineering/grilling
+│   └── update-constitution -> ../../.agents/skills/engineering/update-constitution
 ├── brand/                       # logos and icons
 ├── docs/
 │   ├── adr/                     # architecture decision records, see README.md
