@@ -51,7 +51,7 @@ test("bridge watch dispatches to the watcher", async () => {
 
   const once = await capture(() => main(["watch", "--once", "--interval", "60"], noCommands, {}));
   assert.equal(once.code, 1);
-  assert.match(once.stderr, /--once cannot be combined with --interval or --max-agents/);
+  assert.match(once.stderr, /--once cannot be combined with --interval, --max-agents, or --max-reviews/);
 });
 
 test("watch reports a missing Logbook with the external exit code", async () => {
