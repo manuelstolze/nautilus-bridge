@@ -148,7 +148,8 @@ export function commitsAfter(runner: Runner, worktree: Worktree, sha: string): n
   return Number(count);
 }
 
-function openWorkspace(runner: Runner, repository: string, worktree: Worktree): string {
+// The worktree's open Herdr workspace; opens the worktree when none is open.
+export function openWorkspace(runner: Runner, repository: string, worktree: Worktree): string {
   if (worktree.workspace) return worktree.workspace;
   const label = "herdr worktree open";
   const result = herdrResult(run(runner, label, "herdr", [

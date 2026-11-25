@@ -26,6 +26,7 @@ export const ERROR_CODES = {
   "approval-order": { category: "refused", exitCode: 3, meaning: "a document must be approved first" },
   "remote-unreachable": { category: "external", exitCode: 4, meaning: "the change volume remote cannot be reached" },
   unauthenticated: { category: "external", exitCode: 4, meaning: "a tool's login is missing or was rejected" },
+  "worktree-missing": { category: "usage", exitCode: 1, meaning: "the change has no worktree on this machine" },
 } as const satisfies Record<string, {
   category: ErrorCategory;
   exitCode: number;
