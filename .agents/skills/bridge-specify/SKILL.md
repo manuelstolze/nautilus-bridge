@@ -31,28 +31,20 @@ An unrecorded change is not recorded in the Logbook. It is identified as `<repos
 
 ## Look up knowledge
 
-1. Find the `library` command on `PATH`. A missing command means the Library is unavailable. Use only `library …` commands; never read or write a shelf path.
-2. Run `library shelves --json`. A shelf is usable when its `status` is `ok`. When `shelves` is empty or no shelf is usable, the Library has no shelves.
+Find `library` on `PATH`; use only `library …` commands, never a shelf path. Run `library shelves --json`; a shelf is usable when its `status` is `ok`. Search all shelves with short keywords, one per search, and once with `--repo <repository-id>` alone. Add `--type <type>` only to narrow a long result. Never run `find` without text or a filter. Read only the sections you need, never a whole entry unless asked, and say so when you rely on a `status: draft` entry:
 
-   When the Library command is missing, its commands fail, or it has no shelves, show the matching alert from sub-step 5, skip sub-steps 3 and 4 and "Offer knowledge to the Library" below, and continue specifying.
-3. Search all shelves. `find` matches its text as one phrase against an entry's ID, title, and summary, and every filter must match too. So use short keywords, one per search, and run a separate search with `--repo <repository-id>` alone for entries about the target repository. Add `--type <type>` only to narrow a long result. Always give text, a filter, or both. Never run `find` without them, because that returns every entry:
+```sh
+library find <keyword> --json
+library find --repo <repository-id> --json
+library show <shelf>/<id> --section <section-name> --json
+```
 
-   ```sh
-   library find <keyword> --json
-   library find --repo <repository-id> --json
-   ```
+Keep only entry IDs and the needed section excerpts in the conversation. Show one alert:
 
-4. From the results, read only the sections you need, with `shelf` and `id` from the search result. Never read a whole entry unless the change owner asks. An entry with `status: draft` is not reviewed yet; when you rely on one, tell the change owner it is a draft:
-
-   ```sh
-   library show <shelf>/<id> --section <section-name> --json
-   ```
-
-5. Show the change owner one info alert about the lookup:
-   - With matches: `> ℹ️ **Library lookup:** searched all shelves for <topic and filters>; <n> matches; read <shelf/id (section)>, …`
-   - Without matches: `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
-   - When the Library command is missing or fails: `> ℹ️ **Library not available.** Its command is missing or failed; continuing without knowledge lookup.`
-   - When it has no shelves: `> ℹ️ **Library has no shelves.** Continuing without knowledge lookup.`
+- `> ℹ️ **Library lookup:** searched all shelves for <topic and filters>; <n> matches; read <shelf/id (section)>, …`
+- `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
+- Missing or failing command: `> ℹ️ **Library not available.** Its command is missing or failed; continuing without knowledge lookup.`
+- No usable shelf: `> ℹ️ **Library has no shelves.** Continuing without knowledge lookup.` In these two cases, skip the searches and the Library offer.
 
 ## Clarify the change
 
