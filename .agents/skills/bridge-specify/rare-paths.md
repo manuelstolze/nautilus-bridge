@@ -61,7 +61,7 @@ There is no template to copy, and you do not run `logbook next` or `logbook chec
 
 ### Record approval
 
-Only after the change owner clearly approves both documents in this session, set both document statuses to `approved` and add the same current `approved: YYYY-MM-DD` date in their frontmatter. Do not run `logbook check` or commit. Then continue with "Offer knowledge to the Library" in `SKILL.md`, followed by "Continue with tasks".
+Only after the change owner clearly approves both documents in this session, set both document statuses to `approved` and add the same current `approved: YYYY-MM-DD` date in their frontmatter. Do not run `logbook check` or commit. Then continue with "After approval" in `SKILL.md`.
 
 ### Changes after approval
 
