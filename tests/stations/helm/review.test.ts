@@ -168,6 +168,8 @@ function world(options: { worktree?: boolean; changes?: Change[] } = {}): World 
   const runner: Runner = {
     run(command, args) {
       if (command === "herdr") return herdr.run(command, args);
+      // hc holds no terminal of the change.
+      if (command === "hc") return { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
       // The Logbook only answers the version check; the in-memory Logbook
       // answers the rest.
       if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.0.0" }), stderr: "" };
@@ -452,7 +454,7 @@ test("the review pane state is the agent status, gone for a pane Herdr no longer
 
 // A repository on main, a linked Git worktree on the change's branch one
 // commit later at the Herdr TUI path, and an in-memory hc. Git runs for real.
-function hcWorld(changes: Change[] = [change()]) {
+function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
   const root = mkdtempSync(join(tmpdir(), "bridge-review-hc-"));
   const repository = join(root, "repository");
   mkdirSync(repository);
@@ -471,6 +473,7 @@ function hcWorld(changes: Change[] = [change()]) {
   const hc = new InMemoryHc(runtime.now, {
     run(command, args) {
       if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.0.0" }), stderr: "" };
+      if (command === "herdr" && herdr) return herdr.run(command, args);
       return gitRunner.run(command, args);
     },
   });
@@ -519,7 +522,8 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     ]);
     const recorded = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")) as { panes: Record<string, string> };
     assert.deepEqual(recorded.panes, { spec: "t1", standards: "t2" });
-    assert.equal(world.hc.calls.some((call) => call.command === "herdr"), false);
+    // Herdr is only asked whether it holds the change.
+    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr").map((call) => call.args.slice(0, 2)), [["worktree", "list"]]);
     assert.equal(hcReviewPaneState(world.hc, "t1"), "working");
     world.hc.terminals[0].state = "finished";
     assert.equal(hcReviewPaneState(world.hc, "t1"), "gone");
@@ -536,6 +540,54 @@ test("on herdr-core a review without a harness type opens no terminal, because t
     assert.equal(report.ok, false);
     assert.match(report.message, /herdr-core has no harness picker\. Pass --harness-type <pi\|claude>/);
     assert.equal(world.hc.terminals.length, 0);
+  } finally {
+    world.cleanup();
+  }
+});
+
+test("a review from herdr-core of a change delegated on Herdr TUI stops and names Herdr TUI", async () => {
+  const herdr = new InMemoryHerdr(() => 0);
+  const world = hcWorld([change()], herdr);
+  try {
+    herdr.addWorktree(BRANCH, world.worktree, "workspace-1");
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "refused");
+    assert.match(report.message, /^NBR-0006 was delegated on Herdr TUI\. Run this command inside Herdr TUI;.* Nothing was reviewed\.$/);
+    assert.equal(world.hc.terminals.length, 0);
+    assert.equal(report.report, undefined);
+  } finally {
+    world.cleanup();
+  }
+});
+
+test("a review from Herdr TUI of a change delegated on herdr-core stops and names herdr-core", async () => {
+  await withWorld({}, async ({ herdr, repository, runner, dependencies }) => {
+    const hc = new InMemoryHc(() => 0);
+    hc.addTerminal({ argv: ["claude"], status: "idle", labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" } });
+    const routed: Runner = { run: (command, args) => (command === "hc" ? hc.run(command, args) : runner.run(command, args)) };
+    const report = await review(options({ repoPath: repository }), { ...dependencies, runner: routed });
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "refused");
+    assert.match(report.message, /^NBR-0006 was delegated on herdr-core\. Run this command inside herdr-core;/);
+    assert.equal(herdr.tabs.length, 0);
+  });
+});
+
+test("review with both HC_TERMINAL_ID and HERDR_ENV uses herdr-core, and outside both stops naming both", async () => {
+  const world = hcWorld();
+  try {
+    const result = await runReviewCommand(["NBR-0006", "--repo-path", world.repository, "--json"], world.hc, world.dependencies.environment, {
+      logbook: world.dependencies.logbook, modules: NO_CHARTS, temporaryDirectory: world.root,
+    });
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.report.ok, true, result.report.message);
+    assert.equal(world.hc.terminals.length, 2);
+
+    const outside = await review(options({ repoPath: world.repository }), { ...world.dependencies, environment: {} });
+    assert.equal(outside.error?.code, "not-in-herdr");
+    assert.match(outside.message, /Herdr TUI.*herdr-core/);
   } finally {
     world.cleanup();
   }

@@ -12,7 +12,7 @@ import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from
 import { findRepository } from "../../shared/repository.ts";
 import { createReviewTabs, reviewPaneState, type AgentStatus, type ReviewTab, type ReviewTabs, type Runtime } from "./agent-pane.ts";
 export { reviewPaneState } from "./agent-pane.ts";
-import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "./backend.ts";
+import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { listGitWorktrees } from "./git-worktree.ts";
 import { createHcReviewTabs, hcReviewPaneState } from "./hc-agent-pane.ts";
 export { hcReviewPaneState } from "./hc-agent-pane.ts";
@@ -320,6 +320,10 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   details.repository = repositoryId;
   const warnings = repository.warning ? [repository.warning] : [];
   if (warnings.length) details.warnings = warnings;
+
+  // A review stays on the backend that started the change (D3).
+  const other = otherBackend(runner, backend, options.changeId, repository.path, branch, "Nothing was reviewed.");
+  if (other) return stop("refused", other, details);
 
   // The worktree on this machine: no worktree, no review. herdr-core has no
   // workspaces, so its review terminals need none.

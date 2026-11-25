@@ -243,6 +243,7 @@ async function watch(
   const code = await runWatch(args, {
     runner: fixture.runner,
     environment: {
+      HERDR_ENV: "1",
       NAUTILUS_HOME: fixture.root,
       NAUTILUS_LOGBOOK: fixture.logbookPath,
       NAUTILUS_CHARTS: fixture.chartsPath,
@@ -736,7 +737,7 @@ test("an interrupt during a poll abandons the rest of the poll", async () => {
     let stdout = "";
     const code = await runWatch([], {
       runner: fixture.runner,
-      environment: { NAUTILUS_LOGBOOK: fixture.logbookPath, NAUTILUS_HOME: fixture.root, XDG_STATE_HOME: join(fixture.root, "state") },
+      environment: { HERDR_ENV: "1", NAUTILUS_LOGBOOK: fixture.logbookPath, NAUTILUS_HOME: fixture.root, XDG_STATE_HOME: join(fixture.root, "state") },
       homeDirectory: fixture.root,
       logbook: fixture.logbook,
       sleep: async () => assert.fail("no sleep after an interrupt"),
@@ -1765,7 +1766,7 @@ async function runWatchWith(
   let handler: ((signal: string) => void) | undefined;
   const code = await runWatch([], {
     runner: fixture.runner,
-    environment: { NAUTILUS_LOGBOOK: fixture.logbookPath, NAUTILUS_HOME: fixture.root, XDG_STATE_HOME: join(fixture.root, "state") },
+    environment: { HERDR_ENV: "1", NAUTILUS_LOGBOOK: fixture.logbookPath, NAUTILUS_HOME: fixture.root, XDG_STATE_HOME: join(fixture.root, "state") },
     homeDirectory: fixture.root,
     logbook: fixture.logbook,
     now: () => new Date("2026-11-17T10:05:00.123Z"),
@@ -3285,5 +3286,60 @@ test("a gone review pane ends the review as incomplete", async () => {
     const run = await watch(fixture, [], 1, reviews.dependencies);
     assert.deepEqual(reviewLines(run, "NBR-0006"), ["review incomplete 0123456"]);
     for (const line of run.lines) assert.match(line, LINE);
+  });
+});
+
+// herdr-core
+
+const HC_ENVIRONMENT = { HC_TERMINAL_ID: "t0", HERDR_ENV: "1" };
+
+// hc answers its version and status; tests add the rest.
+function hcAnswers(fixture: Fixture, more: (args: string[]) => CommandResult | undefined = () => undefined): void {
+  fixture.runner.override = (command, args) => {
+    if (command !== "hc") return undefined;
+    const answer = more(args);
+    if (answer) return answer;
+    if (args[0] === "--version") return ok("hc 0.1.22\n");
+    if (args[0] === "server" && args[1] === "status") return ok(JSON.stringify({ version: "0.1.22" }));
+    if (args[0] === "ls") return ok(JSON.stringify({ terminals: [] }));
+    return undefined;
+  };
+}
+
+test("with HC_TERMINAL_ID and HERDR_ENV both set, the watcher checks hc before it starts and asks no herdr", async () => {
+  await withFixture([], async (fixture) => {
+    hcAnswers(fixture);
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
+    assert.deepEqual(fixture.runner.commands("herdr"), []);
+  });
+});
+
+test("inside herdr-core the watcher refuses to start when hc does not answer", async () => {
+  await withFixture([change()], async (fixture) => {
+    hcAnswers(fixture, (args) => (args[0] === "server" ? failed("cannot connect to the core") : undefined));
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /hc does not answer: cannot connect to the core/);
+    assert.deepEqual(fixture.logbook.calls, []);
+  });
+});
+
+test("outside both backends the watcher refuses with not-in-herdr naming both, and --once still runs", async () => {
+  await withFixture([change()], async (fixture) => {
+    const run = await watch(fixture, [], 1, { environment: { HERDR_ENV: undefined } });
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /Herdr TUI.*herdr-core/);
+    assert.deepEqual([...fixture.runner.commands("herdr"), ...fixture.runner.commands("hc")], []);
+    assert.deepEqual(fixture.logbook.calls, []);
+  });
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command) => (command === "herdr" ? failed("cannot connect to the herdr socket") : undefined);
+    const run = await once(fixture, { environment: { HERDR_ENV: undefined } });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assertKept(fixture);
   });
 });

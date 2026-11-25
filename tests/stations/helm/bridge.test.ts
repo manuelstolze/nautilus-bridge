@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -24,6 +24,9 @@ import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-mem
 import { createLogbook, type Change, type LogbookDocument } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { axisFile, prepareReviewFolder } from "../../../src/shared/review-report.ts";
+import { herdrStylePath } from "../../../src/stations/helm/git-worktree.ts";
+import { InMemoryHc } from "./in-memory-hc.ts";
+import { InMemoryHerdr } from "./in-memory-herdr.ts";
 
 type Fixture = {
   root: string;
@@ -3088,4 +3091,84 @@ test("help and describe list --max-reviews, --review, --with-review, and review-
   assert.ok("with-review" in command("delegate").options.properties);
   assert.ok(command("delegate").errors.includes("review-missing"));
   assert.equal(description.errors.find((error) => error.code === "review-missing")?.exit_code, 1);
+});
+
+// herdr-core
+
+// Sends hc and herdr commands to their fakes and the rest to the fake runner.
+function routedRunner(fake: FakeRunner, routes: { hc?: InMemoryHc; herdr?: InMemoryHerdr }): Runner {
+  return {
+    run(command, args) {
+      if (command === "hc" && routes.hc) return routes.hc.run(command, args);
+      if (command === "herdr" && routes.herdr) return routes.herdr.run(command, args);
+      return fake.run(command, args);
+    },
+  };
+}
+
+test("with HC_TERMINAL_ID and HERDR_ENV both set, delegate runs on herdr-core in a Git worktree and runs no herdr command", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
+    ], hc, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    assert.equal(code, 0, output);
+    const report = JSON.parse(output) as { worktree: string; agent: string; agent_status: string };
+    const path = herdrStylePath(fixture.repository, "feat/NBR-0006-sample", homedir());
+    assert.equal(report.worktree, path);
+    assert.equal(report.agent, "claude");
+    assert.ok(fake.calls.some((call) => call.command === "git" && call.args.slice(2, 4).join(" ") === "worktree add" && call.args.includes(path)));
+    assert.equal(fake.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(hc.terminals.length, 1);
+    assert.deepEqual(hc.terminals[0].labels, {
+      "nautilus.change": "NBR-0006", "nautilus.role": "implementation", "nautilus.harness": "claude",
+    });
+    assert.equal(hc.terminals[0].sent.length, 1);
+    assert.match(hc.terminals[0].sent[0], /feat\/NBR-0006-sample/);
+  });
+});
+
+test("outside both backends delegate stops with not-in-herdr naming Herdr TUI and herdr-core", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const env = environment(fixture);
+    delete env.HERDR_ENV;
+    const result = await delegate(options(), dependencies(fixture, runner, env));
+    assert.equal(result.error?.code, "not-in-herdr");
+    assert.match(result.message, /Herdr TUI/);
+    assert.match(result.message, /herdr-core/);
+    assert.equal(runner.calls.length, 0);
+  });
+});
+
+test("--resume from herdr-core of a change delegated on Herdr TUI stops before the claim and names Herdr TUI", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const herdr = new InMemoryHerdr(() => 0);
+    herdr.addWorktree("feat/NBR-0006-sample", fixture.worktree, "workspace-1");
+    const runner = routedRunner(fake, { hc: new InMemoryHc(() => 0), herdr });
+    const result = await delegate(options({ resume: true }), {
+      ...dependencies(fixture, fake, { ...environment(fixture), HC_TERMINAL_ID: "t0" }),
+      runner,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "refused");
+    assert.match(result.message, /^NBR-0006 was delegated on Herdr TUI\. Run this command inside Herdr TUI;/);
+    assert.equal(preparedPane(fake), false);
+    assert.equal(logbookFor(fake).calls.some(({ operation }) => operation === "claim"), false);
+  });
+});
+
+test("--resume from Herdr TUI of a change delegated on herdr-core stops and names herdr-core", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0);
+    hc.addTerminal({ argv: ["claude"], status: "idle", labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" } });
+    const result = await delegate(options({ resume: true }), { ...dependencies(fixture, fake), runner: routedRunner(fake, { hc }) });
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "refused");
+    assert.match(result.message, /^NBR-0006 was delegated on herdr-core\. Run this command inside herdr-core;/);
+    assert.equal(preparedPane(fake), false);
+  });
 });
