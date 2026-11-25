@@ -201,7 +201,7 @@ Every Nautilus module with a `package.json` declares these versions. Change the 
    ```
 
 6. In Charts, create `local/paths.toml` with the local paths of your repositories. Git ignores it.
-7. Make the skills available to your agent. Pi reads `.agents/skills/`. For Claude, link each module's skills into its `.claude/skills/`, as the Setup of [Charts](https://github.com/manuelstolze/nautilus-charts#setup), [the Logbook](https://github.com/manuelstolze/nautilus-logbook#setup), [the Library](https://github.com/manuelstolze/nautilus-library#setup), and [the Bridge](../README.md#setup) shows.
+7. Make the skills available to your agent. Pi reads `.agents/skills/`. Claude reads the tracked skill links in each module's `.claude/skills/`; no setup is needed.
 8. Check each module:
 
    ```bash
