@@ -262,22 +262,22 @@ export function reviewVerdict(axes: AxisState[]): Verdict {
 export type PaneState = "working" | "idle" | "blocked" | "done" | "gone" | "unknown";
 
 // Whether a running watcher review has ended, and how: `clean` or
-// `findings` once every axis file is read, `incomplete` once an axis file
+// `findings` once every axis file is read, `incomplete` once one axis file
 // is missing or unreadable while that axis's agent is no longer working or
-// its pane is gone, and undefined while it still runs. A pane Herdr cannot
-// read keeps the review running, so a Herdr hiccup does not end it.
+// its pane is gone, and undefined while it still runs. An axis without a
+// recorded pane never opened its tab. A pane Herdr cannot read leaves its
+// axis running, so a Herdr hiccup does not end the review.
 export function reviewEnd(review: Review, paneState: (pane: string) => PaneState): Verdict | undefined {
   if (review.verdict !== "incomplete") return review.verdict;
+  if (review.axes.length === 0) return "incomplete";
   const panes = review.record.panes ?? {};
-  let ended = review.axes.length === 0;
   for (const axis of review.axes) {
     if (axis.state === "read") continue;
     const pane = panes[axis.axis];
     const state = pane === undefined ? "gone" : paneState(pane);
-    if (state === "working" || state === "unknown") return undefined;
-    ended = true;
+    if (state !== "working" && state !== "unknown") return "incomplete";
   }
-  return ended ? "incomplete" : undefined;
+  return undefined;
 }
 
 // Every review the watcher started that has not ended, in all report

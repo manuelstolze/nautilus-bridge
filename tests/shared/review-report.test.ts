@@ -283,10 +283,13 @@ test("a watcher review ends incomplete when an axis file is missing and its agen
     for (const state of ["idle", "blocked", "done", "gone"] as const) {
       assert.equal(reviewEnd(review, states({ "pane-spec": "working", "pane-standards": state })), "incomplete", state);
     }
+    // One stopped axis ends the review, even while another agent works.
+    const bothMissing = readReview(root, watcherReview(root, { commit: OTHER_COMMIT }))!;
+    assert.equal(reviewEnd(bothMissing, states({ "pane-spec": "working", "pane-standards": "working" })), undefined);
+    assert.equal(reviewEnd(bothMissing, states({ "pane-spec": "working", "pane-standards": "idle" })), "incomplete");
     // An axis whose tab never opened has no pane.
-    const noPane = readReview(root, watcherReview(root, { commit: OTHER_COMMIT, panes: { spec: "pane-spec" } }))!;
-    assert.equal(reviewEnd(noPane, states({ "pane-spec": "working" })), undefined);
-    assert.equal(reviewEnd(noPane, states({ "pane-spec": "idle" })), "incomplete");
+    const noPane = readReview(root, watcherReview(root, { commit: "d".repeat(40), panes: { spec: "pane-spec" } }))!;
+    assert.equal(reviewEnd(noPane, states({ "pane-spec": "working" })), "incomplete");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
