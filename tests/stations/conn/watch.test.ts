@@ -1854,6 +1854,74 @@ test("a harness is installed only when command -v exits 0 with a path", () => {
   }
 });
 
+test("a pause blocks queued delegation but keeps refresh, done marking, and cleanup active", async () => {
+  const waiting = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  const merged = change({ id: "NBR-0006", branch: BRANCH, mergeRequest: URL_ONE, mergeRequestStatus: "open" });
+  await withFixture([waiting, merged], async (fixture) => {
+    local(fixture);
+    fixture.runner.host.set(waiting.branch!, [gh("OPEN")]);
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(join(fixture.state, "delegation-paused"), "2026-11-17T10:00:00.000Z\n");
+    const delegated: Delegated[] = [];
+
+    const paused = await watch(fixture, [], 3, fakeDelegate(delegated));
+
+    assert.equal(paused.code, 0, paused.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.equal(fixture.logbook.changes.find(({ id }) => id === waiting.id)?.queued, true);
+    assert.equal(fixture.logbook.changes.find(({ id }) => id === waiting.id)?.claimedBy, null);
+    assert.equal(fixture.logbook.changes.find(({ id }) => id === merged.id)?.documents.spec, "done");
+    assert.ok(removals(fixture).length > 0);
+    assert.ok(removals(fixture).every((args) => args.at(-1) === "wK"));
+
+    const resumed = await watch(fixture, ["--resume"]);
+    assert.equal(resumed.code, 0, resumed.stderr);
+    const afterResume = await watch(fixture, [], 1, fakeDelegate(delegated));
+    assert.equal(afterResume.code, 0, afterResume.stderr);
+    assert.deepEqual(claims(fixture), [waiting.id]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), [waiting.id]);
+  });
+});
+
+test("a pause set after one claim stops the next claim in the same poll", async () => {
+  const first = queued({ id: "NBR-0006" });
+  const second = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  await withFixture([first, second], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 1, {
+      delegate: async (request) => {
+        delegated.push({ ...request });
+        if (delegated.length === 1) {
+          writeFileSync(join(fixture.state, "delegation-paused"), "2026-11-17T10:00:00.000Z\n");
+        }
+        return { ok: true, message: "Delegation prompt sent." };
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), [first.id]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), [first.id]);
+    assert.equal(fixture.logbook.changes.find(({ id }) => id === second.id)?.queued, true);
+    assert.equal(fixture.logbook.changes.find(({ id }) => id === second.id)?.claimedBy, null);
+  });
+});
+
+test("an unreadable delegation pause fails closed and logs one warning per reason", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    mkdirSync(join(fixture.state, "delegation-paused"), { recursive: true });
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 3, fakeDelegate(delegated));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.equal(run.lines.filter((line) => line.includes("warning: cannot read delegation pause state")).length, 1);
+  });
+});
+
 test("only queued, approved, unclaimed, unblocked changes with a branch and a harness type are delegated", async () => {
   const changes = [
     queued({ id: "NBR-0006" }),

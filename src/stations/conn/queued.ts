@@ -38,6 +38,7 @@ export type DelegationContext = {
   log(subject: string, text: string): void;
   // Logs a reason only when it differs from the last one under the same key.
   note(subject: string, text: string, key?: string): void;
+  delegationPaused(): boolean;
   stopping(): boolean;
   // Whether the change may be tried in this poll: it is not waiting for its
   // backoff.
@@ -156,6 +157,7 @@ function yieldToEvents(): Promise<void> {
 // failed delegation after a claim is logged, keeps the claim, marks the change
 // as needing the change owner, and is not retried (ADR 0021).
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
+  if (context.delegationPaused()) return;
   let held = heldChanges(changes, context.machine).length;
   if (held >= context.maxAgents) return;
   const ready = readyChanges(changes);
@@ -193,6 +195,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       context.note(id, `skipped: ${harnessType} is not installed on this machine`, key);
       continue;
     }
+    if (context.stopping() || context.delegationPaused()) return;
     const claim = await context.logbook.claim(id, {
       machine: context.machine,
       ...(change.remote !== null ? { remote: change.remote } : {}),

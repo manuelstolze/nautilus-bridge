@@ -504,6 +504,11 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     now,
     log,
     note,
+    delegationPaused: () => {
+      const pause = readDelegationPause(directory);
+      if ("warning" in pause) note(WATCH, `warning: ${pause.warning}`, `${WATCH} delegation pause`);
+      return pause.paused;
+    },
     stopping: () => stopping,
     failures,
     due: (id) => failures.changeDue(id),
@@ -635,6 +640,7 @@ type PollContext = {
   now(): Date;
   log(subject: string, text: string): void;
   note(subject: string, text: string, key?: string): void;
+  delegationPaused(): boolean;
   stopping(): boolean;
   failures: Failures;
   due(changeId: string): boolean;
