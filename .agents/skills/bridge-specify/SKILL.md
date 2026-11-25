@@ -48,11 +48,11 @@ Keep only entry IDs and the needed section excerpts in the conversation. Show on
 
 ## Clarify the change
 
-1. Load and follow `.agents/skills/engineering/grilling/SKILL.md`. Ask the change owner about any decision that affects scope, acceptance, or risk.
-2. Continue until the problem, outcome, scope, requirements, acceptance criteria, constraints, and non-goals are clear. Keep open questions that do not block approval in the documents.
-3. Check the change against the target repository's constitution. When it conflicts, show the conflicting rule, stop drafting, and ask the change owner to resolve the conflict. Do not change that constitution as a side effect of this change.
-4. Confirm the repository ID and a short lowercase kebab-case change slug. For an unrecorded change, the slug must not be four digits only.
-5. For a recorded change, ask once whether it has a ticket. Use the `resolved_ticket_key` kept from `prepare` when it is a non-empty string. When it is missing or null, no ticket key applies and the ticket stays optional. When a ticket key applies, accept only `<ticket key>-<number>` and use `<ticket key>-0` when the change owner names no ticket. If a named ticket does not match, show `ticket <ticket> does not match ticket key <key>; expected <key>-<number>` and stop before creating the Logbook record. For how a ticket sets branch and commit scope, see [Ticket scope](../../../docs/delegate.md#ticket-scope). Do not contact a ticket tracker.
+1. Load and follow `.agents/skills/engineering/grilling/SKILL.md` and `.agents/skills/engineering/domain-modeling/SKILL.md`, with this override: write no repository files while specifying. A glossary term change becomes an acceptance criterion, an ADR becomes a task, and a decision becomes a `D<n>` entry with `Why:` and `Rejected:` in the plan's `Decisions` section.
+2. Ask about every decision that affects scope, acceptance, or risk, until the problem, outcome, scope, requirements, acceptance criteria, constraints, and non-goals are clear. Keep open questions that do not block approval in the documents.
+3. Check the change against the target repository's constitution. On a conflict, show the rule, stop drafting, and ask the change owner. Never change that constitution as a side effect.
+4. Confirm the repository ID and a lowercase kebab-case slug, not four digits only.
+5. For a recorded change, ask once for a ticket. When `resolved_ticket_key` from `prepare` is a non-empty string, accept only `<key>-<number>` and use `<key>-0` when none is named; on a mismatch, show `ticket <ticket> does not match ticket key <key>; expected <key>-<number>` and stop before `logbook new`. Otherwise the ticket is optional. See [Ticket scope](../../../docs/delegate.md#ticket-scope). Never contact a ticket tracker.
 
 ## Draft the documents
 
