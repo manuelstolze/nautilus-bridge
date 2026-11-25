@@ -375,19 +375,15 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
     report.repository = prepared;
   }
 
-  if (!parsed.unrecorded && logbook) {
-    let changes: ChangeSummary[] = [];
+  if (!parsed.unrecorded) {
     if (report.repository) {
-      const listed = await logbook.list();
-      if (!listed.ok) return reportError(dependencies, json, logbookError(listed));
-      changes = listed.value;
       const repositoryId = report.repository.id;
       const key = report.repository.key;
       if (!key) {
         addNeedsOwner(report, "key-missing", `Charts has no repository key for ${repositoryId}.`, {
           repository: repositoryId,
         });
-      } else {
+      } else if (charts.available) {
         try {
           const matches = findCharts(runner, charts, key)
             .filter((candidate) => candidate.key === key)
@@ -405,55 +401,62 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
         }
       }
 
-      const changeKeys = new Set(changes.filter((change) => change.repository === repositoryId)
-        .map((change) => changeKey(change.id)).filter((changeKey): changeKey is string => changeKey !== undefined));
-      if (key) {
-        for (const changeKey of changeKeys) {
-          if (changeKey !== key) {
-            addNeedsOwner(report, "key-drift", `Logbook changes for ${repositoryId} use key ${changeKey}, but Charts lists ${key}.`, {
-              charts_key: key,
-              logbook_key: changeKey,
+      if (logbook) {
+        const listed = await logbook.list();
+        if (!listed.ok) return reportError(dependencies, json, logbookError(listed));
+        const changes: ChangeSummary[] = listed.value;
+        if (key) {
+          const changeKeys = new Set(changes.filter((change) => change.repository === repositoryId)
+            .map((change) => changeKey(change.id)).filter((changeKey): changeKey is string => changeKey !== undefined));
+          for (const changeKey of changeKeys) {
+            if (changeKey !== key) {
+              addNeedsOwner(report, "key-drift", `Logbook changes for ${repositoryId} use key ${changeKey}, but Charts lists ${key}.`, {
+                charts_key: key,
+                logbook_key: changeKey,
+              });
+            }
+          }
+          const conflicts = changes.filter((change) => change.repository !== repositoryId && changeKey(change.id) === key);
+          if (conflicts.length > 0) {
+            addNeedsOwner(report, "key-conflict", `Repository key ${key} is also used by Logbook changes for another repository.`, {
+              key,
+              repositories: [...new Set(conflicts.map((change) => change.repository))],
             });
           }
         }
-        const conflicts = changes.filter((change) => change.repository !== repositoryId && changeKey(change.id) === key);
-        if (conflicts.length > 0) {
-          addNeedsOwner(report, "key-conflict", `Repository key ${key} is also used by Logbook changes for another repository.`, {
-            key,
-            repositories: [...new Set(conflicts.map((change) => change.repository))],
-          });
-        }
-      }
 
-      const existingVolumes = [...new Set(changes.filter((change) => change.repository === repositoryId)
-        .map((change) => change.volume).filter((volume): volume is string => typeof volume === "string" && !!volume))];
-      if (existingVolumes.length === 1) {
-        report.volume = existingVolumes[0];
-      } else if (existingVolumes.length > 1) {
-        addNeedsOwner(report, "choose-volume", `Changes for ${repositoryId} are in several Logbook volumes.`, {
-          volumes: existingVolumes,
-        });
-      } else {
-        const volumes = await logbook.volumes();
-        if (!volumes.ok) return reportError(dependencies, json, logbookError(volumes));
-        const names = volumes.value.map((volume) => volume.name);
-        if (names.length === 1) {
-          report.volume = names[0];
-        } else if (names.length > 1) {
-          addNeedsOwner(report, "choose-volume", "Several Logbook volumes are registered. Choose one.", { volumes: names });
-        } else {
-          const hintName = report.repository.name ?? repositoryId;
-          addNeedsOwner(report, "no-volume", `No Logbook volume is registered. Run logbook init ${hintName}.`, {
-            hint: `logbook init ${hintName}`,
+        const existingVolumes = [...new Set(changes.filter((change) => change.repository === repositoryId)
+          .map((change) => change.volume).filter((volume): volume is string => typeof volume === "string" && !!volume))];
+        if (existingVolumes.length === 1) {
+          report.volume = existingVolumes[0];
+        } else if (existingVolumes.length > 1) {
+          addNeedsOwner(report, "choose-volume", `Changes for ${repositoryId} are in several Logbook volumes.`, {
+            volumes: existingVolumes,
           });
+        } else {
+          const volumes = await logbook.volumes();
+          if (!volumes.ok) return reportError(dependencies, json, logbookError(volumes));
+          const names = volumes.value.map((volume) => volume.name);
+          if (names.length === 1) {
+            report.volume = names[0];
+          } else if (names.length > 1) {
+            addNeedsOwner(report, "choose-volume", "Several Logbook volumes are registered. Choose one.", { volumes: names });
+          } else {
+            const hintName = report.repository.name ?? repositoryId;
+            addNeedsOwner(report, "no-volume", `No Logbook volume is registered. Run logbook init ${hintName}.`, {
+              hint: `logbook init ${hintName}`,
+            });
+          }
         }
       }
     }
 
-    const checked = await logbook.check();
-    if (!checked.ok) return reportError(dependencies, json, logbookError(checked));
-    const warnings = [...checked.value.warnings, ...checked.warnings];
-    report.logbook_check = { warnings: [...new Set(warnings)] };
+    if (logbook) {
+      const checked = await logbook.check();
+      if (!checked.ok) return reportError(dependencies, json, logbookError(checked));
+      const warnings = [...checked.value.warnings, ...checked.warnings];
+      report.logbook_check = { warnings: [...new Set(warnings)] };
+    }
   }
 
   output(dependencies, json, report);

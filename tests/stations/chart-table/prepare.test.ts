@@ -400,6 +400,21 @@ test("reports the Logbook as unavailable for recorded changes", async () => {
   assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["logbook-unavailable"]);
 });
 
+test("checks the Charts key even when Logbook is unavailable", async () => {
+  const result = await runScenario({
+    logbookAvailable: false,
+    withLogbook: false,
+    searchResults: {
+      NBR: [
+        { type: "repository", id: "demo", name: "Demo", key: "NBR" },
+        { type: "repository", id: "other", name: "Other", key: "NBR" },
+      ],
+    },
+  });
+  assert.equal(result.code, 0);
+  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["logbook-unavailable", "key-conflict"]);
+});
+
 test("unrecorded results omit key and Logbook fields when Logbook is available", async () => {
   const result = await runScenario({ args: ["demo", "--unrecorded", "--json"] });
   const report = reportOf(result);
