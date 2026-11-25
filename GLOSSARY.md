@@ -64,6 +64,9 @@ _Avoid_: Auto-delegation off, watcher pause, paused queue
 The record of one machine's watcher events, one line per event, each about the watcher itself or about one change. It covers one day per part and keeps only the recent days.
 _Avoid_: Watch log, radio log
 
+**Viewer notice**:
+A short message from the viewer about one of its own actions, such as a failed command, that lasts only for the viewer session and is not part of the watcher log.
+
 **Conn**:
 The Bridge station that keeps the watch: it runs the watcher, decides which merged changes are done and which worktrees to remove, and gives the helm its orders.
 _Avoid_: Watch station, orchestrator

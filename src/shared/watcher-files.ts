@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { record } from "./json.ts";
 import type { Environment } from "./types.ts";
@@ -95,6 +95,20 @@ export function logFileName(date: Date): string {
 function validUtcDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function listLogDays(directory: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  return names.flatMap((name) => {
+    const date = DAILY_LOG_PATTERN.exec(name)?.[1];
+    return date && validUtcDate(date) ? [date] : [];
+  }).sort();
 }
 
 export function expiredLogFiles(names: string[], today: Date, days = 14): string[] {

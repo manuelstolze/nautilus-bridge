@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import type React from "react";
 import {
+  addViewerNotice,
   applyDocumentLoad,
   applyLog,
   applyReadinessRefresh,
@@ -121,6 +122,11 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     delegationPaused: false,
     delegationPauseRunning: false,
     logLines: [],
+    viewerNotices: [],
+    logDay: "today",
+    logChangeId: null,
+    logChangeFilter: null,
+    logProblemsOnly: false,
     logDate: "2026-11-17",
     logExists: false,
     logReturn: "list",
@@ -405,6 +411,11 @@ test("s starts a readiness check once and keeps its existing meaning elsewhere",
   assert.deepEqual(handleKey(state({ screen: "reader" }), "s").effect, { type: "force-sync" });
 });
 
+test("brackets request the previous and next watcher log day", () => {
+  assert.deepEqual(handleKey(state({ screen: "log" }), "[").effect, { type: "load-log", step: -1 });
+  assert.deepEqual(handleKey(state({ screen: "log" }), "]").effect, { type: "load-log", step: 1 });
+});
+
 test("l opens the log from list and reader, and Esc or l returns to the origin", () => {
   for (const screen of ["list", "reader"] as const) {
     const current = state({ screen, logDate: "2026-11-17" });
@@ -509,6 +520,129 @@ test("log scrolling follows new lines at the end and clamps when the log gets sh
   assert.equal(shorter.logDate, "2026-11-18");
 });
 
+test("c and e filter log lines, combine, and show the active filters", () => {
+  const records = [
+    record({ id: "NBR-0047", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+  ];
+  const opened = handleKey(state({ records, selectedId: "NBR-0047" }), "l").state;
+  assert.equal(opened.logChangeId, "NBR-0047");
+  assert.equal(opened.logChangeFilter, null);
+  assert.equal(opened.logProblemsOnly, false);
+  const current = {
+    ...opened,
+    width: 120,
+    logExists: true,
+    logDate: "2026-11-24",
+    logLines: [
+      "2026-11-24T20:27:36Z NBR-0047 delegated feat/x with harness type pi",
+      "2026-11-24T20:27:37Z NBR-0047 error: delegation failed",
+      "2026-11-24T20:27:38Z NBR-0002 skipped: pi is not installed",
+      "2026-11-24T20:27:39Z viewer error: pause failed",
+      "plain line without a parsed subject",
+    ],
+  };
+  const output = (value: ViewState) => renderLog(value).map(plain).join("\n");
+
+  const changeOnly = handleKey({ ...current, selectedId: "NBR-0002" }, "c").state;
+  assert.equal(changeOnly.logChangeFilter, "NBR-0047");
+  assert.match(output(changeOnly), /\[delegated\] NBR-0047/);
+  assert.match(output(changeOnly), /\[error\] NBR-0047/);
+  assert.doesNotMatch(output(changeOnly), /\[skipped\] NBR-0002|viewer error|plain line/);
+  assert.match(output(changeOnly), /NBR-0047/);
+
+  const both = handleKey(changeOnly, "e").state;
+  assert.equal(both.logProblemsOnly, true);
+  assert.match(output(both), /NBR-0047 · problems/);
+  assert.doesNotMatch(output(both), /\[delegated\] NBR-0047/);
+  assert.match(output(both), /\[error\] NBR-0047/);
+  assert.doesNotMatch(output(both), /\[skipped\] NBR-0002|viewer error/);
+
+  const problems = handleKey(both, "c").state;
+  assert.equal(problems.logChangeFilter, null);
+  assert.match(output(problems), /\[skipped\] NBR-0002/);
+  assert.match(output(problems), /\[error\] viewer/);
+  const all = handleKey(problems, "e").state;
+  assert.equal(all.logProblemsOnly, false);
+  assert.match(output(all), /plain line/);
+
+  const noMatch = { ...current, logChangeFilter: "NBR-0047", logProblemsOnly: true, logLines: [current.logLines[2]] };
+  assert.match(output(noMatch), /No lines match the filter for 2026-11-24\./);
+  const noSelection = handleKey(state({ screen: "log" }), "c");
+  assert.equal(noSelection.state.logChangeFilter, null);
+  assert.equal(noSelection.effect, undefined);
+});
+
+test("log filters stay on while stepping days and keep the scroll position valid", () => {
+  const lines = (count: number) => Array.from({ length: count }, (_, index) =>
+    `2026-11-24T20:27:${String(index).padStart(2, "0")}Z NBR-0047 skipped: item ${index}`);
+  const current = state({
+    screen: "log",
+    width: 40,
+    height: 9,
+    logDate: "2026-11-24",
+    logExists: true,
+    logLines: lines(10),
+    logChangeId: "NBR-0047",
+    logChangeFilter: "NBR-0047",
+    logProblemsOnly: true,
+  });
+  const end = handleKey(current, "G").state;
+  assert.ok(end.logScroll > 0);
+  const later = applyLog(end, "2026-11-25", lines(12).join("\n"));
+  assert.equal(later.logScroll, handleKey(later, "G").state.logScroll);
+  assert.equal(later.logChangeFilter, "NBR-0047");
+  assert.equal(later.logProblemsOnly, true);
+
+  const middle = applyLog({ ...current, logScroll: 2 }, "2026-11-25", lines(1).join("\n"));
+  assert.equal(middle.logScroll, 0);
+  const step = handleKey(end, "[");
+  assert.deepEqual(step.effect, { type: "load-log", step: -1 });
+  assert.equal(step.state.logChangeFilter, "NBR-0047");
+  assert.equal(step.state.logProblemsOnly, true);
+});
+
+test("viewer notices are merged by time, filtered, and capped at 200", () => {
+  let current = state({
+    screen: "log",
+    logDay: "today",
+    logDate: "2026-11-24",
+    logExists: true,
+    logLines: ["2026-11-24T10:00:00Z watch started"],
+  });
+  current = addViewerNotice(current, { time: "2026-11-24T11:00:00.000Z", tone: "danger", text: "late failure" });
+  current = addViewerNotice(current, { time: "2026-11-24T09:00:00.000Z", tone: "neutral", text: "early notice" });
+  current = addViewerNotice(current, { time: "2026-11-24T10:00:00.000Z", tone: "neutral", text: "same time" });
+  const output = renderLog(current).map(plain).join("\n");
+  const earlier = output.indexOf("viewer notice");
+  const watcher = output.indexOf("[started] watch");
+  const equalTimeNotice = output.indexOf("[same] viewer time");
+  const failure = output.indexOf("[error] viewer late failure");
+  assert.ok(earlier >= 0 && earlier < watcher);
+  assert.ok(watcher < equalTimeNotice && equalTimeNotice < failure);
+
+  const oldDay = renderLog({ ...current, logDay: "2026-11-23", logDate: "2026-11-23" }).map(plain).join("\n");
+  assert.doesNotMatch(oldDay, /viewer notice|viewer late failure/);
+  const changeOnly = renderLog({ ...current, logChangeFilter: "NBR-0047" }).map(plain).join("\n");
+  assert.doesNotMatch(changeOnly, /viewer notice|viewer late failure/);
+  const errorsOnly = renderLog({ ...current, logProblemsOnly: true }).map(plain).join("\n");
+  assert.match(errorsOnly, /\[error\] viewer late failure/);
+  assert.doesNotMatch(errorsOnly, /viewer notice|same time/);
+
+  let capped = state({ viewerNotices: [] });
+  const start = Date.parse("2026-11-24T00:00:00.000Z");
+  for (let index = 0; index < 201; index += 1) {
+    capped = addViewerNotice(capped, {
+      time: new Date(start + index * 1_000).toISOString(),
+      tone: "neutral",
+      text: `notice ${index}`,
+    });
+  }
+  assert.equal(capped.viewerNotices?.length, 200);
+  assert.equal(capped.viewerNotices?.[0].text, "notice 1");
+  assert.equal(capped.viewerNotices?.at(-1)?.text, "notice 200");
+});
+
 test("log rendering shows the day, wrapped lines, a missing-file message, and watcher errors", () => {
   const long = "a".repeat(120);
   const current = state({
@@ -554,26 +688,76 @@ test("at 160 and 80 columns the log and readiness screens sit one row below the 
 
 test("log lines split into time, event, and the rest, and other lines stay whole", () => {
   assert.deepEqual(parseLogLine("2026-11-24T20:27:36Z NBR-0069 merged https://example.test/pull/71, marked done"), {
-    time: "20:27:36", subject: "NBR-0069", event: "merged", rest: "https://example.test/pull/71, marked done",
+    time: "20:27:36", subject: "NBR-0069", event: "merged", rest: "https://example.test/pull/71, marked done", tone: "success",
   });
   assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch warning: glab is not available"), {
-    time: "20:27:27", subject: "watch", event: "warning", rest: "glab is not available",
+    time: "20:27:27", subject: "watch", event: "warning", rest: "glab is not available", tone: "warning",
   });
-  assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch stopped"), { time: "20:27:27", subject: "watch", event: "stopped", rest: "" });
+  assert.deepEqual(parseLogLine("2026-11-24T20:27:27Z watch stopped"), {
+    time: "20:27:27", subject: "watch", event: "stopped", rest: "", tone: "neutral",
+  });
   assert.equal(parseLogLine("no time here"), null);
   assert.equal(parseLogLine("2026-11-24 watch started"), null);
   const tone = (line: string) => eventTone(parseLogLine(line)!);
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 delegated feat/x with harness type claude"), "info");
-  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 claimed for 24 h without a merge request"), "info");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 claimed for 24 h without a merge request"), "warning");
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0069 merged https://x, marked done"), "success");
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0069 done"), "success");
   assert.equal(tone("2026-11-24T20:27:36Z watch retrying: boom (attempt 2, next in 5m)"), "warning");
   assert.equal(tone("2026-11-24T20:27:36Z watch warning: careful"), "warning");
   assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 error: delegation failed"), "danger");
-  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 failed to start"), "danger");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0070 failed to start"), "neutral");
   assert.equal(tone("2026-11-24T20:27:36Z watch stopped on an error"), "danger");
   assert.equal(tone("2026-11-24T20:27:36Z watch stopped"), "neutral");
-  assert.equal(tone("2026-11-24T20:27:36Z NBR-0074 skipped: pi is not installed"), "neutral");
+  assert.equal(tone("2026-11-24T20:27:36Z NBR-0074 skipped: pi is not installed"), "warning");
+});
+
+test("real watcher phrases get their event labels and tones", () => {
+  const cases: Array<[string, string, string]> = [
+    ["NBR-0047 draft https://example.test/pull/53", "mr draft", "info"],
+    ["NBR-0047 open https://example.test/pull/53", "mr open", "info"],
+    ["NBR-0047 closed https://example.test/pull/53", "mr closed", "info"],
+    ["NBR-0047 closed by its author", "closed", "neutral"],
+    ["NBR-0047 done", "done", "success"],
+    ["NBR-0047 delegated feat/x with harness type pi", "delegated", "info"],
+    ["NBR-0047 claimed", "claimed", "info"],
+    ["watch delegation paused", "delegation paused", "info"],
+    ["watch delegation resumed", "delegation resumed", "info"],
+    ["NBR-0047 review started abc1234", "review started", "info"],
+    ["NBR-0047 review clean abc1234", "review clean", "success"],
+    ["NBR-0047 review findings abc1234", "review findings", "warning"],
+    ["NBR-0047 review incomplete abc1234", "review incomplete", "warning"],
+    ["watch took over the lock of process 681583, which no longer runs", "takeover", "warning"],
+    ["NBR-0037 not claimed: claim refused", "not claimed", "warning"],
+    ["watch cleanup skipped: another watcher is active", "cleanup skipped", "neutral"],
+    ["NBR-0052 skipped: pi is not installed", "skipped", "warning"],
+    ["NBR-0023 merged https://example.test/pull/5, marked done", "merged", "success"],
+    ["NBR-0037 kept /tmp/change: the branch is checked out", "kept", "neutral"],
+    ["NBR-0037 kept local main: could not fetch", "kept local", "warning"],
+    ["watch cleaned up /tmp/nautilus-bridge/change", "cleaned up", "success"],
+    ["watch retrying: failed refresh", "retrying", "warning"],
+    ["watch warning: missing command", "warning", "warning"],
+    ["NBR-0023 recovered after 3 attempts", "recovered", "success"],
+    ["NBR-0023 error: failed refresh", "error", "danger"],
+    ["watch stopped on an error", "stopped", "danger"],
+    ["watch stopped", "stopped", "neutral"],
+    ["watch started, interval 5 seconds", "started", "neutral"],
+    ["NBR-0047 claimed for 24 h without a merge request", "claimed for 24 h", "warning"],
+  ];
+  const lines = cases.map(([text, event, tone]) => {
+    const parsed = parseLogLine(`2026-11-24T20:27:36Z ${text}`);
+    assert.ok(parsed, text);
+    assert.equal(parsed.event, event, text);
+    assert.equal(parsed.tone, tone, text);
+    return `2026-11-24T20:27:36Z ${text}`;
+  });
+  const output = renderLog(state({ screen: "log", width: 100, logExists: true, logLines: [lines[0]] })).map(plain).join("\n");
+  assert.match(output, /\[mr draft\]/);
+
+  const unknown = parseLogLine("2026-11-24T20:27:36Z NBR-0001 frobbed x");
+  assert.equal(unknown?.event, "frobbed");
+  assert.equal(unknown?.tone, "neutral");
+  assert.equal(parseLogLine("a line without a time"), null);
 });
 
 test("the log screen shows a dim time and a coloured event pill per line and plain other lines", () => {
@@ -598,10 +782,13 @@ test("the log screen shows a dim time and a coloured event pill per line and pla
   assert.ok(noColor.some((line) => line.trimEnd() === " a line without a time"));
 });
 
-test("the log help shows both toggles at width 100", () => {
+test("the log help shows day, filters, watcher, and delegation keys at 100 columns", () => {
   const help = plain(renderLog(state({ screen: "log", width: 100 })).at(-1) ?? "");
-  assert.match(help, /w watcher on\/off/);
-  assert.match(help, /d delegation on\/off/);
+  assert.match(help, /\[ \] day/);
+  assert.match(help, /c change/);
+  assert.match(help, /e problems/);
+  assert.match(help, /w watcher/);
+  assert.match(help, /d delegation/);
 });
 
 test("the foreign watcher notice is rendered and clears on the next key or exit", () => {
@@ -2643,7 +2830,9 @@ test("d runs pause or resume with the watcher on, off, and with --no-watch", asy
   }
 });
 
-test("a failed d command shows its last error line and a later key clears the notice", async () => {
+test("a failed d command stays visible and keeps a viewer error line after the next key", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-pause-failure-"));
+  const beforeNames = await readdir(directory);
   const columns = process.stdout.columns;
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 160 });
   try {
@@ -2651,6 +2840,16 @@ test("a failed d command shows its last error line and a later key clears the no
       logbook: { command: "logbook", args: [], available: true, overridden: false },
       temporaryDirectory: "/nowhere/tmp",
       logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+        spawn: () => { assert.fail("the disabled watcher must not start"); },
+      },
       delegationPause: {
         spawn: () => {
           const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
@@ -2672,9 +2871,130 @@ test("a failed d command shows its last error line and a later key clears the no
 
     assert.equal(result.code, 0);
     assert.match(plain(result.stdout), /last pause failure/);
+    assert.match(plain(result.stdout), /error\s+viewer last pause failure/);
+    assert.deepEqual(await readdir(directory), beforeNames);
   } finally {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a watcher running elsewhere becomes a neutral viewer log line", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-foreign-watcher-"));
+  const beforeNames = await readdir(directory);
+  try {
+    const result = await runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => true,
+        spawn: () => { assert.fail("a foreign watcher must not start another child"); },
+      },
+    }, () => setTimeout(() => {
+      process.stdin.emit("keypress", "l", { name: "l" });
+      process.stdin.emit("keypress", "w", { name: "w" });
+      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+    }, 0));
+
+    assert.equal(result.code, 0);
+    assert.match(plain(result.stdout), /The\s+viewer watcher runs elsewhere/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the viewer keeps a watcher start failure in its log", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-watcher-start-"));
+  const beforeNames = await readdir(directory);
+  try {
+    const result = await runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: true,
+        watcherRunning: () => false,
+        spawn: () => { throw new Error("cannot spawn watcher"); },
+      },
+    }, () => setTimeout(() => {
+      process.stdin.emit("keypress", "l", { name: "l" });
+      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+    }, 0));
+
+    assert.equal(result.code, 0);
+    assert.match(plain(result.stdout), /error\s+viewer Watcher start failed: cannot spawn watcher/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a failed readiness check becomes a viewer error line", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-readiness-failure-"));
+  const beforeNames = await readdir(directory);
+  let sequenceFailure: unknown;
+  const waitForOutput = async (text: string) => {
+    const deadline = Date.now() + 2_000;
+    while (!writtenSoFar().includes(text)) {
+      if (Date.now() >= deadline) throw new Error(`viewer did not show ${text}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  try {
+    const resultPromise = runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+      },
+      readinessCheck: {
+        spawn: () => { throw new Error("last readiness failure"); },
+      } as unknown as NonNullable<ViewerOptions["readinessCheck"]>,
+    }, () => {
+      void (async () => {
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          process.stdin.emit("keypress", "r", { name: "r" });
+          process.stdin.emit("keypress", "s", { name: "s" });
+          process.stdin.emit("keypress", "l", { name: "l" });
+          await waitForOutput("viewer last readiness failure");
+          process.stdin.emit("keypress", "q", { name: "q" });
+        } catch (error) {
+          sequenceFailure = error;
+          process.stdin.emit("keypress", "q", { name: "q" });
+        }
+      })();
+    });
+
+    const result = await resultPromise;
+
+    assert.equal(result.code, 0);
+    assert.equal(sequenceFailure, undefined, String(sequenceFailure));
+    assert.match(plain(result.stdout), /error\s+viewer last readiness failure/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
@@ -3083,6 +3403,91 @@ test("an error while drawing stops the watcher and restores the terminal before 
   assert.equal(result.code, 4);
   assertRestored(result);
   assert.match(result.stderr, /ERROR: drawing failed\n$/);
+});
+
+test("the log screen steps through kept days, skips gaps, and stays on an earlier day at midnight", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-log-days-"));
+  for (const day of ["2026-11-18", "2026-11-19", "2026-11-20", "2026-11-24"]) {
+    await writeFile(join(directory, `watch-${day}.log`), `${day} fixture\n`);
+  }
+  let currentDate = new Date("2026-11-25T23:59:59Z");
+  const requested: string[] = [];
+  const press = (key: string) => process.stdin.emit("keypress", key, { name: key });
+  const waitForDate = async (day: string, requestCount: number) => {
+    const deadline = Date.now() + 2_000;
+    while (requested.length < requestCount || requested[requestCount - 1] !== day || !writtenSoFar().includes(`Watcher log ${day}`)) {
+      if (Date.now() >= deadline) throw new Error(`viewer did not show ${day}; reads=${requested.join(",")}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  let sequenceFailure: unknown;
+  try {
+    const resultPromise = runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => currentDate,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+        spawn: () => { assert.fail("--no-watch must not spawn a watcher"); },
+      },
+      readWatcherLog: async (date) => {
+        const day = date.toISOString().slice(0, 10);
+        requested.push(day);
+        return `${day} log line\n`;
+      },
+    }, () => {
+      void (async () => {
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          press("l");
+          await waitForDate("2026-11-25", 1);
+          press("[");
+          await waitForDate("2026-11-24", 2);
+          press("[");
+          await waitForDate("2026-11-20", 3);
+          press("[");
+          await waitForDate("2026-11-19", 4);
+          press("[");
+          await waitForDate("2026-11-18", 5);
+          press("[");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          press("]");
+          await waitForDate("2026-11-19", 6);
+          press("]");
+          await waitForDate("2026-11-20", 7);
+          press("]");
+          await waitForDate("2026-11-24", 8);
+          currentDate = new Date("2026-11-26T00:00:01Z");
+          await new Promise((resolve) => setTimeout(resolve, 2_100));
+          assert.ok(!requested.includes("2026-11-26"), "an earlier day does not refresh to today");
+          press("]");
+          await waitForDate("2026-11-26", 9);
+          press("]");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          press("q");
+        } catch (error) {
+          sequenceFailure = error;
+          press("q");
+        }
+      })();
+    });
+
+    const result = await resultPromise;
+
+    assert.equal(result.code, 0);
+    assert.equal(sequenceFailure, undefined, String(sequenceFailure));
+    assert.deepEqual(requested, [
+      "2026-11-25", "2026-11-24", "2026-11-20", "2026-11-19", "2026-11-18",
+      "2026-11-19", "2026-11-20", "2026-11-24", "2026-11-26",
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("the log screen reads the new UTC day's file after midnight with --no-watch", async () => {

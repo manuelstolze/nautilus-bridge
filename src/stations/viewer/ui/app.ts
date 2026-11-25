@@ -17,10 +17,11 @@ import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { readReadiness as readStoredReadiness } from "../../../shared/readiness-file.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
-import { logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
+import { listLogDays, logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
 import { createDelegationPauseController } from "../delegation-pause.ts";
 import { createReadinessCheckController } from "../readiness-check.ts";
 import {
+  addViewerNotice,
   applyDocumentLoad,
   applyLoad,
   applyLog,
@@ -40,6 +41,7 @@ import {
   withLayout,
   type TerminalKey,
   type ViewerOptions,
+  type ViewerNotice,
   type ViewState,
 } from "../view.ts";
 import { createWatcherController, liveWatcherFailures } from "../watcher.ts";
@@ -130,6 +132,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     delegationPauseRunning: false,
     failures: readFailures(),
     logLines: [],
+    viewerNotices: [],
+    logDay: "today",
+    logChangeId: null,
+    logChangeFilter: null,
+    logProblemsOnly: false,
     logDate: now().toISOString().slice(0, 10),
     logExists: false,
     logReturn: "list",
@@ -143,6 +150,13 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   };
   viewState = applyLoad(viewState, loaded);
   viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
+  const addNotice = (text: string, tone: ViewerNotice["tone"]): void => {
+    viewState = addViewerNotice(viewState, { time: now().toISOString(), tone, text });
+  };
+  const failNotice = (text: string): void => {
+    viewState = { ...viewState, logNotice: text };
+    addNotice(text, "danger");
+  };
 
   return new Promise<number>((resolveResult) => {
     let restored = false;
@@ -151,6 +165,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     let ink: Instance | undefined;
     let drawFailed = false;
     let documentLoad = 0;
+    let logLoad = 0;
     let polling = false;
     let forceSyncPending = false;
     let interval: NodeJS.Timeout;
@@ -278,15 +293,39 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       finish(exitCode, error);
     };
 
-    const refreshWatcherLog = async (): Promise<void> => {
+    const refreshWatcherLog = async (step?: -1 | 1): Promise<void> => {
       if (viewState.screen !== "log") return;
-      const date = now();
+      const today = now();
+      const todayName = today.toISOString().slice(0, 10);
+      let day = viewState.logDay ?? "today";
+      if (step !== undefined) {
+        const currentName = day === "today" ? todayName : day;
+        let days: string[];
+        try {
+          days = listLogDays(logDirectory).filter((value) => value < todayName);
+        } catch (error) {
+          viewState = { ...viewState, logError: errorMessage(error) };
+          return;
+        }
+        const target = step < 0
+          ? days.filter((value) => value < currentName).at(-1)
+          : days.find((value) => value > currentName) ?? (day === "today" ? undefined : "today");
+        if (!target) return;
+        day = target;
+      }
+      const date = day === "today" ? today : new Date(`${day}T00:00:00Z`);
       const name = date.toISOString().slice(0, 10);
+      const load = ++logLoad;
+      viewState = { ...viewState, logDay: day };
       try {
         const text = await readWatcherLog(date);
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, text);
+        if (load === logLoad && viewState.screen === "log" && viewState.logDay === day) {
+          viewState = applyLog(viewState, name, text);
+        }
       } catch (error) {
-        if (viewState.screen === "log") viewState = applyLog(viewState, name, undefined, errorMessage(error));
+        if (load === logLoad && viewState.screen === "log" && viewState.logDay === day) {
+          viewState = applyLog(viewState, name, undefined, errorMessage(error));
+        }
       }
     };
 
@@ -331,7 +370,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           });
         }
         viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
-        if (viewState.screen === "log") await refreshWatcherLog();
+        if (viewState.screen === "log" && (viewState.logDay ?? "today") === "today") await refreshWatcherLog();
         if (viewState.screen === "readiness") viewState = applyReadinessRefresh(viewState, readReadiness());
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
@@ -356,12 +395,18 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         try {
           const toggled = watcher?.toggle();
           if (toggled?.result === "elsewhere") {
-            viewState = { ...viewState, logNotice: "The watcher runs elsewhere; the viewer does not stop it." };
+            const notice = "The watcher runs elsewhere; the viewer does not stop it.";
+            viewState = { ...viewState, logNotice: notice };
+            addNotice(notice, "neutral");
           }
           draw();
-          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(4, error); });
+          if (toggled) void toggled.settled.then(draw).catch((error) => {
+            failNotice(`Watcher start failed: ${errorMessage(error)}`);
+            draw();
+          });
         } catch (error) {
-          void requestStop(4, error);
+          failNotice(`Watcher start failed: ${errorMessage(error)}`);
+          draw();
         }
         return;
       }
@@ -381,9 +426,13 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
             delegationPauseRunning: false,
             logNotice: pauseState.status === "error" ? pauseState.reason : undefined,
           };
-          if (pauseState.status !== "error") void refresh();
+          if (pauseState.status === "error") addNotice(pauseState.reason, "danger");
+          else void refresh();
           draw();
-        }).catch((error) => { void requestStop(1, error); });
+        }).catch((error) => {
+          failNotice(errorMessage(error));
+          draw();
+        });
         return;
       }
       if (result.effect?.type === "load-readiness") {
@@ -392,15 +441,27 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         return;
       }
       if (result.effect?.type === "start-readiness") {
-        const completion = readinessCheck.start();
+        let completion: Promise<void> | undefined;
+        try {
+          completion = readinessCheck.start();
+        } catch (error) {
+          failNotice(`Readiness check failed: ${errorMessage(error)}`);
+          draw();
+          return;
+        }
         viewState = { ...viewState, readinessCheck: readinessCheck.state() };
         draw();
         if (completion) void completion.then(() => {
           if (finished) return;
-          viewState = { ...viewState, readinessCheck: readinessCheck.state() };
+          const check = readinessCheck.state();
+          viewState = { ...viewState, readinessCheck: check };
+          if (check.status === "error") addNotice(check.reason, "danger");
           viewState = applyReadinessRefresh(viewState, readReadiness());
           draw();
-        }).catch((error) => { void requestStop(1, error); });
+        }).catch((error) => {
+          failNotice(`Readiness check failed: ${errorMessage(error)}`);
+          draw();
+        });
         return;
       }
       draw();
@@ -409,7 +470,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         void refresh();
       }
       if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
-      if (result.effect?.type === "load-log") void refreshWatcherLog().then(draw);
+      if (result.effect?.type === "load-log") void refreshWatcherLog(result.effect.step).then(draw);
     };
 
     // The split layout shows the selected change's document, so it is read
@@ -442,7 +503,17 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       process.on("SIGHUP", onSighup);
       process.once("uncaughtException", onUncaught);
       process.once("unhandledRejection", onUncaught);
-      watcher?.start();
+      let watcherStartError: string | undefined;
+      try {
+        watcher?.start();
+      } catch (error) {
+        watcherStartError = errorMessage(error);
+      }
+      const startedWatcher = watcher?.state();
+      if (watcherStartError) failNotice(`Watcher start failed: ${watcherStartError}`);
+      else if (startedWatcher?.status === "error") {
+        failNotice(`Watcher start failed: ${errorMessage(startedWatcher.reason ?? "unknown error")}`);
+      }
       draw();
       syncDocument();
       interval = setInterval(() => void refresh(), 2_000);

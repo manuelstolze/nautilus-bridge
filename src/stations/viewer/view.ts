@@ -98,6 +98,8 @@ export type ViewSource = {
   readDocument(row: ChangeRow, documentKind: ReaderDocument): Promise<DocumentResult>;
 };
 
+export type ViewerNotice = { time: string; tone: Tone; text: string };
+
 export type ViewState = {
   screen: ViewScreen;
   // Derived from the width on every key, resize, and render.
@@ -126,6 +128,11 @@ export type ViewState = {
   // The running watcher's failures from its state file, read on each refresh.
   failures?: WatcherFailures;
   logLines: string[];
+  viewerNotices?: ViewerNotice[];
+  logDay?: "today" | string;
+  logChangeId?: string | null;
+  logChangeFilter?: string | null;
+  logProblemsOnly?: boolean;
   logDate: string;
   logExists: boolean;
   logReturn: "list" | "reader";
@@ -146,7 +153,7 @@ export type ViewState = {
 export type ViewEffect =
   | { type: "quit" }
   | { type: "load-document"; changeId: string; documentKind: ReaderDocument }
-  | { type: "load-log" }
+  | { type: "load-log"; step?: -1 | 1 }
   | { type: "load-readiness" }
   | { type: "start-readiness" }
   | { type: "toggle-watcher" }
@@ -350,7 +357,14 @@ function listKey(state: ViewState, key: string): KeyResult {
 
 function openLog(state: ViewState): KeyResult {
   return {
-    state: { ...state, screen: "log", logReturn: state.screen as "list" | "reader" },
+    state: {
+      ...state,
+      screen: "log",
+      logReturn: state.screen as "list" | "reader",
+      logChangeId: state.selectedId,
+      logChangeFilter: null,
+      logProblemsOnly: false,
+    },
     effect: { type: "load-log" },
   };
 }
@@ -463,44 +477,91 @@ function readerKey(state: ViewState, key: string): KeyResult {
   return { state };
 }
 
-// One watcher log line: its time, subject, event word, and the rest.
-export type LogLine = { time: string; subject: string; event: string; rest: string };
+// One watcher log line: its time, subject, event label, remaining text, and tone.
+export type LogLine = { time: string; subject: string; event: string; rest: string; tone: Tone };
 
-const LOG_LINE = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+(\S+)\s+(\S+)(?:\s+(.*))?$/;
+const LOG_LINE = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+(\S+)\s+(\S.*)$/;
 
-// Splits a watcher log line, `<ISO time> <subject> <text>`, into its time
-// of day, subject, and the first word of its text as the event. A line in
-// another form gives null.
+type EventPhrase = { pattern: RegExp; event: string; tone: Tone };
+
+const EVENT_PHRASES: EventPhrase[] = [
+  { pattern: /^merged\b/i, event: "merged", tone: "success" },
+  { pattern: /^draft(?=\s+https?:\/\/\S+)/i, event: "mr draft", tone: "info" },
+  { pattern: /^open(?=\s+https?:\/\/\S+)/i, event: "mr open", tone: "info" },
+  { pattern: /^closed(?=\s+https?:\/\/\S+)/i, event: "mr closed", tone: "info" },
+  { pattern: /^closed\b/i, event: "closed", tone: "neutral" },
+  { pattern: /^done\b/i, event: "done", tone: "success" },
+  { pattern: /^delegated\b/i, event: "delegated", tone: "info" },
+  { pattern: /^not claimed\b/i, event: "not claimed", tone: "warning" },
+  { pattern: /^claimed for 24 h\b/i, event: "claimed for 24 h", tone: "warning" },
+  { pattern: /^claimed\b/i, event: "claimed", tone: "info" },
+  { pattern: /^delegation paused\b/i, event: "delegation paused", tone: "info" },
+  { pattern: /^delegation resumed\b/i, event: "delegation resumed", tone: "info" },
+  { pattern: /^review started\b/i, event: "review started", tone: "info" },
+  { pattern: /^review clean\b/i, event: "review clean", tone: "success" },
+  { pattern: /^review findings\b/i, event: "review findings", tone: "warning" },
+  { pattern: /^review incomplete\b/i, event: "review incomplete", tone: "warning" },
+  { pattern: /^took over the lock\b/i, event: "takeover", tone: "warning" },
+  { pattern: /^cleanup skipped\b/i, event: "cleanup skipped", tone: "neutral" },
+  { pattern: /^skipped\b/i, event: "skipped", tone: "warning" },
+  { pattern: /^kept local\b/i, event: "kept local", tone: "warning" },
+  { pattern: /^kept\b/i, event: "kept", tone: "neutral" },
+  { pattern: /^cleaned up\b/i, event: "cleaned up", tone: "success" },
+  { pattern: /^retrying\b/i, event: "retrying", tone: "warning" },
+  { pattern: /^warning\b/i, event: "warning", tone: "warning" },
+  { pattern: /^recovered\b/i, event: "recovered", tone: "success" },
+  { pattern: /^error\b/i, event: "error", tone: "danger" },
+  { pattern: /^stopped on an error\b/i, event: "stopped", tone: "danger" },
+  { pattern: /^stopped\b/i, event: "stopped", tone: "neutral" },
+  { pattern: /^started\b/i, event: "started", tone: "neutral" },
+];
+
+// Splits a watcher log line and maps known text to the watcher's event label.
+// An unknown event keeps its first word with a neutral tone. Other line forms
+// stay plain text.
 export function parseLogLine(line: string): LogLine | null {
   const match = LOG_LINE.exec(line);
   if (!match) return null;
-  const event = match[3].replace(/[:,.]+$/, "");
+  const text = match[3];
+  const phrase = EVENT_PHRASES.find((item) => item.pattern.test(text));
+  if (phrase) {
+    const consumed = phrase.pattern.exec(text)![0].length;
+    return {
+      time: match[1],
+      subject: match[2],
+      event: phrase.event,
+      rest: text.slice(consumed).replace(/^[\s:,.]+/, ""),
+      tone: phrase.tone,
+    };
+  }
+  const fallback = /^(\S+)(?:\s+(.*))?$/.exec(text);
+  if (!fallback) return null;
+  const event = fallback[1].replace(/[:,.]+$/, "");
   if (!event) return null;
-  return { time: match[1], subject: match[2], event, rest: match[4] ?? "" };
+  return {
+    time: match[1],
+    subject: match[2],
+    event,
+    rest: fallback[2] ?? "",
+    tone: "neutral",
+  };
 }
 
-// The tone of each event word: delegation and claims in info, done and
-// merged in success, retries and warnings in warning, errors and failures in
-// danger. A stop on an error is an error.
-const EVENT_TONES: Record<string, Tone> = {
-  delegated: "info",
-  delegation: "info",
-  claimed: "info",
-  claim: "info",
-  done: "success",
-  merged: "success",
-  retrying: "warning",
-  retry: "warning",
-  warning: "warning",
-  error: "danger",
-  failed: "danger",
-  failure: "danger",
-};
+export function eventTone(line: Pick<LogLine, "tone">): Tone {
+  return line.tone;
+}
 
-export function eventTone(line: Pick<LogLine, "event" | "rest">): Tone {
-  const event = line.event.toLowerCase();
-  if (event === "stopped" && /\berror\b/.test(line.rest)) return "danger";
-  return Object.hasOwn(EVENT_TONES, event) ? EVENT_TONES[event] : "neutral";
+export function addViewerNotice(state: ViewState, notice: ViewerNotice): ViewState {
+  const viewerNotices = [...(state.viewerNotices ?? []), notice]
+    .map((item, index) => ({ item, index, time: Date.parse(item.time) }))
+    .sort((left, right) => {
+      const leftTime = Number.isFinite(left.time) ? left.time : Number.POSITIVE_INFINITY;
+      const rightTime = Number.isFinite(right.time) ? right.time : Number.POSITIVE_INFINITY;
+      return leftTime - rightTime || left.index - right.index;
+    })
+    .slice(-200)
+    .map(({ item }) => item);
+  return { ...state, viewerNotices };
 }
 
 // A log line wrapped to the width. A parsed line shows a dim time, an event
@@ -515,9 +576,38 @@ function logLineRows(line: string, width: number, color: boolean): string[] {
   return [`${styled}${Array.from(rows[0]).slice(Array.from(prefix).length).join("")}`, ...rows.slice(1)];
 }
 
+const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)(?:\s|$)/;
+
+function logTimestamp(line: string): number {
+  const timestamp = LOG_TIMESTAMP.exec(line)?.[1];
+  const time = timestamp ? Date.parse(timestamp) : Number.NaN;
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
+}
+
+function logLinesForDisplay(state: ViewState): string[] {
+  const lines = state.logLines.map((line, index) => ({ line, index, time: logTimestamp(line) }));
+  if ((state.logDay ?? "today") === "today") {
+    const notices = (state.viewerNotices ?? []).filter((notice) => notice.time.slice(0, 10) === state.logDate);
+    for (const [index, notice] of notices.entries()) {
+      const text = notice.tone === "danger" ? `error: ${notice.text}` : notice.text;
+      const line = `${notice.time} viewer ${text}`;
+      lines.push({ line, index: state.logLines.length + index, time: logTimestamp(line) });
+    }
+  }
+  return lines.sort((left, right) => left.time - right.time || left.index - right.index).map(({ line }) => line);
+}
+
 function logContent(state: ViewState, width: number): string[] {
-  if (!state.logExists) return wrapLine(`No watcher log for ${state.logDate} yet.`, width);
-  return state.logLines.flatMap((line) => logLineRows(line, width, state.color));
+  const filtered = logLinesForDisplay(state).filter((line) => {
+    const parsed = parseLogLine(line);
+    if (state.logChangeFilter && parsed?.subject !== state.logChangeFilter) return false;
+    if (state.logProblemsOnly && (!parsed || !["warning", "danger"].includes(parsed.tone))) return false;
+    return true;
+  });
+  const filtersOn = Boolean(state.logChangeFilter || state.logProblemsOnly);
+  if (filtered.length === 0 && filtersOn) return wrapLine(`No lines match the filter for ${state.logDate}.`, width);
+  if (!state.logExists && filtered.length === 0) return wrapLine(`No watcher log for ${state.logDate} yet.`, width);
+  return filtered.flatMap((line) => logLineRows(line, width, state.color));
 }
 
 function logHeaders(state: ViewState): string[] {
@@ -545,12 +635,16 @@ function maxLogScroll(state: ViewState): number {
   return Math.max(0, logContent(state, width).length - logPageSize(state));
 }
 
-export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
+function withLogScroll(state: ViewState, next: ViewState): ViewState {
   const wasAtEnd = state.logScroll >= maxLogScroll(state);
-  const lines = text === undefined ? [] : printable(text).replace(/\r?\n$/, "").split(/\r?\n/);
-  const next = { ...state, logDate: date, logExists: text !== undefined, logLines: lines, logError: error };
   const maxScroll = maxLogScroll(next);
   return { ...next, logScroll: wasAtEnd ? maxScroll : Math.min(state.logScroll, maxScroll) };
+}
+
+export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
+  const lines = text === undefined ? [] : printable(text).replace(/\r?\n$/, "").split(/\r?\n/);
+  const next = { ...state, logDate: date, logExists: text !== undefined, logLines: lines, logError: error };
+  return withLogScroll(state, next);
 }
 
 function logKey(state: ViewState, key: string): KeyResult {
@@ -568,6 +662,14 @@ function logKey(state: ViewState, key: string): KeyResult {
     };
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
+  if (lower === "c") {
+    if (!state.logChangeId) return { state: next };
+    const logChangeFilter = state.logChangeFilter ? null : state.logChangeId;
+    return { state: withLogScroll(state, { ...next, logChangeFilter }) };
+  }
+  if (lower === "e") return { state: withLogScroll(state, { ...next, logProblemsOnly: !state.logProblemsOnly }) };
+  if (key === "[") return { state: next, effect: { type: "load-log", step: -1 } };
+  if (key === "]") return { state: next, effect: { type: "load-log", step: 1 } };
   if (lower === "w") return { state: next, effect: { type: "toggle-watcher" } };
   if (lower === "d") {
     if (state.delegationPauseRunning) return { state: next };
@@ -1111,7 +1213,7 @@ export function readerView(state: ViewState): ScreenView {
   return { body: readerColumn(state, changesGeometry(state)), help: stateHelpLine(state, base) };
 }
 
-const LOG_HELP = "↑↓ j/k · PgUp/Dn · g/G · w watcher on/off · d delegation on/off · q";
+const LOG_HELP = "[ ] day · c change · e problems · w watcher · d delegation";
 
 // The log's strip with the date and the watcher pill takes its first row.
 const LOG_STRIP_ROWS = 1;
@@ -1126,7 +1228,9 @@ export function logView(state: ViewState): ScreenView {
   const contentHeight = logPageSize(state);
   const start = Math.min(state.logScroll, Math.max(0, content.length - contentHeight));
   const pill = watcherPill(state.watcher, state.failures);
-  const strip = stripText(` ${headingText(`Watcher log ${state.logDate}`, "only", state.color)}`, pillText(pill.label, pill.tone, state.color), width, "surface1", state.color);
+  const filters = [state.logChangeFilter, state.logProblemsOnly ? "problems" : undefined].filter(Boolean).join(" · ");
+  const title = `Watcher log ${state.logDate}${filters ? ` · ${filters}` : ""}`;
+  const strip = stripText(` ${headingText(title, "only", state.color)}`, pillText(pill.label, pill.tone, state.color), width, "surface1", state.color);
   return {
     body: column(width, height, [
       { lines: [strip], width, height: Math.min(LOG_STRIP_ROWS, height), tone: "surface1", padding: 0 },
