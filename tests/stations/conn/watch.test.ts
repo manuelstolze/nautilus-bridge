@@ -2842,7 +2842,7 @@ test("--once asks gh for github.com and glab for every other host", async () => 
       const run = await once(fixture);
       assert.equal(run.code, 0, run.stderr);
       const expected = command === "gh"
-        ? ["pr", "list", "--repo", repo, "--head", BRANCH, "--state", "all", "--json", "url,state,isDraft,createdAt,isCrossRepository"]
+        ? ["pr", "list", "--repo", repo, "--head", BRANCH, "--state", "all", "--json", "url,state,isDraft,createdAt,isCrossRepository,labels"]
         : ["mr", "list", "--repo", repo, "--source-branch", BRANCH, "--all", "--output", "json"];
       assert.deepEqual(fixture.runner.commands(command, command === "gh" ? "pr" : "mr"), [expected]);
     });

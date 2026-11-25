@@ -5,7 +5,15 @@ import { remoteLocation, toolForHost } from "../../shared/remote.ts";
 import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
 
 export type MergeRequestStatus = "draft" | "open" | "merged" | "closed";
-export type FoundMergeRequest = { url: string; status: MergeRequestStatus; createdAt: number; headSha?: string; targetBranch?: string };
+// `labels` holds the merge request's label names; a missing field gives none.
+export type FoundMergeRequest = {
+  url: string;
+  status: MergeRequestStatus;
+  createdAt: number;
+  labels: string[];
+  headSha?: string;
+  targetBranch?: string;
+};
 // `data` is unusable recorded input or target-branch data. Command failures
 // and other malformed host output are `host` errors; the Conn reports failed
 // Logbook writes as `logbook` errors.
@@ -86,6 +94,17 @@ function gitlabStatus(state: string, draft: boolean): MergeRequestStatus {
   throw new Error(`glab mr list returned an unknown state: ${state}`);
 }
 
+// The label names: gh gives objects with `name`, glab gives strings. A missing
+// field, or an entry of another form, counts as no label.
+function labelNames(item: JsonRecord): string[] {
+  if (!Array.isArray(item.labels)) return [];
+  return item.labels.flatMap((label) => {
+    if (typeof label === "string") return [label];
+    const name = record(label)?.name;
+    return typeof name === "string" ? [name] : [];
+  });
+}
+
 // GitLab names a draft `draft`; older versions only `work_in_progress`.
 function gitlabDraft(item: JsonRecord, label: string): boolean {
   if (typeof item.draft === "boolean") return item.draft;
@@ -95,7 +114,8 @@ function gitlabDraft(item: JsonRecord, label: string): boolean {
 // Lists the merge requests from a branch of the recorded repository itself,
 // not from a fork, and returns the newest one. With `headSha`, it also returns
 // the merge request's head commit and target branch: `headRefOid` and
-// `baseRefName` from gh, `sha` and `target_branch` from glab.
+// `baseRefName` from gh, `sha` and `target_branch` from glab. It always
+// returns the label names, from `labels` in both hosts' output.
 // Throws a RefreshError: `data` for an unknown remote or invalid target branch,
 // `host` for command failures and other malformed host output, with an
 // `unauthenticated` failure when the host tool needs a new login.
@@ -111,7 +131,7 @@ export function findMergeRequest(
   try {
     if (toolForHost(location.host) === "gh") {
       const label = "gh pr list";
-      const fields = `url,state,isDraft,createdAt,isCrossRepository${options.headSha ? ",headRefOid,baseRefName" : ""}`;
+      const fields = `url,state,isDraft,createdAt,isCrossRepository,labels${options.headSha ? ",headRefOid,baseRefName" : ""}`;
       const output = hostOutput("gh", runner.run("gh", [
         "pr", "list", "--repo", `${location.host}/${location.path}`, "--head", branch,
         "--state", "all", "--json", fields,
@@ -121,6 +141,7 @@ export function findMergeRequest(
         url: field<string>(item, "url", "string", label),
         status: githubStatus(field(item, "state", "string", label), field(item, "isDraft", "boolean", label)),
         createdAt: createdAt(field(item, "createdAt", "string", label), label),
+        labels: labelNames(item),
         ...(options.headSha ? {
           headSha: field<string>(item, "headRefOid", "string", label),
           targetBranch: targetBranchField(item, "baseRefName", label),
@@ -138,6 +159,7 @@ export function findMergeRequest(
         url: field<string>(item, "web_url", "string", label),
         status: gitlabStatus(field(item, "state", "string", label), gitlabDraft(item, label)),
         createdAt: createdAt(field(item, "created_at", "string", label), label),
+        labels: labelNames(item),
         ...(options.headSha ? {
           headSha: field<string>(item, "sha", "string", label),
           targetBranch: targetBranchField(item, "target_branch", label),

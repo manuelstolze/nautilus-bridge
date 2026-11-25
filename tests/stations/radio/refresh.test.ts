@@ -45,12 +45,12 @@ test("findMergeRequest returns the head SHA and target branch from gh only when 
   const found = findMergeRequest(runner, GITHUB, "feat/x", { headSha: true });
   assert.equal(found?.headSha, SHA);
   assert.equal(found?.targetBranch, "main");
-  assert.equal(runner.calls[0].args.at(-1), "url,state,isDraft,createdAt,isCrossRepository,headRefOid,baseRefName");
+  assert.equal(runner.calls[0].args.at(-1), "url,state,isDraft,createdAt,isCrossRepository,labels,headRefOid,baseRefName");
 
   const plain = findMergeRequest(runner, GITHUB, "feat/x");
   assert.equal(plain?.headSha, undefined);
   assert.equal(plain?.targetBranch, undefined);
-  assert.equal(runner.calls[1].args.at(-1), "url,state,isDraft,createdAt,isCrossRepository");
+  assert.equal(runner.calls[1].args.at(-1), "url,state,isDraft,createdAt,isCrossRepository,labels");
 });
 
 test("findMergeRequest returns the head SHA and target branch from glab", () => {
@@ -106,6 +106,27 @@ test("finding a merge request returns link, status, head commit, and target bran
   assert.equal(found?.targetBranch, "main");
   assert.deepEqual(runner.calls.map(({ command }) => command), ["gh"]);
   assert.deepEqual(logbookCalls, []);
+});
+
+test("findMergeRequest returns the label names from gh and glab output", () => {
+  const github = new FakeRunner(() => ok([{
+    ...gh("OPEN"),
+    labels: [{ id: "L1", name: "nautilus", color: "ededed" }, { id: "L2", name: "nautilus-review" }],
+  }]));
+  assert.deepEqual(findMergeRequest(github, GITHUB, "feat/x")?.labels, ["nautilus", "nautilus-review"]);
+  const gitlab = new FakeRunner(() => ok([{ ...glab("opened"), labels: ["nautilus", "nautilus-review"] }]));
+  assert.deepEqual(findMergeRequest(gitlab, GITLAB, "feat/x")?.labels, ["nautilus", "nautilus-review"]);
+});
+
+test("findMergeRequest returns no labels for an empty or missing labels field", () => {
+  for (const [remote, item] of [[GITHUB, gh("OPEN")], [GITLAB, glab("opened")]] as const) {
+    const empty = new FakeRunner(() => ok([{ ...item, labels: [] }]));
+    assert.deepEqual(findMergeRequest(empty, remote, "feat/x")?.labels, [], `${remote} empty`);
+    const missing = new FakeRunner(() => ok([item]));
+    assert.deepEqual(findMergeRequest(missing, remote, "feat/x")?.labels, [], `${remote} missing`);
+    const invalid = new FakeRunner(() => ok([{ ...item, labels: "nautilus-review" }]));
+    assert.deepEqual(findMergeRequest(invalid, remote, "feat/x")?.labels, [], `${remote} not a list`);
+  }
 });
 
 test("hostTool names gh for github.com, glab for any other host, and nothing for an unknown form", () => {
