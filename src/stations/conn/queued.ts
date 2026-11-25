@@ -67,12 +67,17 @@ export function heldChanges(changes: ChangeSummary[], machine: string): ChangeSu
     !FINISHED_MERGE_REQUEST.has(change.mergeRequestStatus ?? ""));
 }
 
-// A change the watcher may claim: queued, approved, open, unclaimed, with a
-// branch and a harness type, and not blocked by its prerequisites.
-export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
-  return changes.filter((change) => change.queued && open(change) && change.claimedBy === null &&
+// A change the watcher may consider for delegation: queued, approved, open,
+// unclaimed, with a branch and a harness type.
+function delegatable(change: ChangeSummary): boolean {
+  return change.queued && open(change) && change.claimedBy === null &&
     (["spec", "plan", "tasks"] as const).every((name) => change.documents[name] === "approved") &&
-    change.branch !== null && change.harnessType !== null &&
+    change.branch !== null && change.harnessType !== null;
+}
+
+// A change the watcher may claim: delegatable and not blocked by prerequisites.
+export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
+  return changes.filter((change) => delegatable(change) &&
     blockingPrerequisites(change.prerequisites).length === 0);
 }
 

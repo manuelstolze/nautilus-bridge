@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { harnessInstalled } from "../../../src/stations/conn/queued.ts";
+import { harnessInstalled, readyChanges } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
@@ -1846,6 +1846,22 @@ function fakeDelegate(
 function claims(fixture: Fixture): string[] {
   return fixture.logbook.calls.filter(({ operation }) => operation === "claim").map(({ changeId }) => changeId!);
 }
+
+test("ready changes require delegation eligibility and no blocking prerequisites", () => {
+  const ready = queued({ id: "NBR-0006" });
+  const candidates = [
+    ready,
+    queued({ id: "NBR-0007", prerequisites: [{ id: "NLO-0011", status: "approved" }] }),
+    queued({ id: "NBR-0008", queued: false }),
+    queued({ id: "NBR-0009", documents: { spec: "approved", plan: "approved", tasks: "draft" } }),
+    queued({ id: "NBR-0010", claimedBy: "laptop-2" }),
+    queued({ id: "NBR-0011", branch: null }),
+    queued({ id: "NBR-0012", harnessType: null }),
+    queued({ id: "NBR-0013", documents: { spec: "done", plan: "approved", tasks: "approved" } }),
+  ];
+
+  assert.deepEqual(readyChanges(candidates), [ready]);
+});
 
 test("a harness is installed only when command -v exits 0 with a path", () => {
   const cases: Array<[CommandResult, boolean]> = [
