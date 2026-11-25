@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
-import { createHcAgentPane, hcTerminal } from "../../../src/stations/helm/hc-agent-pane.ts";
+import { createHcAgentPane, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId } from "../../../src/stations/helm/hc-agent-pane.ts";
 import type { Runner } from "../../../src/shared/types.ts";
 import { InMemoryHc } from "./in-memory-hc.ts";
 
@@ -76,15 +76,28 @@ test("a new delegation creates the Git worktree, starts one labelled terminal, a
     assert.equal(terminal.cwd, world.worktree);
     assert.equal(terminal.name, "nbr-0006");
     assert.equal(terminal.parent, null);
-    assert.deepEqual(terminal.labels, { ...IMPLEMENTATION, "nautilus.harness": "claude" });
+    assert.deepEqual(terminal.labels, {
+      ...IMPLEMENTATION,
+      "nautilus.harness": "claude",
+      [HERDR_SPACE_LABEL]: "nautilus-NBR-0006",
+    });
+    assert.equal(terminal.labels["herdr.tab"], undefined);
 
     const sent = await prepared.ready.send("the prompt");
     assert.deepEqual(sent, { ok: true, status: "working" });
     assert.deepEqual(terminal.sent, ["the prompt"]);
     assert.equal(world.hc.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
     assert.ok(run.includes("--bg") && run.includes("--no-parent"));
   });
+});
+
+test("herdr space IDs are stable and distinct for recorded and unrecorded changes", () => {
+  assert.equal(herdrSpaceId("NBR-0083"), "nautilus-NBR-0083");
+  assert.equal(herdrSpaceId("NBR-0083"), herdrSpaceId("NBR-0083"));
+  assert.equal(herdrSpaceId("nautilus-bridge/herdr-app-spaces"), "nautilus-nautilus-bridge/herdr-app-spaces");
+  assert.notEqual(herdrSpaceId("NBR-0083"), herdrSpaceId("nautilus-bridge/herdr-app-spaces"));
 });
 
 test("hc statuses map to agent statuses, and an exited program is missing", async () => {

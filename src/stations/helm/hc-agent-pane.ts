@@ -29,6 +29,7 @@ export const CHANGE_LABEL = "nautilus.change";
 export const ROLE_LABEL = "nautilus.role";
 export const HARNESS_LABEL = "nautilus.harness";
 export const AXIS_LABEL = "nautilus.axis";
+export const HERDR_SPACE_LABEL = "herdr.space";
 
 // The hc versions whose JSON the Bridge reads. hc is at 0.x, so a new minor
 // version may change it.
@@ -59,6 +60,10 @@ function hcError(stdout: string, stderr: string): JsonRecord | undefined {
 function errorText(stdout: string, stderr: string): string {
   const message = hcError(stdout, stderr)?.message;
   return typeof message === "string" ? message : (stderr || stdout).trim();
+}
+
+export function herdrSpaceId(changeId: string): string {
+  return `nautilus-${changeId}`;
 }
 
 function labelArguments(labels: Labels): string[] {
@@ -148,10 +153,16 @@ export function startHcAgent(
   runner: Runner,
   options: { cwd: string; agent: HarnessType; labels: Labels; name?: string },
 ): { ok: true; address: string } | { ok: false; error: string } {
+  const changeId = options.labels[CHANGE_LABEL];
+  if (!changeId) return { ok: false, error: "The hc agent pane needs the change ID to label its terminal." };
   const started = runner.run("hc", [
     "run", "--bg", "--no-parent", "--no-notify", "--json", "--cwd", options.cwd,
     ...(options.name ? ["--name", options.name] : []),
-    ...labelArguments({ ...options.labels, [HARNESS_LABEL]: options.agent }),
+    ...labelArguments({
+      ...options.labels,
+      [HARNESS_LABEL]: options.agent,
+      [HERDR_SPACE_LABEL]: herdrSpaceId(changeId),
+    }),
     options.agent,
   ]);
   if (started.code !== 0) {

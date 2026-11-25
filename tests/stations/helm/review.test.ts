@@ -509,8 +509,8 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     assert.equal(report.worktree, world.worktree);
     assert.equal(report.workspace, undefined);
     assert.deepEqual(world.hc.terminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]), [
-      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude" }],
-      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude" }],
+      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
+      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
     ]);
     for (const [index, axis] of ["spec", "standards"].entries()) {
       const { sent } = world.hc.terminals[index];
@@ -524,6 +524,7 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     assert.deepEqual(recorded.panes, { spec: "t1", standards: "t2" });
     // Herdr is only asked whether it holds the change.
     assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr").map((call) => call.args.slice(0, 2)), [["worktree", "list"]]);
+    assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     assert.equal(hcReviewPaneState(world.hc, "t1"), "working");
     world.hc.terminals[0].state = "finished";
     assert.equal(hcReviewPaneState(world.hc, "t1"), "gone");
