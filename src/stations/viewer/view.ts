@@ -10,6 +10,7 @@ import type { CheckKind, ReadinessReport, ReadinessRepository, ReadinessStatus }
 import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
+import { latestReview, REVIEWS_FOLDER, type Review, type Verdict } from "../../shared/review-report.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import { getColorDepth, paint, type Style, type Token, type Tone } from "./ui/palette.ts";
 import {
@@ -44,6 +45,9 @@ import type { DelegationPauseControllerOptions } from "./delegation-pause.ts";
 import type { ReadinessCheckControllerOptions, ReadinessCheckState } from "./readiness-check.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
+// What the reader shows: one of the change's documents, or the axis files of
+// its latest review.
+export type ReaderDocument = DocumentKind | "review";
 // In the single layout the screen is the list or the reader. In the split
 // layout both are shown, and the screen names the focused side: "list" the
 // changes list and "reader" the card and document.
@@ -75,8 +79,13 @@ export type ChangeRow = {
   queued?: boolean;
   claimedBy?: string | null;
   harnessType?: string | null;
+  // The change's latest review, when it has one.
+  review?: ReviewSummary;
   source: RowSource;
 };
+
+// The latest review's verdict, commit, and report folder.
+export type ReviewSummary = { verdict: Verdict; commit: string; folder: string };
 
 export type DocumentResult = { text: string | null; error?: string; warnings?: string[] };
 
@@ -86,7 +95,7 @@ export type ViewSource = {
   recorded(): Promise<ChangeRow[]>;
   recordedWithWarnings?(options?: { syncNow?: true }): Promise<RecordedRows>;
   unrecorded(): Promise<ChangeRow[]>;
-  readDocument(row: ChangeRow, documentKind: DocumentKind): Promise<DocumentResult>;
+  readDocument(row: ChangeRow, documentKind: ReaderDocument): Promise<DocumentResult>;
 };
 
 export type ViewState = {
@@ -98,7 +107,7 @@ export type ViewState = {
   filter: string;
   filterEditing: boolean;
   selectedId: string | null;
-  documentKind: DocumentKind;
+  documentKind: ReaderDocument;
   documentText: string | null;
   // The change whose document is in documentText.
   documentFor: string | null;
@@ -136,7 +145,7 @@ export type ViewState = {
 
 export type ViewEffect =
   | { type: "quit" }
-  | { type: "load-document"; changeId: string; documentKind: DocumentKind }
+  | { type: "load-document"; changeId: string; documentKind: ReaderDocument }
   | { type: "load-log" }
   | { type: "load-readiness" }
   | { type: "start-readiness" }
@@ -218,7 +227,7 @@ function pageSize(state: ViewState): number {
 }
 
 // Clears the previous document, so it never shows under the new title.
-function openDocument(state: ViewState, documentKind: DocumentKind): ViewState {
+function openDocument(state: ViewState, documentKind: ReaderDocument): ViewState {
   return { ...state, documentKind, documentText: "", documentFor: null, error: undefined, scroll: 0, pan: 0 };
 }
 
@@ -243,16 +252,18 @@ export function showsDocument(state: ViewState): boolean {
   return state.screen !== "log" && state.screen !== "readiness" && (layoutFor(state.width) === "split" || state.screen === "reader");
 }
 
-// 1, 2, and 3 pick a document; [ and ] cycle through them.
-function documentForKey(state: ViewState, key: string): DocumentKind | undefined {
+// 1, 2, and 3 pick a document; [ and ] cycle through them; v opens the
+// latest review.
+function documentForKey(state: ViewState, key: string): ReaderDocument | undefined {
   if (key === "1" || key === "2" || key === "3") return DOCUMENT_KINDS[Number(key) - 1];
-  const index = DOCUMENT_KINDS.indexOf(state.documentKind);
+  if (key === "v") return "review";
+  const index = DOCUMENT_KINDS.indexOf(state.documentKind as DocumentKind);
   if (key === "[") return DOCUMENT_KINDS[(index + DOCUMENT_KINDS.length - 1) % DOCUMENT_KINDS.length];
   if (key === "]") return DOCUMENT_KINDS[(index + 1) % DOCUMENT_KINDS.length];
   return undefined;
 }
 
-function switchDocument(state: ViewState, documentKind: DocumentKind): KeyResult {
+function switchDocument(state: ViewState, documentKind: ReaderDocument): KeyResult {
   if (!state.selectedId) return { state: openDocument(state, documentKind) };
   return {
     state: openDocument(state, documentKind),
@@ -323,13 +334,14 @@ function listKey(state: ViewState, key: string): KeyResult {
     }
     const documentKind = documentForKey(state, key);
     if (documentKind) return switchDocument(state, documentKind);
-  } else if (lower === "enter" || lower === "return") {
+  } else if (lower === "enter" || lower === "return" || key === "v") {
     const record = visibleRows(state).find((item) => item.id === state.selectedId);
     if (!record) return { state };
-    const next = { ...openDocument(state, "spec"), screen: "reader" as const };
+    const documentKind: ReaderDocument = key === "v" ? "review" : "spec";
+    const next = { ...openDocument(state, documentKind), screen: "reader" as const };
     return {
       state: next,
-      effect: { type: "load-document", changeId: record.id, documentKind: "spec" },
+      effect: { type: "load-document", changeId: record.id, documentKind },
     };
   }
   if (lower === "q") return { state, effect: { type: "quit" } };
@@ -616,6 +628,12 @@ function workflowPill(record: ChangeRow, color: boolean): string | undefined {
 }
 
 const MERGE_REQUEST_TONES: Record<string, Tone> = { merged: "success", open: "info", draft: "warning", closed: "neutral" };
+const VERDICT_TONES: Record<Verdict, Tone> = { clean: "success", findings: "warning", incomplete: "neutral" };
+
+// The latest review's verdict as a pill; none for a change without a review.
+function reviewPill(record: ChangeRow, color: boolean): string | undefined {
+  return record.review ? pillText(`review ${record.review.verdict}`, VERDICT_TONES[record.review.verdict], color) : undefined;
+}
 
 // The merge request status as a pill; none without a merge request status.
 function mergeRequestPill(record: ChangeRow, color: boolean): string | undefined {
@@ -625,12 +643,13 @@ function mergeRequestPill(record: ChangeRow, color: boolean): string | undefined
 }
 
 // The pills of a change after its documents: blocked, queued or claimed,
-// and the merge request status.
+// the merge request status, and the latest review's verdict.
 function changePills(record: ChangeRow, color: boolean): string[] {
   return [
     isBlocked(record) ? pillText("blocked", "danger", color) : undefined,
     workflowPill(record, color),
     mergeRequestPill(record, color),
+    reviewPill(record, color),
   ].filter((pill): pill is string => pill !== undefined);
 }
 
@@ -659,6 +678,7 @@ export function cardLines(record: ChangeRow | undefined, width: number, color = 
       ["MR", record.mergeRequest],
     );
   }
+  if (record.review) facts.push(["Review", `${record.review.verdict} at ${record.review.commit.slice(0, 7)}`]);
   const notes = isBlocked(record) ? record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`) : [];
   const workflow = workflowLine(record);
   if (workflow) notes.push(workflow);
@@ -827,8 +847,9 @@ function changesTitle(state: ViewState): string {
 // The document switcher: the three documents as tabs on a strip, with the
 // current one filled in the accent colour, or [spec] plan tasks without
 // colour.
-function switcherText(documentKind: DocumentKind, width: number, color: boolean): string {
-  const tabs = DOCUMENT_KINDS.map((kind) => {
+function switcherText(documentKind: ReaderDocument, width: number, color: boolean, review = false): string {
+  const kinds: ReaderDocument[] = review || documentKind === "review" ? [...DOCUMENT_KINDS, "review"] : DOCUMENT_KINDS;
+  const tabs = kinds.map((kind) => {
     if (kind === documentKind) return pillText(kind, "accent", color);
     return color ? paint(` ${kind} `, ["subtext"], true) : kind;
   });
@@ -842,10 +863,10 @@ function selectedRecord(state: ViewState): ChangeRow | undefined {
 const LIST_HELP = "↑↓ j/k move · s sync · Enter open · a all · / filter · r ready · q quit";
 const LIST_HELP_COMPACT = "j/k · a q s sync";
 const LIST_HELP_MEDIUM = "j/k Enter open a q s sync r ready";
-const READER_HELP = "s sync · 1-3 [ ] docs · ↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · g/G · Esc/q list";
+const READER_HELP = "s sync · 1-3 [ ] docs · v review · ↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · g/G · Esc/q list";
 const READER_HELP_COMPACT = "s sync · ←/→ pan · m raw";
 const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · r ready · s sync";
-const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · 1-3 · s sync · Shift-Tab/h/Esc/q";
+const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · r ready · m raw · PgUp/Dn · 1-3 · v review · s sync · Shift-Tab/h/Esc/q";
 
 // The watcher pill: on, retrying since a time, stopped on error, off, or
 // stopping.
@@ -994,7 +1015,7 @@ function readerColumn(state: ViewState, geometry: { sizes: SplitSizes; card: str
   const { right, area, card, document } = geometry.sizes;
   return column(right, area, [
     { lines: geometry.card, width: right, height: card, tone: "surface1", padding: 1 },
-    { lines: [switcherText(state.documentKind, right, state.color)], width: right, height: Math.min(SWITCHER_ROWS, area), tone: "surface0", padding: 0 },
+    { lines: [switcherText(state.documentKind, right, state.color, selectedRecord(state)?.review !== undefined)], width: right, height: Math.min(SWITCHER_ROWS, area), tone: "surface0", padding: 0 },
     { lines: documentContent(state, documentArea(state, geometry)), width: right, height: document, tone: "base", padding: 1 },
   ]);
 }
@@ -1029,7 +1050,7 @@ export function cachedDocumentLines(state: ViewState, width: number): RenderedLi
   const split = layoutFor(state.width) === "split";
   if (split && !state.selectedId) return [{ text: "No change selected", mode: "wrap" }];
   const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
-  const text = documentText ?? `${state.documentKind}.md does not exist yet`;
+  const text = documentText ?? (state.documentKind === "review" ? "This change has no review. Run `bridge review` for it." : `${state.documentKind}.md does not exist yet`);
   const key = JSON.stringify([text, width, state.color, state.color ? getColorDepth() : "none", state.raw]);
   const cached = RENDERED_DOCUMENT_CACHE.get(key);
   if (cached) return cached;
@@ -1518,6 +1539,8 @@ export async function loadUnrecorded(temporaryDirectory: string): Promise<Change
   const root = resolve(temporaryDirectory, "nautilus-bridge");
   const rows: ChangeRow[] = [];
   for (const repository of await folders(root, root)) {
+    // Review reports share the temporary folder; they are no change.
+    if (repository === REVIEWS_FOLDER) continue;
     for (const slug of await folders(root, join(root, repository))) {
       const folder = join(root, repository, slug);
       if (unsafeUnrecordedPath(root, folder)) continue;
@@ -1544,11 +1567,16 @@ export async function loadUnrecorded(temporaryDirectory: string): Promise<Change
 // Unrecorded documents are read only inside a folder that is still safe.
 export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSource {
   const temporaryRoot = resolve(temporaryDirectory, "nautilus-bridge");
+  const reviewed = (rows: ChangeRow[]) => withReviews(temporaryDirectory, rows);
   return {
-    recorded: () => loadRecorded(logbook),
-    recordedWithWarnings: (options) => loadRecordedWithWarnings(logbook, options),
-    unrecorded: () => loadUnrecorded(temporaryDirectory),
+    recorded: async () => reviewed(await loadRecorded(logbook)),
+    recordedWithWarnings: async (options) => {
+      const result = await loadRecordedWithWarnings(logbook, options);
+      return { ...result, records: reviewed(result.records) };
+    },
+    unrecorded: async () => reviewed(await loadUnrecorded(temporaryDirectory)),
     async readDocument(row, documentKind) {
+      if (documentKind === "review") return readReviewDocument(temporaryDirectory, row);
       if (row.source.type === "recorded") {
         // The list already reports the document as missing, so a read
         // would only fail; show it as missing, like an unrecorded one.
@@ -1571,6 +1599,68 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
       }
     },
   };
+}
+
+// The key of a change's reviews: its ID, or the slug of an unrecorded change.
+function reviewKey(row: ChangeRow): string {
+  return row.source.type === "unrecorded" ? row.slug : row.id;
+}
+
+function summary(review: Review): ReviewSummary {
+  return { verdict: review.verdict, commit: review.record.commit, folder: review.folder };
+}
+
+// Adds each change's latest review from the temporary folder.
+export function withReviews(temporaryDirectory: string, rows: ChangeRow[]): ChangeRow[] {
+  return rows.map((row) => {
+    const review = latestReview(temporaryDirectory, row.repository, reviewKey(row));
+    if (review) return { ...row, review: summary(review) };
+    if (!row.review) return row;
+    const { review: _removed, ...rest } = row;
+    return rest;
+  });
+}
+
+const AXIS_STATE_TEXT = { missing: "missing", unreadable: "unreadable" } as const;
+
+function withoutFrontmatter(text: string): string {
+  const lines = text.split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return text;
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  return end < 0 ? text : lines.slice(end + 1).join("\n");
+}
+
+// The axis files of the change's latest review as one document: the verdict,
+// then each axis under its own heading.
+export async function readReviewDocument(temporaryDirectory: string, row: ChangeRow): Promise<DocumentResult> {
+  const review = latestReview(temporaryDirectory, row.repository, reviewKey(row));
+  if (!review) return { text: null };
+  const record = review.record;
+  const parts = [
+    `# Review: ${review.verdict}`,
+    "",
+    `Commit \`${record.commit}\` against merge base \`${record.merge_base}\` with \`${record.base}\`, started ${record.started_at}.`,
+    ...(record.uncommitted_changes ? ["", "The worktree had uncommitted changes that this review does not cover."] : []),
+    "",
+    `Report folder: \`${review.folder}\``,
+  ];
+  for (const axis of review.axes) {
+    const title = `${axis.axis.charAt(0).toUpperCase()}${axis.axis.slice(1)}`;
+    if (axis.state !== "read") {
+      parts.push("", `# ${title}: ${AXIS_STATE_TEXT[axis.state]}`, "", `The axis file \`${axis.path}\` is ${AXIS_STATE_TEXT[axis.state]}.`);
+      continue;
+    }
+    let text: string;
+    try {
+      text = await readFile(axis.path, "utf8");
+    } catch (error) {
+      parts.push("", `# ${title}: unreadable`, "", errorMessage(error));
+      continue;
+    }
+    const body = withoutFrontmatter(text).trim().replace(/^## /gm, "### ");
+    parts.push("", `# ${title}: ${axis.report.verdict}`, "", body);
+  }
+  return { text: `${parts.join("\n")}\n` };
 }
 
 export type LoadedRows = { records: ChangeRow[]; errors: string[]; warnings: string[] };
@@ -1637,7 +1727,7 @@ export function applySyncRefresh(
   };
 }
 
-export type DocumentLoad = { id: number; selectedId: string; documentKind: DocumentKind };
+export type DocumentLoad = { id: number; selectedId: string; documentKind: ReaderDocument };
 
 // Applies a document read only while it is the latest one and the screen
 // still shows that change's document of that kind. Reads are not cancelled;
