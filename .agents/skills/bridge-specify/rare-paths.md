@@ -51,9 +51,9 @@ There is no template to copy, and you do not run `logbook next` or `logbook chec
 
 4. Draft both documents together with these sections in this order. They match the Logbook templates:
    - `spec.md`, titled `# Specification: <title>`: Problem and outcome; Scope; Requirements; Acceptance criteria; Context and constraints; Open questions.
-   - `plan.md`, titled `# Plan: <title>`: Context and evidence; Approach; Verification; Risks and open points.
+   - `plan.md`, titled `# Plan: <title>`: Context and evidence; Decisions; Approach; Verification; Risks and open points.
 
-   For `spec.md`, give each requirement an `**R<n>** —` ID and each acceptance criterion an `**AC<n>** —` ID that lists the requirement IDs it shows in parentheses. Keep IDs after approval; when an item is removed, leave a gap rather than renumbering later IDs.
+   For `spec.md`, give each requirement an `**R<n>** —` ID and each acceptance criterion an `**AC<n>** —` ID that lists the requirement IDs it shows in parentheses. In `plan.md`, give each decision a `**D<n>** —` ID with `Why:` and `Rejected:`, or write `None`. Keep IDs after approval; when an item is removed, leave a gap rather than renumbering later IDs.
 
    The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
 5. Keep both documents at `status: draft`. Do not add approval dates.
