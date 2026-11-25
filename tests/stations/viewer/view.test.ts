@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import type React from "react";
 import {
+  addViewerNotice,
   applyDocumentLoad,
   applyLog,
   applyReadinessRefresh,
@@ -121,6 +122,7 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     delegationPaused: false,
     delegationPauseRunning: false,
     logLines: [],
+    viewerNotices: [],
     logDay: "today",
     logChangeId: null,
     logChangeFilter: null,
@@ -598,6 +600,47 @@ test("log filters stay on while stepping days and keep the scroll position valid
   assert.deepEqual(step.effect, { type: "load-log", step: -1 });
   assert.equal(step.state.logChangeFilter, "NBR-0047");
   assert.equal(step.state.logProblemsOnly, true);
+});
+
+test("viewer notices are merged by time, filtered, and capped at 200", () => {
+  let current = state({
+    screen: "log",
+    logDay: "today",
+    logDate: "2026-11-24",
+    logExists: true,
+    logLines: ["2026-11-24T10:00:00Z watch started"],
+  });
+  current = addViewerNotice(current, { time: "2026-11-24T11:00:00.000Z", tone: "danger", text: "late failure" });
+  current = addViewerNotice(current, { time: "2026-11-24T09:00:00.000Z", tone: "neutral", text: "early notice" });
+  current = addViewerNotice(current, { time: "2026-11-24T10:00:00.000Z", tone: "neutral", text: "same time" });
+  const output = renderLog(current).map(plain).join("\n");
+  const earlier = output.indexOf("viewer notice");
+  const watcher = output.indexOf("[started] watch");
+  const equalTimeNotice = output.indexOf("[same] viewer time");
+  const failure = output.indexOf("[error] viewer late failure");
+  assert.ok(earlier >= 0 && earlier < watcher);
+  assert.ok(watcher < equalTimeNotice && equalTimeNotice < failure);
+
+  const oldDay = renderLog({ ...current, logDay: "2026-11-23", logDate: "2026-11-23" }).map(plain).join("\n");
+  assert.doesNotMatch(oldDay, /viewer notice|viewer late failure/);
+  const changeOnly = renderLog({ ...current, logChangeFilter: "NBR-0047" }).map(plain).join("\n");
+  assert.doesNotMatch(changeOnly, /viewer notice|viewer late failure/);
+  const errorsOnly = renderLog({ ...current, logProblemsOnly: true }).map(plain).join("\n");
+  assert.match(errorsOnly, /\[error\] viewer late failure/);
+  assert.doesNotMatch(errorsOnly, /viewer notice|same time/);
+
+  let capped = state({ viewerNotices: [] });
+  const start = Date.parse("2026-11-24T00:00:00.000Z");
+  for (let index = 0; index < 201; index += 1) {
+    capped = addViewerNotice(capped, {
+      time: new Date(start + index * 1_000).toISOString(),
+      tone: "neutral",
+      text: `notice ${index}`,
+    });
+  }
+  assert.equal(capped.viewerNotices?.length, 200);
+  assert.equal(capped.viewerNotices?.[0].text, "notice 1");
+  assert.equal(capped.viewerNotices?.at(-1)?.text, "notice 200");
 });
 
 test("log rendering shows the day, wrapped lines, a missing-file message, and watcher errors", () => {
@@ -2784,7 +2827,9 @@ test("d runs pause or resume with the watcher on, off, and with --no-watch", asy
   }
 });
 
-test("a failed d command shows its last error line and a later key clears the notice", async () => {
+test("a failed d command stays visible and keeps a viewer error line after the next key", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-pause-failure-"));
+  const beforeNames = await readdir(directory);
   const columns = process.stdout.columns;
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 160 });
   try {
@@ -2792,6 +2837,16 @@ test("a failed d command shows its last error line and a later key clears the no
       logbook: { command: "logbook", args: [], available: true, overridden: false },
       temporaryDirectory: "/nowhere/tmp",
       logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+        spawn: () => { assert.fail("the disabled watcher must not start"); },
+      },
       delegationPause: {
         spawn: () => {
           const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
@@ -2813,9 +2868,130 @@ test("a failed d command shows its last error line and a later key clears the no
 
     assert.equal(result.code, 0);
     assert.match(plain(result.stdout), /last pause failure/);
+    assert.match(plain(result.stdout), /error\s+viewer last pause failure/);
+    assert.deepEqual(await readdir(directory), beforeNames);
   } finally {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a watcher running elsewhere becomes a neutral viewer log line", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-foreign-watcher-"));
+  const beforeNames = await readdir(directory);
+  try {
+    const result = await runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => true,
+        spawn: () => { assert.fail("a foreign watcher must not start another child"); },
+      },
+    }, () => setTimeout(() => {
+      process.stdin.emit("keypress", "l", { name: "l" });
+      process.stdin.emit("keypress", "w", { name: "w" });
+      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+    }, 0));
+
+    assert.equal(result.code, 0);
+    assert.match(plain(result.stdout), /The\s+viewer watcher runs elsewhere/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the viewer keeps a watcher start failure in its log", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-watcher-start-"));
+  const beforeNames = await readdir(directory);
+  try {
+    const result = await runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: true,
+        watcherRunning: () => false,
+        spawn: () => { throw new Error("cannot spawn watcher"); },
+      },
+    }, () => setTimeout(() => {
+      process.stdin.emit("keypress", "l", { name: "l" });
+      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+    }, 0));
+
+    assert.equal(result.code, 0);
+    assert.match(plain(result.stdout), /error\s+viewer Watcher start failed: cannot spawn watcher/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a failed readiness check becomes a viewer error line", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-readiness-failure-"));
+  const beforeNames = await readdir(directory);
+  let sequenceFailure: unknown;
+  const waitForOutput = async (text: string) => {
+    const deadline = Date.now() + 2_000;
+    while (!writtenSoFar().includes(text)) {
+      if (Date.now() >= deadline) throw new Error(`viewer did not show ${text}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  try {
+    const resultPromise = runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => new Date("2026-11-24T10:00:00.000Z"),
+      readWatcherLog: async () => undefined,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+      },
+      readinessCheck: {
+        spawn: () => { throw new Error("last readiness failure"); },
+      } as unknown as NonNullable<ViewerOptions["readinessCheck"]>,
+    }, () => {
+      void (async () => {
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          process.stdin.emit("keypress", "r", { name: "r" });
+          process.stdin.emit("keypress", "s", { name: "s" });
+          process.stdin.emit("keypress", "l", { name: "l" });
+          await waitForOutput("viewer last readiness failure");
+          process.stdin.emit("keypress", "q", { name: "q" });
+        } catch (error) {
+          sequenceFailure = error;
+          process.stdin.emit("keypress", "q", { name: "q" });
+        }
+      })();
+    });
+
+    const result = await resultPromise;
+
+    assert.equal(result.code, 0);
+    assert.equal(sequenceFailure, undefined, String(sequenceFailure));
+    assert.match(plain(result.stdout), /error\s+viewer last readiness failure/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

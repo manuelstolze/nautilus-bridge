@@ -98,6 +98,8 @@ export type ViewSource = {
   readDocument(row: ChangeRow, documentKind: ReaderDocument): Promise<DocumentResult>;
 };
 
+export type ViewerNotice = { time: string; tone: Tone; text: string };
+
 export type ViewState = {
   screen: ViewScreen;
   // Derived from the width on every key, resize, and render.
@@ -126,6 +128,7 @@ export type ViewState = {
   // The running watcher's failures from its state file, read on each refresh.
   failures?: WatcherFailures;
   logLines: string[];
+  viewerNotices?: ViewerNotice[];
   logDay?: "today" | string;
   logChangeId?: string | null;
   logChangeFilter?: string | null;
@@ -548,6 +551,19 @@ export function eventTone(line: Pick<LogLine, "tone">): Tone {
   return line.tone;
 }
 
+export function addViewerNotice(state: ViewState, notice: ViewerNotice): ViewState {
+  const viewerNotices = [...(state.viewerNotices ?? []), notice]
+    .map((item, index) => ({ item, index, time: Date.parse(item.time) }))
+    .sort((left, right) => {
+      const leftTime = Number.isFinite(left.time) ? left.time : Number.POSITIVE_INFINITY;
+      const rightTime = Number.isFinite(right.time) ? right.time : Number.POSITIVE_INFINITY;
+      return leftTime - rightTime || left.index - right.index;
+    })
+    .slice(-200)
+    .map(({ item }) => item);
+  return { ...state, viewerNotices };
+}
+
 // A log line wrapped to the width. A parsed line shows a dim time, an event
 // pill, then the subject and the rest; any other line is plain text.
 function logLineRows(line: string, width: number, color: boolean): string[] {
@@ -560,8 +576,29 @@ function logLineRows(line: string, width: number, color: boolean): string[] {
   return [`${styled}${Array.from(rows[0]).slice(Array.from(prefix).length).join("")}`, ...rows.slice(1)];
 }
 
+const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)(?:\s|$)/;
+
+function logTimestamp(line: string): number {
+  const timestamp = LOG_TIMESTAMP.exec(line)?.[1];
+  const time = timestamp ? Date.parse(timestamp) : Number.NaN;
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
+}
+
+function logLinesForDisplay(state: ViewState): string[] {
+  const lines = state.logLines.map((line, index) => ({ line, index, time: logTimestamp(line) }));
+  if ((state.logDay ?? "today") === "today") {
+    const notices = (state.viewerNotices ?? []).filter((notice) => notice.time.slice(0, 10) === state.logDate);
+    for (const [index, notice] of notices.entries()) {
+      const text = notice.tone === "danger" ? `error: ${notice.text}` : notice.text;
+      const line = `${notice.time} viewer ${text}`;
+      lines.push({ line, index: state.logLines.length + index, time: logTimestamp(line) });
+    }
+  }
+  return lines.sort((left, right) => left.time - right.time || left.index - right.index).map(({ line }) => line);
+}
+
 function logContent(state: ViewState, width: number): string[] {
-  const filtered = state.logLines.filter((line) => {
+  const filtered = logLinesForDisplay(state).filter((line) => {
     const parsed = parseLogLine(line);
     if (state.logChangeFilter && parsed?.subject !== state.logChangeFilter) return false;
     if (state.logProblemsOnly && (!parsed || !["warning", "danger"].includes(parsed.tone))) return false;

@@ -21,6 +21,7 @@ import { listLogDays, logFileName, readDelegationPause, stateDirectory } from ".
 import { createDelegationPauseController } from "../delegation-pause.ts";
 import { createReadinessCheckController } from "../readiness-check.ts";
 import {
+  addViewerNotice,
   applyDocumentLoad,
   applyLoad,
   applyLog,
@@ -40,6 +41,7 @@ import {
   withLayout,
   type TerminalKey,
   type ViewerOptions,
+  type ViewerNotice,
   type ViewState,
 } from "../view.ts";
 import { createWatcherController, liveWatcherFailures } from "../watcher.ts";
@@ -130,6 +132,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     delegationPauseRunning: false,
     failures: readFailures(),
     logLines: [],
+    viewerNotices: [],
     logDay: "today",
     logChangeId: null,
     logChangeFilter: null,
@@ -147,6 +150,13 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   };
   viewState = applyLoad(viewState, loaded);
   viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
+  const addNotice = (text: string, tone: ViewerNotice["tone"]): void => {
+    viewState = addViewerNotice(viewState, { time: now().toISOString(), tone, text });
+  };
+  const failNotice = (text: string): void => {
+    viewState = { ...viewState, logNotice: text };
+    addNotice(text, "danger");
+  };
 
   return new Promise<number>((resolveResult) => {
     let restored = false;
@@ -385,12 +395,18 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         try {
           const toggled = watcher?.toggle();
           if (toggled?.result === "elsewhere") {
-            viewState = { ...viewState, logNotice: "The watcher runs elsewhere; the viewer does not stop it." };
+            const notice = "The watcher runs elsewhere; the viewer does not stop it.";
+            viewState = { ...viewState, logNotice: notice };
+            addNotice(notice, "neutral");
           }
           draw();
-          if (toggled) void toggled.settled.then(draw).catch((error) => { void requestStop(4, error); });
+          if (toggled) void toggled.settled.then(draw).catch((error) => {
+            failNotice(`Watcher start failed: ${errorMessage(error)}`);
+            draw();
+          });
         } catch (error) {
-          void requestStop(4, error);
+          failNotice(`Watcher start failed: ${errorMessage(error)}`);
+          draw();
         }
         return;
       }
@@ -410,9 +426,13 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
             delegationPauseRunning: false,
             logNotice: pauseState.status === "error" ? pauseState.reason : undefined,
           };
-          if (pauseState.status !== "error") void refresh();
+          if (pauseState.status === "error") addNotice(pauseState.reason, "danger");
+          else void refresh();
           draw();
-        }).catch((error) => { void requestStop(1, error); });
+        }).catch((error) => {
+          failNotice(errorMessage(error));
+          draw();
+        });
         return;
       }
       if (result.effect?.type === "load-readiness") {
@@ -421,15 +441,27 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         return;
       }
       if (result.effect?.type === "start-readiness") {
-        const completion = readinessCheck.start();
+        let completion: Promise<void> | undefined;
+        try {
+          completion = readinessCheck.start();
+        } catch (error) {
+          failNotice(`Readiness check failed: ${errorMessage(error)}`);
+          draw();
+          return;
+        }
         viewState = { ...viewState, readinessCheck: readinessCheck.state() };
         draw();
         if (completion) void completion.then(() => {
           if (finished) return;
-          viewState = { ...viewState, readinessCheck: readinessCheck.state() };
+          const check = readinessCheck.state();
+          viewState = { ...viewState, readinessCheck: check };
+          if (check.status === "error") addNotice(check.reason, "danger");
           viewState = applyReadinessRefresh(viewState, readReadiness());
           draw();
-        }).catch((error) => { void requestStop(1, error); });
+        }).catch((error) => {
+          failNotice(`Readiness check failed: ${errorMessage(error)}`);
+          draw();
+        });
         return;
       }
       draw();
@@ -471,7 +503,17 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       process.on("SIGHUP", onSighup);
       process.once("uncaughtException", onUncaught);
       process.once("unhandledRejection", onUncaught);
-      watcher?.start();
+      let watcherStartError: string | undefined;
+      try {
+        watcher?.start();
+      } catch (error) {
+        watcherStartError = errorMessage(error);
+      }
+      const startedWatcher = watcher?.state();
+      if (watcherStartError) failNotice(`Watcher start failed: ${watcherStartError}`);
+      else if (startedWatcher?.status === "error") {
+        failNotice(`Watcher start failed: ${errorMessage(startedWatcher.reason ?? "unknown error")}`);
+      }
       draw();
       syncDocument();
       interval = setInterval(() => void refresh(), 2_000);
