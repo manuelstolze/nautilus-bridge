@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { symlink } from "node:fs/promises";
@@ -23,6 +23,7 @@ import { HERDR_AGENT_NAME } from "../../../src/stations/helm/harness-types.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { createLogbook, type Change, type LogbookDocument } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import { axisFile, prepareReviewFolder } from "../../../src/shared/review-report.ts";
 
 type Fixture = {
   root: string;
@@ -2975,5 +2976,94 @@ test("bridge delegate accepts --review", async () => {
     if (result.kind !== "report") return;
     assert.equal(result.report.ok, true, result.report.message);
     assert.ok(sentPrompts(runner)[0].includes("--label nautilus-review"));
+  });
+});
+
+// Resume with the review (NBR-0073)
+
+const COMMIT_A = "a".repeat(40);
+const COMMIT_B = "b".repeat(40);
+
+// A review report of the change in the fixture's temporary folder, with the
+// given axis verdicts; an axis without one has no file.
+function seedReview(fixture: Fixture, commit: string, startedAt: string, verdicts: Record<string, "clean" | "findings">): string {
+  const prepared = prepareReviewFolder(fixture.root, {
+    repository: "demo", change: "NBR-0006", commit, merge_base: "c".repeat(40), base: "origin/main",
+    axes: ["spec", "standards"], started_at: startedAt, uncommitted_changes: false, started_by: "watcher",
+  });
+  assert.equal(prepared.ok, true);
+  const folder = (prepared as { folder: string }).folder;
+  for (const [axis, verdict] of Object.entries(verdicts)) {
+    const findings = verdict === "findings" ? "- A finding." : "None.";
+    writeFileSync(axisFile(folder, axis), `---\naxis: ${axis}\ncommit: ${commit}\nverdict: ${verdict}\n---\n\n## Findings\n\n${findings}\n\n## Notes\n\nNone.\n`);
+  }
+  return folder;
+}
+
+test("--resume --with-review names the latest review's axis files and asks for the findings not addressed", async () => {
+  await withFixture(async (fixture) => {
+    seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "clean", standards: "clean" });
+    const latest = seedReview(fixture, COMMIT_B, "2026-11-25T12:00:00.000Z", { spec: "findings", standards: "clean" });
+    const runner = new FakeRunner(fixture);
+    resumeExisting(runner);
+    const result = await delegate(options({ resume: true, withReview: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+    assert.equal(result.ok, true, result.message);
+    const prompt = sentPrompts(runner)[0];
+    assert.ok(prompt.includes(`The change has a review report of commit \`${COMMIT_B}\` with the verdict \`findings\`. ` +
+      `Read its axis files: \`${axisFile(latest, "spec")}\`, \`${axisFile(latest, "standards")}\`. ` +
+      "Fix the findings you agree with, in the task each one belongs to. " +
+      'In your report, add a "Review findings not addressed" section that lists each finding you leave, with your reason, or says "None".'), prompt);
+    assert.equal(prompt.includes(COMMIT_A), false);
+    assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
+  });
+});
+
+test("--with-review without a report or with an incomplete latest review stops before the claim", async () => {
+  for (const seed of [false, true]) {
+    await withFixture(async (fixture) => {
+      if (seed) {
+        seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "clean", standards: "clean" });
+        seedReview(fixture, COMMIT_B, "2026-11-25T12:00:00.000Z", { spec: "clean" });
+      }
+      const runner = new FakeRunner(fixture);
+      resumeExisting(runner);
+      const logbook = logbookFor(runner);
+      const result = await delegate(options({ resume: true, withReview: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+      assert.equal(result.ok, false);
+      assert.equal(result.error?.code, "review-missing");
+      assert.match(result.message, seed ? new RegExp(`latest review of NBR-0006, of commit ${COMMIT_B}, is incomplete`) : /NBR-0006 has no review report/);
+      assert.equal(logbook.calls.some(({ operation }) => operation === "claim"), false);
+      assert.equal(preparedPane(runner), false);
+    });
+  }
+});
+
+test("--with-review without --resume is a usage error, and review-missing exits with code 1", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const usage = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--with-review"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+    assert.equal(usage.kind, "report");
+    if (usage.kind !== "report") return;
+    assert.equal(usage.report.error?.code, "usage");
+    assert.equal(usage.code, 1);
+    assert.match(usage.report.message, /--with-review is valid only with --resume/);
+    assert.equal(preparedPane(runner), false);
+  });
+});
+
+test("--resume without --with-review leaves the review out of the prompt", async () => {
+  await withFixture(async (fixture) => {
+    seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "findings", standards: "clean" });
+    const runner = new FakeRunner(fixture);
+    resumeExisting(runner);
+    const result = await delegate(options({ resume: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(sentPrompts(runner)[0].includes("Review findings not addressed"), false);
   });
 });

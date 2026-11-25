@@ -10,6 +10,7 @@ This delegation approves implementing the change, editing files in the worktree,
 Read all three documents in full before you start. Before each task, re-read the requirements, acceptance criteria, and plan area that its `Covers:` and `Plan:` lines name. A task without these lines is implemented as before.
 
 Implement {{remaining}} in order.
+{{resume_review}}
 Before running checks, install the worktree's dependencies as the target repository's
 instructions describe, for example `npm ci` or `mvn install`. If the instructions
 name no method, say so in your report.
@@ -32,6 +33,10 @@ Implement the approved change in the worktree at `{{worktree_path}}`.
 
 Continue `tasks.md`, and check `git log` for the tasks already started. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on.
 Continue the approved change in the worktree at `{{worktree_path}}`.
+
+# Resume: review
+
+The change has a review report of commit `{{review_commit}}` with the verdict `{{review_verdict}}`. Read its axis files: {{review_files}}. Fix the findings you agree with, in the task each one belongs to. In your report, add a "Review findings not addressed" section that lists each finding you leave, with your reason, or says "None".
 
 # Constitution
 
