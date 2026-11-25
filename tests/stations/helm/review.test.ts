@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -455,7 +455,7 @@ test("the review pane state is the agent status, gone for a pane Herdr no longer
 // A repository on main, a linked Git worktree on the change's branch one
 // commit later at the Herdr TUI path, and an in-memory hc. Git runs for real.
 function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
-  const root = mkdtempSync(join(tmpdir(), "bridge-review-hc-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-review-hc-")));
   const repository = join(root, "repository");
   mkdirSync(repository);
   for (const args of [
