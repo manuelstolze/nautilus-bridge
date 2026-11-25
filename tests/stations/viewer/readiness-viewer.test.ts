@@ -97,6 +97,7 @@ function readinessState(overrides: Partial<ViewState> = {}): ViewState {
   return {
     screen: "readiness",
     watcher: { status: "off" },
+    delegationPaused: false,
     logLines: [],
     logDate: "2026-11-24",
     logExists: false,

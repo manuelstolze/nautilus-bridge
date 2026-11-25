@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -39,7 +39,7 @@ import {
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
 import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../../src/shared/readiness-file.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
-import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
+import { readDelegationPause, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 import { docCellsText, h } from "../../../src/stations/viewer/ui/parts.ts";
 import { colorCode, colorDepth, setColorDepth, type Token } from "../../../src/stations/viewer/ui/palette.ts";
@@ -118,6 +118,7 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
   return {
     screen: "list",
     watcher: { status: "off" },
+    delegationPaused: false,
     logLines: [],
     logDate: "2026-11-17",
     logExists: false,
@@ -727,6 +728,8 @@ test("all watcher states appear in list and reader help at narrow and wide width
         const help = plain(render(state({ screen: "list", watcher, width, height: 12 })).at(-1) ?? "");
         assert.match(help, /watcher|stopping|stopped/);
         assert.ok(Array.from(help).length <= width);
+        const paused = plain(render(state({ screen: "list", watcher, width, height: 12, delegationPaused: true })).at(-1) ?? "");
+        assert.match(paused, new RegExp(`${label} · delegation paused`));
       }
     }
   }
@@ -2435,6 +2438,45 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
     process.stderr.write = saved.stderr;
   }
 }
+
+test("the viewer reads the delegation pause on refresh and writes nothing to its state directory", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-pause-"));
+  const pausePath = join(directory, "delegation-paused");
+  await writeFile(pausePath, "2026-11-17T10:00:00.000Z\n");
+  const beforeNames = await readdir(directory);
+  const beforePause = await readFile(pausePath, "utf8");
+  let reads = 0;
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
+  try {
+    const result = await runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+      },
+      readDelegationPaused: () => {
+        reads += 1;
+        return readDelegationPause(directory).paused;
+      },
+    }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200));
+
+    assert.equal(result.code, 0);
+    assert.ok(reads >= 2, `read the pause at startup and on refresh; reads=${reads}`);
+    assert.match(plain(result.stdout), /watcher off · delegation paused/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+    assert.equal(await readFile(pausePath, "utf8"), beforePause);
+  } finally {
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("each viewer refresh reads volumes and shows Logbook read warnings", async () => {
   const logbookApi = createInMemoryLogbook({

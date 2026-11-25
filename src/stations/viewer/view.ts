@@ -111,6 +111,7 @@ export type ViewState = {
   syncing?: boolean;
   warning?: string;
   watcher: WatcherState;
+  delegationPaused: boolean;
   // The running watcher's failures from its state file, read on each refresh.
   failures?: WatcherFailures;
   logLines: string[];
@@ -856,15 +857,25 @@ function helpLine(
   watcher: WatcherState,
   width: number,
   action = "l log",
-  options: { color: boolean; volumes?: LogbookVolume[]; syncing?: boolean; failures?: WatcherFailures } = { color: true },
+  options: {
+    color: boolean;
+    volumes?: LogbookVolume[];
+    syncing?: boolean;
+    failures?: WatcherFailures;
+    delegationPaused?: boolean;
+  } = { color: true },
 ): string {
   const keys = width < 40
     ? (base.startsWith("j/k") || base.startsWith("s sync") ? "s sync q" : "↑↓ j/k")
     : base;
+  const status = watcherPill(watcher, options.failures);
   return statusBarText({
     keys,
     action,
-    watcher: watcherPill(watcher, options.failures),
+    watcher: {
+      ...status,
+      label: `${status.label}${options.delegationPaused ? " · delegation paused" : ""}`,
+    },
     sync: (room) => syncItems(options.volumes ?? [], { color: options.color, width: room, syncing: options.syncing }),
     keepAction: watcher.status === "error" && action === "l log",
     width,
@@ -878,6 +889,7 @@ function stateHelpLine(state: ViewState, base: string, action = "l log"): string
     volumes: state.syncVolumes,
     syncing: state.syncing,
     failures: state.failures,
+    delegationPaused: state.delegationPaused,
   });
 }
 
@@ -1660,6 +1672,7 @@ export type ViewerOptions = {
   // Reads the running watcher's failures; by default its state file while the
   // lock names a live watcher.
   readWatcherFailures?: () => WatcherFailures;
+  readDelegationPaused?: () => boolean;
   readinessCheck?: ReadinessCheckControllerOptions;
 };
 

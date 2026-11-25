@@ -17,7 +17,7 @@ import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { readReadiness as readStoredReadiness } from "../../../shared/readiness-file.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
-import { logFileName, stateDirectory } from "../../../shared/watcher-files.ts";
+import { logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
 import { createReadinessCheckController } from "../readiness-check.ts";
 import {
   applyDocumentLoad,
@@ -90,6 +90,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   const readinessCheck = createReadinessCheckController(options.readinessCheck);
   const bridgeStateDirectory = stateDirectory(process.env, homedir());
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
+  const readDelegationPaused = options.readDelegationPaused ?? (() => readDelegationPause(logDirectory).paused);
   const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
   const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
   const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
@@ -123,6 +124,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     height: output.rows || 24,
     color: depth !== "none",
     watcher: watcher?.state() ?? { status: "off" },
+    delegationPaused: readDelegationPaused(),
     failures: readFailures(),
     logLines: [],
     logDate: now().toISOString().slice(0, 10),
@@ -300,7 +302,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           loadRows(source, viewState.records, syncNow ? { syncNow: true } : undefined),
           loadVolumes(logbook, viewState.syncVolumes ?? []),
         ]);
-        viewState = { ...applyLoad(viewState, loaded), failures: readFailures() };
+        viewState = {
+          ...applyLoad(viewState, loaded),
+          failures: readFailures(),
+          delegationPaused: readDelegationPaused(),
+        };
         const documentWarnings: string[] = [];
         // The refresh re-reads the document of the current selection.
         if (showsDocument(viewState) && viewState.selectedId) {
