@@ -85,14 +85,13 @@ npm ci
 npm run check
 ```
 
-Skills live in `.agents/skills/`. For Claude Code, link them into the ignored `.claude/skills/`:
+Skills live in `.agents/skills/`. For Claude Code, their links in `.claude/skills/` are tracked. To add a link for a new skill, run:
 
 ```bash
-mkdir -p .claude/skills
-for skill in .agents/skills/bridge-* .agents/skills/engineering/*; do
-  ln -sfn "../../$skill" ".claude/skills/$(basename "$skill")"
-done
+ln -s ../../.agents/skills/<path> .claude/skills/<name>
 ```
+
+On Windows, enable Developer Mode and run `git config --global core.symlinks true` before cloning. Otherwise, Git checks out symlinks as text files.
 
 To delegate, install Herdr and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type per delegation.
 
