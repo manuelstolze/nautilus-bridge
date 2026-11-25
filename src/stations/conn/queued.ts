@@ -67,13 +67,29 @@ export function heldChanges(changes: ChangeSummary[], machine: string): ChangeSu
     !FINISHED_MERGE_REQUEST.has(change.mergeRequestStatus ?? ""));
 }
 
-// A change the watcher may claim: queued, approved, open, unclaimed, with a
-// branch and a harness type, and not blocked by its prerequisites.
-export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
-  return changes.filter((change) => change.queued && open(change) && change.claimedBy === null &&
+// A change the watcher may consider for delegation: queued, approved, open,
+// unclaimed, with a branch and a harness type.
+function delegatable(change: ChangeSummary): boolean {
+  return change.queued && open(change) && change.claimedBy === null &&
     (["spec", "plan", "tasks"] as const).every((name) => change.documents[name] === "approved") &&
-    change.branch !== null && change.harnessType !== null &&
+    change.branch !== null && change.harnessType !== null;
+}
+
+// A change the watcher may claim: delegatable and not blocked by prerequisites.
+export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
+  return changes.filter((change) => delegatable(change) &&
     blockingPrerequisites(change.prerequisites).length === 0);
+}
+
+// Notes when a queued change is otherwise ready but waits for prerequisites.
+export function noteWaiting(context: DelegationContext, changes: ChangeSummary[]): void {
+  for (const change of changes) {
+    if (!delegatable(change)) continue;
+    const blocking = blockingPrerequisites(change.prerequisites);
+    if (blocking.length === 0) continue;
+    const reasons = blocking.map(({ id, reason }) => `${id} (${reason})`).join(", ");
+    context.note(change.id, `waiting: blocked by ${reasons}`, `${change.id} delegation`);
+  }
 }
 
 type Repository = { path: string; base: string; ticketKey: string | null };
@@ -158,6 +174,7 @@ function yieldToEvents(): Promise<void> {
 // as needing the change owner, and is not retried (ADR 0021).
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   if (context.delegationPaused()) return;
+  noteWaiting(context, changes);
   let held = heldChanges(changes, context.machine).length;
   if (held >= context.maxAgents) return;
   const ready = readyChanges(changes);
