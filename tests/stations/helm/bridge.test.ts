@@ -37,7 +37,7 @@ type Fixture = {
 type Environment = Record<string, string | undefined>;
 
 const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
-const TASK_TRACEABILITY_INSTRUCTION = "Read all three documents in full before you start. Before each task, re-read the requirements, acceptance criteria, and plan area that its `Covers:` and `Plan:` lines name.";
+const TASK_TRACEABILITY_INSTRUCTION = "Read the specification and plan once in full, and the task list. Then, before each task, read only the requirements, acceptance criteria, plan sections, decisions, and files that its `Covers:`, `Plan:`, and `Files:` lines name.";
 const TASK_WITHOUT_TRACE_LINES = "A task without these lines is implemented as before.";
 const BLOCKED_BY = [
   { id: "NLO-0011", reason: "approved" },
