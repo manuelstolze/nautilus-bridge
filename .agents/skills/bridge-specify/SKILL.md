@@ -115,7 +115,13 @@ Never approve an entry. Only the owner approves it, in the Library's review.
 
 ## Continue with tasks
 
-After the Library offer is done or skipped, load and follow `.agents/skills/bridge-tasks/SKILL.md` for the same recorded change ID or unrecorded change. Skip its "Choose the path" section because the path is already known. Do not ask the change owner to start another skill. The task list needs its own approval from the change owner in this session. For an unrecorded change, follow the unrecorded steps named in `bridge-tasks/SKILL.md`.
+After the Library offer is done or skipped, draft the task list for the same change. Do not ask the change owner to start another skill.
+
+1. When the harness offers subagents, start one with fresh context. Give it the change ID or unrecorded change and its path, and tell it to load `.agents/skills/bridge-tasks/SKILL.md`, skip "Choose the path", draft and write the task list, and return its body. It never approves or queues.
+2. Show the returned body and ask for approval. For edits, resume the same subagent with the change owner's feedback.
+3. Approval and queuing stay in this session: follow "Record approval" and "Queue the change" in `bridge-tasks/SKILL.md`.
+
+Without subagents, load and follow `bridge-tasks/SKILL.md` inline and skip its "Choose the path".
 
 ## Changes after approval
 

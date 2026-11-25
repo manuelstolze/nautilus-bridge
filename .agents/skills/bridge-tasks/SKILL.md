@@ -7,6 +7,8 @@ description: Use when the change owner asks to draft tasks for a change with an 
 
 Create an ordered task list that covers the approved plan. Do not implement the tasks.
 
+Started directly, this skill drafts inline. When `bridge-specify` starts it in a subagent, draft and write the task list, return its body, and stop: the main session asks for approval, records it, and queues the change. When the main session resumes it with feedback, write the changed body and return it again.
+
 ## Choose the path
 
 1. Find the `logbook` command on `PATH`. When `NAUTILUS_LOGBOOK` names a checkout, use `node "$NAUTILUS_LOGBOOK/bin/logbook.js"` instead. A missing command means the Logbook is unavailable.
@@ -65,7 +67,7 @@ If the approved specification or plan does not support a required task, stop and
 
 This step is only for a recorded change. After the task list is approved, propose queuing it so a watcher delegates it when ready. Queuing is the change owner's request to delegate ([rule II](../../../CONSTITUTION.md#ii-delegate-only-on-direct-request)). Do not queue without the change owner's `yes` on the confirm line.
 
-1. Use the `repository` field from the opening Logbook result to find the target repository in Charts. Find the `charts` command on `PATH`. When `NAUTILUS_CHARTS` names a checkout, use `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Read the repository entry with:
+1. When the opening Logbook result is not in hand, for example after a subagent drafted the task list, read it with `logbook show <change-id> --json`. Use its `repository` field to find the target repository in Charts. Find the `charts` command on `PATH`. When `NAUTILUS_CHARTS` names a checkout, use `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Read the repository entry with:
 
    ```sh
    charts show <repository-id> --json
