@@ -122,6 +122,9 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     delegationPauseRunning: false,
     logLines: [],
     logDay: "today",
+    logChangeId: null,
+    logChangeFilter: null,
+    logProblemsOnly: false,
     logDate: "2026-11-17",
     logExists: false,
     logReturn: "list",
@@ -513,6 +516,88 @@ test("log scrolling follows new lines at the end and clamps when the log gets sh
   const shorter = applyLog({ ...current, logScroll: 5 }, "2026-11-18", "one line");
   assert.equal(shorter.logScroll, 0);
   assert.equal(shorter.logDate, "2026-11-18");
+});
+
+test("c and e filter log lines, combine, and show the active filters", () => {
+  const records = [
+    record({ id: "NBR-0047", repository: "repo", slug: "first" }),
+    record({ id: "NBR-0002", repository: "repo", slug: "second" }),
+  ];
+  const opened = handleKey(state({ records, selectedId: "NBR-0047" }), "l").state;
+  assert.equal(opened.logChangeId, "NBR-0047");
+  assert.equal(opened.logChangeFilter, null);
+  assert.equal(opened.logProblemsOnly, false);
+  const current = {
+    ...opened,
+    width: 120,
+    logExists: true,
+    logDate: "2026-11-24",
+    logLines: [
+      "2026-11-24T20:27:36Z NBR-0047 delegated feat/x with harness type pi",
+      "2026-11-24T20:27:37Z NBR-0047 error: delegation failed",
+      "2026-11-24T20:27:38Z NBR-0002 skipped: pi is not installed",
+      "2026-11-24T20:27:39Z viewer error: pause failed",
+      "plain line without a parsed subject",
+    ],
+  };
+  const output = (value: ViewState) => renderLog(value).map(plain).join("\n");
+
+  const changeOnly = handleKey({ ...current, selectedId: "NBR-0002" }, "c").state;
+  assert.equal(changeOnly.logChangeFilter, "NBR-0047");
+  assert.match(output(changeOnly), /\[delegated\] NBR-0047/);
+  assert.match(output(changeOnly), /\[error\] NBR-0047/);
+  assert.doesNotMatch(output(changeOnly), /\[skipped\] NBR-0002|viewer error|plain line/);
+  assert.match(output(changeOnly), /NBR-0047/);
+
+  const both = handleKey(changeOnly, "e").state;
+  assert.equal(both.logProblemsOnly, true);
+  assert.match(output(both), /NBR-0047 · problems/);
+  assert.doesNotMatch(output(both), /\[delegated\] NBR-0047/);
+  assert.match(output(both), /\[error\] NBR-0047/);
+  assert.doesNotMatch(output(both), /\[skipped\] NBR-0002|viewer error/);
+
+  const problems = handleKey(both, "c").state;
+  assert.equal(problems.logChangeFilter, null);
+  assert.match(output(problems), /\[skipped\] NBR-0002/);
+  assert.match(output(problems), /\[error\] viewer/);
+  const all = handleKey(problems, "e").state;
+  assert.equal(all.logProblemsOnly, false);
+  assert.match(output(all), /plain line/);
+
+  const noMatch = { ...current, logChangeFilter: "NBR-0047", logProblemsOnly: true, logLines: [current.logLines[2]] };
+  assert.match(output(noMatch), /No lines match the filter for 2026-11-24\./);
+  const noSelection = handleKey(state({ screen: "log" }), "c");
+  assert.equal(noSelection.state.logChangeFilter, null);
+  assert.equal(noSelection.effect, undefined);
+});
+
+test("log filters stay on while stepping days and keep the scroll position valid", () => {
+  const lines = (count: number) => Array.from({ length: count }, (_, index) =>
+    `2026-11-24T20:27:${String(index).padStart(2, "0")}Z NBR-0047 skipped: item ${index}`);
+  const current = state({
+    screen: "log",
+    width: 40,
+    height: 9,
+    logDate: "2026-11-24",
+    logExists: true,
+    logLines: lines(10),
+    logChangeId: "NBR-0047",
+    logChangeFilter: "NBR-0047",
+    logProblemsOnly: true,
+  });
+  const end = handleKey(current, "G").state;
+  assert.ok(end.logScroll > 0);
+  const later = applyLog(end, "2026-11-25", lines(12).join("\n"));
+  assert.equal(later.logScroll, handleKey(later, "G").state.logScroll);
+  assert.equal(later.logChangeFilter, "NBR-0047");
+  assert.equal(later.logProblemsOnly, true);
+
+  const middle = applyLog({ ...current, logScroll: 2 }, "2026-11-25", lines(1).join("\n"));
+  assert.equal(middle.logScroll, 0);
+  const step = handleKey(end, "[");
+  assert.deepEqual(step.effect, { type: "load-log", step: -1 });
+  assert.equal(step.state.logChangeFilter, "NBR-0047");
+  assert.equal(step.state.logProblemsOnly, true);
 });
 
 test("log rendering shows the day, wrapped lines, a missing-file message, and watcher errors", () => {

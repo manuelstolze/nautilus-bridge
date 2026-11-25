@@ -127,6 +127,9 @@ export type ViewState = {
   failures?: WatcherFailures;
   logLines: string[];
   logDay?: "today" | string;
+  logChangeId?: string | null;
+  logChangeFilter?: string | null;
+  logProblemsOnly?: boolean;
   logDate: string;
   logExists: boolean;
   logReturn: "list" | "reader";
@@ -351,7 +354,14 @@ function listKey(state: ViewState, key: string): KeyResult {
 
 function openLog(state: ViewState): KeyResult {
   return {
-    state: { ...state, screen: "log", logReturn: state.screen as "list" | "reader" },
+    state: {
+      ...state,
+      screen: "log",
+      logReturn: state.screen as "list" | "reader",
+      logChangeId: state.selectedId,
+      logChangeFilter: null,
+      logProblemsOnly: false,
+    },
     effect: { type: "load-log" },
   };
 }
@@ -551,8 +561,16 @@ function logLineRows(line: string, width: number, color: boolean): string[] {
 }
 
 function logContent(state: ViewState, width: number): string[] {
-  if (!state.logExists) return wrapLine(`No watcher log for ${state.logDate} yet.`, width);
-  return state.logLines.flatMap((line) => logLineRows(line, width, state.color));
+  const filtered = state.logLines.filter((line) => {
+    const parsed = parseLogLine(line);
+    if (state.logChangeFilter && parsed?.subject !== state.logChangeFilter) return false;
+    if (state.logProblemsOnly && (!parsed || !["warning", "danger"].includes(parsed.tone))) return false;
+    return true;
+  });
+  const filtersOn = Boolean(state.logChangeFilter || state.logProblemsOnly);
+  if (filtered.length === 0 && filtersOn) return wrapLine(`No lines match the filter for ${state.logDate}.`, width);
+  if (!state.logExists && filtered.length === 0) return wrapLine(`No watcher log for ${state.logDate} yet.`, width);
+  return filtered.flatMap((line) => logLineRows(line, width, state.color));
 }
 
 function logHeaders(state: ViewState): string[] {
@@ -580,12 +598,16 @@ function maxLogScroll(state: ViewState): number {
   return Math.max(0, logContent(state, width).length - logPageSize(state));
 }
 
-export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
+function withLogScroll(state: ViewState, next: ViewState): ViewState {
   const wasAtEnd = state.logScroll >= maxLogScroll(state);
-  const lines = text === undefined ? [] : printable(text).replace(/\r?\n$/, "").split(/\r?\n/);
-  const next = { ...state, logDate: date, logExists: text !== undefined, logLines: lines, logError: error };
   const maxScroll = maxLogScroll(next);
   return { ...next, logScroll: wasAtEnd ? maxScroll : Math.min(state.logScroll, maxScroll) };
+}
+
+export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
+  const lines = text === undefined ? [] : printable(text).replace(/\r?\n$/, "").split(/\r?\n/);
+  const next = { ...state, logDate: date, logExists: text !== undefined, logLines: lines, logError: error };
+  return withLogScroll(state, next);
 }
 
 function logKey(state: ViewState, key: string): KeyResult {
@@ -603,6 +625,12 @@ function logKey(state: ViewState, key: string): KeyResult {
     };
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
+  if (lower === "c") {
+    if (!state.logChangeId) return { state: next };
+    const logChangeFilter = state.logChangeFilter ? null : state.logChangeId;
+    return { state: withLogScroll(state, { ...next, logChangeFilter }) };
+  }
+  if (lower === "e") return { state: withLogScroll(state, { ...next, logProblemsOnly: !state.logProblemsOnly }) };
   if (key === "[") return { state: next, effect: { type: "load-log", step: -1 } };
   if (key === "]") return { state: next, effect: { type: "load-log", step: 1 } };
   if (lower === "w") return { state: next, effect: { type: "toggle-watcher" } };
@@ -1163,7 +1191,9 @@ export function logView(state: ViewState): ScreenView {
   const contentHeight = logPageSize(state);
   const start = Math.min(state.logScroll, Math.max(0, content.length - contentHeight));
   const pill = watcherPill(state.watcher, state.failures);
-  const strip = stripText(` ${headingText(`Watcher log ${state.logDate}`, "only", state.color)}`, pillText(pill.label, pill.tone, state.color), width, "surface1", state.color);
+  const filters = [state.logChangeFilter, state.logProblemsOnly ? "problems" : undefined].filter(Boolean).join(" · ");
+  const title = `Watcher log ${state.logDate}${filters ? ` · ${filters}` : ""}`;
+  const strip = stripText(` ${headingText(title, "only", state.color)}`, pillText(pill.label, pill.tone, state.color), width, "surface1", state.color);
   return {
     body: column(width, height, [
       { lines: [strip], width, height: Math.min(LOG_STRIP_ROWS, height), tone: "surface1", padding: 0 },
