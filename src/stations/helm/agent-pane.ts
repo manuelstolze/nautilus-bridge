@@ -23,6 +23,9 @@ export type PrepareOptions = {
   timeoutMs: number;
   // The change's Herdr agent name, for an agent started in a plain shell.
   herdrName: string;
+  // The change ID that herdr-core terminals are labelled with; Herdr TUI
+  // does not use it.
+  changeId?: string;
 };
 
 // The report fields a failure knows. `agent` is the worktree's agent once a
@@ -266,6 +269,10 @@ export type ReviewTabOptions = {
   // shell.
   herdrName: string;
   pickerPath?: string;
+  // The change ID and review axis that herdr-core terminals are labelled
+  // with; Herdr TUI does not use them.
+  changeId?: string;
+  axis?: string;
 };
 
 export type ReviewTab = {

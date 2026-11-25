@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
+import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
+import { createHcAgentPane, hcTerminal } from "../../../src/stations/helm/hc-agent-pane.ts";
+import type { Runner } from "../../../src/shared/types.ts";
+import { InMemoryHc } from "./in-memory-hc.ts";
+
+const BRANCH = "feat/NBR-0006-sample";
+const IMPLEMENTATION = { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" };
+
+// Git runs for real; hc is the in-memory one; every other command, such as
+// herdr, is recorded and fails.
+const gitRunner: Runner = {
+  run(command, args) {
+    if (command !== "git") return { code: 2, stdout: "", stderr: `unexpected command: ${command}` };
+    const result = spawnSync(command, args, { encoding: "utf8" });
+    return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  },
+};
+
+type World = { hc: InMemoryHc; runtime: Runtime; repository: string; home: string; worktree: string; tick(ms: number): void };
+
+function withWorld(body: (world: World) => Promise<void>): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-hc-pane-")));
+  const repository = join(root, "demo");
+  spawnSync("git", ["init", "-q", "-b", "main", repository]);
+  spawnSync("git", ["-C", repository, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
+  let time = 0;
+  const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const hc = new InMemoryHc(() => time, gitRunner);
+  const home = join(root, "home");
+  return body({
+    hc, runtime, repository, home,
+    worktree: join(home, ".herdr", "worktrees", "demo", "feat-nbr-0006-sample"),
+    tick: (milliseconds) => { time += milliseconds; },
+  }).finally(() => rmSync(root, { recursive: true, force: true }));
+}
+
+function options(world: World, overrides: Partial<PrepareOptions> = {}): PrepareOptions {
+  return {
+    repositoryPath: world.repository,
+    branch: BRANCH,
+    base: "main",
+    harnessType: "claude",
+    harnessTypeGiven: true,
+    resume: false,
+    timeoutMs: 10_000,
+    herdrName: "nbr-0006",
+    changeId: "NBR-0006",
+    ...overrides,
+  };
+}
+
+function pane(world: World) {
+  return createHcAgentPane({ runner: world.hc, runtime: world.runtime, homeDirectory: world.home });
+}
+
+test("a new delegation creates the Git worktree, starts one labelled terminal, and sends the prompt once", async () => {
+  await withWorld(async (world) => {
+    world.hc.newTerminal = { status: undefined, changes: [{ at: 2_000, status: "idle" }] };
+    const prepared = await pane(world).prepare(options(world));
+    assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
+    if (!prepared.ok) return;
+    assert.equal(prepared.ready.mode, "delegated");
+    assert.equal(prepared.ready.worktreePath, world.worktree);
+    assert.equal(existsSync(world.worktree), true);
+
+    assert.equal(world.hc.terminals.length, 1);
+    const [terminal] = world.hc.terminals;
+    assert.deepEqual(terminal.argv, ["claude"]);
+    assert.equal(terminal.cwd, world.worktree);
+    assert.equal(terminal.name, "nbr-0006");
+    assert.equal(terminal.parent, null);
+    assert.deepEqual(terminal.labels, { ...IMPLEMENTATION, "nautilus.harness": "claude" });
+
+    const sent = await prepared.ready.send("the prompt");
+    assert.deepEqual(sent, { ok: true, status: "working" });
+    assert.deepEqual(terminal.sent, ["the prompt"]);
+    assert.equal(world.hc.calls.some((call) => call.command === "herdr"), false);
+    const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
+    assert.ok(run.includes("--bg") && run.includes("--no-parent"));
+  });
+});
+
+test("hc statuses map to agent statuses, and an exited program is missing", async () => {
+  await withWorld(async (world) => {
+    for (const status of ["idle", "working", "blocked", "done"]) {
+      const terminal = world.hc.addTerminal({ argv: ["claude"], status });
+      assert.equal(hcTerminal(world.hc, terminal.address).status, status);
+    }
+    const plain = world.hc.addTerminal({ argv: ["sh"] });
+    assert.equal(hcTerminal(world.hc, plain.address).status, "unknown");
+    const exited = world.hc.addTerminal({ argv: ["claude"], status: "idle", state: "finished" });
+    assert.equal(hcTerminal(world.hc, exited.address).status, "missing");
+    assert.deepEqual(hcTerminal(world.hc, "t99"), {
+      status: "missing", labels: {}, notFound: true, error: 'hc get failed: no terminal "t99"',
+    });
+  });
+});
+
+test("a Claude blocked on its trust question stops with the resume hint and no prompt", async () => {
+  await withWorld(async (world) => {
+    world.hc.newTerminal = { status: "blocked" };
+    const prepared = await pane(world).prepare(options(world));
+    assert.equal(prepared.ok, false);
+    if (prepared.ok) return;
+    assert.match(prepared.message, /became 'blocked' before the prompt was sent\. No prompt was sent\./);
+    assert.match(prepared.message, /trust the folder; answer it with hc attach t1 and resume with --resume/);
+    assert.equal(prepared.details.agent_status, "blocked");
+    assert.deepEqual(world.hc.terminals[0].sent, []);
+  });
+});
+
+test("no ready agent within the timeout stops and names the terminal", async () => {
+  await withWorld(async (world) => {
+    world.hc.newTerminal = { status: undefined };
+    const prepared = await pane(world).prepare(options(world, { timeoutMs: 3_000 }));
+    assert.equal(prepared.ok, false);
+    if (prepared.ok) return;
+    assert.equal(prepared.message, "No ready agent appeared within 3 seconds. Check hc terminal t1 before continuing.");
+  });
+});
+
+test("an existing worktree needs --resume, and a resume reuses its idle terminal without a new one", async () => {
+  await withWorld(async (world) => {
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    const terminal = world.hc.addTerminal({ argv: ["pi"], status: "done", labels: { ...IMPLEMENTATION, "nautilus.harness": "pi" } });
+
+    const refused = await pane(world).prepare(options(world, { harnessTypeGiven: false }));
+    assert.equal(refused.ok, false);
+    if (!refused.ok) assert.equal(refused.message, "The existing worktree has status 'done'. Ask the owner before using --resume.");
+
+    const mismatch = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(mismatch.ok, false);
+    if (!mismatch.ok) assert.match(mismatch.message, /The worktree's agent is 'pi'\. Resume it without --harness-type or with --harness-type pi/);
+
+    const resumed = await pane(world).prepare(options(world, { resume: true, harnessType: "pi", harnessTypeGiven: false }));
+    assert.equal(resumed.ok, true);
+    if (!resumed.ok) return;
+    assert.equal(resumed.ready.mode, "resumed");
+    assert.equal(resumed.ready.harnessType, "pi");
+    await resumed.ready.send("resume prompt");
+    assert.deepEqual(terminal.sent, ["resume prompt"]);
+    assert.equal(world.hc.terminals.length, 1);
+  });
+});
+
+test("a resume of a worktree whose terminal is gone starts a new terminal in it", async () => {
+  await withWorld(async (world) => {
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    world.hc.addTerminal({ argv: ["claude"], status: "idle", state: "finished", labels: IMPLEMENTATION });
+    const resumed = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(resumed.ok, true);
+    if (!resumed.ok) return;
+    assert.equal(resumed.ready.mode, "resumed");
+    assert.equal(world.hc.terminals.length, 2);
+    assert.equal(world.hc.terminals[1].cwd, world.worktree);
+  });
+});
+
+test("a working agent in the worktree's terminal is left alone", async () => {
+  await withWorld(async (world) => {
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    world.hc.addTerminal({ argv: ["claude"], status: "working", labels: IMPLEMENTATION });
+    const prepared = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(prepared.ok, false);
+    if (!prepared.ok) assert.equal(prepared.message, "The existing worktree has an agent with status 'working'. No prompt was sent.");
+  });
+});
