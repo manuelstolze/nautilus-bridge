@@ -54,29 +54,31 @@ Keep only entry IDs and the needed section excerpts in the conversation. Show on
 4. Confirm the repository ID and a lowercase kebab-case slug, not four digits only.
 5. For a recorded change, ask once for a ticket. When `resolved_ticket_key` from `prepare` is a non-empty string, accept only `<key>-<number>` and use `<key>-0` when none is named; on a mismatch, show `ticket <ticket> does not match ticket key <key>; expected <key>-<number>` and stop before `logbook new`. Otherwise the ticket is optional. See [Ticket scope](../../../docs/delegate.md#ticket-scope). Never contact a ticket tracker.
 
+## Explore the code
+
+Once scope is settled while clarifying, start a background subagent that explores the target repository read-only when the harness offers subagents, and keep clarifying. Otherwise explore inline. Skip exploration for a docs-only change. The result is an evidence digest of at most about 300 words, grouped as Affected, Patterns to follow, Tests to extend, and Unknowns, with `file:line` references and no file contents.
+
 ## Draft the documents
 
-For a recorded change:
+For an unrecorded change, follow "Unrecorded change" in `rare-paths.md` instead of this section and "Record approval".
 
-1. `prepare` already ran the Logbook check; let the change owner handle any data-store setup its warnings name. If a Logbook command fails, show its error and stop.
-2. Create the change with the confirmed key, repository ID, slug, title, and the volume from "Prepare". Add `--ticket <ID>` for a named ticket, or `--ticket <ticket key>-0` when a key applies and no ticket was named. Without a key and a named ticket, omit `--ticket`. Do not contact a ticket tracker:
+1. `prepare` already ran the Logbook check. If a Logbook command fails, show its error and stop. Create the change with the `volume` from `prepare`; add `--ticket` with the named ticket, or `<key>-0` when a key applies and none was named:
 
    ```sh
    logbook new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --volume <volume> --json
    ```
 
-   Read the new change ID from the command's `id` result. Do not use a path from its output. Report the new change ID with its volume, for example `NBR-0036 in volume work`.
-3. Read the new specification and plan with `logbook show <id> --document <spec|plan> --json`. Use the template sections and order that these documents contain.
-4. Draft both documents together. Give each requirement an `**R<n>** —` ID. Give each acceptance criterion an `**AC<n>** —` ID and list the requirement IDs it shows in parentheses. Keep IDs after approval; when an item is removed, leave a gap rather than renumbering later IDs. The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions. Write each document body through the matching `logbook write` command. Send the complete body, starting with its title heading, on standard input. Do not send frontmatter or edit a file:
+   Report its `id` with the volume, such as `NBR-0036 in volume work`. Use no path from its output.
+2. Read the template sections with `logbook show <id> --document <spec|plan> --json` and keep their order.
+3. Draft both together. Number requirements `**R<n>** —`, acceptance criteria `**AC<n>** —` with their requirement IDs in parentheses, and decisions `**D<n>** —`. Keep IDs after approval; leave gaps instead of renumbering. The specification states what and why; the plan states how, decisions, affected areas, checks, risks, and assumptions. Every plan approach item cites a path from the digest.
+4. Write each complete body, from its title heading, on standard input, without frontmatter and without editing a file. `write` refuses a body that adds errors; fix it and write again. Do not run `logbook check` or read the documents back:
 
    ```sh
    logbook write <id> spec --json
    logbook write <id> plan --json
    ```
-5. Keep both documents at `status: draft`. The Logbook creates and manages their frontmatter.
-6. `write` runs the Logbook check itself and refuses a body that adds errors; fix the body and write it again. Do not run `logbook check` or read the documents back. Show the change owner the bodies you wrote and ask for approval. Do not approve them yourself.
 
-For an unrecorded change, read "Unrecorded change" in `rare-paths.md` and follow it instead of the recorded steps above and in "Record approval" and "Changes after approval" below.
+5. Show the bodies and ask for approval. Do not approve them yourself.
 
 ## Record approval
 
