@@ -658,6 +658,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   });
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
+  warnings.push(...(ready.warnings ?? []));
+  if (warnings.length) baseDetails.warnings = warnings;
   baseDetails.agent = ready.harnessType;
   const paneDetails = { workspace: ready.workspace, worktree: ready.worktreePath, agent_status: ready.status };
 

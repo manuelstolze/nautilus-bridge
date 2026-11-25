@@ -81,7 +81,7 @@ test("a new delegation creates the Git worktree, starts one labelled terminal, a
       "nautilus.harness": "claude",
       [HERDR_SPACE_LABEL]: "nautilus-NBR-0006",
     });
-    assert.equal(terminal.labels["herdr.tab"], undefined);
+    assert.equal("herdr.tab" in terminal.labels, false);
 
     const sent = await prepared.ready.send("the prompt");
     assert.deepEqual(sent, { ok: true, status: "working" });
@@ -159,7 +159,51 @@ test("an existing worktree needs --resume, and a resume reuses its idle terminal
     assert.equal(resumed.ready.harnessType, "pi");
     await resumed.ready.send("resume prompt");
     assert.deepEqual(terminal.sent, ["resume prompt"]);
+    assert.deepEqual(terminal.labels, {
+      ...IMPLEMENTATION,
+      "nautilus.harness": "pi",
+      [HERDR_SPACE_LABEL]: "nautilus-NBR-0006",
+    });
+    assert.deepEqual(world.hc.hcCalls().filter((args) => args[0] === "label"), [
+      ["label", terminal.address, "herdr.space=nautilus-NBR-0006"],
+    ]);
     assert.equal(world.hc.terminals.length, 1);
+  });
+});
+
+test("a resume keeps any existing herdr space label without relabelling", async () => {
+  await withWorld(async (world) => {
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    const terminal = world.hc.addTerminal({
+      argv: ["claude"], status: "done",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "claude", [HERDR_SPACE_LABEL]: "existing-space" },
+    });
+
+    const resumed = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(resumed.ok, true);
+    if (!resumed.ok) return;
+    assert.equal(terminal.labels[HERDR_SPACE_LABEL], "existing-space");
+    assert.deepEqual(world.hc.hcCalls().filter((args) => args[0] === "label"), []);
+  });
+});
+
+test("a label failure warns but still sends the resume prompt", async () => {
+  await withWorld(async (world) => {
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    const terminal = world.hc.addTerminal({
+      argv: ["claude"], status: "done",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "claude" },
+    });
+    world.hc.failures.label = { stderr: "permission denied" };
+
+    const resumed = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(resumed.ok, true);
+    if (!resumed.ok) return;
+    assert.deepEqual(resumed.ready.warnings, [
+      "could not show hc terminal t1 in herdr-app: permission denied",
+    ]);
+    assert.deepEqual(await resumed.ready.send("resume prompt"), { ok: true, status: "working" });
+    assert.deepEqual(terminal.sent, ["resume prompt"]);
   });
 });
 
