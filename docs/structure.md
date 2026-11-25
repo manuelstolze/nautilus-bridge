@@ -2,14 +2,14 @@
 
 The Bridge is where work is ordered. It guides a change from the first idea to a delegated implementation: it drafts the specification and plan with the change owner, drafts the task list, and delegates the approved change to one agent in a separate worktree. Any coding agent can run the Bridge, for example Pi or Claude.
 
-The Bridge owns the process. After the change owner approves the specification and plan, `bridge-specify` continues into `bridge-tasks` in the same session. The task list needs its own approval, and `bridge-tasks` can start alone. The documents and their format belong to `nautilus-logbook`. An [unrecorded change](#unrecorded-changes) is the exception: its documents stay in a temporary folder.
+The Bridge owns the process. After the change owner approves the specification and plan, `bridge-specify` continues into `bridge-tasks` in the same session, through a fresh-context subagent when the harness offers one ([ADR 0028](adr/0028-specifying-keeps-its-main-context-small.md)). The task list needs its own approval, and `bridge-tasks` can start alone. The documents and their format belong to `nautilus-logbook`. An [unrecorded change](#unrecorded-changes) is the exception: its documents stay in a temporary folder.
 
 ## Stages
 
 | Stage | Skill | Result |
 | --- | --- | --- |
-| Specify and plan | `bridge-specify` | Approved `spec.md` and `plan.md` in the Logbook; then starts `bridge-tasks`. |
-| Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook; then one queue confirmation line. |
+| Specify and plan | `bridge-specify` | Approved `spec.md` and `plan.md` in the Logbook; then starts `bridge-tasks`, in a subagent when the harness offers one. |
+| Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook, each task with its `Files:`; then one queue confirmation line. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
 The implementation agent can open a draft **Merge request** once its checks pass, as the [delegation prompt](delegate.md#delegation-prompt) sets out; code review is not part of it ([ADR 0022](adr/0022-review-is-a-separate-step.md)). On the change owner's request, [`bridge review`](review.md) runs an advisory review of the branch with one review agent per review axis ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)); the [watcher](watch.md#reviews) starts the same review for each new head commit of a merge request with the [review label](review.md#the-review-label). After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
@@ -25,6 +25,8 @@ nautilus-bridge/
 │   ├── bridge-delegate/SKILL.md
 │   ├── bridge-specify/
 │   │   ├── SKILL.md
+│   │   ├── after-approval.md
+│   │   ├── library-offer.md
 │   │   └── rare-paths.md
 │   ├── bridge-tasks/
 │   │   ├── SKILL.md
@@ -270,7 +272,7 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `unauthenticated`, an external failure with exit code 4, means a tool's login is missing or was rejected, such as `gh` exiting with code 4 or a known login message from `glab` or `git`; the watcher stops on it ([Errors](watch.md#errors)). `bridge describe --json` lists the commands and error codes.
 
-The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add` and `charts set` and never replaces a key. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) holds the steps for a missing repository, key, or local path.
+The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add` and `charts set` and never replaces a key. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, key, or local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
 
 ## Unrecorded changes
 
@@ -298,7 +300,7 @@ Only the change owner approves, as [rule I of the constitution](../CONSTITUTION.
 
 For a recorded change, the skills use `logbook approve` after the change owner approves. The Logbook commits the approval with the fixed message from rule I. For example: `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
 
-The skills run `logbook check --json` and show its warnings.
+`bridge-tasks` runs `logbook check --json`, and `bridge-specify` gets the same check from `bridge prepare`; both show its warnings.
 
 For an unrecorded change, approval sets `status: approved` and `approved: YYYY-MM-DD` in the document's frontmatter. Nothing is committed.
 
@@ -306,20 +308,23 @@ For an unrecorded change, approval sets `status: approved` and `approved: YYYY-M
 
 The `bridge-specify` skill:
 
-1. Finds the target repository's ID, key, and local path in Charts, or asks the change owner for them, and for a recorded change checks the key against the Logbook; [the skill](../.agents/skills/bridge-specify/SKILL.md) holds the conditions.
-2. Reads the target repository's instructions, such as `AGENTS.md`, `CONTRIBUTING.md`, and `CONSTITUTION.md`, and the files needed to understand the change. It reads only what the change needs. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
-3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It shows the change owner one info alert about what it searched and read, or that the Library or its shelves are missing.
-4. Clarifies the change with the change owner using the `grilling` skill until scope, requirements, acceptance criteria, and non-goals are clear. It asks once whether the change has a ticket; see [Ticket scope](delegate.md#ticket-scope).
-5. For a recorded change, creates the draft with `logbook new` in the volume of the repository's changes. For a repository without changes, it takes the only volume or asks the change owner to choose among several, and stops with the setup hint when there is none. It reads its templates with `logbook show --document`, and drafts the specification and plan with `logbook write`. It passes an optional ticket to `new` when the change owner names one.
-6. Presents both documents and asks for approval. On approval, it records the approval with `logbook approve <change-id> spec plan`.
-7. After approval, offers lasting knowledge found while clarifying the change. If the change owner says yes, it drafts every candidate that passes its filters on the Library's default shelf. It does not ask which candidates to keep or which shelf to use. It shows an info alert with successful drafts, and never approves them; they wait in the Library's review queue. It skips the offer when the change owner says no, or when the Library or its shelves are missing.
-8. After the Library offer is done or skipped, continues with `bridge-tasks` for the same change. The change owner approves the task list separately. For an unrecorded change, the skill follows the steps in its `rare-paths.md`.
+It keeps the main session's context small, and the approved documents are the implementation agent's complete handoff ([ADR 0028](adr/0028-specifying-keeps-its-main-context-small.md)). Its `SKILL.md` holds the common steps; `rare-paths.md`, `library-offer.md`, and `after-approval.md` in its folder hold the rest and are read only when needed.
 
-For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). It writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the change owner; it never overwrites them. On approval, it sets the frontmatter and does not commit. Step 7 then runs as for a recorded change.
+1. Runs `bridge prepare` for the target repository's ID, key, local path, ticket key, volume, instruction files, and Logbook warnings. It asks the change owner about all `needs_owner` items in one batch, acts on each code as `rare-paths.md` says, and runs `prepare` again after a `bridge-charts` handoff.
+2. Reads only the instruction files that `prepare` reports, such as `AGENTS.md` and `CONSTITUTION.md`, and the files needed to understand the change. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
+3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It keeps only entry IDs and the needed excerpts, and shows the change owner one info alert about what it searched and read, or that the Library or its shelves are missing.
+4. Clarifies the change with the change owner with the `grilling` and `domain-modeling` skills, loaded by path, until scope, requirements, acceptance criteria, and non-goals are clear. It writes no repository files while specifying: glossary term changes become acceptance criteria, ADRs become tasks, and decisions become `D<n>` entries in the plan's `Decisions` section. It asks once whether the change has a ticket; see [Ticket scope](delegate.md#ticket-scope).
+5. Once scope is settled, starts a background subagent that explores the code when the harness offers subagents, and explores inline otherwise. The subagent returns an evidence digest of at most about 300 words with `file:line` references, grouped as Affected, Patterns to follow, Tests to extend, and Unknowns. Docs-only changes skip it. Every plan approach item cites a path from the digest.
+6. For a recorded change, creates the draft with `logbook new` in the volume from `prepare`, reads its templates with `logbook show --document`, and drafts the specification and plan with `logbook write`. It passes an optional ticket to `new` when the change owner names one.
+7. Presents both documents and asks for approval. On approval, it records the approval with `logbook approve <change-id> spec plan`.
+8. After approval, offers lasting knowledge found while clarifying the change, as `library-offer.md` says. If the change owner says yes, it drafts every candidate that passes its filters on the Library's default shelf. It does not ask which candidates to keep or which shelf to use. It shows an info alert with successful drafts, and never approves them; they wait in the Library's review queue. It skips the offer when the change owner says no, or when the Library or its shelves are missing.
+9. After the Library offer is done or skipped, starts a fresh-context subagent that follows `bridge-tasks` for the same change and returns the task list body, when the harness offers subagents. The main session shows the body and asks for approval; edits resume the same subagent. Approval and queuing stay in the main session. Without subagents, the main session follows `bridge-tasks` inline. For an unrecorded change, the skill follows the steps in its `rare-paths.md`.
+
+For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). It writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the change owner; it never overwrites them. On approval, it sets the frontmatter and does not commit. Step 8 then runs as for a recorded change.
 
 ## Tasks
 
-The `bridge-tasks` skill can start alone, or `bridge-specify` can start it after the change owner approves the specification and plan. For a recorded change, it runs `logbook check` before drafting. `logbook write` checks the task list and refuses a body that adds errors. The skill shows the body it wrote and asks the change owner to approve it. `logbook approve` checks and records that approval. The skill runs no extra checks and does not read the task list back after `write` or `approve`.
+The `bridge-tasks` skill can start alone, inline, or `bridge-specify` can start it after the change owner approves the specification and plan, in a subagent that drafts and writes the task list and returns its body. Every task has the lines `Covers:`, `Plan:`, which may name `D<n>` decisions, `Files:`, with paths or globs from the plan's affected files or `None`, and `Check:`, in that order. For a recorded change, it runs `logbook check` before drafting. `logbook write` checks the task list and refuses a body that adds errors. The skill shows the body it wrote and asks the change owner to approve it. `logbook approve` checks and records that approval. The skill runs no extra checks and does not read the task list back after `write` or `approve`.
 
 For an unrecorded change, `bridge-tasks` follows the named sections in its `rare-paths.md`. It stops when the temporary folder is missing or when `spec.md` and `plan.md` are not both `approved`. It writes `tasks.md` there and, on approval, sets its frontmatter without a commit.
 
@@ -327,7 +332,7 @@ After the task list is approved, `bridge-tasks` proposes queuing in one confirma
 
 ## Delegation prompt
 
-The delegation and resume prompts tell the implementation agent to read all three change documents in full. Before each task, it re-reads the requirements, acceptance criteria, and plan area named by that task's `Covers:` and `Plan:` lines. When those lines are missing, it implements the task as before. See [the prompt details](delegate.md#delegation-prompt).
+The delegation and resume prompts tell the implementation agent to read the specification and plan once in full, and the task list. Before each task, it reads only the requirements, acceptance criteria, plan sections, decisions, and files named by that task's `Covers:`, `Plan:`, and `Files:` lines. When those lines are missing, it implements the task as before. See [the prompt details](delegate.md#delegation-prompt).
 
 ## Commands
 

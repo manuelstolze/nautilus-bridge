@@ -7,6 +7,8 @@ description: Use when the change owner asks to draft tasks for a change with an 
 
 Create an ordered task list that covers the approved plan. Do not implement the tasks.
 
+Started directly, this skill drafts inline. When `bridge-specify` starts it in a subagent, draft and write the task list, return its body, and stop: the main session asks for approval, records it, and queues the change. When the main session resumes it with feedback, write the changed body and return it again.
+
 ## Choose the path
 
 1. Find the `logbook` command on `PATH`. When `NAUTILUS_LOGBOOK` names a checkout, use `node "$NAUTILUS_LOGBOOK/bin/logbook.js"` instead. A missing command means the Logbook is unavailable.
@@ -29,7 +31,7 @@ For a recorded change:
 
 ## Draft and review tasks
 
-Every task has a `Covers:` line with the requirement and acceptance criterion IDs it covers, a `Plan:` line with the plan section or affected area it follows, and a `Check:` line. Put them in that order. This applies to recorded and unrecorded task lists.
+Every task has a `Covers:` line with the requirement and acceptance criterion IDs it covers, a `Plan:` line with the plan section, affected area, or `D<n>` decision IDs it follows, a `Files:` line with the paths or globs from the plan's affected files that the task reads or changes, or `None`, and a `Check:` line. Put them in the order `Covers:`, `Plan:`, `Files:`, `Check:`. This applies to recorded and unrecorded task lists.
 
 Before showing a task-list draft, check that every acceptance criterion appears in at least one `Covers:` line and that every ID in those lines exists in the approved specification. Correct any ID that does not exist. If a criterion is uncovered, name it to the change owner and add coverage before showing the draft. When the specification has no IDs, refer to its requirements and acceptance criteria by position in `Covers:`, such as `requirement 2` and `acceptance criterion 3`, and do not change the specification.
 
@@ -65,7 +67,7 @@ If the approved specification or plan does not support a required task, stop and
 
 This step is only for a recorded change. After the task list is approved, propose queuing it so a watcher delegates it when ready. Queuing is the change owner's request to delegate ([rule II](../../../CONSTITUTION.md#ii-delegate-only-on-direct-request)). Do not queue without the change owner's `yes` on the confirm line.
 
-1. Use the `repository` field from the opening Logbook result to find the target repository in Charts. Find the `charts` command on `PATH`. When `NAUTILUS_CHARTS` names a checkout, use `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Read the repository entry with:
+1. When the opening Logbook result is not in hand, for example after a subagent drafted the task list, read it with `logbook show <change-id> --json`. Use its `repository` field to find the target repository in Charts. Find the `charts` command on `PATH`. When `NAUTILUS_CHARTS` names a checkout, use `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Read the repository entry with:
 
    ```sh
    charts show <repository-id> --json

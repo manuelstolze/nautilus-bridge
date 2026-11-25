@@ -118,10 +118,10 @@ A change passes through the Bridge's three stages. Each stage ends with the chan
 
 ```mermaid
 flowchart TD
-    Ask([Change owner asks for a change]) --> Specify[Specify and plan<br/>bridge-specify]
+    Ask([Change owner asks for a change]) --> Specify[Specify and plan<br/>bridge prepare, bridge-specify]
     Specify --> SpecOk{Change owner approves<br/>spec and plan?}
     SpecOk -->|no, revise| Specify
-    SpecOk -->|yes| Tasks[Draft tasks<br/>bridge-tasks]
+    SpecOk -->|yes| Tasks[Draft tasks<br/>bridge-tasks in a subagent or inline]
     Tasks --> TasksOk{Change owner approves<br/>tasks?}
     TasksOk -->|no, revise| Tasks
     TasksOk -->|yes| Queue[Queue proposal<br/>one confirmation line]
@@ -144,10 +144,10 @@ flowchart TD
 
 [Approval](structure.md#approval) describes how each approval is recorded.
 
-1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge finds the repository in Charts, reads its instructions, looks up related knowledge in the Library, and clarifies the change. It drafts the specification and plan in the Logbook, under a change ID such as `NBR-0006` that combines the repository key with a number the Logbook assigns. The change owner approves both. If the Library is available and the change owner says yes to drafts, the skill drafts every candidate that passes its filters on the default shelf. It does not ask which candidates to keep or which shelf to use. It then continues to tasks in the same session; see [Specify and plan](structure.md#specify-and-plan).
-2. **Tasks.** `bridge-specify` starts `bridge-tasks` after specification and plan approval. The task list needs its own approval. The change owner can also start `bridge-tasks` alone; see [Tasks](structure.md#tasks).
+1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge resolves the repository with `bridge prepare`, reads its instructions, looks up related knowledge in the Library, and clarifies the change with grilling and domain modeling while a subagent explores the code when the harness offers one. It drafts the specification and plan in the Logbook, under a change ID such as `NBR-0006` that combines the repository key with a number the Logbook assigns. The change owner approves both. If the Library is available and the change owner says yes to drafts, the skill drafts every candidate that passes its filters on the default shelf. It does not ask which candidates to keep or which shelf to use. It then continues to tasks in the same session; see [Specify and plan](structure.md#specify-and-plan).
+2. **Tasks.** `bridge-specify` starts `bridge-tasks` after specification and plan approval, in a fresh-context subagent when the harness offers one. Each task names its files. The task list needs its own approval in the main session. The change owner can also start `bridge-tasks` alone; see [Tasks](structure.md#tasks).
 3. **Queue.** After task approval, `bridge-tasks` proposes queuing the change in one confirmation line. The change owner can ask for `bridge-delegate` later as a fallback; see [Queue](delegate.md#queue).
-4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the change owner can directly ask for `bridge-delegate`, which creates a Herdr worktree of the target repository and starts the implementation agent there. The agent implements the tasks in order and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
+4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the change owner can directly ask for `bridge-delegate`, which creates a Herdr worktree of the target repository and starts the implementation agent there. The agent reads the specification and plan once, then per task only what the task's `Covers:`, `Plan:`, and `Files:` lines name, implements the tasks in order, and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
 
 The change is finished outside the Bridge. Once its checks pass, the implementation agent pushes its branch and opens a draft merge request, and its report warns that code review is not automated yet ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner can run an advisory [review](review.md) of the branch with `bridge review` ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). When the merge request has the label `nautilus-review`, which the agent adds for a change delegated with `--review`, the watcher on the machine that holds the change starts that review for each new head commit; see [Reviews](watch.md#reviews). A resumed agent can get the latest review report with `bridge delegate --resume --with-review`. The change owner then reviews and merges the merge request on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
 

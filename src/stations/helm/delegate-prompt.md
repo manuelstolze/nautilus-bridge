@@ -7,7 +7,7 @@ This delegation approves implementing the change, editing files in the worktree,
 
 {{document_reading}}
 
-Read all three documents in full before you start. Before each task, re-read the requirements, acceptance criteria, and plan area that its `Covers:` and `Plan:` lines name. A task without these lines is implemented as before.
+Read the specification and plan once in full, and the task list. Then, before each task, read only the requirements, acceptance criteria, plan sections, decisions, and files that its `Covers:`, `Plan:`, and `Files:` lines name. A task without these lines is implemented as before.
 
 Implement {{remaining}} in order.
 {{resume_review}}

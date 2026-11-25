@@ -2,15 +2,36 @@
 
 Read only the section that `SKILL.md` names. Each section replaces the matching step there.
 
-## Repository not in Charts
+## Needs owner
 
-A missing `charts` command means Charts is unavailable.
+Use this for the `needs_owner` items of "Prepare" in `SKILL.md`. Ask about all items in one batch, then act on each by its `code`. Each item has a `message` to show and `details` with the values named below. After a `bridge-charts` handoff, run `prepare` again and continue only when its result shows the handed-over value. When `bridge-charts` stops or fails, stop and create no Logbook change for that repository. On agreement, hand values to `bridge-charts` without asking for another general confirmation.
 
-Use this instead of step 3 of "Find the repository" in `SKILL.md`, then continue with its step 4.
+| Code | Action |
+| --- | --- |
+| `choose-repository` | Show `details.candidates` and ask the change owner to choose one repository ID. Run `prepare` again with that ID. |
+| `not-in-charts` | Ask the change owner to choose the repository ID. You may suggest `details.suggested_id`, but use it only after the change owner confirms it. For a recorded change, also ask for a key. Ask for an optional local path for a new Charts entry, and use it only when the change owner provides or confirms it. Offer to register these values through `bridge-charts`, and make no change unless the change owner agrees. On agreement, run `prepare` again with the registered ID and require the same ID and, for a recorded change, the same key. When the change owner declines, leave Charts unchanged, say once that Charts does not list the repository or key, and follow "Without Charts" below. |
+| `charts-unavailable` | Show the message. When `repository` is null, ask the change owner for the repository ID and absolute local path, and for a recorded change a key. You may suggest the last path folder as the ID, but use it only after the change owner confirms it. Do not offer Charts registration or call `bridge-charts`; follow "Without Charts" below. When `repository` is set, the key check failed: run `prepare` again once the change owner has fixed Charts, and stop otherwise. |
+| `local-path-unusable` | Name the paths in `details.tried` and ask for the absolute local path for this change. Offer to set it in Charts through `bridge-charts`; on agreement, continue only when `prepare` reports `local_path_status` `ok`. When the change owner declines or the update fails, run `prepare` again with `--repo-path <path>` and use the path for this session only. The Logbook does not store it; when the change owner later asks to delegate, ask for it again with `--repo-path`. |
+| `key-missing` | Tell the change owner the key is missing and offer to add the key they provide through `bridge-charts`, with the repository ID. The key must follow ADR 0003. Continue only when `prepare` lists that key in `repository.key`. When the change owner declines or the handoff fails, stop specifying. Never use a key that Charts does not list. |
+| `key-conflict` | Show `details.key` and `details.repositories`. The key must not belong to another repository in Charts or the Logbook. Create nothing and ask the change owner to resolve the conflict, then run `prepare` again. |
+| `key-drift` | Show `details.charts_key` and `details.logbook_key`, create nothing, and ask the change owner to resolve the mismatch. Then run `prepare` again. |
+| `choose-volume` | Show `details.volumes` and ask the change owner to choose the volume that holds the change. Use it as `volume`. |
+| `no-volume` | Show the Logbook's setup hint `details.hint`, such as `logbook init <name>`, create nothing, and stop specifying. |
+| `logbook-unavailable` | Tell the change owner where you looked and ask them to confirm an unrecorded change. On confirmation, run `prepare` again with `--unrecorded`; otherwise stop. |
 
-1. If Charts is available but does not list the repository, ask the change owner to choose its repository ID. You may suggest the last folder in the local path, but do not use that ID until the change owner confirms it. For a recorded change, ask the change owner for a key and check it with the commands in step 2 of `SKILL.md`. For an unrecorded change, do not ask for or require a key. Ask for an optional local path that the change owner wants included in a new Charts entry. Use it only when the change owner provides or confirms it; otherwise leave the path out.
-2. If Charts does not list the repository, offer to register the confirmed repository ID, key when needed, and optional local path that the change owner provides. Make no change unless the change owner agrees. On agreement, hand those values to `bridge-charts` without asking for the same general confirmation again. Continue only if `bridge-charts` reports success. Then run `charts show <registered-id> --json`. Require the result to list the same ID that `bridge-charts` reported. For a recorded change, also require the same key. Use the ID and, for a recorded change, the key from this result for the rest of specifying. If `bridge-charts` stops, `charts add` fails, or `charts show` fails or returns a different required value, stop and do not create a Logbook change for that repository. If the change owner declines, leave Charts unchanged and continue. For a recorded change, use the confirmed ID and key and say once that Charts does not list the repository or key. For an unrecorded change, use the confirmed ID without a key and say that Charts does not list the repository.
-3. Without Charts, ask the change owner to choose the repository ID and local path. You may suggest the last path folder as an ID, but use it only after the change owner confirms it. For a recorded change, also ask for a key and check it against `logbook list --json`, and keep that result for choosing the volume in step 5 of "Find the repository" in `SKILL.md`. For an unrecorded change, do not ask for or check a key. Do not offer Charts registration or call `bridge-charts`. Continue specifying without Charts registration.
+### Without Charts
+
+`prepare` does not check a key or choose a volume for a repository that Charts does not resolve. For an unrecorded change, skip this. For a recorded change:
+
+1. Check that the key follows ADR 0003 and belongs to no other repository. Inspect the key fields; do not treat any text match as a key match. Run `charts find` only when Charts is available:
+
+   ```sh
+   charts find <key> --json
+   logbook list --json
+   ```
+
+2. When the `logbook list` result shows changes for this repository under a different key, show both keys, create nothing, and ask the change owner to resolve the mismatch.
+3. When it shows changes of this repository, use their `volume`. Otherwise run `logbook volumes --json`, which returns one `{ "name": … }` object per volume. With one volume, use it. With several, ask the change owner to choose. With none, show `logbook init <name>`, create nothing, and stop specifying.
 
 ## Unrecorded change
 
@@ -30,9 +51,9 @@ There is no template to copy, and you do not run `logbook next` or `logbook chec
 
 4. Draft both documents together with these sections in this order. They match the Logbook templates:
    - `spec.md`, titled `# Specification: <title>`: Problem and outcome; Scope; Requirements; Acceptance criteria; Context and constraints; Open questions.
-   - `plan.md`, titled `# Plan: <title>`: Context and evidence; Approach; Verification; Risks and open points.
+   - `plan.md`, titled `# Plan: <title>`: Context and evidence; Decisions; Approach; Verification; Risks and open points.
 
-   For `spec.md`, give each requirement an `**R<n>** —` ID and each acceptance criterion an `**AC<n>** —` ID that lists the requirement IDs it shows in parentheses. Keep IDs after approval; when an item is removed, leave a gap rather than renumbering later IDs.
+   For `spec.md`, give each requirement an `**R<n>** —` ID and each acceptance criterion an `**AC<n>** —` ID that lists the requirement IDs it shows in parentheses. In `plan.md`, give each decision a `**D<n>** —` ID with `Why:` and `Rejected:`, or write `None`. Keep IDs after approval; when an item is removed, leave a gap rather than renumbering later IDs.
 
    The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
 5. Keep both documents at `status: draft`. Do not add approval dates.
@@ -40,7 +61,7 @@ There is no template to copy, and you do not run `logbook next` or `logbook chec
 
 ### Record approval
 
-Only after the change owner clearly approves both documents in this session, set both document statuses to `approved` and add the same current `approved: YYYY-MM-DD` date in their frontmatter. Do not run `logbook check` or commit. Then continue with "Offer knowledge to the Library" in `SKILL.md`, followed by "Continue with tasks".
+Only after the change owner clearly approves both documents in this session, set both document statuses to `approved` and add the same current `approved: YYYY-MM-DD` date in their frontmatter. Do not run `logbook check` or commit. Then continue with "After approval" in `SKILL.md`.
 
 ### Changes after approval
 
