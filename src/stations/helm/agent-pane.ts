@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJson, record, successful } from "../../shared/json.ts";
+import type { PaneState } from "../../shared/review-report.ts";
 import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
 import { HARNESS_TYPE_NAMES, HARNESS_TYPES, isHarnessType, type HarnessType } from "./harness-types.ts";
 
@@ -396,6 +397,26 @@ async function openReviewTab(
       },
     },
   };
+}
+
+// The agent status of a review agent's pane for the watcher's end check:
+// `gone` only when Herdr lists its panes and this one is not among them, and
+// `unknown` when Herdr does not answer.
+export function reviewPaneState(runner: Runner, paneId: string): PaneState {
+  const current = getPaneStatus(runner, paneId);
+  if (!current.error) {
+    if (current.status === "missing") return "gone";
+    return current.status;
+  }
+  const list = runner.run("herdr", ["pane", "list"]);
+  if (list.code !== 0) return "unknown";
+  try {
+    const panes = herdrResult(list.stdout, "herdr pane list").panes;
+    if (!Array.isArray(panes)) return "unknown";
+    return panes.some((pane) => record(pane)?.pane_id === paneId) ? "unknown" : "gone";
+  } catch {
+    return "unknown";
+  }
 }
 
 const HERDR_LINE_LIMIT_MESSAGE = new RegExp(

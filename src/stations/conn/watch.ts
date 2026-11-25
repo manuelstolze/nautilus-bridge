@@ -1,4 +1,5 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChartCommandError } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
@@ -28,11 +29,14 @@ import {
 } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { delegateQueued } from "../helm/helm.ts";
+import { reviewForWatcher, reviewPaneState } from "../helm/review.ts";
+import type { PaneState } from "../../shared/review-report.ts";
 import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
 import { createBackoff, type Backoff, type BackoffEntry, type BackoffKey } from "./backoff.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
+import { reviewStep, type WatchReview } from "./reviews.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -56,6 +60,15 @@ export type WatchDependencies = {
   // Delegates a claimed change as `bridge delegate` would; the helm's
   // delegateQueued by default.
   delegate?: WatchDelegate;
+  // Starts a review of a held change as `bridge review` would; the helm's
+  // reviewForWatcher by default.
+  review?: WatchReview;
+  // Reads the agent status of a review pane; the helm's reviewPaneState by
+  // default.
+  paneState?: (pane: string) => PaneState;
+  // The temporary folder that holds the review reports; the system's by
+  // default.
+  temporaryDirectory?: string;
   renderError?: (error: BridgeError) => number;
 };
 
@@ -460,6 +473,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     )),
   );
   let stopping = false;
+  const temporaryDirectory = dependencies.temporaryDirectory ?? tmpdir();
   const chartsModule = modules.charts.available ? modules.charts : undefined;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   // A once run does not retry; it notes each failure and exits with code 4.
@@ -508,6 +522,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     maxReviews: parsed.maxReviews,
     delegate: dependencies.delegate ??
       ((request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory })),
+    temporaryDirectory,
+    review: dependencies.review ??
+      ((request, watchLogbook) => reviewForWatcher(request, watchLogbook, { runner, environment, homeDirectory, temporaryDirectory })),
+    paneState: dependencies.paneState ?? ((pane) => reviewPaneState(runner, pane)),
     stateDirectory: directory,
     now,
     log,
@@ -557,8 +575,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     },
   };
   const steps: PollSteps = parsed.once
-    ? { delegate: false, cleanup: herdrProblem === undefined, cleanupLock }
-    : { delegate: true, cleanup: true, ownClaimsOnly: true };
+    ? { delegate: false, review: false, cleanup: herdrProblem === undefined, cleanupLock }
+    : { delegate: true, review: true, cleanup: true, ownClaimsOnly: true };
   try {
     try {
       log(WATCH, parsed.once
@@ -646,6 +664,9 @@ type PollContext = {
   maxAgents: number;
   maxReviews: number;
   delegate?: WatchDelegate;
+  temporaryDirectory: string;
+  review?: WatchReview;
+  paneState(pane: string): PaneState;
   stateDirectory: string;
   now(): Date;
   log(subject: string, text: string): void;
@@ -707,9 +728,10 @@ function reachable(context: PollContext, change: Change): boolean {
 // is skipped.
 type CleanupLock = { take(): boolean; release(): void };
 
-// The steps of a poll after the refresh. A once run turns delegation off, and
-// cleanup without Herdr; it holds the lock only while it cleans up.
-type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock; ownClaimsOnly?: boolean };
+// The steps of a poll after the refresh. A once run turns delegation and
+// reviews off, and cleanup without Herdr; it holds the lock only while it
+// cleans up.
+type PollSteps = { delegate: boolean; review: boolean; cleanup: boolean; cleanupLock?: CleanupLock; ownClaimsOnly?: boolean };
 
 function refreshesHere(change: Change, machine: string): boolean {
   return change.claimedBy === null || change.claimedBy === machine;
@@ -776,6 +798,10 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   failures.pruneNeedsOwner([...current.values()], context.machine);
   await delegateReady(context, [...current.values()]);
   checkStaleClaims(context, [...current.values()]);
+  if (!steps.review) return;
+  await yieldToEvents();
+  if (context.stopping()) return;
+  await reviewStep({ ...context, reachable: (change) => reachable(context, change) }, [...current.values()]);
 }
 
 // Failures

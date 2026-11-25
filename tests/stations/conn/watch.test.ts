@@ -9,6 +9,15 @@ import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { harnessInstalled } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
+import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
+import {
+  axisFile,
+  prepareReviewFolder,
+  readReviewRecord,
+  reviewFolder,
+  type PaneState,
+  type ReviewRecord,
+} from "../../../src/shared/review-report.ts";
 import { bridgeError } from "../../../src/shared/errors.ts";
 import type { WatcherState } from "../../../src/shared/watcher-files.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
@@ -257,6 +266,7 @@ async function watch(
       };
     },
     processId: 1000,
+    temporaryDirectory: fixture.root,
     isAlive: (processId) => fixture.alive.has(processId),
     stdout: (text) => {
       stdout += text;
@@ -2950,5 +2960,330 @@ test("--once takes no lock without a change to clean up, and stops when the lock
     assert.match(run.lines.at(-2)!, / watch error: cannot read the lock /);
     assert.match(run.lines.at(-1)!, / watch stopped on an error$/);
     assertKept(fixture);
+  });
+});
+
+// Watcher reviews (NBR-0073)
+
+const OTHER_SHA = "89abcdef0123456789abcdef0123456789abcdef";
+
+// A change this machine holds with a draft merge request in the Logbook.
+function heldForReview(overrides: Partial<Change> = {}): Change {
+  return change({ claimedBy: "laptop-1", mergeRequest: URL_ONE, mergeRequestStatus: "draft", ...overrides });
+}
+
+// The host shows the branch's merge request with these labels and head.
+function hostShows(
+  fixture: Fixture,
+  branch: string,
+  options: { sha?: string; labels?: string[]; state?: string } = {},
+): void {
+  const state = options.state ?? "OPEN";
+  fixture.runner.host.set(branch, [{
+    ...gh(state, options.sha ?? SHA),
+    isDraft: state === "OPEN",
+    labels: (options.labels ?? ["nautilus", "nautilus-review"]).map((name) => ({ name })),
+  }]);
+}
+
+// The branch's worktree is on this machine, in the repository at its Charts
+// path.
+function worktreeHere(fixture: Fixture, branch = BRANCH): void {
+  makeChartsAvailable(fixture);
+  fixture.runner.charts.set("demo", { id: "demo", local_path: REPO, local_path_status: "ok" });
+  const list = fixture.runner.worktrees.get(REPO) ?? [{ branch: "main", path: REPO, linked: false, workspace: "w1" }];
+  list.push({ branch, path: `/wt/${branch.replaceAll("/", "-")}`, linked: true, workspace: `w-${branch}` });
+  fixture.runner.worktrees.set(REPO, list);
+}
+
+type Reviews = {
+  requests: WatchReviewRequest[];
+  panes: Map<string, PaneState>;
+  failures: Map<string, string>;
+  dependencies: Partial<WatchDependencies>;
+};
+
+// A review that prepares the report folder as `bridge review` would, with one
+// pane per axis named <change>-<commit>-<axis>. Panes work until a test says
+// otherwise.
+function fakeReviews(fixture: Fixture): Reviews {
+  const requests: WatchReviewRequest[] = [];
+  const panes = new Map<string, PaneState>();
+  const failures = new Map<string, string>();
+  return {
+    requests,
+    panes,
+    failures,
+    dependencies: {
+      review: async (request) => {
+        requests.push({ ...request });
+        const failure = failures.get(request.changeId);
+        if (failure) return { ok: false, message: failure };
+        const prepared = prepareReviewFolder(fixture.root, {
+          repository: "demo",
+          change: request.changeId,
+          commit: request.commit,
+          merge_base: "c".repeat(40),
+          base: "origin/main",
+          axes: ["spec", "standards"],
+          started_at: "2026-11-17T10:05:00.000Z",
+          uncommitted_changes: false,
+          started_by: "watcher",
+          panes: Object.fromEntries(["spec", "standards"].map((axis) => [axis, paneName(request.changeId, request.commit, axis)])),
+        });
+        assert.equal(prepared.ok, true);
+        return { ok: true, message: "Review started in 2 tabs.", report: (prepared as { folder: string }).folder };
+      },
+      paneState: (pane) => panes.get(pane) ?? "working",
+    },
+  };
+}
+
+function paneName(changeId: string, commit: string, axis: string): string {
+  return `${changeId}-${commit.slice(0, 7)}-${axis}`;
+}
+
+function reportFolder(fixture: Fixture, changeId: string, commit = SHA): string {
+  return reviewFolder(fixture.root, "demo", changeId, commit);
+}
+
+// Writes an axis file as the axis's review agent would.
+function axisDone(fixture: Fixture, changeId: string, axis: string, verdict: "clean" | "findings", commit = SHA): void {
+  const findings = verdict === "findings" ? "- A finding." : "None.";
+  writeFileSync(axisFile(reportFolder(fixture, changeId, commit), axis),
+    `---\naxis: ${axis}\ncommit: ${commit}\nverdict: ${verdict}\n---\n\n## Findings\n\n${findings}\n\n## Notes\n\nNone.\n`);
+}
+
+function reviewLines(run: Run, id: string): string[] {
+  return changeLines(run, id).filter((line) => line.startsWith("review ") || line.includes("review"));
+}
+
+test("a labelled held change gets one review per head commit", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    const first = await watch(fixture, [], 2, reviews.dependencies);
+    assert.equal(first.code, 0, first.stderr);
+    assert.deepEqual(reviews.requests, [{ changeId: "NBR-0006", repoPath: REPO, commit: SHA }]);
+    assert.deepEqual(reviewLines(first, "NBR-0006"), ["review started 0123456"]);
+    assert.equal(readReviewRecord(reportFolder(fixture, "NBR-0006"))?.started_by, "watcher");
+
+    // The first review ends; a new head commit gets a new review.
+    axisDone(fixture, "NBR-0006", "spec", "clean");
+    axisDone(fixture, "NBR-0006", "standards", "clean");
+    hostShows(fixture, BRANCH, { sha: OTHER_SHA });
+    const second = await watch(fixture, [], 2, reviews.dependencies);
+    assert.equal(second.code, 0, second.stderr);
+    assert.deepEqual(reviews.requests.map(({ commit }) => commit), [SHA, OTHER_SHA]);
+    assert.deepEqual(reviewLines(second, "NBR-0006"), ["review clean 0123456", "review started 89abcde"]);
+  });
+});
+
+test("no watcher review for a reviewed commit, another machine's claim, a missing worktree, no label, or a finished merge request", async () => {
+  const cases: Array<{ name: string; change: Change; setup(fixture: Fixture): void }> = [
+    {
+      name: "a report folder from bridge review",
+      change: heldForReview(),
+      setup: (fixture) => {
+        worktreeHere(fixture);
+        hostShows(fixture, BRANCH);
+        const record: ReviewRecord = {
+          repository: "demo", change: "NBR-0006", commit: SHA, merge_base: "c".repeat(40), base: "origin/main",
+          axes: ["spec", "standards"], started_at: "2026-11-17T09:00:00.000Z", uncommitted_changes: false,
+        };
+        assert.equal(prepareReviewFolder(fixture.root, record).ok, true);
+      },
+    },
+    {
+      name: "another machine's claim",
+      change: heldForReview({ claimedBy: "laptop-2" }),
+      setup: (fixture) => {
+        worktreeHere(fixture);
+        hostShows(fixture, BRANCH);
+      },
+    },
+    { name: "a missing worktree", change: heldForReview(), setup: (fixture) => hostShows(fixture, BRANCH) },
+    {
+      name: "no label",
+      change: heldForReview(),
+      setup: (fixture) => {
+        worktreeHere(fixture);
+        hostShows(fixture, BRANCH, { labels: ["nautilus"] });
+      },
+    },
+    {
+      name: "a missing labels field",
+      change: heldForReview(),
+      setup: (fixture) => {
+        worktreeHere(fixture);
+        fixture.runner.host.set(BRANCH, [{ ...gh("OPEN"), isDraft: true }]);
+      },
+    },
+    {
+      name: "a merged merge request",
+      change: heldForReview(),
+      setup: (fixture) => {
+        worktreeHere(fixture);
+        hostShows(fixture, BRANCH, { state: "MERGED" });
+      },
+    },
+    {
+      name: "a closed merge request",
+      change: heldForReview(),
+      setup: (fixture) => {
+        worktreeHere(fixture);
+        hostShows(fixture, BRANCH, { state: "CLOSED" });
+      },
+    },
+  ];
+  for (const item of cases) {
+    await withFixture([item.change], async (fixture) => {
+      item.setup(fixture);
+      const reviews = fakeReviews(fixture);
+      const run = await watch(fixture, [], 1, reviews.dependencies);
+      assert.equal(run.code, 0, `${item.name}: ${run.stderr}`);
+      assert.deepEqual(reviews.requests, [], item.name);
+      assert.deepEqual(reviewLines(run, "NBR-0006"), [], item.name);
+    });
+  }
+});
+
+test("bridge watch --once starts and ends no review", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    const run = await once(fixture, reviews.dependencies);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(reviews.requests, []);
+
+    // A running watcher review stays running through a once run.
+    await watch(fixture, [], 1, reviews.dependencies);
+    reviews.panes.set(paneName("NBR-0006", SHA, "spec"), "idle");
+    const again = await once(fixture, reviews.dependencies);
+    assert.deepEqual(reviewLines(again, "NBR-0006"), []);
+    assert.equal(readReviewRecord(reportFolder(fixture, "NBR-0006"))?.ended, undefined);
+  });
+});
+
+test("with --max-reviews 1 a second change waits until the first review ends", async () => {
+  const other = heldForReview({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([heldForReview(), other], async (fixture) => {
+    worktreeHere(fixture);
+    worktreeHere(fixture, other.branch!);
+    hostShows(fixture, BRANCH);
+    hostShows(fixture, other.branch!);
+    const reviews = fakeReviews(fixture);
+    const first = await watch(fixture, ["--max-reviews", "1"], 2, reviews.dependencies);
+    assert.equal(first.code, 0, first.stderr);
+    assert.deepEqual(reviews.requests.map(({ changeId }) => changeId), ["NBR-0006"]);
+
+    axisDone(fixture, "NBR-0006", "spec", "clean");
+    axisDone(fixture, "NBR-0006", "standards", "findings");
+    const second = await watch(fixture, ["--max-reviews", "1"], 1, reviews.dependencies);
+    assert.deepEqual(reviews.requests.map(({ changeId }) => changeId), ["NBR-0006", "NBR-0007"]);
+    assert.deepEqual(reviewLines(second, "NBR-0006"), ["review findings 0123456"]);
+    assert.deepEqual(reviewLines(second, "NBR-0007"), ["review started 0123456"]);
+  });
+});
+
+test("with --max-reviews 2 two changes are reviewed in the same poll", async () => {
+  const other = heldForReview({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([heldForReview(), other], async (fixture) => {
+    worktreeHere(fixture);
+    worktreeHere(fixture, other.branch!);
+    hostShows(fixture, BRANCH);
+    hostShows(fixture, other.branch!);
+    const reviews = fakeReviews(fixture);
+    const run = await watch(fixture, ["--max-reviews", "2"], 1, reviews.dependencies);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(reviews.requests.map(({ changeId }) => changeId), ["NBR-0006", "NBR-0007"]);
+  });
+});
+
+test("a running review does not count toward --max-agents", async () => {
+  await withFixture([heldForReview({ id: "NBR-0005", branch: BRANCH }), queued({ branch: "feat/queued" })], async (fixture) => {
+    const path = charted(fixture);
+    fixture.runner.worktrees.set(path, [{ branch: BRANCH, path: "/wt/held", linked: true, workspace: "wH" }]);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, ["--max-agents", "2"], 2, { ...fakeDelegate(delegated), ...reviews.dependencies });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(reviews.requests.map(({ changeId }) => changeId), ["NBR-0005"]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0006"]);
+  });
+});
+
+test("a failed start is logged once and the next change still starts", async () => {
+  const other = heldForReview({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([heldForReview(), other], async (fixture) => {
+    worktreeHere(fixture);
+    worktreeHere(fixture, other.branch!);
+    hostShows(fixture, BRANCH);
+    hostShows(fixture, other.branch!);
+    const reviews = fakeReviews(fixture);
+    reviews.failures.set("NBR-0006", "The worktree's head commit is not the merge request's head commit.");
+    const run = await watch(fixture, ["--max-reviews", "2"], 2, reviews.dependencies);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(reviewLines(run, "NBR-0006"), [
+      "error: review of 0123456 not started: The worktree's head commit is not the merge request's head commit.",
+    ]);
+    assert.deepEqual(reviewLines(run, "NBR-0007"), ["review started 0123456"]);
+    assert.deepEqual(reviews.requests.map(({ changeId }) => changeId), ["NBR-0006", "NBR-0007", "NBR-0006"]);
+  });
+});
+
+test("removing the label keeps the running review and starts none for a later commit", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    await watch(fixture, ["--max-reviews", "2"], 1, reviews.dependencies);
+    hostShows(fixture, BRANCH, { sha: OTHER_SHA, labels: ["nautilus"] });
+    const run = await watch(fixture, ["--max-reviews", "2"], 2, reviews.dependencies);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(reviews.requests.map(({ commit }) => commit), [SHA]);
+    assert.deepEqual(reviewLines(run, "NBR-0006"), []);
+    assert.equal(readReviewRecord(reportFolder(fixture, "NBR-0006"))?.ended, undefined);
+  });
+});
+
+test("a watcher review ends once, incomplete when an axis agent stops without its file, and is not restarted", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    const started = await watch(fixture, [], 1, reviews.dependencies);
+    assert.deepEqual(reviewLines(started, "NBR-0006"), ["review started 0123456"]);
+
+    // One axis file is there; the other agent still works.
+    axisDone(fixture, "NBR-0006", "spec", "clean");
+    const working = await watch(fixture, [], 1, reviews.dependencies);
+    assert.deepEqual(reviewLines(working, "NBR-0006"), []);
+
+    // The agent stops without its file; a new watcher ends the review.
+    reviews.panes.set(paneName("NBR-0006", SHA, "standards"), "idle");
+    const ended = await watch(fixture, [], 2, reviews.dependencies);
+    assert.deepEqual(reviewLines(ended, "NBR-0006"), ["review incomplete 0123456"]);
+    assert.equal(readReviewRecord(reportFolder(fixture, "NBR-0006"))?.ended?.verdict, "incomplete");
+
+    const later = await watch(fixture, [], 2, reviews.dependencies);
+    assert.deepEqual(reviewLines(later, "NBR-0006"), []);
+    assert.equal(reviews.requests.length, 1);
+  });
+});
+
+test("a gone review pane ends the review as incomplete", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    await watch(fixture, [], 1, reviews.dependencies);
+    reviews.panes.set(paneName("NBR-0006", SHA, "spec"), "gone");
+    const run = await watch(fixture, [], 1, reviews.dependencies);
+    assert.deepEqual(reviewLines(run, "NBR-0006"), ["review incomplete 0123456"]);
+    for (const line of run.lines) assert.match(line, LINE);
   });
 });

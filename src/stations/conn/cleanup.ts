@@ -137,24 +137,44 @@ function keepReason(context: CleanupContext, change: Change, repository: string,
   return { base: found.targetBranch };
 }
 
+export type ChangeWorktree = {
+  chartsAnswer?: ChartRepository;
+  repository: string;
+  worktree: Worktree;
+};
+
+// The change's worktree on this machine: in the repository at its Charts
+// path, or else in the repository Herdr knows for its branch. Undefined
+// without a branch, repository, or worktree; a repository that Charts does
+// not list is noted as skipped.
+export function findChangeWorktree(context: CleanupContext, change: Change): ChangeWorktree | undefined {
+  const { id, branch } = change;
+  const { runner, cache } = context;
+  if (typeof branch !== "string") return undefined;
+  const chartsAnswer = chartsRepository(context, change);
+  if (chartsAnswer === NOT_LISTED) {
+    context.note(id, `skipped: Charts does not list ${change.repository}`);
+    return undefined;
+  }
+  const repository = chartsAnswer?.path ?? helm(id, () => findRepository(runner, cache, branch));
+  if (!repository) return undefined;
+  const worktree = helm(id, () => listWorktrees(runner, cache, repository)).find((item) => item.branch === branch);
+  if (!worktree) return undefined;
+  return { ...(chartsAnswer ? { chartsAnswer } : {}), repository, worktree };
+}
+
 // Removes the Herdr workspace, the worktree, and the local branch of a done
 // change whose merge request is merged, when its worktree is on this machine
 // and holds no uncommitted or unpushed work. The source checkout is never
 // removed, and a repository that Charts does not list is skipped. Throws
 // WatchStop when a command fails; the watcher retries the change.
 export function cleanUp(context: CleanupContext, change: Change): void {
-  const { id, branch } = change;
+  const { id } = change;
   const { runner, cache } = context;
-  if (typeof branch !== "string") return;
-  const chartsAnswer = chartsRepository(context, change);
-  if (chartsAnswer === NOT_LISTED) {
-    context.note(id, `skipped: Charts does not list ${change.repository}`);
-    return;
-  }
-  const repository = chartsAnswer?.path ?? helm(id, () => findRepository(runner, cache, branch));
-  if (!repository) return;
-  const worktree = helm(id, () => listWorktrees(runner, cache, repository)).find((item) => item.branch === branch);
-  if (!worktree) return;
+  const found = findChangeWorktree(context, change);
+  if (!found) return;
+  const { chartsAnswer, repository, worktree } = found;
+  const branch = worktree.branch;
   if (!worktree.linked) {
     context.note(id, `kept ${worktree.path}: the branch is checked out in the source checkout`);
     return;
