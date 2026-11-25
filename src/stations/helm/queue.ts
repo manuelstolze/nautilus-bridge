@@ -7,8 +7,9 @@ import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { ticketMismatch } from "../../shared/scope.ts";
 import { CHANGE_ID, type Environment, type ModuleLocation, type Runner } from "../../shared/types.ts";
+import { findRepository } from "../../shared/repository.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
-import { findRepository, invalidBranchName, originRemote, recordableRemote } from "./repository.ts";
+import { invalidBranchName, originRemote, recordableRemote } from "./repository.ts";
 
 export type QueueDependencies = {
   runner: Runner;

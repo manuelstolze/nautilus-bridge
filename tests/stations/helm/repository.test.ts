@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { CommandResult, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
+import { findRepository } from "../../../src/shared/repository.ts";
 import {
   baseCommitExists,
-  findRepository,
   invalidBranchName,
   resolveBase,
 } from "../../../src/stations/helm/repository.ts";

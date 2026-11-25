@@ -9,11 +9,12 @@ import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { axisFile, prepareReviewFolder, updateReviewRecord, type ReviewRecord, type ReviewStarter } from "../../shared/review-report.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
+import { findRepository } from "../../shared/repository.ts";
 import { createReviewTabs, reviewPaneState, type AgentStatus, type ReviewTab, type ReviewTabs, type Runtime } from "./agent-pane.ts";
 export { reviewPaneState } from "./agent-pane.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
-import { findRepository, invalidBranchName } from "./repository.ts";
+import { invalidBranchName } from "./repository.ts";
 import { listWorktrees, openWorkspace, WorktreeError } from "./worktree.ts";
 
 // `bridge review` starts an advisory review of a delegated change: one
