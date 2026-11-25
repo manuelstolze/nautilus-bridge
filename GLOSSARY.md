@@ -115,6 +115,30 @@ _Avoid_: Repository path, main repo
 A request on the target repository's host to merge a change's branch into its base, such as a GitLab merge request or a GitHub pull request. The implementation agent opens it as a draft assigned to the change owner. A merged merge request makes a recorded change done.
 _Avoid_: Pull request, PR, MR (in prose)
 
+**Review**:
+The advisory check of one commit of a change's branch by review agents, separate from the implementation agent. The change owner starts it with `bridge review`; it never approves, marks ready, or merges a merge request.
+_Avoid_: Code review (for this step), self-review
+
+**Review axis**:
+One independent perspective of a review: Spec, against the specification, plan, and task list, or Standards, against the target repository's documented coding standards.
+_Avoid_: Review dimension, lens
+
+**Review report**:
+The record of one review of one commit: a folder in the temporary folder with one axis file per review axis, the verdict, findings, and notes.
+_Avoid_: Review result, review log
+
+**Finding**:
+A problem in a review report that the change owner has to fix or decide on. It names the file and line, what is wrong, and the document its rule or requirement comes from.
+_Avoid_: Issue, defect, comment
+
+**Note**:
+An informational remark in a review report that does not affect the verdict, such as a plan deviation within the limits.
+_Avoid_: Warning, minor finding
+
+**Verdict**:
+The outcome of a review or of one review axis: `clean`, `findings`, or `incomplete`. A review is `incomplete` while an axis file is missing or unreadable.
+_Avoid_: Result, status, score
+
 **Plan deviation**:
 A difference between an implementation and its plan that the implementation agent chose without asking, while still meeting the specification. Each one is reported to the change owner.
 _Avoid_: Workaround, change of plan
@@ -221,6 +245,10 @@ _Avoid_: Assistant, drafting agent
 **Implementation agent**:
 The one agent a delegation starts in the worktree to implement the task list.
 _Avoid_: Worker, coder, sub-agent
+
+**Review agent**:
+An agent that reviews one review axis in a fresh session, in its own Herdr tab in the change's worktree. It is read-only and writes only its own axis file.
+_Avoid_: Reviewer (for the agent), sub-agent
 
 **Harness type**:
 The program that runs the implementation agent, Pi or Claude. The change owner chooses it per delegation, or when queuing a change, which records it in the Logbook.
