@@ -3120,9 +3120,11 @@ test("with HC_TERMINAL_ID and HERDR_ENV both set, delegate runs on herdr-core in
     assert.equal(report.agent, "claude");
     assert.ok(fake.calls.some((call) => call.command === "git" && call.args.slice(2, 4).join(" ") === "worktree add" && call.args.includes(path)));
     assert.equal(fake.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(hc.calls.some((call) => call.command === "herdr-app"), false);
     assert.equal(hc.terminals.length, 1);
     assert.deepEqual(hc.terminals[0].labels, {
       "nautilus.change": "NBR-0006", "nautilus.role": "implementation", "nautilus.harness": "claude",
+      "herdr.space": "nautilus-NBR-0006",
     });
     assert.equal(hc.terminals[0].sent.length, 1);
     assert.match(hc.terminals[0].sent[0], /feat\/NBR-0006-sample/);
