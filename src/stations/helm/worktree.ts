@@ -54,7 +54,9 @@ function output(label: string, result: CommandResult): string {
   }
 }
 
-function run(runner: Runner, label: string, command: string, args: string[], options?: { timeoutMs?: number }): string {
+// Runs a command and returns its output, or throws a WorktreeError. The Git
+// worktree module for herdr-core shares it.
+export function run(runner: Runner, label: string, command: string, args: string[], options?: { timeoutMs?: number }): string {
   return output(label, runResult(runner, command, args, options));
 }
 
