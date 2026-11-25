@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ChartCommandError, listCharts, showChart } from "../../src/shared/charts.ts";
+import { ChartCommandError, findCharts, listCharts, showChart } from "../../src/shared/charts.ts";
 import type { CommandResult, Runner } from "../../src/shared/types.ts";
 
 function lookup(result: CommandResult): { answer: ReturnType<typeof showChart>; calls: Array<{ command: string; args: string[] }> } {
@@ -75,6 +75,46 @@ test("throws the existing Charts error for another command failure", () => {
 
 test("throws when Charts returns a non-object record", () => {
   assert.throws(() => lookup({ code: 0, stdout: "[]", stderr: "" }), /charts show returned an invalid record/);
+});
+
+test("finds matching entries with the search text", () => {
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const runner: Runner = {
+    run(command, args) {
+      calls.push({ command, args });
+      return { code: 0, stdout: JSON.stringify({ entries: [{ type: "repository", id: "demo" }] }), stderr: "" };
+    },
+  };
+  const charts = { command: "charts", args: [], available: true, overridden: false };
+
+  assert.deepEqual(findCharts(runner, charts, "demo"), [{ type: "repository", id: "demo" }]);
+  assert.deepEqual(calls, [{ command: "charts", args: ["find", "demo", "--json"] }]);
+});
+
+test("returns no entries when a Charts search has no matches", () => {
+  const runner: Runner = {
+    run: () => ({ code: 0, stdout: JSON.stringify({ entries: [] }), stderr: "" }),
+  };
+  const charts = { command: "charts", args: [], available: true, overridden: false };
+
+  assert.deepEqual(findCharts(runner, charts, "missing"), []);
+});
+
+test("keeps typed Charts errors for a failing search", () => {
+  const runner: Runner = {
+    run: () => ({
+      code: 1,
+      stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down" } }),
+      stderr: "",
+    }),
+  };
+  const charts = { command: "charts", args: [], available: true, overridden: false };
+
+  assert.throws(() => findCharts(runner, charts, "demo"), (error) => {
+    assert.ok(error instanceof ChartCommandError);
+    assert.equal(error.failure.code, "charts-error");
+    return true;
+  });
 });
 
 test("lists repository entries and reads each local path with charts show", () => {
