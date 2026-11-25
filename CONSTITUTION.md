@@ -1,23 +1,18 @@
 <!--
 Sync Impact Report
 
-7.0.0 (2026-11-24)
-- Version: 6.3.0 → 7.0.0
-- Changed rules: IV. The implementation agent opens its draft merge request once
-  its checks pass; the condition that no code review finding is open is removed.
-  No implementation agent reviews its own branch, so "Reviewing code" no
-  longer names one (ADR 0022).
-- Affected guidance: src/stations/helm/delegate-prompt.md, docs/overview.md,
-  docs/structure.md, docs/delegate.md, GLOSSARY.md, CONTRIBUTING.md,
-  .agents/skills/bridge-delegate/SKILL.md, docs/adr/README.md,
-  docs/adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md,
-  and docs/adr/0022-review-is-a-separate-step.md.
+7.1.0 (2026-11-24)
+- Version: 7.0.0 → 7.1.0
+- Changed rules: IV. The viewer may pause and resume the watcher's delegation
+  on its machine. It still writes nothing itself (ADR 0012, ADR 0019, ADR 0026).
+- Affected guidance: docs/constitution-history.md, docs/adr/README.md,
+  GLOSSARY.md, docs/watch.md, docs/view.md, docs/structure.md, and package.json.
 - Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 7.0.0
+Version 7.1.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -57,7 +52,7 @@ The Bridge is responsible for:
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
-- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, and show the last readiness result and start a readiness check, but writes nothing itself (ADR 0012, ADR 0019).
+- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, pause and resume the watcher's delegation on its machine, and show the last readiness result and start a readiness check, but writes nothing itself (ADR 0012, ADR 0019, ADR 0026).
 - Checking the agent readiness of every repository in Charts on its default branch, through a temporary shallow clone or a usable local checkout, without writing to it (ADR 0019).
 - Keeping the overview of all Nautilus modules.
 
