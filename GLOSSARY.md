@@ -13,7 +13,7 @@ The repository key followed by a number that the Logbook counts per repository, 
 _Avoid_: Change number, ticket number
 
 **Change viewer**:
-The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, and shows the watcher log. It shows the last agent readiness result and can start a readiness check, but writes nothing itself.
+The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, and shows the watcher log. It can turn the delegation pause on and off. It shows the last agent readiness result and can start a readiness check, but writes nothing itself.
 _Avoid_: Logbook viewer, dashboard, TUI
 
 **Agent readiness**:
@@ -55,6 +55,10 @@ _Avoid_: Auto change, scheduled change
 **Watcher**:
 The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
+
+**Delegation pause**:
+The change owner's choice that the watcher on one machine delegates no queued change until they lift it. The watcher keeps following merge requests, marking changes done, and cleaning up. Queued changes stay queued, and the pause lasts across watcher restarts.
+_Avoid_: Auto-delegation off, watcher pause, paused queue
 
 **Watcher log**:
 The record of one machine's watcher events, one line per event, each about the watcher itself or about one change. It covers one day per part and keeps only the recent days.
