@@ -1213,7 +1213,7 @@ export function readerView(state: ViewState): ScreenView {
   return { body: readerColumn(state, changesGeometry(state)), help: stateHelpLine(state, base) };
 }
 
-const LOG_HELP = "↑↓ j/k · PgUp/Dn · g/G · w watcher on/off · d delegation on/off · q";
+const LOG_HELP = "[ ] day · c change · e problems · w watcher · d delegation";
 
 // The log's strip with the date and the watcher pill takes its first row.
 const LOG_STRIP_ROWS = 1;

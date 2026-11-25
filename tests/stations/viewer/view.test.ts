@@ -782,10 +782,13 @@ test("the log screen shows a dim time and a coloured event pill per line and pla
   assert.ok(noColor.some((line) => line.trimEnd() === " a line without a time"));
 });
 
-test("the log help shows both toggles at width 100", () => {
+test("the log help shows day, filters, watcher, and delegation keys at 100 columns", () => {
   const help = plain(renderLog(state({ screen: "log", width: 100 })).at(-1) ?? "");
-  assert.match(help, /w watcher on\/off/);
-  assert.match(help, /d delegation on\/off/);
+  assert.match(help, /\[ \] day/);
+  assert.match(help, /c change/);
+  assert.match(help, /e problems/);
+  assert.match(help, /w watcher/);
+  assert.match(help, /d delegation/);
 });
 
 test("the foreign watcher notice is rendered and clears on the next key or exit", () => {
