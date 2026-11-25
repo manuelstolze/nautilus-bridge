@@ -49,3 +49,4 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0027: The Bridge opens one review agent per review axis](0027-the-bridge-opens-one-review-agent-per-axis.md) (accepted)
 - [ADR 0028: Specifying keeps its main context small](0028-specifying-keeps-its-main-context-small.md) (accepted)
 - [ADR 0029: On herdr-core the Bridge creates its own worktrees](0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md) (accepted)
+- [ADR 0030: On herdr-core each change gets its own herdr-app space](0030-on-herdr-core-each-change-gets-its-own-herdr-app-space.md) (accepted)

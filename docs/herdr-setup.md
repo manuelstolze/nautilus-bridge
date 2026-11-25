@@ -70,11 +70,11 @@ herdr-core runs programs in terminals that stay alive, and reports the status of
 
 On herdr-core:
 
-- `bridge delegate` creates the worktree with `git worktree add` at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">`, the same path Herdr TUI uses, and starts the harness type it is given, `pi` or `claude`, in a new hc terminal there. The terminal is labelled `nautilus.change=<change-id>` and `nautilus.role=implementation`. Find it with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
+- `bridge delegate` creates the worktree with `git worktree add` at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">`, the same path Herdr TUI uses, and starts the harness type it is given, `pi` or `claude`, in a new hc terminal there. The terminal is labelled `nautilus.change=<change-id>`, `nautilus.role=implementation`, and `herdr.space=nautilus-<change-id>`. Find it with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
 - The terminal has no parent (`--no-parent`), so it keeps running after the Bridge command ends.
-- `bridge review` opens one hc terminal per review axis in the worktree, labelled `nautilus.axis=<axis>`. With no harness type given or recorded, it opens none, since there is no picker.
+- `bridge review` opens one hc terminal per review axis in the worktree, labelled `nautilus.axis=<axis>` and `herdr.space=nautilus-<change-id>`. With no harness type given or recorded, it opens none, since there is no picker.
 - The watcher ends a merged change's terminals with `hc kill`, then removes the worktree and its branch with Git.
-- herdr-app can arrange these terminals in its spaces and tabs, but the Bridge does not.
+- The Bridge gives every implementation and review terminal the label `herdr.space=nautilus-<change-id>`, whether or not its own terminal appears in herdr-app. When herdr-app is open, it names the change's space after the worktree folder, such as `feat-herdr-app-spaces`. herdr-app stays optional because the Bridge does not call it. Closing the space in herdr-app ends the change's terminals, including a working agent.
 
 ## Claude and new folders
 

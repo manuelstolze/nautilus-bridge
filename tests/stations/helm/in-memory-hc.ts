@@ -27,7 +27,7 @@ export type HcTerminal = {
 
 export type NewTerminal = Partial<Omit<HcTerminal, "address" | "sent">>;
 
-export type HcCommand = "run" | "ls" | "get" | "send" | "kill" | "server status" | "--version";
+export type HcCommand = "run" | "ls" | "get" | "label" | "send" | "kill" | "server status" | "--version";
 
 // A refusal: hc's output and exit code, and how many calls it refuses (all
 // by default).
@@ -190,6 +190,18 @@ export class InMemoryHc implements Runner {
             : null,
           turn: terminal.sent.length,
         });
+      }
+      case "label": {
+        const { positional } = parse(rest, false);
+        const terminal = this.terminal(positional[0] ?? "");
+        if (!terminal) return hcError(3, "not_found", `no terminal "${positional[0]}"`);
+        if (terminal.state === "finished") return hcError(1, "finished", `${terminal.address} has finished`);
+        for (const assignment of positional.slice(1)) {
+          const at = assignment.indexOf("=");
+          if (at < 1) return hcError(1, "usage", `invalid label "${assignment}"`);
+          terminal.labels[assignment.slice(0, at)] = assignment.slice(at + 1);
+        }
+        return json({ address: terminal.address, labels: terminal.labels });
       }
       case "send": {
         const { positional } = parse(rest, false);

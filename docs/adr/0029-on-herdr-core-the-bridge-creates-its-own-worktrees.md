@@ -17,4 +17,4 @@ A spike on 2026-11-25 with hc 0.1.22 confirmed what this relies on. Claude Code 
 - **A Nautilus-owned worktree folder, or a folder beside the repository.** Rejected: worktrees of the two backends would live in two places, and Claude would ask about trust again.
 - **hc templates per harness type.** Rejected: templates live in the change owner's hc configuration, which the Bridge would have to install and keep in step.
 - **The harness picker in an hc terminal.** Rejected: the Bridge always knows the harness type, so the picker only adds a step that can fail.
-- **herdr-app spaces and tabs for a change's terminals.** Rejected: herdr-app would become required, and hc labels already group a change's terminals.
+- **herdr-app spaces and tabs for a change's terminals.** Rejected: herdr-app would become required, and hc labels already group a change's terminals. See [ADR 0030](0030-on-herdr-core-each-change-gets-its-own-herdr-app-space.md) for the later herdr-core decision that keeps herdr-app optional.

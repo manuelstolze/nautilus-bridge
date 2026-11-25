@@ -29,6 +29,7 @@ export const CHANGE_LABEL = "nautilus.change";
 export const ROLE_LABEL = "nautilus.role";
 export const HARNESS_LABEL = "nautilus.harness";
 export const AXIS_LABEL = "nautilus.axis";
+export const HERDR_SPACE_LABEL = "herdr.space";
 
 // The hc versions whose JSON the Bridge reads. hc is at 0.x, so a new minor
 // version may change it.
@@ -59,6 +60,10 @@ function hcError(stdout: string, stderr: string): JsonRecord | undefined {
 function errorText(stdout: string, stderr: string): string {
   const message = hcError(stdout, stderr)?.message;
   return typeof message === "string" ? message : (stderr || stdout).trim();
+}
+
+export function herdrSpaceId(changeId: string): string {
+  return `nautilus-${changeId}`;
 }
 
 function labelArguments(labels: Labels): string[] {
@@ -148,10 +153,16 @@ export function startHcAgent(
   runner: Runner,
   options: { cwd: string; agent: HarnessType; labels: Labels; name?: string },
 ): { ok: true; address: string } | { ok: false; error: string } {
+  const changeId = options.labels[CHANGE_LABEL];
+  if (!changeId) return { ok: false, error: "The hc agent pane needs the change ID to label its terminal." };
   const started = runner.run("hc", [
     "run", "--bg", "--no-parent", "--no-notify", "--json", "--cwd", options.cwd,
     ...(options.name ? ["--name", options.name] : []),
-    ...labelArguments({ ...options.labels, [HARNESS_LABEL]: options.agent }),
+    ...labelArguments({
+      ...options.labels,
+      [HARNESS_LABEL]: options.agent,
+      [HERDR_SPACE_LABEL]: herdrSpaceId(changeId),
+    }),
     options.agent,
   ]);
   if (started.code !== 0) {
@@ -223,6 +234,7 @@ async function prepare(
 ): Promise<{ ok: true; ready: ReadyPane } | PaneFailure> {
   if (!options.changeId) return failure("The hc agent pane needs the change ID to label its terminal.");
   const labels = { [CHANGE_LABEL]: options.changeId, [ROLE_LABEL]: "implementation" };
+  const warnings: string[] = [];
 
   let existing;
   try {
@@ -242,6 +254,7 @@ async function prepare(
   let found: Pick<PaneDetails, "agent"> = {};
   let address = terminals.addresses[0];
   let status: AgentStatus = "missing";
+  let existingLabels: Labels | undefined;
 
   if (existing.length === 1) {
     worktreePath = existing[0].path;
@@ -249,6 +262,7 @@ async function prepare(
       const terminal = hcTerminal(runner, address);
       if (terminal.error) return failure(`${terminal.error}; refusing to assume the agent is missing`, { worktree: worktreePath, agent_status: terminal.status });
       status = terminal.status;
+      existingLabels = terminal.labels;
       const named = terminal.labels[HARNESS_LABEL];
       if (named) {
         if (options.harnessTypeGiven && named !== options.harnessType) {
@@ -274,6 +288,13 @@ async function prepare(
       return failure(`The existing worktree has status '${status}'. Ask the owner before using --resume.`, {
         ...found, worktree: worktreePath, agent_status: status,
       });
+    }
+    if (address && ready(status) && existingLabels && !(HERDR_SPACE_LABEL in existingLabels)) {
+      const labelled = runner.run("hc", ["label", address, `${HERDR_SPACE_LABEL}=${herdrSpaceId(options.changeId)}`]);
+      if (labelled.code !== 0) {
+        const error = errorText(labelled.stdout, labelled.stderr) || `exit code ${labelled.code}`;
+        warnings.push(`could not show hc terminal ${address} in herdr-app: ${error}`);
+      }
     }
     mode = "resumed";
   } else if (existing.length > 1) {
@@ -315,6 +336,7 @@ async function prepare(
       harnessType: agent,
       worktreePath,
       status,
+      ...(warnings.length ? { warnings } : {}),
       async send(prompt) {
         const sent = sendHcPrompt(runner, readyAddress, prompt);
         if (!sent.ok) return failure(sent.error, { ...found, worktree: worktreePath, agent_status: sent.status });

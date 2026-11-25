@@ -44,6 +44,7 @@ export type ReadyPane = {
   worktreePath: string;
   workspace?: string;
   status: AgentStatus;
+  warnings?: string[];
   // Sends the one-line prompt and reads the final status.
   send(prompt: string): Promise<{ ok: true; workspace?: string; status: AgentStatus } | PaneFailure>;
 };

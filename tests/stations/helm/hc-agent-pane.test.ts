@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
-import { createHcAgentPane, hcTerminal } from "../../../src/stations/helm/hc-agent-pane.ts";
+import { createHcAgentPane, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId } from "../../../src/stations/helm/hc-agent-pane.ts";
 import type { Runner } from "../../../src/shared/types.ts";
 import { InMemoryHc } from "./in-memory-hc.ts";
 
@@ -76,15 +76,28 @@ test("a new delegation creates the Git worktree, starts one labelled terminal, a
     assert.equal(terminal.cwd, world.worktree);
     assert.equal(terminal.name, "nbr-0006");
     assert.equal(terminal.parent, null);
-    assert.deepEqual(terminal.labels, { ...IMPLEMENTATION, "nautilus.harness": "claude" });
+    assert.deepEqual(terminal.labels, {
+      ...IMPLEMENTATION,
+      "nautilus.harness": "claude",
+      [HERDR_SPACE_LABEL]: "nautilus-NBR-0006",
+    });
+    assert.equal("herdr.tab" in terminal.labels, false);
 
     const sent = await prepared.ready.send("the prompt");
     assert.deepEqual(sent, { ok: true, status: "working" });
     assert.deepEqual(terminal.sent, ["the prompt"]);
     assert.equal(world.hc.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
     assert.ok(run.includes("--bg") && run.includes("--no-parent"));
   });
+});
+
+test("herdr space IDs are stable and distinct for recorded and unrecorded changes", () => {
+  assert.equal(herdrSpaceId("NBR-0083"), "nautilus-NBR-0083");
+  assert.equal(herdrSpaceId("NBR-0083"), herdrSpaceId("NBR-0083"));
+  assert.equal(herdrSpaceId("nautilus-bridge/herdr-app-spaces"), "nautilus-nautilus-bridge/herdr-app-spaces");
+  assert.notEqual(herdrSpaceId("NBR-0083"), herdrSpaceId("nautilus-bridge/herdr-app-spaces"));
 });
 
 test("hc statuses map to agent statuses, and an exited program is missing", async () => {
@@ -146,7 +159,51 @@ test("an existing worktree needs --resume, and a resume reuses its idle terminal
     assert.equal(resumed.ready.harnessType, "pi");
     await resumed.ready.send("resume prompt");
     assert.deepEqual(terminal.sent, ["resume prompt"]);
+    assert.deepEqual(terminal.labels, {
+      ...IMPLEMENTATION,
+      "nautilus.harness": "pi",
+      [HERDR_SPACE_LABEL]: "nautilus-NBR-0006",
+    });
+    assert.deepEqual(world.hc.hcCalls().filter((args) => args[0] === "label"), [
+      ["label", terminal.address, "herdr.space=nautilus-NBR-0006"],
+    ]);
     assert.equal(world.hc.terminals.length, 1);
+  });
+});
+
+test("a resume keeps any existing herdr space label without relabelling", async () => {
+  await withWorld(async (world) => {
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    const terminal = world.hc.addTerminal({
+      argv: ["claude"], status: "done",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "claude", [HERDR_SPACE_LABEL]: "existing-space" },
+    });
+
+    const resumed = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(resumed.ok, true);
+    if (!resumed.ok) return;
+    assert.equal(terminal.labels[HERDR_SPACE_LABEL], "existing-space");
+    assert.deepEqual(world.hc.hcCalls().filter((args) => args[0] === "label"), []);
+  });
+});
+
+test("a label failure warns but still sends the resume prompt", async () => {
+  await withWorld(async (world) => {
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    const terminal = world.hc.addTerminal({
+      argv: ["claude"], status: "done",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "claude" },
+    });
+    world.hc.failures.label = { stderr: "permission denied" };
+
+    const resumed = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(resumed.ok, true);
+    if (!resumed.ok) return;
+    assert.deepEqual(resumed.ready.warnings, [
+      "could not show hc terminal t1 in herdr-app: permission denied",
+    ]);
+    assert.deepEqual(await resumed.ready.send("resume prompt"), { ok: true, status: "working" });
+    assert.deepEqual(terminal.sent, ["resume prompt"]);
   });
 });
 
