@@ -71,12 +71,13 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "watch",
-    usage: ["[--interval <seconds>] [--max-agents <n>]", "--once", "--pause", "--resume"],
+    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>]", "--once", "--pause", "--resume"],
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
       interval: { type: "integer", minimum: 60, description: "seconds between polls" },
       "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
+      "max-reviews": { type: "integer", minimum: 1, description: "maximum watcher reviews running at once on this machine" },
       once: { type: "boolean", description: "run one poll without delegation" },
       pause: { type: "boolean", description: "pause this machine's queued delegation" },
       resume: { type: "boolean", description: "resume this machine's queued delegation" },
@@ -108,6 +109,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "repo-path": { type: "string", description: "local path to the target repository" },
       "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
       resume: { type: "boolean", description: "resume an existing worktree" },
+      review: { type: "boolean", description: "have the agent add the nautilus-review label to the merge request" },
+      "with-review": { type: "boolean", description: "with resume, give the agent the change's latest review report" },
       timeout: { type: "integer", minimum: 1, description: "seconds to wait for an agent" },
       unrecorded: { type: "boolean", description: "read an unrecorded change from the temporary folder" },
       json: { type: "boolean", description: "print the result as JSON" },
@@ -133,7 +136,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "not-approved", "prerequisites-open", "branch-mismatch", "ticket-mismatch", "external",
       "logbook-unavailable", "module-version-unsupported", "repository-unavailable", "not-in-herdr",
       "unsupported-runtime", "claim-held", "claim-raced", "push-rejected", "invalid-document",
-      "approval-order", "remote-unreachable",
+      "approval-order", "remote-unreachable", "review-missing",
     ],
   },
   {

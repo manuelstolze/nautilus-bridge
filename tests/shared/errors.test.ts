@@ -28,6 +28,7 @@ const expectedCodes = [
   "remote-unreachable",
   "unauthenticated",
   "worktree-missing",
+  "review-missing",
 ];
 
 test("lists every Bridge error code with its category, exit code, and meaning", () => {

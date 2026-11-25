@@ -3067,3 +3067,25 @@ test("--resume without --with-review leaves the review out of the prompt", async
     assert.equal(sentPrompts(runner)[0].includes("Review findings not addressed"), false);
   });
 });
+
+test("help and describe list --max-reviews, --review, --with-review, and review-missing", async () => {
+  const help = await captureStdout(() => main(["--help"]));
+  assert.match(help.output, /bridge watch \[--interval <seconds>\] \[--max-agents <n>\] \[--max-reviews <n>\]/);
+  assert.match(help.output, /--review {15}Have the agent add the nautilus-review label/);
+  assert.match(help.output, /--with-review {10}With --resume, give the agent the change's latest review report\./);
+  const delegateHelp = await captureStdout(() => main(["delegate", "--help"]));
+  assert.equal(delegateHelp.output, help.output);
+  const watchHelp = await captureStdout(() => main(["watch", "--help"]));
+  assert.match(watchHelp.output, /--max-reviews <n> {5}Watcher reviews running at once on this machine \(default: 1, minimum: 1\)\./);
+  const described = await captureStdout(() => main(["describe", "--json"]));
+  const description = JSON.parse(described.output) as {
+    errors: Array<{ code: string; exit_code: number }>;
+    commands: Array<{ name: string; errors: string[]; options: { properties: Record<string, unknown> } }>;
+  };
+  const command = (name: string) => description.commands.find((item) => item.name === name)!;
+  assert.ok("max-reviews" in command("watch").options.properties);
+  assert.ok("review" in command("delegate").options.properties);
+  assert.ok("with-review" in command("delegate").options.properties);
+  assert.ok(command("delegate").errors.includes("review-missing"));
+  assert.equal(description.errors.find((error) => error.code === "review-missing")?.exit_code, 1);
+});
