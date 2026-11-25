@@ -40,6 +40,7 @@ import { fitText, RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 import { printable, renderMarkdown, type RenderedLine } from "./markdown.ts";
 import { syncItems } from "./sync-status.ts";
 import type { WatcherControllerOptions, WatcherState } from "./watcher.ts";
+import type { DelegationPauseControllerOptions } from "./delegation-pause.ts";
 import type { ReadinessCheckControllerOptions, ReadinessCheckState } from "./readiness-check.ts";
 
 export type DocumentKind = "spec" | "plan" | "tasks";
@@ -112,6 +113,7 @@ export type ViewState = {
   warning?: string;
   watcher: WatcherState;
   delegationPaused: boolean;
+  delegationPauseRunning: boolean;
   // The running watcher's failures from its state file, read on each refresh.
   failures?: WatcherFailures;
   logLines: string[];
@@ -139,6 +141,7 @@ export type ViewEffect =
   | { type: "load-readiness" }
   | { type: "start-readiness" }
   | { type: "toggle-watcher" }
+  | { type: "toggle-delegation"; paused: boolean }
   | { type: "force-sync" };
 
 type KeyResult = { state: ViewState; effect?: ViewEffect };
@@ -554,6 +557,13 @@ function logKey(state: ViewState, key: string): KeyResult {
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
   if (lower === "w") return { state: next, effect: { type: "toggle-watcher" } };
+  if (lower === "d") {
+    if (state.delegationPauseRunning) return { state: next };
+    return {
+      state: { ...next, delegationPauseRunning: true },
+      effect: { type: "toggle-delegation", paused: state.delegationPaused },
+    };
+  }
   if (lower === "up" || lower === "k") return { state: { ...next, logScroll: Math.max(0, next.logScroll - 1) } };
   if (lower === "down" || lower === "j") return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + 1) } };
   if (lower === "pageup" || lower === "pgup") {
@@ -1073,7 +1083,7 @@ export function readerView(state: ViewState): ScreenView {
   return { body: readerColumn(state, changesGeometry(state)), help: stateHelpLine(state, base) };
 }
 
-const LOG_HELP = "↑/↓ or j/k scroll · PgUp/PgDn · g/G · w watcher on/off · q quit";
+const LOG_HELP = "↑↓ j/k · PgUp/Dn · g/G · w watcher on/off · d delegation on/off · q";
 
 // The log's strip with the date and the watcher pill takes its first row.
 const LOG_STRIP_ROWS = 1;
@@ -1673,6 +1683,7 @@ export type ViewerOptions = {
   // lock names a live watcher.
   readWatcherFailures?: () => WatcherFailures;
   readDelegationPaused?: () => boolean;
+  delegationPause?: DelegationPauseControllerOptions;
   readinessCheck?: ReadinessCheckControllerOptions;
 };
 
