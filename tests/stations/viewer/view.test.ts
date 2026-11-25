@@ -809,24 +809,37 @@ test("a marker that does not fit the row goes on a line of its own, and narrow r
   assert.match(narrow.find((line) => line.includes("NBR-0008")) ?? "", /  retrying$/);
 });
 
-test("a row too wide drops the ticket first, then cuts the slug to eight characters or leaves it out", () => {
-  const long = { ...record({ id: "NBR-0061", repository: "demo", slug: "validate-delegation-prompt", ticket: "ABC-12345" }), mergeRequestStatus: "open", queued: true };
-  const pills = "● ● ○ [queued] [mr open]";
+test("a row too wide drops the ticket, then cuts the slug while keeping all pills", () => {
+  const long = {
+    ...record({
+      id: "NBR-0061",
+      repository: "demo",
+      slug: "validate-delegation-prompt",
+      ticket: "ABC-12345",
+      blockedBy: [{ id: "NLO-0011", reason: "approved" }],
+    }),
+    mergeRequestStatus: "open",
+    queued: true,
+    harnessType: "claude",
+  };
+  const pills = "● ● ○ [blocked] [claude] [mr open]";
   const full = `NBR-0061 validate-delegation-prompt ABC-12345  ${pills}`;
   assert.deepEqual(changeRowLines(long, undefined, Array.from(full).length, false), [full]);
   const noTicket = `NBR-0061 validate-delegation-prompt  ${pills}`;
   assert.deepEqual(changeRowLines(long, undefined, Array.from(full).length - 1, false), [noTicket]);
-  const [cut] = changeRowLines(long, undefined, 47, false);
-  assert.equal(cut, `NBR-0061 validate-de…  ${pills}`);
-  assert.equal(Array.from(cut).length, 47);
-  const [shortest] = changeRowLines(long, undefined, 44, false);
-  assert.equal(shortest, `NBR-0061 validate…  ${pills}`, "eight slug characters and the … still fit");
-  const [none] = changeRowLines(long, undefined, 43, false);
+  const [cut] = changeRowLines(long, undefined, 60, false);
+  assert.match(cut, /^NBR-0061 validate-.+…  ● ● ○ \[blocked\] \[claude\] \[mr open\]$/);
+  assert.ok(Array.from(cut).length <= 60);
+  const [shortest] = changeRowLines(long, undefined, 55, false);
+  assert.equal(shortest, `NBR-0061 validate-…  ${pills}`, "the minimum slug and the … still fit");
+  const [none] = changeRowLines(long, undefined, 53, false);
   assert.equal(none, `NBR-0061  ${pills}`, "fewer than eight slug characters leave the slug out");
   const [narrow] = changeRowLines(failingRecords()[0], FAILING, 48, false, true);
   assert.equal(narrow, "NBR-0006  ● ● ○  retrying");
-  const colored = changeRowLines(long, undefined, 44, true)[0];
-  assert.equal(plain(colored), "NBR-0061 validate…  ■ ■ ■  queued   mr open ");
+  const colored = changeRowLines(long, undefined, 55, true)[0];
+  assert.equal(plain(colored), "NBR-0061 validate-…  ■ ■ ■  blocked   claude   mr open ");
+  assert.ok(stylesAt(colored, " blocked ")?.has(bg("danger")));
+  assert.ok(stylesAt(colored, " claude ")?.has(bg("info")));
   assert.ok(stylesAt(colored, " mr open ")?.has(bg("info")));
   assert.equal(changeRowLines({ ...long, mergeRequestStatus: null }, undefined, 120, true).join("").includes("mr "), false);
 });
@@ -1226,10 +1239,11 @@ test("the list, the card, and the document sit on different surfaces", () => {
   assert.ok(stylesAt(switcher, "plan")?.has(fg("subtext")), switcher);
 });
 
-test("at 160 columns a queued change shows its card with success pills, a queued pill, and its branch", () => {
+test("at 160 columns a queued change shows its card with success pills, a harness pill, and its branch", () => {
   const queued: ChangeRow = {
     ...record({ id: "NBR-0069", repository: "nautilus-bridge", slug: "viewer-visual-language", tasks: "approved" }),
     queued: true,
+    harnessType: "pi",
     branch: "feat/NBR-0069-viewer-visual-language",
   };
   const current = state({ records: [queued], selectedId: "NBR-0069", width: 160, height: 30, color: true });
@@ -1237,7 +1251,8 @@ test("at 160 columns a queued change shows its card with success pills, a queued
   const right = (line: string) => plain(line).slice(53).trimEnd();
   assert.equal(right(lines[1]), " NBR-0069 viewer-visual-language");
   for (const label of [" spec ", " plan ", " tasks "]) assert.ok(stylesAt(lines[2], label)?.has(bg("success")), label);
-  assert.ok(stylesAt(lines[2], " queued ")?.has(bg("info")));
+  assert.ok(stylesAt(lines[2], " pi ")?.has(bg("info")));
+  assert.doesNotMatch(plain(lines[2]), /queued/);
   const branch = lines.find((line) => right(line) === " Branch     feat/NBR-0069-viewer-visual-language") ?? "";
   assert.ok(stylesAt(branch, "Branch")?.has(bg("surface1")), branch);
   const listRow = lines.find((line) => plain(line).startsWith("▌ NBR-0069")) ?? "";
@@ -1343,7 +1358,7 @@ test("at 80 by 24 the list and the reader sit one row below the tab bar", () => 
 // active on it: the list, the reader, the split layout, the log, and the
 // readiness screen.
 function everyScreen(color: boolean, documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"): Array<{ name: string; lines: string[]; tab: string }> {
-  const records = splitState().records.map((row) => row.id === "NBR-0030" ? { ...row, queued: true } : row);
+  const records = splitState().records.map((row) => row.id === "NBR-0030" ? { ...row, queued: true, harnessType: "claude" } : row);
   const shared = {
     color,
     records,
@@ -1428,7 +1443,7 @@ test("with NO_COLOR no screen writes an escape sequence and every part has its p
     const text = byName(name);
     assert.match(text, /^> NBR-0029/m, name);
     assert.match(text, /● ○ ·/, name);
-    assert.match(text, /\[queued\]/, name);
+    assert.match(text, /\[claude\]/, name);
     assert.match(text, /\[blocked\] \[mr open\]/, name);
   }
   assert.match(byName("reader 80"), /\[spec approved\] \[plan draft\] \[tasks missing\]/);
@@ -1875,38 +1890,78 @@ test("queued and claimed rows show their badge after blocked and before mr at 60
     ...listed("NBR-0021", "demo", "claimed"),
     queued: true,
     claimedBy: "laptop-1",
+    harnessType: "pi",
     branch: "feat/c",
     mergeRequestStatus: "open",
   };
   const blockedQueued = {
     ...listed("NBR-0022", "demo", "blocked-queued"),
     queued: true,
+    mergeRequestStatus: "open",
     prerequisites: [{ id: "NLO-0011", status: "approved" }],
   };
   const claimedDone = {
     ...listed("NBR-0023", "demo", "done"),
     queued: true,
     claimedBy: "laptop-1",
+    harnessType: "pi",
     documents: { spec: "done", plan: "approved", tasks: "approved" },
   };
   const queuedAbandoned = {
     ...listed("NBR-0024", "demo", "abandoned"),
     queued: true,
+    harnessType: "pi",
     documents: { spec: "abandoned", plan: "approved", tasks: "approved" },
   };
   const logbook = createInMemoryLogbook({ changes: [queuedOpen, claimedOpen, blockedQueued, claimedDone, queuedAbandoned] });
   const records = [...await loadRecorded(logbook), unrecorded({ repository: "demo", slug: "unrecorded" })];
   const lines = renderList(state({ records, showAll: true, height: 20, width: 99 })).map(plain);
   const row = (id: string) => lines.find((line) => line.includes(id)) ?? "";
-  assert.match(row("NBR-0020"), /NBR-0020 queued  ● ○ · \[queued\] *(│|$)/);
+  assert.match(row("NBR-0020"), /NBR-0020 queued  ● ○ · \[pi\] *(│|$)/);
   assert.match(row("NBR-0021"), /NBR-0021 claimed  ● ○ · \[@laptop-1\] \[mr open\]/);
-  assert.match(row("NBR-0022"), /NBR-0022 blocked-queued  ● ○ · \[blocked\] \[queued\] *(│|$)/);
-  assert.doesNotMatch(row("NBR-0023"), /\[queued\]|@laptop-1/);
-  assert.doesNotMatch(row("NBR-0024"), /\[queued\]|@/);
-  assert.doesNotMatch(row("demo/unrecorded"), /\[queued\]|@|\[mr /);
+  assert.doesNotMatch(row("NBR-0021"), /\[pi\]|no harness/);
+  assert.match(row("NBR-0022"), /NBR-0022 blocked-queued  ● ○ · \[blocked\] \[no harness\] \[mr open\] *(│|$)/);
+  assert.doesNotMatch(row("NBR-0023"), /\[pi\]|@laptop-1|no harness/);
+  assert.doesNotMatch(row("NBR-0024"), /\[pi\]|@/);
+  assert.doesNotMatch(row("demo/unrecorded"), /\[pi\]|no harness|@|\[mr /);
 
   const short = plain(renderList(state({ records, showAll: true, height: 20, width: 50 })).join("\n"));
-  assert.doesNotMatch(short, /\[queued\]|@laptop-1|\[mr /);
+  assert.doesNotMatch(short, /\[pi\]|no harness|@laptop-1|\[mr /);
+});
+
+test("queued harness pills show known and unknown values on rows and cards", () => {
+  for (const [harnessType, tone] of [["claude", "info"], ["pi", "info"], ["copilot", "info"], ["codex", "neutral"]] as const) {
+    const queued = { ...record({ id: "NBR-0025", repository: "demo", slug: "queued" }), queued: true, harnessType };
+    const row = changeRowLines(queued, undefined, 120, false)[0];
+    const card = cardLines(queued, 100);
+    assert.match(row, new RegExp(`\\[${harnessType}\\]`));
+    assert.match(card[1], new RegExp(`\\[${harnessType}\\]`));
+    assert.doesNotMatch(row, /\[queued\]/);
+    assert.doesNotMatch(card[1], /\[queued\]/);
+    const coloredRow = changeRowLines(queued, undefined, 120, true)[0];
+    const coloredCard = cardLines(queued, 100, true)[1];
+    assert.ok(stylesAt(coloredRow, ` ${harnessType} `)?.has(bg(tone)), coloredRow);
+    assert.ok(stylesAt(coloredCard, ` ${harnessType} `)?.has(bg(tone)), coloredCard);
+  }
+
+  for (const harnessType of [null, ""] as const) {
+    const queued = { ...record({ id: "NBR-0026", repository: "demo", slug: "missing-harness" }), queued: true, harnessType };
+    const row = changeRowLines(queued, undefined, 120, false)[0];
+    const card = cardLines(queued, 100);
+    assert.match(row, /\[no harness\]/);
+    assert.match(card[1], /\[no harness\]/);
+    const coloredRow = changeRowLines(queued, undefined, 120, true)[0];
+    const coloredCard = cardLines(queued, 100, true)[1];
+    assert.ok(stylesAt(coloredRow, " no harness ")?.has(bg("warning")), coloredRow);
+    assert.ok(stylesAt(coloredCard, " no harness ")?.has(bg("warning")), coloredCard);
+  }
+
+  const noColor = colorDepth({ NO_COLOR: "1", COLORTERM: "truecolor" }) === "none";
+  assert.equal(noColor, true);
+  const known = changeRowLines({ ...record({ id: "NBR-0027", repository: "demo", slug: "known" }), queued: true, harnessType: "claude" }, undefined, 120, !noColor)[0];
+  const missing = changeRowLines({ ...record({ id: "NBR-0028", repository: "demo", slug: "missing" }), queued: true }, undefined, 120, !noColor)[0];
+  assert.match(known, /\[claude\]/);
+  assert.match(missing, /\[no harness\]/);
 });
 
 test("the details show a queued or claimed line below the Blocked by line", async () => {

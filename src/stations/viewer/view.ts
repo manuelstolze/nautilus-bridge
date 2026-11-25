@@ -620,11 +620,17 @@ function isOpenRecorded(record: ChangeRow): boolean {
   return !isUnrecorded(record) && !["done", "abandoned"].includes(record.statuses.spec);
 }
 
-// The queued or claimed pill of an open recorded change.
+const VIEWER_HARNESS_TYPES = ["claude", "pi", "copilot"] as const;
+
+// The queued harness type or claim pill of an open recorded change.
 function workflowPill(record: ChangeRow, color: boolean): string | undefined {
   if (!isOpenRecorded(record)) return undefined;
   if (record.claimedBy) return pillText(`@${record.claimedBy}`, "info", color);
-  return record.queued ? pillText("queued", "info", color) : undefined;
+  if (!record.queued) return undefined;
+  const harnessType = record.harnessType;
+  if (!harnessType) return pillText("no harness", "warning", color);
+  const tone = (VIEWER_HARNESS_TYPES as readonly string[]).includes(harnessType) ? "info" : "neutral";
+  return pillText(harnessType, tone, color);
 }
 
 const MERGE_REQUEST_TONES: Record<string, Tone> = { merged: "success", open: "info", draft: "warning", closed: "neutral" };
