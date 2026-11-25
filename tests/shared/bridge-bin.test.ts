@@ -30,11 +30,11 @@ test("checks Node versions against the engines minimum", () => {
 test("prints the Bridge version in text and JSON", () => {
   const text = spawnSync(process.execPath, [BRIDGE, "--version"], { cwd: tmpdir(), encoding: "utf8" });
   assert.equal(text.status, 0, text.stderr);
-  assert.equal(text.stdout, "bridge 2.2.4\n");
+  assert.equal(text.stdout, "bridge 2.3.0\n");
 
   const json = spawnSync(process.execPath, [BRIDGE, "--version", "--json"], { cwd: tmpdir(), encoding: "utf8" });
   assert.equal(json.status, 0, json.stderr);
-  assert.equal(json.stdout, '{"module":"bridge","version":"2.2.4"}\n');
+  assert.equal(json.stdout, '{"module":"bridge","version":"2.3.0"}\n');
 });
 
 test("a symlinked bridge command on PATH matches the npm script", async () => {
@@ -52,7 +52,7 @@ test("a symlinked bridge command on PATH matches the npm script", async () => {
     assert.equal(npm.status, 0, npm.stderr);
     assert.deepEqual({ stdout: linked.stdout, stderr: linked.stderr }, { stdout: npm.stdout, stderr: npm.stderr });
     assert.equal(version.status, 0, version.stderr);
-    assert.equal(version.stdout, '{"module":"bridge","version":"2.2.4"}\n');
+    assert.equal(version.stdout, '{"module":"bridge","version":"2.3.0"}\n');
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

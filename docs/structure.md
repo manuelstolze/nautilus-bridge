@@ -63,7 +63,9 @@ nautilus-bridge/
 │   │   ├── 0021-the-watcher-retries-temporary-errors.md
 │   │   ├── 0022-review-is-a-separate-step.md
 │   │   ├── 0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md
-│   │   └── 0024-the-viewer-draws-with-ink.md
+│   │   ├── 0024-the-viewer-draws-with-ink.md
+│   │   ├── 0025-the-viewer-uses-its-own-palette.md
+│   │   └── 0026-the-change-owner-pauses-the-watchers-delegation.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr and harness picker setup
@@ -116,6 +118,7 @@ nautilus-bridge/
 │       ├── radio/
 │       │   └── refresh.ts       # find a branch's merge request
 │       └── viewer/
+│           ├── delegation-pause.ts # runs bridge watch --pause or --resume
 │           ├── diagram.ts
 │           ├── markdown.ts
 │           ├── readiness-check.ts # starts and stops a readiness check child
@@ -184,6 +187,7 @@ nautilus-bridge/
 │       ├── radio/
 │       │   └── refresh.test.ts
 │       └── viewer/
+│           ├── delegation-pause.test.ts
 │           ├── diagram.test.ts
 │           ├── markdown.test.ts
 │           ├── readiness-check.test.ts
