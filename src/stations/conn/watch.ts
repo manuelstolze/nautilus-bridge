@@ -10,10 +10,14 @@ import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts";
 import {
+  delegationPausePath,
   expiredLogFiles,
   legacyLogDate,
   logFileName,
+  pauseDelegation,
+  readDelegationPause,
   readWatcherState,
+  resumeDelegation,
   stateDirectory,
   watcherLockPath,
   watcherStatePath,
@@ -58,7 +62,7 @@ export type WatchDependencies = {
 const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
-export const WATCH_OPTIONS = ["--interval", "--max-agents", "--once", "--help", "-h"] as const;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--once", "--pause", "--resume", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
@@ -66,6 +70,7 @@ function usage(): string {
   return [
     "Usage: bridge watch [--interval <seconds>] [--max-agents <n>]",
     "       bridge watch --once",
+    "       bridge watch --pause | --resume",
     "",
     "Runs in the foreground, in a Herdr pane, until it is interrupted. On every poll it",
     "refreshes approved changes claimed by this machine or with no claim, and marks a change",
@@ -96,13 +101,21 @@ function usage(): string {
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
     `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
     "  --once                Run one poll without delegation, then stop.",
+    "  --pause               Pause this machine's queued delegation.",
+    "  --resume              Resume this machine's queued delegation.",
     "  -h, --help            Show this help.",
   ].join("\n");
 }
 
 type WatchArguments = { interval: number; maxAgents: number; once: boolean };
+type WatchToggle = { toggle: "pause" | "resume" };
 
-function parseArguments(args: string[]): WatchArguments | { help: true } | { error: string } {
+function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: true } | { error: string } {
+  const toggle = args.find((argument) => argument === "--pause" || argument === "--resume");
+  if (toggle) {
+    if (args.length !== 1) return { error: `${toggle} cannot be combined with any other option` };
+    return { toggle: toggle === "--pause" ? "pause" : "resume" };
+  }
   let interval = DEFAULT_INTERVAL_SECONDS;
   let maxAgents = DEFAULT_MAX_AGENTS;
   let once = false;
@@ -265,6 +278,45 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     return errorExitCode(error);
   };
 
+  if ("toggle" in parsed) {
+    const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
+    const date = (dependencies.now ?? (() => new Date()))();
+    let before: ReturnType<typeof readDelegationPause>;
+    let changed: boolean;
+    try {
+      mkdirSync(directory, { recursive: true });
+      before = readDelegationPause(directory);
+      changed = parsed.toggle === "pause"
+        ? pauseDelegation(directory, date)
+        : resumeDelegation(directory);
+    } catch (error) {
+      const path = delegationPausePath(directory);
+      return refuse("external", `cannot update delegation pause state ${path}: ${errorMessage(error)}`);
+    }
+
+    if (changed) {
+      const action = parsed.toggle === "pause" ? "paused" : "resumed";
+      const time = date.toISOString().replace(/\.\d{3}Z$/, "Z");
+      const path = join(directory, logFileName(date));
+      try {
+        appendFileSync(path, `${time} watch delegation ${action}\n`);
+      } catch (error) {
+        stderr(`bridge watch: warning: cannot write the log ${path}: ${errorMessage(error)}\n`);
+      }
+      stdout(`delegation ${action}\n`);
+      return 0;
+    }
+
+    if (parsed.toggle === "pause" && before.paused && "since" in before) {
+      const since = new Date(before.since);
+      const clock = `${String(since.getHours()).padStart(2, "0")}:${String(since.getMinutes()).padStart(2, "0")}`;
+      stdout(`delegation already paused since ${clock}\n`);
+    } else {
+      stdout(parsed.toggle === "pause" ? "delegation already paused\n" : "delegation is not paused\n");
+    }
+    return 0;
+  }
+
   const machine = machineName(environment, dependencies.hostname);
   if (!machine.ok) return refuse("usage", machine.error);
   const modules = discoverModules(environment, homeDirectory);
@@ -325,6 +377,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   }
 
   const startupWarnings: string[] = chartsWarning ? [chartsWarning] : [];
+  const delegationPausedAtStart = !parsed.once && readDelegationPause(directory).paused;
   const legacyPath = join(directory, "watch.log");
   // A once run leaves watch.log to the watcher.
   if (lock && existsSync(legacyPath)) {
@@ -452,6 +505,11 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     now,
     log,
     note,
+    delegationPaused: () => {
+      const pause = readDelegationPause(directory);
+      if ("warning" in pause) note(WATCH, `warning: ${pause.warning}`, `${WATCH} delegation pause`);
+      return pause.paused;
+    },
     stopping: () => stopping,
     failures,
     due: (id) => failures.changeDue(id),
@@ -499,7 +557,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       log(WATCH, parsed.once
         ? `started once, machine ${machine.name}, process ID ${processId}`
         : `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
-          `max agents ${parsed.maxAgents}, process ID ${processId}`);
+          `max agents ${parsed.maxAgents}, process ID ${processId}` +
+          (delegationPausedAtStart ? ", delegation paused" : ""));
       for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
       if (lock) tookOver(lock);
       for (const [tool, detail] of missing) {
@@ -583,6 +642,7 @@ type PollContext = {
   now(): Date;
   log(subject: string, text: string): void;
   note(subject: string, text: string, key?: string): void;
+  delegationPaused(): boolean;
   stopping(): boolean;
   failures: Failures;
   due(changeId: string): boolean;

@@ -5,6 +5,19 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+7.0.0 (2026-11-24)
+- Version: 6.3.0 → 7.0.0
+- Changed rules: IV. The implementation agent opens its draft merge request once
+  its checks pass; the condition that no code review finding is open is removed.
+  No implementation agent reviews its own branch, so "Reviewing code" no
+  longer names one (ADR 0022).
+- Affected guidance: src/stations/helm/delegate-prompt.md, docs/overview.md,
+  docs/structure.md, docs/delegate.md, GLOSSARY.md, CONTRIBUTING.md,
+  .agents/skills/bridge-delegate/SKILL.md, docs/adr/README.md,
+  docs/adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md,
+  and docs/adr/0022-review-is-a-separate-step.md.
+- Open follow-up: none.
+
 6.3.0 (2026-11-23)
 - Version: 6.2.0 → 6.3.0
 - Changed rules: IV. The Bridge checks agent readiness of repositories in Charts

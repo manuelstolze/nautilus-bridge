@@ -17,7 +17,8 @@ import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { readReadiness as readStoredReadiness } from "../../../shared/readiness-file.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
-import { logFileName, stateDirectory } from "../../../shared/watcher-files.ts";
+import { logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
+import { createDelegationPauseController } from "../delegation-pause.ts";
 import { createReadinessCheckController } from "../readiness-check.ts";
 import {
   applyDocumentLoad,
@@ -88,8 +89,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
     : undefined;
   const readinessCheck = createReadinessCheckController(options.readinessCheck);
+  const delegationPause = createDelegationPauseController(options.delegationPause);
   const bridgeStateDirectory = stateDirectory(process.env, homedir());
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
+  const readDelegationPaused = options.readDelegationPaused ?? (() => readDelegationPause(logDirectory).paused);
   const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
   const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
   const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
@@ -123,6 +126,8 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     height: output.rows || 24,
     color: depth !== "none",
     watcher: watcher?.state() ?? { status: "off" },
+    delegationPaused: readDelegationPaused(),
+    delegationPauseRunning: false,
     failures: readFailures(),
     logLines: [],
     logDate: now().toISOString().slice(0, 10),
@@ -212,6 +217,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         ...viewState,
         watcher: watcher?.state() ?? { status: "off" },
         readinessCheck: readinessCheck.state(),
+        delegationPauseRunning: delegationPause.state().status === "running",
       };
       const app = h(ViewerApp, { state: viewState, onError: onDrawError });
       try {
@@ -242,6 +248,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       commands.abort();
       let watcherPending: Promise<void> = Promise.resolve();
       let readinessPending: Promise<void> = Promise.resolve();
+      let delegationPausePending: Promise<void> = Promise.resolve();
       try {
         watcherPending = watcher?.stop() ?? Promise.resolve();
       } catch (stopError) {
@@ -252,7 +259,12 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       } catch (stopError) {
         readinessPending = Promise.reject(stopError);
       }
-      const pending = Promise.all([watcherPending, readinessPending]).then(() => undefined);
+      try {
+        delegationPausePending = delegationPause.stop();
+      } catch (stopError) {
+        delegationPausePending = Promise.reject(stopError);
+      }
+      const pending = Promise.all([watcherPending, readinessPending, delegationPausePending]).then(() => undefined);
       draw();
       let exitCode = code;
       try {
@@ -300,7 +312,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           loadRows(source, viewState.records, syncNow ? { syncNow: true } : undefined),
           loadVolumes(logbook, viewState.syncVolumes ?? []),
         ]);
-        viewState = { ...applyLoad(viewState, loaded), failures: readFailures() };
+        viewState = {
+          ...applyLoad(viewState, loaded),
+          failures: readFailures(),
+          delegationPaused: readDelegationPaused(),
+        };
         const documentWarnings: string[] = [];
         // The refresh re-reads the document of the current selection.
         if (showsDocument(viewState) && viewState.selectedId) {
@@ -347,6 +363,27 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         } catch (error) {
           void requestStop(4, error);
         }
+        return;
+      }
+      if (result.effect?.type === "toggle-delegation") {
+        const completion = delegationPause.start(result.effect.paused);
+        viewState = {
+          ...viewState,
+          delegationPauseRunning: delegationPause.state().status === "running",
+          logNotice: undefined,
+        };
+        draw();
+        if (completion) void completion.then(() => {
+          if (finished) return;
+          const pauseState = delegationPause.state();
+          viewState = {
+            ...viewState,
+            delegationPauseRunning: false,
+            logNotice: pauseState.status === "error" ? pauseState.reason : undefined,
+          };
+          if (pauseState.status !== "error") void refresh();
+          draw();
+        }).catch((error) => { void requestStop(1, error); });
         return;
       }
       if (result.effect?.type === "load-readiness") {

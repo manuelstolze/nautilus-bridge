@@ -7,9 +7,21 @@ This document describes the `watch` command and `watch --once`. The Bridge's des
 ```bash
 bridge watch [--interval <seconds>] [--max-agents <n>]
 bridge watch --once
+bridge watch --pause
+bridge watch --resume
 ```
 
 `bridge watch` is the watcher's merge request part ([ADR 0010](adr/0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md)). The change owner runs it in a Herdr pane on each machine. It runs in the foreground until it is interrupted or stops on an error that needs the change owner; it retries temporary failures, see [Retries](#retries); with `--once`, it runs one poll without delegation and stops, see [Once](#once). It polls once at start and then every interval: 300 seconds by default, at least 60. The Bridge supports Logbook versions in `^1.0` and Charts versions in `^1.0 || ^2.0`. An old or unreadable Logbook version stops the watcher and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable and logs why. `--max-agents` sets how many changes this machine may hold at once: 3 by default, at least 1. Another option, an interval that is not a whole number or is below 60, or a `--max-agents` value that is not a whole number of at least 1, is a `usage` error with exit code 1. After the merge request part, it delegates ready [queued changes](delegate.md#queue) with a claim; see [Delegation](#delegation). Failed command messages and shared exit codes are in [Command errors](structure.md#command-errors).
+
+### Delegation pause
+
+`bridge watch --pause` pauses queued delegation on this machine. `bridge watch --resume` resumes it. They create or remove the separate `delegation-paused` file in the state directory; the file holds the pause time as an ISO timestamp. A missing file means delegation is on. The viewer reads this file; it does not write it.
+
+Use either option alone. Combining either one with the other option or any other option is a `usage` error with exit code 1. Each command works with or without a running watcher. It does not need Herdr, the lock, the Logbook, Charts, `gh`, or `glab`. A changed pause prints `delegation paused`; an unchanged pause prints `delegation already paused since HH:MM`. A changed resume prints `delegation resumed`; an unchanged resume prints `delegation is not paused`. A failure to write or remove the state is an `external` error with exit code 4.
+
+When a command changes the state, it appends `<time> watch delegation paused` or `<time> watch delegation resumed` to today's log. An unchanged state adds no event. A failed log append prints a warning to standard error and does not change the exit code. A watcher that starts while paused ends its start line with `, delegation paused`.
+
+A running watcher checks the pause at the start of its delegation step and again before each claim. A pause set during a poll stops the next claim. A change already claimed may finish. While paused, queued changes stay queued and unclaimed. Refresh, marking changes done, cleanup, stale-claim checks, and watcher state writes continue. An unreadable or invalid pause file counts as paused; the watcher logs one warning per reason. `--once` does not delegate and does not change the pause.
 
 ### Start checks
 
@@ -45,7 +57,7 @@ Then, for every change that is `done`, records a branch, and records the merge r
 
 ### Delegation
 
-After refresh and cleanup, the watcher delegates ready queued changes ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). It reads only the Logbook. Before a new delegation and after cleanup, the Bridge tries to fast-forward the main checkout's local default branch. It keeps the branch when Git cannot move it safely, logs a warning, and continues. The base and merge request target stay as given.
+After refresh and cleanup, the watcher delegates ready queued changes ([ADR 0009](adr/0009-a-pushed-logbook-commit-claims-a-change.md)). It reads only the Logbook. Before a new delegation and after cleanup, the Bridge tries to fast-forward the main checkout's local default branch. It keeps the branch when Git cannot move it safely, logs a warning, and continues. The base and merge request target stay as given. Before this step, and before each claim, it reads the [delegation pause](#delegation-pause). A pause prevents claims, but it does not stop refresh, cleanup, or stale-claim checks.
 
 1. **Held changes.** A change this machine holds is claimed by this machine, is not `done` or `abandoned`, and has no `merged` or `closed` merge request. The watcher delegates only while it holds fewer than `--max-agents`.
 2. **Ready changes.** From `logbook list --json`, a change is ready when it is queued; its `spec.md`, `plan.md`, and `tasks.md` are approved; it is not `done` or `abandoned`; it is not claimed; it records a branch and a harness type; and no prerequisite blocks it, by the shared rule of `delegate`. A queued change without a harness type is not ready until it is queued again.
@@ -97,6 +109,6 @@ The watcher keeps `watcher-state.json` in the state directory for the viewer: th
 
 ### Log
 
-Each event is one line, `<UTC time, ISO 8601, seconds> <change ID, host name, or "watch"> <text>`, for example `2026-11-17T10:05:00Z NBR-0023 merged https://github.com/o/r/pull/7, marked done`. The watcher prints each line in its pane and appends it to `watch-YYYY-MM-DD.log` in the state directory. The file date comes from the UTC date of the line's timestamp. The events are the start with the interval, machine name, and agent limit; a lock takeover; a new or changed merge request link or status; done; closed; cleaned up; kept with the reason; skipped; not claimed; delegated; a claim without a merge request for 24 hours; retrying; recovered; warning; error; and stopped. An unchanged change logs nothing, and a kept or skipped reason is logged again only after it changes.
+Each event is one line, `<UTC time, ISO 8601, seconds> <change ID, host name, or "watch"> <text>`, for example `2026-11-17T10:05:00Z NBR-0023 merged https://github.com/o/r/pull/7, marked done`. The watcher prints each line in its pane and appends it to `watch-YYYY-MM-DD.log` in the state directory. The file date comes from the UTC date of the line's timestamp. The events are the start with the interval, machine name, and agent limit; a lock takeover; a new or changed merge request link or status; done; closed; cleaned up; kept with the reason; skipped; not claimed; delegated; delegation paused or resumed by a standalone command; a claim without a merge request for 24 hours; retrying; recovered; warning; error; and stopped. An unchanged change logs nothing, and a kept or skipped reason is logged again only after it changes.
 
 At start, and before the first event on a new UTC day, the watcher deletes daily log files older than the last 14 UTC days, today included. It deletes no other file. A failed deletion adds a warning and does not stop the watcher. When it first starts after this update, it renames `watch.log` to the daily filename for its last timestamped line, or for its modification date when no line has a timestamp. If that filename already exists or the rename fails, it keeps `watch.log` and logs a warning. A renamed file is removed by the same retention rule.

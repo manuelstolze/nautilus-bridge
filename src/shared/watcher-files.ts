@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { record } from "./json.ts";
 import type { Environment } from "./types.ts";
@@ -9,6 +9,67 @@ const TIMESTAMP_PATTERN = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)
 export function stateDirectory(environment: Environment, homeDirectory: string): string {
   const base = environment.XDG_STATE_HOME?.trim() || join(homeDirectory, ".local", "state");
   return join(base, "nautilus-bridge");
+}
+
+export function delegationPausePath(directory: string): string {
+  return join(directory, "delegation-paused");
+}
+
+export type DelegationPause =
+  | { paused: false }
+  | { paused: true; since: string }
+  | { paused: true; warning: string };
+
+function isIsoTime(value: string): boolean {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
+export function readDelegationPause(directory: string): DelegationPause {
+  const path = delegationPausePath(directory);
+  let value: string;
+  try {
+    value = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { paused: false };
+    return {
+      paused: true,
+      warning: `cannot read delegation pause state ${path}: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  const since = value.endsWith("\n") ? value.slice(0, -1) : value;
+  if (!isIsoTime(since)) {
+    return { paused: true, warning: `delegation pause state ${path} does not contain a valid ISO time` };
+  }
+  return { paused: true, since };
+}
+
+export function pauseDelegation(directory: string, now: Date): boolean {
+  if (readDelegationPause(directory).paused) return false;
+  const path = delegationPausePath(directory);
+  const temporary = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temporary, `${now.toISOString()}\n`);
+    renameSync(temporary, path);
+    return true;
+  } catch (error) {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // Preserve the write or rename error.
+    }
+    throw error;
+  }
+}
+
+export function resumeDelegation(directory: string): boolean {
+  try {
+    rmSync(delegationPausePath(directory));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 export function watcherLockPath(directory: string): string {

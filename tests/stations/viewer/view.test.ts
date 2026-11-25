@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -39,7 +39,7 @@ import {
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
 import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../../src/shared/readiness-file.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
-import type { WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
+import { readDelegationPause, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
 import { docCellsText, h } from "../../../src/stations/viewer/ui/parts.ts";
 import { colorCode, colorDepth, setColorDepth, type Token } from "../../../src/stations/viewer/ui/palette.ts";
@@ -118,6 +118,8 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
   return {
     screen: "list",
     watcher: { status: "off" },
+    delegationPaused: false,
+    delegationPauseRunning: false,
     logLines: [],
     logDate: "2026-11-17",
     logExists: false,
@@ -468,6 +470,24 @@ test("w toggles the watcher only on the log screen", () => {
   }
 });
 
+test("d toggles delegation only on the log screen and ignores a running child", () => {
+  for (const watcher of [{ status: "on" } as const, { status: "off" } as const]) {
+    for (const delegationPaused of [false, true]) {
+      const current = state({ screen: "log", watcher, delegationPaused });
+      const result = handleKey(current, "d");
+      assert.deepEqual(result.effect, { type: "toggle-delegation", paused: delegationPaused });
+      assert.equal(result.state.delegationPauseRunning, true);
+      const whileRunning = handleKey(result.state, "d");
+      assert.equal(whileRunning.effect, undefined);
+      assert.equal(whileRunning.state.delegationPauseRunning, true);
+    }
+  }
+  for (const screen of ["list", "reader", "readiness"] as const) {
+    const result = handleKey(state({ screen }), "d");
+    assert.equal(result.effect, undefined, screen);
+  }
+});
+
 test("log scrolling follows new lines at the end and clamps when the log gets shorter", () => {
   const lines = Array.from({ length: 10 }, (_, index) => `line ${index}`);
   const current = state({
@@ -578,9 +598,10 @@ test("the log screen shows a dim time and a coloured event pill per line and pla
   assert.ok(noColor.some((line) => line.trimEnd() === " a line without a time"));
 });
 
-test("the log help shows the watcher toggle at width 100", () => {
+test("the log help shows both toggles at width 100", () => {
   const help = plain(renderLog(state({ screen: "log", width: 100 })).at(-1) ?? "");
   assert.match(help, /w watcher on\/off/);
+  assert.match(help, /d delegation on\/off/);
 });
 
 test("the foreign watcher notice is rendered and clears on the next key or exit", () => {
@@ -727,6 +748,8 @@ test("all watcher states appear in list and reader help at narrow and wide width
         const help = plain(render(state({ screen: "list", watcher, width, height: 12 })).at(-1) ?? "");
         assert.match(help, /watcher|stopping|stopped/);
         assert.ok(Array.from(help).length <= width);
+        const paused = plain(render(state({ screen: "list", watcher, width, height: 12, delegationPaused: true })).at(-1) ?? "");
+        assert.match(paused, new RegExp(`${label} · delegation paused`));
       }
     }
   }
@@ -2435,6 +2458,138 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
     process.stderr.write = saved.stderr;
   }
 }
+
+test("the viewer reads the delegation pause on refresh and writes nothing to its state directory", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bridge-view-pause-"));
+  const pausePath = join(directory, "delegation-paused");
+  await writeFile(pausePath, "2026-11-17T10:00:00.000Z\n");
+  const beforeNames = await readdir(directory);
+  const beforePause = await readFile(pausePath, "utf8");
+  let reads = 0;
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
+  try {
+    const result = await runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory,
+        enabled: false,
+        watcherRunning: () => false,
+      },
+      readDelegationPaused: () => {
+        reads += 1;
+        return readDelegationPause(directory).paused;
+      },
+    }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200));
+
+    assert.equal(result.code, 0);
+    assert.ok(reads >= 2, `read the pause at startup and on refresh; reads=${reads}`);
+    assert.match(plain(result.stdout), /watcher off · delegation paused/);
+    assert.deepEqual(await readdir(directory), beforeNames);
+    assert.equal(await readFile(pausePath, "utf8"), beforePause);
+  } finally {
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("d runs pause or resume with the watcher on, off, and with --no-watch", async () => {
+  const cases = [
+    { name: "watcher on", paused: false, watcher: "on" as const, expected: "--pause" },
+    { name: "watcher off", paused: true, watcher: "off" as const, expected: "--resume" },
+    { name: "--no-watch", paused: false, watcher: "no-watch" as const, expected: "--pause" },
+  ];
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 160 });
+  try {
+    for (const item of cases) {
+      let paused = item.paused;
+      const calls: Array<{ command: string; args: string[] }> = [];
+      const result = await runInTerminal({
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        ...(item.watcher === "no-watch" ? {} : {
+          startWatcher: {
+            command: "node",
+            args: ["bridge.ts", "watch"],
+            directory: "/state",
+            enabled: item.watcher === "on",
+            watcherRunning: () => item.watcher === "on",
+            spawn: () => assert.fail("the watcher must not start a child in this test"),
+          },
+        }),
+        readDelegationPaused: () => paused,
+        delegationPause: {
+          spawn: (command, args) => {
+            calls.push({ command, args });
+            const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
+            child.stderr = new EventEmitter();
+            child.kill = () => true;
+            setTimeout(() => {
+              paused = !paused;
+              child.emit("exit", 0, null);
+              setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 100);
+            }, 10);
+            return child as unknown as import("../../../src/stations/viewer/delegation-pause.ts").DelegationPauseChild;
+          },
+        },
+      }, () => setTimeout(() => {
+        process.stdin.emit("keypress", "l", { name: "l" });
+        process.stdin.emit("keypress", "d", { name: "d" });
+        process.stdin.emit("keypress", "d", { name: "d" });
+      }, 0));
+
+      assert.equal(result.code, 0, item.name);
+      assert.deepEqual(calls, [{ command: "bridge", args: ["watch", item.expected] }], item.name);
+      if (item.watcher === "on") assert.match(plain(result.stdout), /watcher on · delegation paused/);
+      else assert.match(plain(result.stdout), /watcher off · delegation paused/);
+    }
+  } finally {
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+  }
+});
+
+test("a failed d command shows its last error line and a later key clears the notice", async () => {
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 160 });
+  try {
+    const result = await runInTerminal({
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      delegationPause: {
+        spawn: () => {
+          const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
+          child.stderr = new EventEmitter();
+          child.kill = () => true;
+          setTimeout(() => {
+            child.stderr.emit("data", "first error\nlast pause failure\n");
+            child.emit("exit", 1, null);
+            setTimeout(() => process.stdin.emit("keypress", "down", { name: "down" }), 20);
+            setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 60);
+          }, 10);
+          return child as unknown as import("../../../src/stations/viewer/delegation-pause.ts").DelegationPauseChild;
+        },
+      },
+    }, () => setTimeout(() => {
+      process.stdin.emit("keypress", "l", { name: "l" });
+      process.stdin.emit("keypress", "d", { name: "d" });
+    }, 0));
+
+    assert.equal(result.code, 0);
+    assert.match(plain(result.stdout), /last pause failure/);
+  } finally {
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+  }
+});
 
 test("each viewer refresh reads volumes and shows Logbook read warnings", async () => {
   const logbookApi = createInMemoryLogbook({
