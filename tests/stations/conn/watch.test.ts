@@ -309,6 +309,76 @@ test("the interval defaults to 300 seconds and accepts 60", async () => {
   });
 });
 
+test("--pause and --resume work without Herdr and log only state changes", async () => {
+  await withFixture([], async (fixture) => {
+    const paused = await watch(fixture, ["--pause"]);
+    const repeatedPause = await watch(fixture, ["--pause"]);
+    const resumed = await watch(fixture, ["--resume"]);
+    const repeatedResume = await watch(fixture, ["--resume"]);
+    const since = new Date("2026-11-17T10:05:00.123Z");
+    const clockText = `${String(since.getHours()).padStart(2, "0")}:${String(since.getMinutes()).padStart(2, "0")}`;
+
+    assert.equal(paused.code, 0, paused.stderr);
+    assert.equal(paused.stdout, "delegation paused\n");
+    assert.equal(repeatedPause.code, 0, repeatedPause.stderr);
+    assert.equal(repeatedPause.stdout, `delegation already paused since ${clockText}\n`);
+    assert.equal(resumed.code, 0, resumed.stderr);
+    assert.equal(resumed.stdout, "delegation resumed\n");
+    assert.equal(repeatedResume.code, 0, repeatedResume.stderr);
+    assert.equal(repeatedResume.stdout, "delegation is not paused\n");
+    assert.deepEqual(readFileSync(dailyLogPath(fixture), "utf8").split("\n").filter(Boolean), [
+      "2026-11-17T10:05:00Z watch delegation paused",
+      "2026-11-17T10:05:00Z watch delegation resumed",
+    ]);
+    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("pause and resume reject combinations with each other or other options", async () => {
+  await withFixture([], async (fixture) => {
+    for (const args of [
+      ["--pause", "--resume"],
+      ["--pause", "--once"],
+      ["--pause", "--interval", "60"],
+      ["--resume", "--max-agents", "2"],
+      ["--pause", "--help"],
+    ]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 1, args.join(" "));
+      assert.match(run.stderr, /Usage: bridge watch/, args.join(" "));
+    }
+    assert.equal(existsSync(fixture.state), false);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("a pause state write failure is an external error", async () => {
+  await withFixture([], async (fixture) => {
+    const blocked = join(fixture.root, "not-a-directory");
+    writeFileSync(blocked, "file\n");
+    const run = await watch(fixture, ["--pause"], 1, { stateDirectory: blocked });
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /cannot update delegation pause state/);
+    assert.equal(run.stdout, "");
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("a pause log write failure warns but keeps exit code zero", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    mkdirSync(dailyLogPath(fixture));
+    const run = await watch(fixture, ["--pause"]);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(run.stdout, "delegation paused\n");
+    assert.match(run.stderr, /warning: cannot write the log/);
+    assert.equal(readFileSync(join(fixture.state, "delegation-paused"), "utf8"), "2026-11-17T10:05:00.123Z\n");
+    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
 test("--help prints the usage with the interval", async () => {
   await withFixture([], async (fixture) => {
     const run = await watch(fixture, ["--help"]);

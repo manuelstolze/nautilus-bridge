@@ -71,13 +71,15 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "watch",
-    usage: ["[--interval <seconds>] [--max-agents <n>]", "--once"],
+    usage: ["[--interval <seconds>] [--max-agents <n>]", "--once", "--pause", "--resume"],
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
       interval: { type: "integer", minimum: 60, description: "seconds between polls" },
       "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
       once: { type: "boolean", description: "run one poll without delegation" },
+      pause: { type: "boolean", description: "pause this machine's queued delegation" },
+      resume: { type: "boolean", description: "resume this machine's queued delegation" },
     }),
     errors: ["usage", "refused", "external", "not-in-herdr", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
   },
