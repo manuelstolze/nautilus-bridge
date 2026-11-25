@@ -54,3 +54,7 @@ test("creates typed errors with object details and an external fallback", () => 
   });
   assert.deepEqual(bridgeError("usage", "bad option", "not an object").details, {});
 });
+
+test("not-in-herdr names both terminal backends", () => {
+  assert.equal(ERROR_CODES["not-in-herdr"].meaning, "the command is not running inside Herdr TUI or herdr-core");
+});

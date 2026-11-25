@@ -26,7 +26,7 @@ flowchart LR
     Logbook[(nautilus-logbook)]
     Charts[(nautilus-charts)]
     Library[(nautilus-library)]
-    Herdr[Herdr]
+    Herdr[Herdr TUI or herdr-core]
 
     Bridge -.->|documents and approvals| Logbook
     Bridge -.->|repositories and paths| Charts
@@ -46,7 +46,7 @@ Ask the Bridge agent, for example Pi or Claude, from this repository:
 
 - "Specify a change to `<repository>`: …" starts `bridge-specify`. The agent sets up with `bridge prepare`, then grills the change with domain modeling until it is clear, while a background subagent explores the code when the harness offers subagents. It drafts the specification and plan, with the plan's decisions, for approval. After approval, it offers Library drafts on the default shelf without a candidate picker, then has `bridge-tasks` draft the task list in a fresh-context subagent, or inline without subagents, and asks for its approval in the same session.
 - "Draft the tasks for `<change-id>`" starts `bridge-tasks` alone, inline. After specification and plan approval, `bridge-specify` starts it automatically. Each task names the files it reads or changes in a `Files:` line.
-- "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr. The Bridge delegates only when the change owner asks for it directly or has queued the change.
+- "Delegate `<change-id>`" starts `bridge-delegate`. Run it inside Herdr TUI or herdr-core. The Bridge delegates only when the change owner asks for it directly or has queued the change.
 - "Add or update a repository in Charts" starts [`bridge-charts`](.agents/skills/bridge-charts/SKILL.md). It adds entries with `charts add` and updates them with `charts set`, but never replaces a key. For example, ask it to "Set the owner of `<repository>` to `<owner>`." Use Charts' own `charts` skill for systems and external services.
 - Add "as an unrecorded change" to a specify, tasks, or delegate request, for example "Specify an unrecorded change to `<repository>`: …". Unrecorded changes are named `<repository-id>/<slug>`.
 
@@ -54,13 +54,13 @@ Run `bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]` in a te
 
 Run `bridge readiness [--json]` to check the agent readiness of every repository listed by Charts. See [Agent readiness](docs/readiness.md).
 
-Run `bridge review <change-id>` inside Herdr to start an advisory review of a delegated change. It opens one review agent per review axis, Spec and Standards, each in its own tab in the change's worktree, and the viewer shows the verdict. A merge request with the label `nautilus-review`, which `bridge delegate --review` has the agent add, gets this review for each new head commit from the watcher, up to `--max-reviews` at once, 1 by default; `bridge delegate --resume --with-review` gives a resumed agent the latest review report. The change owner still checks every merge request. See [Review](docs/review.md).
+Run `bridge review <change-id>` inside Herdr TUI or herdr-core to start an advisory review of a delegated change. It opens one review agent per review axis, Spec and Standards, each in its own tab or hc terminal in the change's worktree, and the viewer shows the verdict. A merge request with the label `nautilus-review`, which `bridge delegate --review` has the agent add, gets this review for each new head commit from the watcher, up to `--max-reviews` at once, 1 by default; `bridge delegate --resume --with-review` gives a resumed agent the latest review report. The change owner still checks every merge request. See [Review](docs/review.md).
 
 Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` to resolve repository facts before specifying; `bridge-specify` runs it as its first step. It only reads Charts, the Logbook, and the target repository. Its `needs_owner` list names decisions for the change owner: `choose-repository`, `not-in-charts`, `charts-unavailable`, `local-path-unusable`, `key-missing`, `key-conflict`, `key-drift`, `choose-volume`, `no-volume`, and `logbook-unavailable`. With `--unrecorded`, it skips repository-key and Logbook checks.
 
 After task approval, `bridge-tasks` proposes queuing in one line with the branch and harness type. Only `yes` queues the change. `change` lets the change owner edit those values and confirm again; `no` or no answer queues nothing. The change owner can ask for `bridge-delegate` later as a fallback. The queue command is `bridge queue <change-id> --branch <branch> --harness-type <pi|claude>`. `bridge unqueue <change-id>` removes it until it is claimed; see [Queue](docs/delegate.md#queue).
 
-Run `bridge watch` in a Herdr pane on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it. When Charts does not list a change's repository, the watcher skips cleanup and delegation and logs the skip once. During delegation, it makes no claim; any other Charts failure stops it. It also claims ready queued changes for its machine and delegates them, up to `--max-agents` changes per machine, 3 by default; see [Watch](docs/watch.md#watch). It skips a queued change whose harness is not installed on its machine, makes no claim, and logs the skip once. It needs at least one of `gh` and `glab` installed and logged in, and skips changes on the host of a missing one. When no watcher runs, `bridge watch --once` runs one poll without delegation: it records merge requests and marks merged changes done at once; see [Once](docs/watch.md#once).
+Run `bridge watch` in a Herdr TUI pane or a herdr-core terminal on each machine. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it. When Charts does not list a change's repository, the watcher skips cleanup and delegation and logs the skip once. During delegation, it makes no claim; any other Charts failure stops it. It also claims ready queued changes for its machine and delegates them, up to `--max-agents` changes per machine, 3 by default; see [Watch](docs/watch.md#watch). It skips a queued change whose harness is not installed on its machine, makes no claim, and logs the skip once. It needs at least one of `gh` and `glab` installed and logged in, and skips changes on the host of a missing one. When no watcher runs, `bridge watch --once` runs one poll without delegation: it records merge requests and marks merged changes done at once; see [Once](docs/watch.md#once).
 
 A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, otherwise its lowercased host name. Set `NAUTILUS_MACHINE` when two machines may have the same host name, or when the host name has characters the Logbook does not accept, such as `_`. `bridge delegate` claims the same way.
 
@@ -69,7 +69,7 @@ A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, othe
 | Needs | Without it |
 | --- | --- |
 | [Node 26 or later](docs/overview.md#toolchain) | The Bridge does not run. |
-| [Herdr](https://herdr.dev) | Delegation is not possible. The other stages work. |
+| [Herdr](https://herdr.dev): Herdr TUI or herdr-core (`hc` 0.1.22 or a later 0.1 release) | Delegation is not possible. The other stages work. |
 | [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and the watcher cannot find one, on GitHub or GitLab. `bridge watch` needs at least one, logged in, refuses to start without either, and skips changes on the host of a missing one. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts` adds and updates repository entries through `charts add` and `charts set`, but never replaces a key. Use Charts' own `charts` skill for systems and external services. Without Charts, `bridge-specify` asks the change owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
@@ -95,7 +95,7 @@ ln -s ../../.agents/skills/<path> .claude/skills/<name>
 
 On Windows, enable Developer Mode and run `git config --global core.symlinks true` before cloning. Otherwise, Git checks out symlinks as text files.
 
-To delegate, install Herdr and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type per delegation.
+To delegate, install Herdr TUI or herdr-core and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type per delegation.
 
 ## Rules
 

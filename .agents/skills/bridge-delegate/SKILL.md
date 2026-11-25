@@ -5,7 +5,7 @@ description: Use only when the change owner directly asks to delegate or resume 
 
 # Delegate an approved change
 
-Delegate the approved change to one implementation agent in a Herdr worktree. Neither the Bridge nor the implementation agent does the code review; the change owner reviews the merge request (ADR 0022).
+Delegate the approved change to one implementation agent in a worktree, inside Herdr TUI or herdr-core. Neither the Bridge nor the implementation agent does the code review; the change owner reviews the merge request (ADR 0022).
 
 Delegating a recorded change claims it for this machine first (ADR 0009). The machine name is `NAUTILUS_MACHINE`, else the lowercased host name. A change claimed by another machine is refused. A watcher may also delegate a queued change on its own; delegating a queued change by hand is allowed, and its claim makes the watcher skip it.
 
@@ -38,7 +38,7 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
 ## Run the delegation
 
 1. Confirm that the change owner directly asked for delegation. For a resume, ask the change owner to confirm `--resume` in this session. Do not infer this approval from an earlier request.
-2. Run inside Herdr from the Bridge repository root:
+2. Run inside Herdr TUI or herdr-core from the Bridge repository root:
 
    ```sh
    bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
@@ -55,7 +55,8 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
    - If `error.code` is `prerequisites-open`, read `error.details.blocked_by`, show every prerequisite ID and reason in order, and stop. If `error.code` is `not-approved`, read `error.details.documents`, show the documents and `error.message`, and stop.
    - If `error.code` is `claim-held`, show `error.message` and the machine in `error.details` when present, then stop; do not retry. If another claim error occurs, show `error.message` and stop.
    - If `error.code` is `branch-mismatch`, show `error.message`, which names the recorded and requested values. Stop and ask how to continue.
+   - If `error.code` is `not-in-herdr`, tell the change owner to run the session inside Herdr TUI or herdr-core, and stop. If `error.code` is `refused` and the message names the other backend, the change stays on the backend that started it: tell the change owner to resume it there, and stop.
    - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the change owner to that guide.
-4. Report the command result, workspace, worktree, branch, agent, and agent status. If it times out, leave the workspace for the change owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
+4. Report the command result, workspace, worktree, branch, agent, and agent status; inside herdr-core there is no workspace, and `hc ls --label nautilus.change=<change-id>` finds the agent's terminal. If it times out, leave the workspace or terminal for the change owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
 
 The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, warn that code review is not automated, open the merge request, and name the change owner's next step.

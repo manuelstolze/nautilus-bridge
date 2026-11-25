@@ -30,6 +30,8 @@ import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
+import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
+import { createHcAgentPane, hcVersionProblem } from "./hc-agent-pane.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -398,9 +400,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     agent: options.harnessType,
   };
 
-  if (environment.HERDR_ENV !== "1") {
-    return stop("not-in-herdr", "Run this command inside a Herdr-managed pane (HERDR_ENV=1 is required).", baseDetails);
-  }
+  const backend = detectBackend(environment);
+  if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, baseDetails);
+  const hcProblem = backend === "hc" ? hcVersionProblem(runner) : undefined;
+  if (hcProblem) return stop("external", `${hcProblem} Nothing was delegated.`, baseDetails);
   // Before any Logbook call, fetch, or Herdr call: a branch Git refuses would
   // otherwise fail only at the worktree, after the claim recorded it.
   if (invalidBranchName(runner, options.branch)) {
@@ -571,6 +574,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   const warnings = [...(baseDetails.warnings ?? [])];
 
+  // A resume stays on the backend that started the change, and stops before
+  // the claim when that is the other one (D3).
+  if (options.resume) {
+    const other = otherBackend(runner, backend, options.changeId, repositoryPath, options.branch, "No prompt was sent.");
+    if (other) return stop("refused", other, baseDetails);
+  }
+
   // Claim the change for this machine, with where the merge request will come
   // from, before any Herdr call (ADR 0009). Another machine's claim, a
   // mismatch, or a failed claim stops before a worktree exists. A later stop
@@ -643,6 +653,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     resume: options.resume,
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
+    // Only herdr-core labels its terminals with the change ID.
+    ...(backend === "hc" ? { changeId: options.changeId } : {}),
   });
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
@@ -668,6 +680,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     worktree: ready.worktreePath,
     agent_status: sent.status,
   });
+}
+
+// The agent pane of the backend: a Herdr pane, or an hc terminal.
+export function agentPaneFor(backend: Backend | undefined, runner: Runner, runtime: Runtime = realRuntime): AgentPane {
+  return backend === "hc" ? createHcAgentPane({ runner, runtime }) : createAgentPane({ runner, runtime });
 }
 
 export type QueuedRequest = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string };
@@ -707,7 +724,7 @@ export async function delegateQueued(request: QueuedRequest, logbook: Logbook, c
     runtime,
     temporaryDirectory: tmpdir(),
     logbook,
-    agentPane: createAgentPane({ runner: context.runner, runtime }),
+    agentPane: agentPaneFor(detectBackend(context.environment), context.runner, runtime),
     hostname: context.hostname,
   });
 }
@@ -761,7 +778,7 @@ export async function runDelegateCommand(
     temporaryDirectory: tmpdir(),
     logbook,
     modules,
-    agentPane: agentPaneOverride ?? createAgentPane({ runner, runtime: realRuntime }),
+    agentPane: agentPaneOverride ?? agentPaneFor(detectBackend(environment), runner),
   });
   return { kind: "report", code: report.ok ? 0 : errorExitCode(report.error!), report, json: options.json };
 }

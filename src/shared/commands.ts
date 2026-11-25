@@ -90,7 +90,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "<change-id> --branch <branch> --base <ref> [options]",
       "<repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
     ],
-    summary: "Sends an approved change to an agent in a Herdr worktree.",
+    summary: "Sends an approved change to an agent in a Herdr TUI or herdr-core worktree.",
     arguments: {
       type: "array",
       prefixItems: [{
@@ -122,7 +122,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         outcome: "delegated or resumed",
         message: "the result message",
         change: "the change ID",
-        workspace: "the Herdr workspace ID",
+        workspace: "the Herdr workspace ID, on Herdr TUI only",
         worktree: "the worktree path",
         branch: "the implementation branch",
         base: "the branch used as the base",
@@ -145,7 +145,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "<change-id> [options]",
       "<repository-id>/<slug> --unrecorded --branch <branch> [options]",
     ],
-    summary: "Starts an advisory review of a delegated change in its Herdr worktree.",
+    summary: "Starts an advisory review of a delegated change in its Herdr TUI or herdr-core worktree.",
     arguments: {
       type: "array",
       prefixItems: [{
@@ -174,7 +174,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         change: "the change ID",
         repository: "the repository ID",
         worktree: "the worktree path",
-        workspace: "the Herdr workspace ID",
+        workspace: "the Herdr workspace ID, on Herdr TUI only",
         branch: "the reviewed branch",
         base: "the base the branch is compared with",
         commit: "the reviewed head commit",

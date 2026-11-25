@@ -104,8 +104,8 @@ The separate Git worktree of the target repository that a delegation creates on 
 _Avoid_: Workspace, sandbox
 
 **Agent pane**:
-The Herdr pane in a delegation's worktree where the implementation agent runs.
-_Avoid_: Agent window, terminal, session
+The Herdr pane or hc terminal in a delegation's worktree where the implementation agent runs.
+_Avoid_: Agent window, session
 
 **Main checkout**:
 The folder at the target repository's local path, from which delegations create worktrees. Delegations and merged-change cleanups move its default branch forward to the remote's, but only by fast-forward and only when nothing local is in the way.
@@ -251,7 +251,7 @@ The one agent a delegation starts in the worktree to implement the task list.
 _Avoid_: Worker, coder, sub-agent
 
 **Review agent**:
-An agent that reviews one review axis in a fresh session, in its own Herdr tab in the change's worktree. It is read-only and writes only its own axis file.
+An agent that reviews one review axis in a fresh session, in its own Herdr tab or hc terminal in the change's worktree. It is read-only and writes only its own axis file.
 _Avoid_: Reviewer (for the agent), sub-agent
 
 **Harness type**:

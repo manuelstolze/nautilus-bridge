@@ -1,6 +1,6 @@
 # Review
 
-`bridge review` starts an advisory [review](../GLOSSARY.md) of a delegated change: one review agent per review axis, each in a fresh session in its own Herdr tab in the change's worktree ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). The review is separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)). It never approves, marks ready, or merges a merge request; the change owner still checks every merge request ([constitution](../CONSTITUTION.md), rule IV).
+`bridge review` starts an advisory [review](../GLOSSARY.md) of a delegated change: one review agent per review axis, each in a fresh session in its own Herdr tab or hc terminal in the change's worktree ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). The review is separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)). It never approves, marks ready, or merges a merge request; the change owner still checks every merge request ([constitution](../CONSTITUTION.md), rule IV).
 
 ```text
 bridge review <change-id> [options]
@@ -9,14 +9,14 @@ bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--harness-type <pi\|claude>` | Harness for the review agents. Default: the change's recorded harness type, else the harness picker stays open in each tab. |
+| `--harness-type <pi\|claude>` | Harness for the review agents. Default: the change's recorded harness type, else the harness picker stays open in each tab. herdr-core has no picker, so there a review without either opens no terminal and stops. |
 | `--repo-path <path>` | The target repository's path when Charts has no usable one. |
 | `--branch <branch>` | The change's branch when none is recorded, and always for an unrecorded change. A branch that differs from the recorded one stops with `branch-mismatch`. |
 | `--base <ref>` | The base to compare with. Default: the Charts default branch, else `origin/HEAD`, else `main`. |
 | `--unrecorded` | Read an [unrecorded change](structure.md#unrecorded-changes) from the temporary folder. |
 | `--json` | Print the result, or the [shared error shape](structure.md#command-errors), as JSON. |
 
-The command runs inside Herdr. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
+The command runs inside Herdr TUI or herdr-core, as [Herdr setup](herdr-setup.md) describes, and stops with `not-in-herdr` elsewhere. A change is reviewed on the backend that started it: a change with hc terminals stops inside Herdr TUI, and a change with a Herdr workspace stops inside herdr-core, with `refused` and a message that names the other backend. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
 
 ## The review label
 
@@ -24,10 +24,10 @@ A merge request with the label `nautilus-review` gets a review of each new head 
 
 ## What review does
 
-1. **Finds the worktree.** It looks up the branch with `herdr worktree list` in the target repository. Without a worktree on this machine, it stops with `worktree-missing` (exit code 1) and opens nothing.
+1. **Finds the worktree.** It looks up the branch with `herdr worktree list`, or with `git worktree list` inside herdr-core, in the target repository. Without a worktree on this machine, it stops with `worktree-missing` (exit code 1) and opens nothing.
 2. **Reads the commit range.** The review covers the worktree's head commit, compared with its merge base with the base. The base is `origin/<base>` when the worktree has it, else `<base>`; the command does not fetch. Uncommitted changes are not reviewed; when the worktree has any, the review report and both prompts say so.
 3. **Prepares the review report.** It creates the report folder for the head commit, or empties it when that commit was reviewed before, and writes `review.json`. A link or a folder of another user in the report path stops the command before any tab opens.
-4. **Opens one tab per review axis.** A new Herdr tab runs a plain shell, so the command starts the [harness picker](herdr-setup.md#the-harness-picker) in it and answers it with the harness type, or leaves it for the change owner. Each review agent then gets its axis prompt. A failed tab keeps the others, and the result names every tab's outcome.
+4. **Opens one tab per review axis.** A new Herdr tab runs a plain shell, so the command starts the [harness picker](herdr-setup.md#the-harness-picker) in it and answers it with the harness type, or leaves it for the change owner. Inside herdr-core, it starts the harness directly in a new hc terminal in the worktree instead, labelled `nautilus.change=<change-id>`, `nautilus.role=review`, and `nautilus.axis=<axis>`. Each review agent then gets its axis prompt. A failed tab keeps the others, and the result names every tab's outcome.
 
 ## Review axes
 
@@ -52,7 +52,7 @@ ${TMPDIR:-/tmp}/nautilus-bridge/reviews/<repository-id>/<change>/<commit>/
 
 `<change>` is the change ID, or the slug of an unrecorded change. The report lives outside the worktree, so it survives the worktree's removal, but not a restart. `src/shared/review-report.ts` holds the folder, format, and verdict rules.
 
-`started_by` is `watcher` or `command`. `panes` maps each axis to the Herdr pane of its review agent, written after the tabs open. `ended` holds the verdict and time once the watcher ends a review it started; a watcher review without it is running. A `review.json` written before these fields existed reads as started by the command and not running.
+`started_by` is `watcher` or `command`. `panes` maps each axis to the pane ID or hc address of its review agent, written after the tabs open: a Herdr pane ID inside Herdr TUI, an hc terminal address such as `t7` inside herdr-core. `ended` holds the verdict and time once the watcher ends a review it started; a watcher review without it is running. A `review.json` written before these fields existed reads as started by the command and not running.
 
 Each axis file starts with frontmatter `axis`, `commit`, and `verdict` (`clean` or `findings`), then `## Findings` and `## Notes`, each a list with one item per entry or `- None.`:
 

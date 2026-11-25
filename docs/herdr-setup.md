@@ -1,12 +1,18 @@
 # Herdr setup
 
-`bridge delegate` runs inside [Herdr](https://herdr.dev) and starts the implementation agent in a new Herdr worktree. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started). This guide explains how to set up Herdr so the change owner can choose the harness type, Pi or Claude, that runs the implementation agent, for each delegation and for worktrees opened by hand.
+`bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core; Herdr TUI support is removed in a later change. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started).
 
-## Install Herdr
+This guide explains how to set up Herdr TUI so the change owner can choose the harness type, Pi or Claude, that runs the implementation agent, for each delegation and for worktrees opened by hand, and how to set up [herdr-core](#herdr-core).
+
+A change stays on the backend that started it. `bridge delegate --resume` and `bridge review` of a change started on the other backend stop with `refused` and name the backend to use, and the watcher cleans up a merged change on the backend that started it; see [Cleanup](watch.md#cleanup).
+
+## Install Herdr TUI
 
 1. Install Herdr as described on [herdr.dev](https://herdr.dev).
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt.
-3. Open the Bridge repository in Herdr and start your agent session there. `bridge delegate` stops when it does not run inside Herdr, that is, when `HERDR_ENV` is not `1`.
+3. Open the Bridge repository in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
+
+The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
 
 ## The harness picker
 
@@ -54,18 +60,34 @@ command = "my-setup-step && exec <path to nautilus-bridge>/scripts/start-agent.s
 
 Keep the picker in the first tab, so it lands in the worktree's first pane.
 
+## herdr-core
+
+herdr-core runs programs in terminals that stay alive, and reports the status of the agents it recognizes, such as Claude and Pi, with `hc get --json`. It has no worktrees, workspaces, tabs, or harness picker, so the Bridge creates the worktrees itself with Git and starts the agent directly ([ADR 0029](adr/0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md)).
+
+1. Install herdr-core so that `hc` is on `PATH`. The Bridge reads hc's JSON and needs `hc --version` 0.1.22 or a later 0.1 release; `hc update --version 0.1.22` installs at least that version. Another version stops `bridge delegate`, `bridge review`, and `bridge watch` with a message that names it.
+2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt.
+3. Start your agent session in an hc terminal in the Bridge repository, for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
+
+On herdr-core:
+
+- `bridge delegate` creates the worktree with `git worktree add` at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">`, the same path Herdr TUI uses, and starts the harness type it is given, `pi` or `claude`, in a new hc terminal there. The terminal is labelled `nautilus.change=<change-id>` and `nautilus.role=implementation`. Find it with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
+- The terminal has no parent (`--no-parent`), so it keeps running after the Bridge command ends.
+- `bridge review` opens one hc terminal per review axis in the worktree, labelled `nautilus.axis=<axis>`. With no harness type given or recorded, it opens none, since there is no picker.
+- The watcher ends a merged change's terminals with `hc kill`, then removes the worktree and its branch with Git.
+- herdr-app can arrange these terminals in its spaces and tabs, but the Bridge does not.
+
 ## Claude and new folders
 
-Claude asks whether you trust a folder the first time it starts there, and every new worktree is a new folder. Until you answer, Herdr reports Claude as `blocked`, and `bridge delegate` stops without sending the prompt. Either:
+Claude asks whether you trust a folder the first time it starts there, and every new worktree is a new folder. Until you answer, Herdr TUI or hc reports Claude as `blocked`, and `bridge delegate` stops without sending the prompt. Either:
 
-- answer the question in the worktree's pane, then run the same `bridge delegate` command again with `--resume`, or
-- tell Claude once to trust the folder that holds your Herdr worktrees, if your Claude version applies that to the folders inside it.
+- answer the question in the worktree's pane, or in its hc terminal with `hc attach <address>`, then run the same `bridge delegate` command again with `--resume`, or
+- tell Claude once to trust the folder that holds your worktrees, `~/.herdr/worktrees`, if your Claude version applies that to the folders inside it.
 
 Pi does not ask.
 
 ## Adding an agent
 
-The agent must be a kind that `herdr agent start --kind` supports; see `herdr agent start --help`. Then:
+The agent must be a kind that `herdr agent start --kind` supports; see `herdr agent start --help`. On herdr-core, it must report its status to hc, as `hc get --json` shows. Then:
 
 1. Add `<key>:<command>` to `HARNESS_TYPES` in `scripts/start-agent.sh`. The first entry is the Enter default.
 2. Add the same name and key to `HARNESS_TYPES` in `src/stations/helm/harness-types.ts`, in the same order.

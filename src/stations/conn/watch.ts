@@ -29,7 +29,9 @@ import {
 } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { delegateQueued } from "../helm/helm.ts";
-import { reviewForWatcher, reviewPaneState } from "../helm/review.ts";
+import { paneStateFor, reviewForWatcher } from "../helm/review.ts";
+import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
+import { hcVersionProblem } from "../helm/hc-agent-pane.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
 import { createBackoff, type Backoff, type BackoffEntry, type BackoffKey } from "./backoff.ts";
@@ -86,11 +88,13 @@ function usage(): string {
     "       bridge watch --once",
     "       bridge watch --pause | --resume",
     "",
-    "Runs in the foreground, in a Herdr pane, until it is interrupted. On every poll it",
+    "Runs in the foreground, in a Herdr TUI pane or a herdr-core terminal, until it is",
+    "interrupted. On every poll it",
     "refreshes approved changes claimed by this machine or with no claim, and marks a change",
     "done when its merge request is merged and its plan and task list are approved.",
-    "On the machine that holds a done change's worktree, it removes the Herdr workspace, the",
-    "worktree, and the local branch, unless they hold uncommitted or unpushed work.",
+    "On the machine that holds a done change's worktree, it removes the Herdr workspace or",
+    "ends the hc terminals, and removes the worktree and the local branch, unless they hold",
+    "uncommitted or unpushed work. A change is cleaned up on the backend that started it.",
     "It skips changes in repositories Charts does not list during cleanup and delegation.",
     "Both steps log the skip once; delegation does not claim the change.",
     "Then it claims ready queued changes for this machine and delegates them, oldest task",
@@ -100,14 +104,14 @@ function usage(): string {
     "its change or host with backoff, from one interval up to 15 minutes, while the other",
     "changes go on. A missing login and other errors the change owner must fix stop it.",
     "The machine name is NAUTILUS_MACHINE, else the lowercased host name.",
-    "It needs the Logbook, herdr, and at least one of gh and glab logged in; it skips changes",
+    "It needs the Logbook, herdr or hc, and at least one of gh and glab logged in; it skips changes",
     "on the host of a missing one. One watcher runs per machine.",
     "Each event is one line in the pane and in a daily watch-YYYY-MM-DD.log file under",
     "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/; it keeps 14 UTC days.",
     "",
     "With --once, it runs the refresh of one poll and stops, without delegation or",
-    "stale-claim checks. It does not need herdr to start. It cleans up only when it takes",
-    "the lock and herdr answers, and holds the lock only while it cleans up; next to a",
+    "stale-claim checks. It does not need herdr or hc to start. It cleans up only when it",
+    "takes the lock and herdr or hc answers, and holds the lock only while it cleans up; next to a",
     "running watcher it refreshes and leaves the cleanup to that watcher. It does not",
     "retry: it finishes the other changes and exits with code 4 when any change failed.",
     "",
@@ -365,11 +369,15 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     const details = HOST_TOOLS.map((tool) => `${tool}: ${missing.get(tool)}`).join("; ");
     return refuse("external", `neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
   }
-  // A once run starts without Herdr and only skips the cleanup.
-  const herdr = runner.run("herdr", ["workspace", "list"]);
-  const herdrProblem = herdr.code === 0
-    ? undefined
-    : `herdr does not answer: ${(herdr.stderr || herdr.stdout).trim() || `exit code ${herdr.code}`}`;
+  // The watcher runs inside Herdr TUI or herdr-core. A once run starts
+  // without either and only skips the cleanup; outside both it asks Herdr.
+  const backend = detectBackend(environment) ?? (parsed.once ? "herdr" : undefined);
+  if (!backend) return refuse("not-in-herdr", NOT_IN_HERDR_MESSAGE);
+  const tool = backend === "hc" ? "hc" : "herdr";
+  const probe = backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
+  const herdrProblem = probe.code === 0
+    ? backend === "hc" ? hcVersionProblem(runner) : undefined
+    : `${tool} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
   if (herdrProblem !== undefined && !parsed.once) return refuse("not-in-herdr", herdrProblem);
 
   const now = dependencies.now ?? (() => new Date());
@@ -514,6 +522,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   };
   const context: PollContext = {
     runner,
+    backend,
     logbook,
     chartsModule,
     available,
@@ -525,7 +534,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     temporaryDirectory,
     review: dependencies.review ??
       ((request, watchLogbook) => reviewForWatcher(request, watchLogbook, { runner, environment, homeDirectory, temporaryDirectory })),
-    paneState: dependencies.paneState ?? ((pane) => reviewPaneState(runner, pane)),
+    paneState: dependencies.paneState ?? ((pane) => paneStateFor(backend, runner, pane)),
     stateDirectory: directory,
     now,
     log,
@@ -656,6 +665,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
 type PollContext = {
   runner: Runner;
+  // The watcher's backend, for cleanup and the end of reviews.
+  backend: Backend;
   logbook: Logbook;
   chartsModule?: ModuleLocation;
   // The host tools that passed the start check.
