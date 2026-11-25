@@ -10,7 +10,7 @@ The Bridge owns the process. After the change owner approves the specification a
 | --- | --- | --- |
 | Specify and plan | `bridge-specify` | Approved `spec.md` and `plan.md` in the Logbook; then starts `bridge-tasks`, in a subagent when the harness offers one. |
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook, each task with its `Files:`; then one queue confirmation line. |
-| Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
+| Delegate | `bridge-delegate` | One agent implementing the change in a worktree of the target repository, inside Herdr TUI or herdr-core. |
 
 The implementation agent can open a draft **Merge request** once its checks pass, as the [delegation prompt](delegate.md#delegation-prompt) sets out; code review is not part of it ([ADR 0022](adr/0022-review-is-a-separate-step.md)). On the change owner's request, [`bridge review`](review.md) runs an advisory review of the branch with one review agent per review axis ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)); the [watcher](watch.md#reviews) starts the same review for each new head commit of a merge request with the [review label](review.md#the-review-label). After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
 
@@ -80,7 +80,7 @@ nautilus-bridge/
 │   │   └── 0027-the-bridge-opens-one-review-agent-per-axis.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
-│   ├── herdr-setup.md           # Herdr and harness picker setup
+│   ├── herdr-setup.md           # Herdr TUI, herdr-core, and harness picker setup
 │   ├── overview.md              # all Nautilus modules
 │   ├── structure.md             # this document
 │   ├── readiness.md             # repository readiness checks
@@ -126,9 +126,12 @@ nautilus-bridge/
 │       │   ├── readers.ts
 │       │   └── readiness.ts
 │       ├── helm/
-│       │   ├── agent-pane.ts    # the Herdr side of a delegation
+│       │   ├── agent-pane.ts    # the Herdr TUI side of a delegation
+│       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
 │       │   ├── delegate-prompt.md
+│       │   ├── git-worktree.ts  # Git worktrees for herdr-core
 │       │   ├── harness-types.ts # harness types and Herdr agent names
+│       │   ├── hc-agent-pane.ts # the herdr-core side of a delegation and review
 │       │   ├── helm.ts
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
@@ -196,7 +199,12 @@ nautilus-bridge/
 │       │   └── watch.test.ts
 │       ├── helm/
 │       │   ├── agent-pane.test.ts
+│       │   ├── backend.test.ts
 │       │   ├── bridge.test.ts
+│       │   ├── git-worktree.test.ts
+│       │   ├── hc-agent-pane.test.ts
+│       │   ├── in-memory-hc.test.ts
+│       │   ├── in-memory-hc.ts  # hc model for herdr-core tests
 │       │   ├── in-memory-herdr.test.ts
 │       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
 │       │   ├── queue.test.ts
@@ -355,7 +363,8 @@ The command references live in their own documents:
 - GitHub Enterprise and hosts other than GitHub and GitLab.
 - Setting a change to `abandoned` when its merge request is closed.
 - Refreshing merge requests from the viewer.
-- Running the watcher outside Herdr.
+- Running the watcher outside Herdr TUI and herdr-core.
+- Moving a change from Herdr TUI to herdr-core, or back.
 - Tracking the merge request of an unrecorded change. Its agent still opens one and reports its link.
 
 ## Open points
