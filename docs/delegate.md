@@ -26,13 +26,15 @@ Otherwise it finds the target repository as `delegate` does, through Charts, els
 The `bridge-delegate` skill agrees the branch, base, and harness type with the change owner, then runs:
 
 ```bash
-bridge delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
-bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+bridge delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume [--with-review]] [--review] [--timeout <seconds>] [--json]
+bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--repo-path <path>] [--resume [--with-review]] [--review] [--timeout <seconds>] [--json]
 ```
 
 A watcher delegates a queued change the same way, with the recorded branch and harness type; see [Watch](watch.md#watch). `bridge delegate` stays the fallback, and delegating a queued change by hand is allowed: its claim makes the watcher skip the change.
 
 A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecorded` reads an unrecorded change from its temporary folder instead of the Logbook. Without it, `delegate` accepts only a change ID.
+
+`--review`, with or without `--resume`, tells the agent to add the `nautilus-review` label to the merge request; see [Review label](#review-label). `--with-review` gives a resumed agent the change's latest review report and is valid only with `--resume`; without it, it is a `usage` error with exit code 1. See [Resume with the review](#resume-with-the-review).
 
 ### Branch and base
 
@@ -135,6 +137,7 @@ For a recorded change, the prompt follows the target repository's commit rules w
 The template's `# Review` section ends the report part. It is the same for every harness type, because no implementation agent reviews its branch ([ADR 0022](adr/0022-review-is-a-separate-step.md)):
 
 - **Every harness type**: the prompt warns that code review is not automated. It names the specification file for an unrecorded change and gives the `logbook show` command for a recorded change.
+- **With `--review`**: `delegate` fills in the `# Review: label` section instead. It warns that the code review is advisory: while the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report, and the change owner checks the review report and the result against the approved specification. Without `--review`, the warning stays as it is.
 
 The warning ends with the next step for the change owner, which `delegate` fills in:
 
@@ -145,6 +148,14 @@ The warning ends with the next step for the change owner, which `delegate` fills
 The prompt ends with the merge request step. The template keeps it in two sections, `# Merge request` and `# Merge request: no remote`, and `delegate` fills in the one that matches the target repository. With an `origin` remote, the agent pushes its branch and opens a draft merge request into the base when every check passes, and adds its link to the report. A new merge request gets the label `nautilus`, so agent merge requests can be told apart on the host. The agent first makes sure the label exists: `gh label create nautilus --description "Opened by a Nautilus agent" --force` on `github.com`, and on every other host `glab label create --name nautilus` when `glab label list` does not show it. It assigns a new merge request to the change owner, the account `gh` or `glab` is logged in as: `gh pr create … --assignee @me` on `github.com`, and on every other host `glab mr create … --assignee <username>` with the username from `glab api user`. The merge request stays a draft and gets no reviewer, so the change owner checks the AI-generated code before asking colleagues to review it. A failure to push, create the label, or open the merge request stops the agent. A failed username lookup or assignment does not: the agent opens the merge request without `--assignee`, or skips `glab mr update` on a resume, keeps the merge request, notes the failure in its report, and finishes normally. When `gh pr create` fails but `gh pr view <branch>` finds the merge request, the agent treats it as a failed assignment. A resumed agent that finds an existing merge request pushes, leaves its body unchanged, and adds the change owner as assignee without removing others, with `gh pr edit <branch> --add-assignee @me` or `glab mr update <branch> --assignee +<username>`. `delegate` fills in its title, `<change-id>: <specification title>`, or the specification title alone for an unrecorded change. Without an `origin` remote, the agent pushes nothing and says so in the report; delegation still runs.
 
 The resume prompt starts: “Continue `tasks.md`, and check `git log` for the tasks already started. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on.”
+
+### Review label
+
+With `--review`, `delegate` fills the `# Merge request: review label` section into the end of the merge request step, for a recorded change with an `origin` remote. The agent creates the `nautilus-review` label as it creates `nautilus`: `gh label create nautilus-review --description "Reviewed by the Nautilus watcher" --force` on `github.com`, and on every other host `glab label create --name nautilus-review` when `glab label list` does not show it. It adds `--label nautilus-review` to `gh pr create` or `glab mr create` for a new merge request. When the merge request already exists, for example with `--resume --review`, it adds the label with `gh pr edit <branch> --add-label nautilus-review` or `glab mr update <branch> --label nautilus-review`. Unlike a failure with `nautilus`, a failure to create or add `nautilus-review` does not stop the agent: it notes the failure in its report. While the label is set, the [watcher](watch.md#reviews) on the machine that holds the change reviews each new head commit. Without an `origin` remote, or for an unrecorded change, the watcher cannot review the change: `delegate` fills in `# Merge request: review without remote` instead, and the agent says in its report that the change owner can start a review with `bridge review <change-id>`, or `bridge review <repository-id>/<slug> --unrecorded --branch <branch>`.
+
+### Resume with the review
+
+With `--resume --with-review`, `delegate` finds the change's latest [review report](review.md#the-review-report), whatever its commit, before the claim and before any Herdr call. Without a report on this machine, or when the latest review is `incomplete`, it stops with `error.code: review-missing` and exit code 1, and nothing is claimed or sent. Otherwise it fills the `# Resume: review` section into the prompt after the tasks to implement: it names the reviewed commit, the verdict, and the absolute path of each axis file, and asks the agent to fix the findings it agrees with, in the task each one belongs to, and to list each finding it leaves, with its reason, in a "Review findings not addressed" section of its report.
 
 ### Document links
 

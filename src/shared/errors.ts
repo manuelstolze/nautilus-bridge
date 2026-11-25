@@ -27,6 +27,7 @@ export const ERROR_CODES = {
   "remote-unreachable": { category: "external", exitCode: 4, meaning: "the change volume remote cannot be reached" },
   unauthenticated: { category: "external", exitCode: 4, meaning: "a tool's login is missing or was rejected" },
   "worktree-missing": { category: "usage", exitCode: 1, meaning: "the change has no worktree on this machine" },
+  "review-missing": { category: "usage", exitCode: 1, meaning: "the change has no complete review report" },
 } as const satisfies Record<string, {
   category: ErrorCategory;
   exitCode: number;

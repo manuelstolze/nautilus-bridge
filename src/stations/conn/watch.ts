@@ -1,4 +1,5 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChartCommandError } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
@@ -28,11 +29,14 @@ import {
 } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { delegateQueued } from "../helm/helm.ts";
+import { reviewForWatcher, reviewPaneState } from "../helm/review.ts";
+import type { PaneState } from "../../shared/review-report.ts";
 import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
 import { createBackoff, type Backoff, type BackoffEntry, type BackoffKey } from "./backoff.ts";
 import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
+import { reviewStep, type WatchReview } from "./reviews.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -56,19 +60,29 @@ export type WatchDependencies = {
   // Delegates a claimed change as `bridge delegate` would; the helm's
   // delegateQueued by default.
   delegate?: WatchDelegate;
+  // Starts a review of a held change as `bridge review` would; the helm's
+  // reviewForWatcher by default.
+  review?: WatchReview;
+  // Reads the agent status of a review pane; the helm's reviewPaneState by
+  // default.
+  paneState?: (pane: string) => PaneState;
+  // The temporary folder that holds the review reports; the system's by
+  // default.
+  temporaryDirectory?: string;
   renderError?: (error: BridgeError) => number;
 };
 
 const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
-export const WATCH_OPTIONS = ["--interval", "--max-agents", "--once", "--pause", "--resume", "--help", "-h"] as const;
+const DEFAULT_MAX_REVIEWS = 1;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--once", "--pause", "--resume", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
 function usage(): string {
   return [
-    "Usage: bridge watch [--interval <seconds>] [--max-agents <n>]",
+    "Usage: bridge watch [--interval <seconds>] [--max-agents <n>] [--max-reviews <n>]",
     "       bridge watch --once",
     "       bridge watch --pause | --resume",
     "",
@@ -100,6 +114,7 @@ function usage(): string {
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
     `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
+    `  --max-reviews <n>     Watcher reviews running at once on this machine (default: ${DEFAULT_MAX_REVIEWS}, minimum: 1).`,
     "  --once                Run one poll without delegation, then stop.",
     "  --pause               Pause this machine's queued delegation.",
     "  --resume              Resume this machine's queued delegation.",
@@ -107,7 +122,7 @@ function usage(): string {
   ].join("\n");
 }
 
-type WatchArguments = { interval: number; maxAgents: number; once: boolean };
+type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean };
 type WatchToggle = { toggle: "pause" | "resume" };
 
 function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: true } | { error: string } {
@@ -118,6 +133,7 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
   }
   let interval = DEFAULT_INTERVAL_SECONDS;
   let maxAgents = DEFAULT_MAX_AGENTS;
+  let maxReviews = DEFAULT_MAX_REVIEWS;
   let once = false;
   let polling = false;
   for (let index = 0; index < args.length; index += 1) {
@@ -130,15 +146,18 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
       once = true;
       continue;
     }
-    if (argument !== "--interval" && argument !== "--max-agents") return { error: `unknown option: ${argument}` };
+    if (argument !== "--interval" && argument !== "--max-agents" && argument !== "--max-reviews") {
+      return { error: `unknown option: ${argument}` };
+    }
     polling = true;
     const value = args[index + 1];
     index += 1;
-    if (argument === "--max-agents") {
+    if (argument === "--max-agents" || argument === "--max-reviews") {
       if (value === undefined || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
-        return { error: "--max-agents needs a whole number of at least 1" };
+        return { error: `${argument} needs a whole number of at least 1` };
       }
-      maxAgents = Number(value);
+      if (argument === "--max-agents") maxAgents = Number(value);
+      else maxReviews = Number(value);
       continue;
     }
     if (value === undefined || !/^\d+$/.test(value) || Number(value) < MINIMUM_INTERVAL_SECONDS) {
@@ -146,8 +165,8 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
     }
     interval = Number(value);
   }
-  if (once && polling) return { error: "--once cannot be combined with --interval or --max-agents" };
-  return { interval, maxAgents, once };
+  if (once && polling) return { error: "--once cannot be combined with --interval, --max-agents, or --max-reviews" };
+  return { interval, maxAgents, maxReviews, once };
 }
 
 function processIsAlive(processId: number): boolean {
@@ -454,6 +473,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     )),
   );
   let stopping = false;
+  const temporaryDirectory = dependencies.temporaryDirectory ?? tmpdir();
   const chartsModule = modules.charts.available ? modules.charts : undefined;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   // A once run does not retry; it notes each failure and exits with code 4.
@@ -499,8 +519,13 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     available,
     machine: machine.name,
     maxAgents: parsed.maxAgents,
+    maxReviews: parsed.maxReviews,
     delegate: dependencies.delegate ??
       ((request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory })),
+    temporaryDirectory,
+    review: dependencies.review ??
+      ((request, watchLogbook) => reviewForWatcher(request, watchLogbook, { runner, environment, homeDirectory, temporaryDirectory })),
+    paneState: dependencies.paneState ?? ((pane) => reviewPaneState(runner, pane)),
     stateDirectory: directory,
     now,
     log,
@@ -550,14 +575,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     },
   };
   const steps: PollSteps = parsed.once
-    ? { delegate: false, cleanup: herdrProblem === undefined, cleanupLock }
-    : { delegate: true, cleanup: true, ownClaimsOnly: true };
+    ? { delegate: false, review: false, cleanup: herdrProblem === undefined, cleanupLock }
+    : { delegate: true, review: true, cleanup: true, ownClaimsOnly: true };
   try {
     try {
       log(WATCH, parsed.once
         ? `started once, machine ${machine.name}, process ID ${processId}`
         : `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
-          `max agents ${parsed.maxAgents}, process ID ${processId}` +
+          `max agents ${parsed.maxAgents}, max reviews ${parsed.maxReviews}, process ID ${processId}` +
           (delegationPausedAtStart ? ", delegation paused" : ""));
       for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
       if (lock) tookOver(lock);
@@ -637,7 +662,11 @@ type PollContext = {
   available: ReadonlySet<HostTool>;
   machine: string;
   maxAgents: number;
+  maxReviews: number;
   delegate?: WatchDelegate;
+  temporaryDirectory: string;
+  review?: WatchReview;
+  paneState(pane: string): PaneState;
   stateDirectory: string;
   now(): Date;
   log(subject: string, text: string): void;
@@ -699,9 +728,10 @@ function reachable(context: PollContext, change: Change): boolean {
 // is skipped.
 type CleanupLock = { take(): boolean; release(): void };
 
-// The steps of a poll after the refresh. A once run turns delegation off, and
-// cleanup without Herdr; it holds the lock only while it cleans up.
-type PollSteps = { delegate: boolean; cleanup: boolean; cleanupLock?: CleanupLock; ownClaimsOnly?: boolean };
+// The steps of a poll after the refresh. A once run turns delegation and
+// reviews off, and cleanup without Herdr; it holds the lock only while it
+// cleans up.
+type PollSteps = { delegate: boolean; review: boolean; cleanup: boolean; cleanupLock?: CleanupLock; ownClaimsOnly?: boolean };
 
 function refreshesHere(change: Change, machine: string): boolean {
   return change.claimedBy === null || change.claimedBy === machine;
@@ -768,6 +798,10 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   failures.pruneNeedsOwner([...current.values()], context.machine);
   await delegateReady(context, [...current.values()]);
   checkStaleClaims(context, [...current.values()]);
+  if (!steps.review) return;
+  await yieldToEvents();
+  if (context.stopping()) return;
+  await reviewStep({ ...context, reachable: (change) => reachable(context, change) }, [...current.values()]);
 }
 
 // Failures

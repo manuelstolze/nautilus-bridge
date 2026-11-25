@@ -6,10 +6,11 @@ import { bridgeError, errorExitCode, type BridgeError } from "../../shared/error
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
-import { axisFile, prepareReviewFolder, type ReviewRecord } from "../../shared/review-report.ts";
+import { axisFile, prepareReviewFolder, updateReviewRecord, type ReviewRecord, type ReviewStarter } from "../../shared/review-report.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
-import { createReviewTabs, type AgentStatus, type ReviewTab, type ReviewTabs, type Runtime } from "./agent-pane.ts";
+import { createReviewTabs, reviewPaneState, type AgentStatus, type ReviewTab, type ReviewTabs, type Runtime } from "./agent-pane.ts";
+export { reviewPaneState } from "./agent-pane.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
 import { findRepository, invalidBranchName } from "./repository.ts";
@@ -85,6 +86,12 @@ export type ReviewOptions = {
   repoPath?: string;
   harnessType?: HarnessType;
   json: boolean;
+  // Who starts the review; the command unless the watcher says so. No
+  // command-line option sets it.
+  startedBy?: ReviewStarter;
+  // The commit the watcher expects at the worktree's head: the merge
+  // request's head commit. No command-line option sets it.
+  commit?: string;
 };
 
 // One axis's tab and whether its prompt was sent.
@@ -340,6 +347,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   const status = git(runner, worktreePath, ["status", "--porcelain", "--untracked-files=all"]);
   if (!status.ok) return stop("external", `Could not read the worktree's status: ${status.error}`, details);
   Object.assign(details, { commit: head.output, merge_base: mergeBase.output, uncommitted_changes: status.output !== "" });
+  // The watcher reviews the merge request's head commit only, so a worktree
+  // with other commits waits until they are pushed.
+  if (options.commit !== undefined && options.commit !== head.output) {
+    return stop("refused", `The worktree's head commit ${head.output} is not the merge request's head commit ${options.commit}. Nothing was reviewed.`, details);
+  }
 
   let template: string;
   let axes: string[];
@@ -361,6 +373,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
     axes,
     started_at: (dependencies.now?.() ?? new Date()).toISOString(),
     uncommitted_changes: status.output !== "",
+    started_by: options.startedBy ?? "command",
   };
   const prepared = prepareReviewFolder(dependencies.temporaryDirectory, record);
   if (!prepared.ok) return stop("refused", prepared.error, details);
@@ -405,6 +418,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       opened.push({ axis, report });
     }
   }
+  // The panes go into review.json before any prompt is sent, so the watcher
+  // can tell when an axis's agent stops working.
+  const panes = Object.fromEntries(opened.flatMap((entry) => entry.tab ? [[entry.axis, entry.tab.pane]] : []));
+  const recorded = updateReviewRecord(dependencies.temporaryDirectory, prepared.folder, { panes });
+  if (!recorded.ok) details.warnings = [...(details.warnings ?? []), recorded.error];
   for (const [index, entry] of opened.entries()) {
     if (!entry.tab) continue;
     const sent = await entry.tab.send(prompts[index]);
@@ -426,6 +444,40 @@ const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
 };
+
+// What the watcher asks `review` to do for a change it holds.
+export type WatcherReviewRequest = { changeId: string; repoPath: string; commit: string };
+export type WatcherReviewContext = {
+  runner: Runner;
+  environment: Environment;
+  homeDirectory: string;
+  temporaryDirectory: string;
+};
+
+// Starts a review of a recorded change for the watcher, as `bridge review`
+// would, with the merge request's head commit and the watcher as starter.
+export async function reviewForWatcher(
+  request: WatcherReviewRequest,
+  logbook: Logbook,
+  context: WatcherReviewContext,
+): Promise<ReviewReport> {
+  return review({
+    changeId: request.changeId,
+    unrecorded: false,
+    repoPath: request.repoPath,
+    json: false,
+    startedBy: "watcher",
+    commit: request.commit,
+  }, {
+    runner: context.runner,
+    environment: context.environment,
+    homeDirectory: context.homeDirectory,
+    templatePath: REVIEW_TEMPLATE_PATH,
+    temporaryDirectory: context.temporaryDirectory,
+    logbook,
+    reviewTabs: createReviewTabs({ runner: context.runner, runtime: realRuntime }),
+  });
+}
 
 export async function runReviewCommand(
   args: string[],

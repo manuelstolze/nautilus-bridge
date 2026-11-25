@@ -15,6 +15,7 @@ import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { documentLink } from "../../shared/remote.ts";
+import { latestReview } from "../../shared/review-report.ts";
 import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
 import {
   baseCommitExists,
@@ -42,6 +43,10 @@ export type DelegateOptions = {
   timeoutMs: number;
   json: boolean;
   unrecorded?: boolean;
+  // The implementation agent gives the merge request the review label.
+  review?: boolean;
+  // The resumed agent gets the change's latest review report.
+  withReview?: boolean;
 };
 type Report = {
   ok: boolean;
@@ -83,7 +88,7 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 
 export const DELEGATE_OPTIONS = [
   "--branch", "--base", "--repo-path", "--harness-type", "--timeout",
-  "--resume", "--json", "--unrecorded", "--help", "-h",
+  "--resume", "--review", "--with-review", "--json", "--unrecorded", "--help", "-h",
 ] as const;
 const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout"] as const;
 
@@ -99,6 +104,8 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   let resume = false;
   let json = false;
   let unrecorded = false;
+  let review = false;
+  let withReview = false;
   const flags = new Set<string>(DELEGATE_VALUE_OPTIONS);
 
   for (let index = 0; index < args.length; index += 1) {
@@ -116,6 +123,14 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
     }
     if (argument === "--unrecorded") {
       unrecorded = true;
+      continue;
+    }
+    if (argument === "--review") {
+      review = true;
+      continue;
+    }
+    if (argument === "--with-review") {
+      withReview = true;
       continue;
     }
     if (flags.has(argument)) {
@@ -145,6 +160,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   if (!branch) throw new Error("delegate requires --branch <branch>");
   if (!base) throw new Error("delegate requires --base <ref>");
   if (branch.startsWith("-") || base.startsWith("-")) throw new Error("branch and base must not start with '-'");
+  if (withReview && !resume) throw new Error("--with-review is valid only with --resume");
   const harnessType = values["--harness-type"] ?? DEFAULT_HARNESS_TYPE;
   if (!isHarnessType(harnessType)) throw new Error(`--harness-type must be one of: ${HARNESS_TYPE_NAMES.join(", ")}`);
 
@@ -165,6 +181,8 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
     timeoutMs: timeoutSeconds * 1000,
     json,
     unrecorded,
+    review,
+    withReview,
   };
 }
 
@@ -178,7 +196,7 @@ function renderPrompt(
   const heading = `${OPENING_HEADING}${mode}`;
   const opening = templateSection(template, heading);
   if (!opening) throw new Error(`prompt template has no content for '${heading}'`);
-  const review = fillTemplate(reviewWarning(template), values);
+  const review = fillTemplate(reviewWarning(template, values.review_label !== ""), values);
   return fillTemplate(content, {
     ...values,
     opening: fillTemplate(opening, values),
@@ -193,6 +211,10 @@ const PROMPT_HEADING = "# Prompt";
 const OPENING_HEADING = "# Opening: ";
 
 const REVIEW_HEADING = "# Review";
+const REVIEW_LABEL_HEADING = "# Review: label";
+const REVIEW_LABEL_MR_HEADING = "# Merge request: review label";
+const REVIEW_NO_REMOTE_HEADING = "# Merge request: review without remote";
+const RESUME_REVIEW_HEADING = "# Resume: review";
 const COMMITS_HEADING = "# Commits";
 const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
@@ -230,11 +252,28 @@ function recordedDocumentInstructions(logbook: ModuleLocation, changeId: string)
 }
 
 // The review section follows the prompt and is never sent as a prompt itself.
-// It is the same for every harness type (ADR 0022).
-function reviewWarning(template: string): string {
-  const content = templateSection(template, REVIEW_HEADING);
-  if (!content) throw new Error(`prompt template has no content for '${REVIEW_HEADING}'`);
-  return content;
+// It is the same for every harness type (ADR 0022). With --review it names
+// the review label. Both sections must exist, whichever one is used.
+function reviewWarning(template: string, labelled: boolean): string {
+  const sections = [REVIEW_HEADING, REVIEW_LABEL_HEADING].map((heading) => {
+    const content = templateSection(template, heading);
+    if (!content) throw new Error(`prompt template has no content for '${heading}'`);
+    return content;
+  });
+  return labelled ? sections[1] : sections[0];
+}
+
+// With --review, the merge request step adds the review label, which the
+// watcher follows only for a recorded change with an `origin` remote; any
+// other change gets a pointer to `bridge review`. Both sections must exist.
+function reviewLabelSection(template: string, review: boolean, watched: boolean): string {
+  const sections = [REVIEW_LABEL_MR_HEADING, REVIEW_NO_REMOTE_HEADING].map((heading) => {
+    const content = templateSection(template, heading);
+    if (!content) throw new Error(`prompt template has no content for '${heading}'`);
+    return content;
+  });
+  if (!review) return "";
+  return watched ? sections[0] : sections[1];
 }
 
 function commitSection(template: string, recorded: boolean): string {
@@ -456,6 +495,24 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     return stop("usage", `Base ${options.base} does not name a commit in ${repositoryPath}. Nothing was delegated.`, baseDetails);
   }
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
+  // With --with-review, the latest review report of the change, read before
+  // the claim: no report, or an incomplete one, stops here.
+  let resumeReview: Record<string, string> | undefined;
+  if (options.withReview) {
+    const changeKey = options.unrecorded ? options.changeId.split("/")[1] : options.changeId;
+    const latest = latestReview(dependencies.temporaryDirectory ?? tmpdir(), repositoryId, changeKey);
+    if (!latest) {
+      return stop("review-missing", `${options.changeId} has no review report on this machine. Start one with bridge review, or resume without --with-review. Nothing was delegated.`, baseDetails);
+    }
+    if (latest.verdict === "incomplete") {
+      return stop("review-missing", `The latest review of ${options.changeId}, of commit ${latest.record.commit}, is incomplete: ${latest.folder}. Nothing was delegated.`, { ...baseDetails, report: latest.folder });
+    }
+    resumeReview = {
+      review_commit: latest.record.commit,
+      review_verdict: latest.verdict,
+      review_files: latest.axes.map((axis) => `\`${axis.path}\``).join(", "),
+    };
+  }
   const warning = !options.unrecorded && origin !== undefined && !trackable
     ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and the watcher cannot find the merge request.`
     : "";
@@ -490,7 +547,17 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         : `with \`${logbookShellCommand(modules.logbook, ["show", options.changeId, "--document", "spec"])}\``,
       finish: `. ${nextStep}`,
       title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
+      review_command: options.unrecorded
+        ? `bridge review ${options.changeId} --unrecorded --branch ${options.branch}`
+        : `bridge review ${options.changeId}`,
     };
+    const resumeReviewSection = templateSection(template, RESUME_REVIEW_HEADING);
+    if (!resumeReviewSection) throw new Error(`prompt template has no content for '${RESUME_REVIEW_HEADING}'`);
+    promptValues.resume_review = resumeReview ? fillTemplate(resumeReviewSection, resumeReview) : "";
+    promptValues.review_label = fillTemplate(
+      reviewLabelSection(template, options.review === true, !options.unrecorded && origin !== undefined),
+      promptValues,
+    );
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
     // The links need the volume commit after the claim, so the check uses
     // placeholders and the links are filled after the claim.

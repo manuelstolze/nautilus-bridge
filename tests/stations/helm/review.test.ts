@@ -14,6 +14,7 @@ import {
   renderReviewPrompt,
   review,
   reviewAxes,
+  reviewPaneState,
   runReviewCommand,
   type ReviewDependencies,
   type ReviewOptions,
@@ -252,7 +253,20 @@ test("a review covers the branch head against its merge base and records it in r
       axes: ["spec", "standards"],
       started_at: "2026-11-25T10:00:00.000Z",
       uncommitted_changes: false,
+      started_by: "command",
+      panes: Object.fromEntries(report.tabs!.map((tab) => [tab.axis, tab.pane])),
     });
+    assert.deepEqual(report.tabs!.map((tab) => typeof tab.pane), ["string", "string"]);
+  });
+});
+
+test("a review the watcher starts records it as the starter", async () => {
+  await withWorld({}, async ({ repository, dependencies }) => {
+    const report = await review(options({ repoPath: repository, startedBy: "watcher" }), dependencies);
+    assert.equal(report.ok, true, report.message);
+    const written = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8"));
+    assert.equal(written.started_by, "watcher");
+    assert.equal(written.ended, undefined);
   });
 });
 
@@ -396,4 +410,36 @@ test("an unknown option is a usage error", async () => {
   assert.equal(report.message, "unknown option: --resume");
   assert.throws(() => parseReviewOptions(["NBR-0006", "--harness-type", "vim"]), /--harness-type must be one of/);
   assert.equal(parseReviewOptions(["--help"]), "help");
+});
+
+// Watcher reviews (NBR-0073)
+
+test("a watcher review of another commit than the worktree's head reviews nothing", async () => {
+  await withWorld({}, async ({ herdr, repository, root, dependencies }) => {
+    const head = sh(repository, ["rev-parse", "HEAD"]);
+    const report = await review(options({ repoPath: repository, startedBy: "watcher", commit: "f".repeat(40) }), dependencies);
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "refused");
+    assert.equal(report.report, undefined);
+    assert.match(report.message, new RegExp(`head commit ${head} is not the merge request's head commit ${"f".repeat(40)}`));
+    assert.equal(herdr.tabs.length, 0);
+    assert.equal(existsSync(join(root, "nautilus-bridge", "reviews")), false);
+
+    const matching = await review(options({ repoPath: repository, startedBy: "watcher", commit: head }), dependencies);
+    assert.equal(matching.ok, true, matching.message);
+  });
+});
+
+test("the review pane state is the agent status, gone for a pane Herdr no longer lists, and unknown without an answer", async () => {
+  await withWorld({}, async ({ herdr, runner, repository, dependencies }) => {
+    const report = await review(options({ repoPath: repository }), dependencies);
+    const pane = report.tabs![0].pane!;
+    assert.equal(reviewPaneState(runner, pane), "working");
+    herdr.pane(pane)!.status = "idle";
+    assert.equal(reviewPaneState(runner, pane), "idle");
+    herdr.panes.splice(herdr.panes.indexOf(herdr.pane(pane)!), 1);
+    assert.equal(reviewPaneState(runner, pane), "gone");
+    herdr.failures["pane list"] = {};
+    assert.equal(reviewPaneState(runner, pane), "unknown");
+  });
 });

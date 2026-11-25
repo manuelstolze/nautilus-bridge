@@ -12,7 +12,7 @@ The Bridge owns the process. After the change owner approves the specification a
 | Tasks | `bridge-tasks` | Approved `tasks.md` in the Logbook; then one queue confirmation line. |
 | Delegate | `bridge-delegate` | One agent implementing the change in a Herdr worktree of the target repository. |
 
-The implementation agent can open a draft **Merge request** once its checks pass, as the [delegation prompt](delegate.md#delegation-prompt) sets out; code review is not part of it ([ADR 0022](adr/0022-review-is-a-separate-step.md)). On the change owner's request, [`bridge review`](review.md) runs an advisory review of the branch with one review agent per review axis ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
+The implementation agent can open a draft **Merge request** once its checks pass, as the [delegation prompt](delegate.md#delegation-prompt) sets out; code review is not part of it ([ADR 0022](adr/0022-review-is-a-separate-step.md)). On the change owner's request, [`bridge review`](review.md) runs an advisory review of the branch with one review agent per review axis ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)); the [watcher](watch.md#reviews) starts the same review for each new head commit of a merge request with the [review label](review.md#the-review-label). After the merge, [`bridge watch`](watch.md#watch) marks a recorded change done and cleans up its worktree. When no watcher runs, [`bridge watch --once`](watch.md#once) runs one poll of it.
 
 ## Layout
 
@@ -105,6 +105,7 @@ nautilus-bridge/
 │       │   ├── cleanup.ts       # keep or remove a done change's worktree
 │       │   ├── queued.ts        # queued delegation and stale claims
 │       │   ├── refresh.ts       # record merge requests and mark changes done
+│       │   ├── reviews.ts       # start and end watcher reviews
 │       │   └── watch.ts
 │       ├── lookout/             # repository agent readiness
 │       │   ├── checks.ts
@@ -226,7 +227,7 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 | --- | --- | --- | --- |
 | Chart table | No code folder | None | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
 | Helm | `src/stations/helm/` | `delegate`, `review`, `queue`, `unqueue` | `bridge-delegate` |
-| Conn | `src/stations/conn/` | `watch` (refresh, cleanup, and queued delegation), `watch --once` | None |
+| Conn | `src/stations/conn/` | `watch` (refresh, cleanup, queued delegation, and reviews), `watch --once` | None |
 | Radio | `src/stations/radio/` | None; finds merge requests for the Conn | None |
 | Lookout | `src/stations/lookout/` | `readiness [--json]` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
@@ -340,5 +341,5 @@ The command references live in their own documents:
 
 ## Open points
 
-- Starting a review automatically, for example from the watcher or with delegation. Today the change owner starts it with [`bridge review`](review.md) ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)).
+- Starting a review without the change owner's request. Today the change owner starts it with [`bridge review`](review.md), or asks the watcher for it with the [review label](review.md#the-review-label) ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)).
 - The Logbook could report uncommitted document edits through `logbook show --json`; `delegate` no longer checks for them.

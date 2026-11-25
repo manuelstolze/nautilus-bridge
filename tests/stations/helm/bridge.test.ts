@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { symlink } from "node:fs/promises";
@@ -23,6 +23,7 @@ import { HERDR_AGENT_NAME } from "../../../src/stations/helm/harness-types.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { createLogbook, type Change, type LogbookDocument } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import { axisFile, prepareReviewFolder } from "../../../src/shared/review-report.ts";
 
 type Fixture = {
   root: string;
@@ -2882,4 +2883,209 @@ test("review help shows its options", async () => {
   assert.match(output, /Usage: bridge review <change-id> \[options\]/);
   assert.match(output, /--harness-type <pi\|claude>/);
   assert.match(output, /--base <ref>/);
+});
+
+// The review label (NBR-0073)
+
+const REVIEW_LABEL_LINES = [
+  "Also give the merge request the label `nautilus-review`, so the watcher reviews it.",
+  'on `github.com` with `gh label create nautilus-review --description "Reviewed by the Nautilus watcher" --force`',
+  "with `glab label create --name nautilus-review` when `glab label list` does not show it",
+  "On a new merge request, add `--label nautilus-review` to `gh pr create` or `glab mr create`.",
+  "add the label with `gh pr edit feat/NBR-0006-sample --add-label nautilus-review` on `github.com`, and `glab mr update feat/NBR-0006-sample --label nautilus-review` on every other host.",
+  "Unlike the `nautilus` label, a failure to create or add `nautilus-review` does not stop you: note it in your report and finish normally.",
+];
+const UNCHANGED_WARNING = "Then include this warning: > ⚠️ **Code review is not automated yet.** Check the result against the approved specification with `";
+const LABEL_WARNING = "Then include this warning: > ⚠️ **The code review is advisory.** While the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report. Check the review report and the result against the approved specification with `";
+
+test("with --review the merge request step creates and adds the review label, on delegation and resume", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      if (resume) resumeExisting(runner);
+      const result = await delegate(options({ review: true, resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = sentPrompts(runner)[0];
+      for (const line of REVIEW_LABEL_LINES) assert.ok(prompt.includes(line), `${resume}: ${line}`);
+      // The label step follows the failure rule of the merge request step.
+      assert.ok(prompt.indexOf("If the push, the label creation") < prompt.indexOf("Also give the merge request the label `nautilus-review`"));
+      assert.ok(prompt.includes(LABEL_WARNING), prompt);
+      assert.equal(prompt.includes("Code review is not automated yet."), false);
+      assert.ok(prompt.indexOf("The code review is advisory.") < prompt.indexOf("Before you write the report, open the merge request."));
+      assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
+    });
+  }
+});
+
+test("with --review and no origin remote the prompt points to bridge review", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const result = await delegate(options({ review: true }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    const prompt = sentPrompts(runner)[0];
+    assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report. " +
+      "No automatic review can run for this change, because the watcher reviews only a recorded change's merge request. " +
+      "Say in your report that the change owner can start a review with `bridge review NBR-0006`."), prompt);
+    assert.equal(prompt.includes("gh label create nautilus-review"), false);
+  });
+});
+
+test("an unrecorded change with --review gets the bridge review pointer, not the label", async () => {
+  await withFixture(async (fixture) => {
+    const folder = await seedUnrecorded(fixture);
+    await writeSpec(join(folder, "spec.md"));
+    const setup = unrecordedSetup(fixture);
+    setup.runner.origin = "git@gitlab.example:group/demo.git";
+    const result = await delegate(unrecordedOptions({ review: true }), setup.deps);
+    assert.equal(result.ok, true, result.message);
+    const prompt = sentPrompts(setup.runner)[0];
+    assert.ok(prompt.includes("Say in your report that the change owner can start a review with `bridge review demo/sample --unrecorded --branch "), prompt);
+    assert.equal(prompt.includes("glab label create --name nautilus-review"), false);
+  });
+});
+
+test("without --review the warning and the merge request step stay unchanged", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.origin = "https://github.com/example/demo.git";
+      if (resume) resumeExisting(runner);
+      const result = await delegate(options({ resume }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = sentPrompts(runner)[0];
+      assert.ok(prompt.includes(UNCHANGED_WARNING), prompt);
+      assert.equal(prompt.includes("nautilus-review"), false);
+      assert.ok(prompt.endsWith("Add the merge request link to your report."), prompt.slice(-200));
+    });
+  }
+});
+
+test("bridge delegate accepts --review", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    const result = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--review"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.report.ok, true, result.report.message);
+    assert.ok(sentPrompts(runner)[0].includes("--label nautilus-review"));
+  });
+});
+
+// Resume with the review (NBR-0073)
+
+const COMMIT_A = "a".repeat(40);
+const COMMIT_B = "b".repeat(40);
+
+// A review report of the change in the fixture's temporary folder, with the
+// given axis verdicts; an axis without one has no file.
+function seedReview(fixture: Fixture, commit: string, startedAt: string, verdicts: Record<string, "clean" | "findings">): string {
+  const prepared = prepareReviewFolder(fixture.root, {
+    repository: "demo", change: "NBR-0006", commit, merge_base: "c".repeat(40), base: "origin/main",
+    axes: ["spec", "standards"], started_at: startedAt, uncommitted_changes: false, started_by: "watcher",
+  });
+  assert.equal(prepared.ok, true);
+  const folder = (prepared as { folder: string }).folder;
+  for (const [axis, verdict] of Object.entries(verdicts)) {
+    const findings = verdict === "findings" ? "- A finding." : "None.";
+    writeFileSync(axisFile(folder, axis), `---\naxis: ${axis}\ncommit: ${commit}\nverdict: ${verdict}\n---\n\n## Findings\n\n${findings}\n\n## Notes\n\nNone.\n`);
+  }
+  return folder;
+}
+
+test("--resume --with-review names the latest review's axis files and asks for the findings not addressed", async () => {
+  await withFixture(async (fixture) => {
+    seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "clean", standards: "clean" });
+    const latest = seedReview(fixture, COMMIT_B, "2026-11-25T12:00:00.000Z", { spec: "findings", standards: "clean" });
+    const runner = new FakeRunner(fixture);
+    resumeExisting(runner);
+    const result = await delegate(options({ resume: true, withReview: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+    assert.equal(result.ok, true, result.message);
+    const prompt = sentPrompts(runner)[0];
+    assert.ok(prompt.includes(`The change has a review report of commit \`${COMMIT_B}\` with the verdict \`findings\`. ` +
+      `Read its axis files: \`${axisFile(latest, "spec")}\`, \`${axisFile(latest, "standards")}\`. ` +
+      "Fix the findings you agree with, in the task each one belongs to. " +
+      'In your report, add a "Review findings not addressed" section that lists each finding you leave, with your reason, or says "None".'), prompt);
+    assert.equal(prompt.includes(COMMIT_A), false);
+    assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
+  });
+});
+
+test("--with-review without a report or with an incomplete latest review stops before the claim", async () => {
+  for (const seed of [false, true]) {
+    await withFixture(async (fixture) => {
+      if (seed) {
+        seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "clean", standards: "clean" });
+        seedReview(fixture, COMMIT_B, "2026-11-25T12:00:00.000Z", { spec: "clean" });
+      }
+      const runner = new FakeRunner(fixture);
+      resumeExisting(runner);
+      const logbook = logbookFor(runner);
+      const result = await delegate(options({ resume: true, withReview: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+      assert.equal(result.ok, false);
+      assert.equal(result.error?.code, "review-missing");
+      assert.match(result.message, seed ? new RegExp(`latest review of NBR-0006, of commit ${COMMIT_B}, is incomplete`) : /NBR-0006 has no review report/);
+      assert.equal(logbook.calls.some(({ operation }) => operation === "claim"), false);
+      assert.equal(preparedPane(runner), false);
+    });
+  }
+});
+
+test("--with-review without --resume is a usage error, and review-missing exits with code 1", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const usage = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--with-review"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+    assert.equal(usage.kind, "report");
+    if (usage.kind !== "report") return;
+    assert.equal(usage.report.error?.code, "usage");
+    assert.equal(usage.code, 1);
+    assert.match(usage.report.message, /--with-review is valid only with --resume/);
+    assert.equal(preparedPane(runner), false);
+  });
+});
+
+test("--resume without --with-review leaves the review out of the prompt", async () => {
+  await withFixture(async (fixture) => {
+    seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "findings", standards: "clean" });
+    const runner = new FakeRunner(fixture);
+    resumeExisting(runner);
+    const result = await delegate(options({ resume: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(sentPrompts(runner)[0].includes("Review findings not addressed"), false);
+  });
+});
+
+test("help and describe list --max-reviews, --review, --with-review, and review-missing", async () => {
+  const help = await captureStdout(() => main(["--help"]));
+  assert.match(help.output, /bridge watch \[--interval <seconds>\] \[--max-agents <n>\] \[--max-reviews <n>\]/);
+  assert.match(help.output, /--review {15}Have the agent add the nautilus-review label/);
+  assert.match(help.output, /--with-review {10}With --resume, give the agent the change's latest review report\./);
+  const delegateHelp = await captureStdout(() => main(["delegate", "--help"]));
+  assert.equal(delegateHelp.output, help.output);
+  const watchHelp = await captureStdout(() => main(["watch", "--help"]));
+  assert.match(watchHelp.output, /--max-reviews <n> {5}Watcher reviews running at once on this machine \(default: 1, minimum: 1\)\./);
+  const described = await captureStdout(() => main(["describe", "--json"]));
+  const description = JSON.parse(described.output) as {
+    errors: Array<{ code: string; exit_code: number }>;
+    commands: Array<{ name: string; errors: string[]; options: { properties: Record<string, unknown> } }>;
+  };
+  const command = (name: string) => description.commands.find((item) => item.name === name)!;
+  assert.ok("max-reviews" in command("watch").options.properties);
+  assert.ok("review" in command("delegate").options.properties);
+  assert.ok("with-review" in command("delegate").options.properties);
+  assert.ok(command("delegate").errors.includes("review-missing"));
+  assert.equal(description.errors.find((error) => error.code === "review-missing")?.exit_code, 1);
 });
