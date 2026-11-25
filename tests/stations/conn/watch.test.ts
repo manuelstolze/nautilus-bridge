@@ -2074,9 +2074,31 @@ test("--max-agents must be a whole number of at least 1", async () => {
 test("the start line names the machine and the agent limit", async () => {
   await withFixture([], async (fixture) => {
     const run = await watch(fixture, ["--max-agents", "2"]);
-    assert.match(run.lines[0], / watch started, interval 300 seconds, machine laptop-1, max agents 2, process ID 1000$/);
+    assert.match(run.lines[0], / watch started, interval 300 seconds, machine laptop-1, max agents 2, max reviews 1, process ID 1000$/);
     const standard = await watch(fixture);
-    assert.match(standard.lines[0], /, max agents 3, /);
+    assert.match(standard.lines[0], /, max agents 3, max reviews 1, /);
+  });
+});
+
+test("--max-reviews defaults to 1 and accepts 2", async () => {
+  await withFixture([], async (fixture) => {
+    const standard = await watch(fixture);
+    assert.equal(standard.code, 0, standard.stderr);
+    assert.match(standard.lines[0], /, max reviews 1, /);
+    const two = await watch(fixture, ["--max-reviews", "2"]);
+    assert.equal(two.code, 0, two.stderr);
+    assert.match(two.lines[0], /, max agents 3, max reviews 2, /);
+  });
+});
+
+test("--max-reviews must be a whole number of at least 1", async () => {
+  await withFixture([], async (fixture) => {
+    for (const args of [["--max-reviews", "0"], ["--max-reviews", "-1"], ["--max-reviews", "1.5"], ["--max-reviews", "abc"], ["--max-reviews"]]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 1, args.join(" "));
+      assert.match(run.stderr, /--max-reviews needs a whole number of at least 1/, args.join(" "));
+    }
+    assert.equal(fixture.runner.calls.length, 0);
   });
 });
 
@@ -2718,12 +2740,12 @@ test("--once stops on an unauthenticated failure with code 4 and logs the error"
   });
 });
 
-test("--once with --interval or --max-agents uses the usage exit code", async () => {
+test("--once with --interval, --max-agents, or --max-reviews uses the usage exit code", async () => {
   await withFixture([change()], async (fixture) => {
-    for (const args of [["--once", "--interval", "60"], ["--once", "--max-agents", "2"], ["--interval", "60", "--once"]]) {
+    for (const args of [["--once", "--interval", "60"], ["--once", "--max-agents", "2"], ["--interval", "60", "--once"], ["--once", "--max-reviews", "2"]]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(run.stderr, /^--once cannot be combined with --interval or --max-agents\nUsage: bridge watch/);
+      assert.match(run.stderr, /^--once cannot be combined with --interval, --max-agents, or --max-reviews\nUsage: bridge watch/);
     }
     assert.equal(fixture.runner.calls.length, 0);
     assert.equal(existsSync(fixture.state), false);
