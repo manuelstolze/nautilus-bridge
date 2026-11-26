@@ -509,26 +509,60 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     assert.equal(report.ok, true, report.message);
     assert.equal(report.worktree, world.worktree);
     assert.equal(report.workspace, undefined);
-    assert.deepEqual(world.hc.terminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]), [
+    // The repository space comes first, then one terminal per axis.
+    const [shell, ...axisTerminals] = world.hc.terminals;
+    assert.equal(shell.cwd, world.repository);
+    assert.deepEqual(shell.labels, { "herdr.space": "nautilus-repo-demo", "nautilus.role": "repository" });
+    assert.equal(shell.keep, true);
+    assert.deepEqual(axisTerminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]), [
       [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
       [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
     ]);
     for (const [index, axis] of ["spec", "standards"].entries()) {
-      const { sent } = world.hc.terminals[index];
+      const { sent } = axisTerminals[index];
       assert.equal(sent.length, 1);
       assert.match(sent[0], new RegExp(`/${axis}\\.md\``));
     }
     assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok, tab.pane, tab.harness_type]), [
-      ["spec", true, "t1", "claude"], ["standards", true, "t2", "claude"],
+      ["spec", true, "t2", "claude"], ["standards", true, "t3", "claude"],
     ]);
     const recorded = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")) as { panes: Record<string, string> };
-    assert.deepEqual(recorded.panes, { spec: "t1", standards: "t2" });
+    assert.deepEqual(recorded.panes, { spec: "t2", standards: "t3" });
     assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr"), []);
     assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
-    assert.equal(hcReviewPaneState(world.hc, "t1"), "working");
-    world.hc.terminals[0].state = "finished";
-    assert.equal(hcReviewPaneState(world.hc, "t1"), "gone");
+    assert.equal(hcReviewPaneState(world.hc, "t2"), "working");
+    axisTerminals[0].state = "finished";
+    assert.equal(hcReviewPaneState(world.hc, "t2"), "gone");
     assert.equal(hcReviewPaneState(world.hc, "t99"), "gone");
+  } finally {
+    world.cleanup();
+  }
+});
+
+test("on herdr-core a review with a live space in the main checkout starts no repository shell", async () => {
+  const world = hcWorld();
+  try {
+    world.hc.addTerminal({ cwd: world.repository, labels: { "herdr.space": "sp-owner" } });
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, true, report.message);
+    assert.equal(world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
+    assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 2);
+    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr"), []);
+  } finally {
+    world.cleanup();
+  }
+});
+
+test("on herdr-core a failed repository shell is a warning and the review still opens its terminals", async () => {
+  const world = hcWorld();
+  try {
+    world.hc.failures.run = { stderr: JSON.stringify({ error: { kind: "spawn", message: "no shell here" } }), times: 1 };
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, true, report.message);
+    assert.match((report.warnings ?? []).join("\n"), /repository space: no shell here/);
+    assert.equal(world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
+    assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 2);
+    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr"), []);
   } finally {
     world.cleanup();
   }
@@ -540,7 +574,7 @@ test("on herdr-core a review without a harness type opens no terminal, because t
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
     assert.equal(report.ok, false);
     assert.match(report.message, /herdr-core has no harness picker\. Pass --harness-type <pi\|claude>/);
-    assert.equal(world.hc.terminals.length, 0);
+    assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
   } finally {
     world.cleanup();
   }
@@ -582,7 +616,7 @@ test("review with both HC_TERMINAL_ID and HERDR_ENV uses herdr-core, and outside
     assert.equal(result.kind, "report");
     if (result.kind !== "report") return;
     assert.equal(result.report.ok, true, result.report.message);
-    assert.equal(world.hc.terminals.length, 2);
+    assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 2);
 
     const outside = await review(options({ repoPath: world.repository }), { ...world.dependencies, environment: {} });
     assert.equal(outside.error?.code, "not-in-herdr");
