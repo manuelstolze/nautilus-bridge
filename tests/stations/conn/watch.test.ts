@@ -21,6 +21,7 @@ import {
 import { bridgeError } from "../../../src/shared/errors.ts";
 import type { WatcherState } from "../../../src/shared/watcher-files.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
+import { assertNoHerdrCall } from "../helm/herdr-spy.ts";
 import { InMemoryHc } from "../helm/in-memory-hc.ts";
 
 const GITHUB = "git@github.com:example/demo.git";
@@ -3761,7 +3762,7 @@ test("with HC_TERMINAL_ID and HERDR_ENV both set, the watcher checks hc before i
     const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
   });
 });
 
@@ -3832,7 +3833,7 @@ test("inside herdr-core cleanup ends the change's terminals, removes checkout an
     assert.deepEqual([live.state, review.state, shell.state], ["finished", "finished", "live"]);
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), [["-C", REPO, "worktree", "remove", WORKTREE]]);
     assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
     assertNoForce(fixture);
   });
 });
@@ -3855,7 +3856,7 @@ test("inside herdr-core a former Herdr child checkout is removed with Git and it
     assert.equal(shell.state, "live");
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), [["-C", REPO, "worktree", "remove", WORKTREE]]);
     assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
     assert.ok(fixture.runner.workspaces.some((value) => (value as Record<string, unknown>).workspace_id === "wK"));
     assertNoForce(fixture);
   });
@@ -3871,7 +3872,7 @@ test("inside herdr-core a change without hc terminals is skipped with exactly on
     assert.deepEqual(lines, ["skipped: NBR-0006 has no hc terminal, so herdr-core did not start it; keeping the checkout"]);
     assertKept(fixture);
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
   });
 });
 
@@ -3887,7 +3888,7 @@ test("inside herdr-core cleanup without a Charts path skips with a note and asks
     assert.equal(live.state, "live");
     assertKept(fixture);
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
   });
 });
 
@@ -3907,7 +3908,7 @@ test("--once outside both backends asks hc first and, when hc answers, cleans up
     assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
     assert.equal(live.state, "finished");
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), [["-C", REPO, "worktree", "remove", WORKTREE]]);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
     assert.deepEqual(cleanupLines(run), []);
   });
 });
@@ -3973,7 +3974,7 @@ test("inside herdr-core the watcher delegates a queued change with a Git worktre
     assert.equal(implementation[0].labels["nautilus.change"], "NBR-0006");
     assert.equal(implementation[0].sent.length, 1);
     assert.ok(fixture.runner.commands("git").some((args) => args.includes("worktree") && args.includes("add")));
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
     const shells = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository");
     assert.equal(shells.length, 1);
     assert.equal(shells[0].cwd, path);
@@ -4004,7 +4005,7 @@ test("inside herdr-core a failed repository shell is logged as a warning and the
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository").length, 0);
     assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation").length, 1);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assertNoHerdrCall(fixture.runner.calls);
   });
 });
 

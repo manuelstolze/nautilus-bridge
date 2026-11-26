@@ -23,6 +23,7 @@ import {
 } from "../../../src/stations/helm/review.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { InMemoryHerdr } from "./in-memory-herdr.ts";
+import { HerdrSpy } from "./herdr-spy.ts";
 import { InMemoryHc } from "./in-memory-hc.ts";
 import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
 import { createHcReviewTabs } from "../../../src/stations/helm/hc-agent-pane.ts";
@@ -479,19 +480,20 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
     },
   });
   const logbook = createInMemoryLogbook({ changes });
+  const spy = new HerdrSpy(hc);
   const dependencies: ReviewDependencies = {
-    runner: hc,
+    runner: spy,
     environment: { HC_TERMINAL_ID: "t0", HERDR_ENV: "1" },
     homeDirectory: root,
     templatePath: REVIEW_TEMPLATE_PATH,
     temporaryDirectory: root,
     logbook,
     modules: NO_CHARTS,
-    reviewTabs: createHcReviewTabs({ runner: hc, runtime }),
+    reviewTabs: createHcReviewTabs({ runner: spy, runtime }),
     now: () => new Date("2026-11-25T10:00:00.000Z"),
     timeoutMs: 5_000,
   };
-  return { root, repository, worktree, hc, dependencies, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, repository, worktree, hc, spy, dependencies, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 const gitRunner: Runner = {
@@ -528,7 +530,7 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     ]);
     const recorded = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")) as { panes: Record<string, string> };
     assert.deepEqual(recorded.panes, { spec: "t2", standards: "t3" });
-    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr"), []);
+    world.spy.assertNoHerdr();
     assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     assert.equal(hcReviewPaneState(world.hc, "t2"), "working");
     axisTerminals[0].state = "finished";
@@ -547,7 +549,7 @@ test("on herdr-core a review with a live space in the main checkout starts no re
     assert.equal(report.ok, true, report.message);
     assert.equal(world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 2);
-    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr"), []);
+    world.spy.assertNoHerdr();
   } finally {
     world.cleanup();
   }
@@ -562,7 +564,7 @@ test("on herdr-core a failed repository shell is a warning and the review still 
     assert.match((report.warnings ?? []).join("\n"), /repository space: no shell here/);
     assert.equal(world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 2);
-    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr"), []);
+    world.spy.assertNoHerdr();
   } finally {
     world.cleanup();
   }
@@ -589,6 +591,7 @@ test("a review from herdr-core of a worktree Herdr TUI holds goes ahead without 
     assert.equal(report.ok, true, report.message);
     assert.doesNotMatch(report.message, /Herdr TUI/);
     assert.deepEqual(herdr.herdrCalls(), []);
+    world.spy.assertNoHerdr();
   } finally {
     world.cleanup();
   }

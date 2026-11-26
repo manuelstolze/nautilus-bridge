@@ -25,6 +25,7 @@ import { createLogbook, type Change, type LogbookDocument } from "../../../src/s
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { axisFile, prepareReviewFolder } from "../../../src/shared/review-report.ts";
 import { herdrStylePath } from "../../../src/stations/helm/git-worktree.ts";
+import { HerdrSpy } from "./herdr-spy.ts";
 import { InMemoryHc } from "./in-memory-hc.ts";
 import { InMemoryHerdr } from "./in-memory-herdr.ts";
 
@@ -3209,15 +3210,16 @@ test("help and describe list --max-reviews, --review, --with-review, and review-
 
 // herdr-core
 
-// Sends hc and herdr commands to their fakes and the rest to the fake runner.
-function routedRunner(fake: FakeRunner, routes: { hc?: InMemoryHc; herdr?: InMemoryHerdr }): Runner {
-  return {
+// Sends hc and herdr commands to their fakes and the rest to the fake runner,
+// through the spy that hc tests use to check that no herdr command runs.
+function routedRunner(fake: FakeRunner, routes: { hc?: InMemoryHc; herdr?: InMemoryHerdr }): HerdrSpy {
+  return new HerdrSpy({
     run(command, args) {
       if (command === "hc" && routes.hc) return routes.hc.run(command, args);
       if (command === "herdr" && routes.herdr) return routes.herdr.run(command, args);
       return fake.run(command, args);
     },
-  };
+  });
 }
 
 test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation creates a Git worktree without Herdr", async () => {
@@ -3237,7 +3239,7 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
     assert.equal(report.agent, "claude");
     assert.equal(fake.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add") && call.args.includes(path)), true);
     assert.doesNotMatch((report.warnings ?? []).join("\n"), /not grouped/);
-    assert.deepEqual(herdr.herdrCalls(), []);
+    runner.assertNoHerdr();
     assert.equal(hc.calls.some((call) => call.command === "herdr-app"), false);
     const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation")!;
     assert.deepEqual(implementation.labels, {
@@ -3285,6 +3287,7 @@ test("herdr-core delegation starts one kept repository shell in the main checkou
     assert.equal(runs.length, 2);
     assert.ok(runs[0].includes("nautilus.role=repository"));
     assert.ok(runs[1].includes("nautilus.role=implementation"));
+    runner.assertNoHerdr();
   });
 });
 
@@ -3293,9 +3296,11 @@ test("herdr-core delegation starts no repository shell when a live labelled term
     const fake = new FakeRunner(fixture);
     const hc = new InMemoryHc(() => 0, fake);
     hc.addTerminal({ cwd: `${fixture.repository}/`, labels: { "herdr.space": "sp-owner" } });
-    const { code, output } = await hcDelegate(fixture, routedRunner(fake, { hc }), fake);
+    const runner = routedRunner(fake, { hc });
+    const { code, output } = await hcDelegate(fixture, runner, fake);
     assert.equal(code, 0, output);
     assert.equal(hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
+    runner.assertNoHerdr();
   });
 });
 
@@ -3323,6 +3328,7 @@ test("a herdr-core delegation and a later resume leave one repository shell, and
     const again = await hcDelegate(fixture, runner, fake, ["--resume"]);
     assert.equal(again.code, 0, again.output);
     assert.equal(repositoryShells(hc).length, 1);
+    runner.assertNoHerdr();
   });
 });
 
@@ -3331,13 +3337,15 @@ test("a failed repository shell is a warning, and herdr-core delegation still se
     const fake = new FakeRunner(fixture);
     const hc = new InMemoryHc(() => 0, fake);
     hc.failures.run = { stderr: JSON.stringify({ error: { kind: "spawn", message: "no shell here" } }), times: 1 };
-    const { code, output } = await hcDelegate(fixture, routedRunner(fake, { hc }), fake);
+    const runner = routedRunner(fake, { hc });
+    const { code, output } = await hcDelegate(fixture, runner, fake);
     assert.equal(code, 0, output);
     const report = JSON.parse(output) as { warnings: string[] };
     assert.match(report.warnings.join("\n"), /repository space: no shell here/);
     assert.equal(repositoryShells(hc).length, 0);
     const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation")!;
     assert.equal(implementation.sent.length, 1);
+    runner.assertNoHerdr();
   });
 });
 
@@ -3364,7 +3372,7 @@ test("direct herdr-core resume makes no Herdr call", async () => {
     assert.equal(code, 0, output);
     const report = JSON.parse(output) as { warnings?: string[] };
     assert.doesNotMatch((report.warnings ?? []).join("\n"), /not grouped/);
-    assert.deepEqual(herdr.herdrCalls(), []);
+    runner.assertNoHerdr();
     assert.equal(terminal.sent.length, 1);
   });
 });
@@ -3384,7 +3392,7 @@ test("outside both backends delegate stops with not-in-herdr naming Herdr TUI an
 
 // A branch worktree with no hc terminal for the change, such as one Herdr
 // TUI opened: herdr-core treats it as an existing worktree and asks no Herdr.
-function unlabelledWorktree(fixture: Fixture): { fake: FakeRunner; hc: InMemoryHc; herdr: InMemoryHerdr; runner: Runner } {
+function unlabelledWorktree(fixture: Fixture): { fake: FakeRunner; hc: InMemoryHc; herdr: InMemoryHerdr; runner: HerdrSpy } {
   const fake = new FakeRunner(fixture);
   fake.worktreeListResult = {
     code: 0,
@@ -3409,7 +3417,7 @@ test("on herdr-core an unlabelled branch worktree stops delegate with worktree-e
     assert.equal(report.error.code, "worktree-exists");
     assert.match(report.error.message, /--resume/);
     assert.doesNotMatch(output, /Herdr TUI/);
-    assert.deepEqual(herdr.herdrCalls(), []);
+    runner.assertNoHerdr();
     assert.equal(hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "implementation"), false);
   });
 });
@@ -3422,7 +3430,7 @@ test("on herdr-core --resume of an unlabelled branch worktree goes ahead without
     ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
     assert.equal(code, 0, output);
     assert.doesNotMatch(output, /Herdr TUI/);
-    assert.deepEqual(herdr.herdrCalls(), []);
+    runner.assertNoHerdr();
     const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
     assert.equal(implementation?.cwd, fixture.worktree);
     assert.equal(implementation?.sent.length, 1);
