@@ -32,7 +32,6 @@ import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from 
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, hcVersionProblem } from "./hc-agent-pane.ts";
-import { ensureRepositoryWorkspace, HerdrUnavailableError } from "./worktree.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -50,8 +49,6 @@ export type DelegateOptions = {
   review?: boolean;
   // The resumed agent gets the change's latest review report.
   withReview?: boolean;
-  // The watcher supplies the repository workspace it checked before its claim.
-  repositoryWorkspaceId?: string;
 };
 type Report = {
   ok: boolean;
@@ -600,22 +597,6 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     }
   }
 
-  // Check for grouping before the claim. An unavailable Herdr is a warning;
-  // every other failure still stops before delegation.
-  let repositoryWorkspaceId = options.repositoryWorkspaceId;
-  if (backend === "hc" && repositoryWorkspaceId === undefined) {
-    try {
-      repositoryWorkspaceId = ensureRepositoryWorkspace(runner, repositoryPath);
-    } catch (error) {
-      if (error instanceof HerdrUnavailableError) {
-        warnings.push(`Herdr is unavailable (${error.message}); the worktree is not grouped in a repository workspace.`);
-      } else {
-        const message = error instanceof Error ? error.message : String(error);
-        return stop("external", `${message} Nothing was delegated.`, baseDetails);
-      }
-    }
-  }
-
   // Claim the change for this machine, with where the merge request will come
   // from, before any Herdr call (ADR 0009). Another machine's claim, a
   // mismatch, or a failed claim stops before a worktree exists. A later stop
@@ -690,10 +671,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? {
-      changeId: options.changeId,
-      repositoryWorkspaceId,
-    } : {}),
+    ...(backend === "hc" ? { changeId: options.changeId } : {}),
   });
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
@@ -734,7 +712,6 @@ export type QueuedRequest = {
   base: string;
   harnessType: string;
   repoPath: string;
-  repositoryWorkspaceId?: string;
 };
 export type QueuedContext = {
   runner: Runner;
@@ -765,7 +742,6 @@ export async function delegateQueued(
     branch: request.branch,
     base: request.base,
     repoPath: request.repoPath,
-    repositoryWorkspaceId: request.repositoryWorkspaceId,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
     resume: false,
