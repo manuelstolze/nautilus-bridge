@@ -6,6 +6,7 @@ import { createLogbook, type Logbook, type RecordedFields } from "../../shared/l
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { ticketMismatch } from "../../shared/scope.ts";
+import { MACHINE_NAME } from "../../shared/machine.ts";
 import { CHANGE_ID, type Environment, type ModuleLocation, type Runner } from "../../shared/types.ts";
 import { findRepository } from "../../shared/repository.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
@@ -29,16 +30,17 @@ type QueueReport = {
   harness_type?: string;
   remote?: string | null;
   queued?: boolean;
+  target_machine: string | null;
 };
 type QueueOutput = QueueReport | { error: BridgeError };
 
 const HARNESS_TYPES: string[] = HARNESS_PICKER.map((harness) => harness.name);
-export const QUEUE_OPTIONS = ["--branch", "--harness-type", "--repo-path", "--json", "--help", "-h"] as const;
+export const QUEUE_OPTIONS = ["--branch", "--harness-type", "--machine", "--repo-path", "--json", "--help", "-h"] as const;
 export const UNQUEUE_OPTIONS = ["--json", "--help", "-h"] as const;
 
 function queueUsage(): string {
   return [
-    `Usage: bridge queue <change-id> --branch <name> --harness-type <${HARNESS_TYPES.join("|")}> [--repo-path <path>] [--json]`,
+    `Usage: bridge queue <change-id> --branch <name> --harness-type <${HARNESS_TYPES.join("|")}> [--machine <name>] [--repo-path <path>] [--json]`,
     "",
     "Queues an approved, unclaimed change for the watcher. It records the branch, the harness",
     "type, and the target repository's origin remote in the Logbook, then sets the queue flag.",
@@ -47,6 +49,8 @@ function queueUsage(): string {
     "Options:",
     "  --branch <name>          The branch the implementation agent works on.",
     `  --harness-type <type>    The harness that runs the implementation agent: ${HARNESS_TYPES.join(" or ")}.`,
+    "  --machine <name>         The only machine whose watcher may delegate this change.",
+    "                           Omit it to allow any machine to delegate the change.",
     "  --repo-path <path>       Use this local repository path if Charts has no usable path.",
     "  --json                   Print the result as JSON.",
     "  -h, --help               Show this help.",
@@ -62,7 +66,14 @@ function unqueueUsage(): string {
   ].join("\n");
 }
 
-type ParsedQueue = { changeId: string; branch: string; harnessType: string; repoPath?: string; json: boolean };
+type ParsedQueue = {
+  changeId: string;
+  branch: string;
+  harnessType: string;
+  machine?: string;
+  repoPath?: string;
+  json: boolean;
+};
 
 function parseQueue(args: string[]): ParsedQueue | "help" {
   if (args.includes("--help") || args.includes("-h")) return "help";
@@ -78,7 +89,7 @@ function parseQueue(args: string[]): ParsedQueue | "help" {
       json = true;
       continue;
     }
-    if (argument === "--branch" || argument === "--harness-type" || argument === "--repo-path") {
+    if (argument === "--branch" || argument === "--harness-type" || argument === "--machine" || argument === "--repo-path") {
       const value = args[index + 1];
       if (value === undefined || value.startsWith("--")) throw new Error(`${argument} requires a value`);
       values[argument] = value;
@@ -102,6 +113,7 @@ function parseQueue(args: string[]): ParsedQueue | "help" {
     changeId,
     branch,
     harnessType,
+    machine: values["--machine"],
     repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
     json,
   };
@@ -145,7 +157,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     (dependencies.stdout ?? ((text: string) => void process.stdout.write(text)))(`${queueUsage()}\n`);
     return 0;
   }
-  const { changeId, branch, harnessType, json } = parsed;
+  const { changeId, branch, harnessType, machine, json } = parsed;
   const details = { change: changeId, branch, harness_type: harnessType };
   const refuse = (code: string, message: string, extraDetails: Record<string, unknown> = {}): number => {
     const typed = bridgeError(code, `${message} Nothing was queued.`, { ...details, ...extraDetails });
@@ -156,6 +168,9 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   const { runner } = dependencies;
   if (invalidBranchName(runner, branch)) {
     return refuse("usage", `'${branch}' is not a valid Git branch name.`);
+  }
+  if (machine !== undefined && !MACHINE_NAME.test(machine)) {
+    return refuse("usage", `'${machine}' is not a valid machine name.`);
   }
 
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
@@ -209,13 +224,15 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     if (!recorded.ok) return refuse(recorded.failure?.code ?? "external", recorded.error, recorded.failure?.details);
     warnings.push(...recorded.warnings);
   }
-  if (!change.queued) {
-    const queued = await logbook.queue(changeId);
+  const targetMachine = machine ?? null;
+  const targetChanged = change.targetMachine !== targetMachine;
+  if (!change.queued || targetChanged) {
+    const queued = await logbook.queue(changeId, machine === undefined ? undefined : { machine });
     if (!queued.ok) return refuse(queued.failure?.code ?? "external", queued.error, queued.failure?.details);
     warnings.push(...queued.warnings);
   }
 
-  const changed = Object.keys(fields).length > 0 || !change.queued;
+  const changed = Object.keys(fields).length > 0 || !change.queued || targetChanged;
   const message = changed
     ? `Queued ${changeId} on branch ${branch} with harness type ${harnessType}.`
     : `${changeId} is already queued on branch ${branch} with harness type ${harnessType}. Nothing changed.`;
@@ -228,6 +245,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     ...details,
     remote: change.remote ?? remote ?? null,
     queued: true,
+    target_machine: targetMachine,
   });
   return 0;
 }

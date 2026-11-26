@@ -15,7 +15,7 @@ class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
   origin?: string = ORIGIN;
   ticketKey: string | null = null;
-  logbookVersion = "1.0.0";
+  logbookVersion = "1.1.0";
   chartsVersion = "1.0.0";
   private readonly repository: string;
   constructor(repository: string) {
@@ -71,6 +71,7 @@ function change(overrides: Partial<Change> = {}): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    targetMachine: null,
     ...overrides,
   };
 }
@@ -125,6 +126,64 @@ test("queue records the branch, harness type, and remote of an approved change, 
   assert.match(result.stdout, /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi\./);
 });
 
+test("queue records a target machine and returns it in JSON", async () => {
+  const result = await run("queue", queueArgs(["--machine", "laptop-1", "--json"]), [change()]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    { operation: "record", changeId: "NBR-0006", fields: { branch: BRANCH, harnessType: "pi", remote: ORIGIN } },
+    { operation: "queue", changeId: "NBR-0006", queue: { machine: "laptop-1" } },
+  ]);
+  assert.equal(result.logbook.changes[0].targetMachine, "laptop-1");
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.target_machine, "laptop-1");
+});
+
+test("queue rejects an invalid target machine before writing", async () => {
+  const result = await run("queue", queueArgs(["--machine", "Laptop_1", "--json"]), [change()]);
+
+  assert.equal(result.code, 1);
+  assert.deepEqual(writes(result.logbook), []);
+  assert.equal(result.logbook.changes[0].targetMachine, null);
+  const output = JSON.parse(result.stdout) as { error: { code: string } };
+  assert.equal(output.error.code, "usage");
+});
+
+test("queue clears a target machine when it is omitted on re-queue", async () => {
+  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN, targetMachine: "laptop-1" });
+  const result = await run("queue", queueArgs(["--json"]), [queued]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [{ operation: "queue", changeId: "NBR-0006" }]);
+  assert.equal(result.logbook.changes[0].targetMachine, null);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.target_machine, null);
+});
+
+test("queue changes only the target machine on re-queue", async () => {
+  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN, targetMachine: "laptop-1" });
+  const result = await run("queue", queueArgs(["--machine", "laptop-2", "--json"]), [queued]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    { operation: "queue", changeId: "NBR-0006", queue: { machine: "laptop-2" } },
+  ]);
+  assert.equal(result.logbook.changes[0].targetMachine, "laptop-2");
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.target_machine, "laptop-2");
+});
+
+test("queue does not write when the target machine and values are unchanged", async () => {
+  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN, targetMachine: "laptop-1" });
+  const result = await run("queue", queueArgs(["--machine", "laptop-1", "--json"]), [queued]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), []);
+  assert.match(result.stdout, /Nothing changed\./);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.target_machine, "laptop-1");
+});
+
 test("queue checks the Logbook version before its first Logbook call", async () => {
   const result = await run("queue", queueArgs(), [change()], (runner) => {
     runner.logbookVersion = "2.0.0";
@@ -133,7 +192,7 @@ test("queue checks the Logbook version before its first Logbook call", async () 
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.0/);
+  assert.match(result.stderr, /\^1\.1/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -142,12 +201,21 @@ test("queue checks the Logbook version before its first Logbook call", async () 
   assert.deepEqual(result.logbook.calls, []);
 });
 
+test("queue refuses a Logbook below version 1.1", async () => {
+  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.logbookVersion = "1.0.0"; }, false);
+
+  assert.equal(result.code, 4);
+  assert.match(result.stderr, /version 1\.0\.0 is not supported/);
+  assert.match(result.stderr, /Supported range is \^1\.1/);
+  assert.deepEqual(result.logbook.calls, []);
+});
+
 test("unqueue checks the Logbook version before its first Logbook call", async () => {
   const result = await run("unqueue", ["NBR-0006"], [change()], (runner) => { runner.logbookVersion = "2.0.0"; }, false);
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.0/);
+  assert.match(result.stderr, /\^1\.1/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -265,7 +333,7 @@ test("queue JSON failures include typed codes and details", async () => {
       configure: (runner) => { runner.logbookVersion = "2.0.0"; },
       code: 4,
       category: "external",
-      details: { module: "logbook", version: "2.0.0", supported_range: "^1.0" },
+      details: { module: "logbook", version: "2.0.0", supported_range: "^1.1" },
     },
   ];
   for (const item of cases) {
@@ -289,10 +357,12 @@ test("queue with an unknown harness type is a usage error", async () => {
 
 test("queuing again with the same values writes nothing", async () => {
   const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN });
-  const result = await run("queue", queueArgs(), [queued]);
+  const result = await run("queue", queueArgs(["--json"]), [queued]);
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook), []);
   assert.match(result.stdout, /already queued.*Nothing changed\./);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.target_machine, null);
 });
 
 test("queuing a queued change with a new harness type records only the harness type", async () => {
