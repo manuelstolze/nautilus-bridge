@@ -82,6 +82,13 @@ export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
+// Why the backend cannot be used, or undefined when it answers.
+function backendProblem(runner: Runner, backend: Backend): string | undefined {
+  const probe = backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
+  if (probe.code !== 0) return `${backend} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
+  return backend === "hc" ? hcVersionProblem(runner) : undefined;
+}
+
 function usage(): string {
   return [
     "Usage: bridge watch [--interval <seconds>] [--max-agents <n>] [--max-reviews <n>]",
@@ -110,8 +117,9 @@ function usage(): string {
     "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/; it keeps 14 UTC days.",
     "",
     "With --once, it runs the refresh of one poll and stops, without delegation or",
-    "stale-claim checks. It does not need herdr or hc to start. It cleans up only when it",
-    "takes the lock and herdr or hc answers, and holds the lock only while it cleans up; next to a",
+    "stale-claim checks. It does not need herdr or hc to start. Outside both, it asks hc",
+    "first and herdr only when hc does not answer. It cleans up only when it takes the",
+    "lock and herdr or hc answers, and holds the lock only while it cleans up; next to a",
     "running watcher it refreshes and leaves the cleanup to that watcher. It does not",
     "retry: it finishes the other changes and exits with code 4 when any change failed.",
     "",
@@ -370,14 +378,17 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     return refuse("external", `neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
   }
   // The watcher runs inside Herdr TUI or herdr-core. A once run starts
-  // without either and only skips the cleanup; outside both it asks Herdr.
-  const backend = detectBackend(environment) ?? (parsed.once ? "herdr" : undefined);
-  if (!backend) return refuse("not-in-herdr", NOT_IN_HERDR_MESSAGE);
-  const tool = backend === "hc" ? "hc" : "herdr";
-  const probe = backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
-  const herdrProblem = probe.code === 0
-    ? backend === "hc" ? hcVersionProblem(runner) : undefined
-    : `${tool} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
+  // without either and only skips the cleanup. Outside both it asks hc
+  // first, so a herdr-core machine never runs herdr (ADR 0032), and Herdr
+  // only when hc does not answer.
+  const detected = detectBackend(environment);
+  if (!detected && !parsed.once) return refuse("not-in-herdr", NOT_IN_HERDR_MESSAGE);
+  let backend: Backend = detected ?? "hc";
+  let herdrProblem = backendProblem(runner, backend);
+  if (!detected && herdrProblem !== undefined) {
+    backend = "herdr";
+    herdrProblem = backendProblem(runner, backend);
+  }
   if (herdrProblem !== undefined && !parsed.once) return refuse("not-in-herdr", herdrProblem);
 
   const now = dependencies.now ?? (() => new Date());

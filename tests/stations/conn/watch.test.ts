@@ -3891,6 +3891,51 @@ test("inside herdr-core cleanup without a Charts path skips with a note and asks
   });
 });
 
+const NO_BACKEND = { HERDR_ENV: undefined };
+
+function cleanupLines(run: Run): string[] {
+  return run.lines.filter((line) => line.includes("cleanup")).map((line) => line.split(" ").slice(1).join(" "));
+}
+
+test("--once outside both backends asks hc first and, when hc answers, cleans up with Git and never runs herdr", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
+    hcCleanup(fixture, hc, "answers");
+    const run = await once(fixture, { environment: NO_BACKEND });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.equal(live.state, "finished");
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), [["-C", REPO, "worktree", "remove", WORKTREE]]);
+    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    assert.deepEqual(cleanupLines(run), []);
+  });
+});
+
+test("--once outside both backends falls back to Herdr TUI when hc does not answer", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command) => (command === "hc" ? failed("cannot connect to the core") : undefined);
+    const run = await once(fixture, { environment: NO_BACKEND });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
+    assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
+  });
+});
+
+test("--once outside both backends skips cleanup with one line when neither hc nor herdr answers", async () => {
+  await withFixture([change()], async (fixture) => {
+    local(fixture);
+    fixture.runner.override = (command) => (command === "hc" || command === "herdr" ? failed(`cannot connect to ${command}`) : undefined);
+    const run = await once(fixture, { environment: NO_BACKEND });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(writes(fixture), ["record", "done"]);
+    assert.deepEqual(cleanupLines(run), ["watch cleanup skipped: herdr does not answer: cannot connect to herdr"]);
+    assertKept(fixture);
+  });
+});
+
 test("inside Herdr TUI a merged change that hc holds is cleaned up through hc and Git", async () => {
   await withFixture([doneChange()], async (fixture) => {
     const hc = new InMemoryHc(() => 0);
