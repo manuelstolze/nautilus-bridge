@@ -67,6 +67,6 @@ Only on the change owner's clear approval in this session, run `logbook approve 
 ## After approval
 
 1. Offer knowledge per `library-offer.md`.
-2. When the harness offers subagents, start one with fresh context: it loads `.agents/skills/bridge-tasks/SKILL.md` for this change, skips "Choose the path", drafts and writes the task list, and returns its body; it never approves or queues. Show the body and ask for approval; for edits, resume that subagent with the feedback. Without subagents, follow `bridge-tasks` inline.
+2. When the harness offers subagents, start one with fresh context: it loads `.agents/skills/bridge-tasks/SKILL.md` for this change, skips "Choose the path", drafts and writes the task list, and returns whether the write succeeded, the task count, and the acceptance-criterion coverage result (all covered or the uncovered IDs). After a resume with feedback, it also returns a short list of what changed. It never returns the task-list body, approves, or queues. Show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval; do not print the task-list body. For edits, resume that subagent with the feedback. Without subagents, follow `bridge-tasks` inline.
 3. Record approval and queue in this session, per `bridge-tasks`.
 4. For changes after approval, read `after-approval.md`.
