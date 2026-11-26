@@ -17,7 +17,7 @@ import type {
   Runtime,
 } from "./agent-pane.ts";
 import { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType } from "./harness-types.ts";
-import { herdrStylePath, listGitWorktrees } from "./git-worktree.ts";
+import { createGitWorktree, herdrStylePath, listGitWorktrees } from "./git-worktree.ts";
 import { createRepositoryWorktree, openRepositoryWorktree } from "./worktree.ts";
 
 // The herdr-core side of a delegation: the agent pane is a plain hc terminal
@@ -247,7 +247,6 @@ async function prepare(
   options: PrepareOptions,
 ): Promise<{ ok: true; ready: ReadyPane } | PaneFailure> {
   if (!options.changeId) return failure("The hc agent pane needs the change ID to label its terminal.");
-  if (!options.repositoryWorkspaceId) return failure("The hc agent pane needs the repository workspace ID.");
   const labels = { [CHANGE_LABEL]: options.changeId, [ROLE_LABEL]: "implementation" };
   const warnings: string[] = [];
 
@@ -304,12 +303,14 @@ async function prepare(
         ...found, worktree: worktreePath, agent_status: status,
       });
     }
-    try {
-      worktreePath = openRepositoryWorktree(runner, options.repositoryWorkspaceId, existing[0]).path;
-    } catch (error) {
-      return failure(`Could not open the existing worktree under the repository workspace: ${error instanceof Error ? error.message : String(error)}`, {
-        ...found, worktree: worktreePath, agent_status: status,
-      });
+    if (options.repositoryWorkspaceId) {
+      try {
+        worktreePath = openRepositoryWorktree(runner, options.repositoryWorkspaceId, existing[0]).path;
+      } catch (error) {
+        return failure(`Could not open the existing worktree under the repository workspace: ${error instanceof Error ? error.message : String(error)}`, {
+          ...found, worktree: worktreePath, agent_status: status,
+        });
+      }
     }
     if (address && ready(status) && existingLabels && !(HERDR_SPACE_LABEL in existingLabels)) {
       const labelled = runner.run("hc", ["label", address, `${HERDR_SPACE_LABEL}=${herdrSpaceId(options.changeId)}`]);
@@ -327,11 +328,13 @@ async function prepare(
     }
     const path = herdrStylePath(options.repositoryPath, options.branch, homeDirectory);
     try {
-      worktreePath = createRepositoryWorktree(
-        runner, options.repositoryWorkspaceId, path, options.branch, options.base,
-      ).path;
+      worktreePath = options.repositoryWorkspaceId
+        ? createRepositoryWorktree(
+          runner, options.repositoryWorkspaceId, path, options.branch, options.base,
+        ).path
+        : createGitWorktree(runner, options.repositoryPath, options.branch, options.base, homeDirectory).path;
     } catch (error) {
-      return failure(`Could not create the Herdr worktree: ${error instanceof Error ? error.message : String(error)}`);
+      return failure(`Could not create the worktree: ${error instanceof Error ? error.message : String(error)}`);
     }
     mode = "delegated";
   }
