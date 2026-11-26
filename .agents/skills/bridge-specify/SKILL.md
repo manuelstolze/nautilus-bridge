@@ -58,7 +58,7 @@ Unrecorded: follow "Unrecorded change" in `rare-paths.md` instead of this and "R
 2. Read the sections with `logbook show <id> --document <spec|plan> --json`.
 3. Draft both: `**R<n>** —`, `**AC<n>** —` (with R IDs), `**D<n>** —`; keep IDs, leave gaps. Spec: what and why. Plan: how. Each plan approach item cites a digest path.
 4. Send each body, without frontmatter, on stdin to `logbook write <id> <spec|plan> --json`; fix refusals. Do not run `logbook check` or read back.
-5. Show the bodies; ask for approval.
+5. After a successful write, show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval. Do not print the document bodies. If you rewrite a document for feedback, show only a short list of what changed, then ask for approval again.
 
 ## Record approval
 
