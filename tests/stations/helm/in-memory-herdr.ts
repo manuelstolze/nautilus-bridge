@@ -169,10 +169,13 @@ export class InMemoryHerdr implements Runner {
         if (workspaceId) {
           const parent = this.repositoryWorkspaces.find((candidate) => candidate.workspaceId === workspaceId);
           const child = this.worktrees.find((candidate) => candidate.workspaceId === workspaceId);
-          if (child?.linked) return result(1, "", JSON.stringify({ error: { code: "linked_worktree_source", message: "linked worktree" } }));
           const repoRoot = parent?.cwd ?? child?.repoRoot ?? child?.path;
           if (!repoRoot) return result(1, "", JSON.stringify({ error: { code: "not_git_worktree", message: "not a Git worktree" } }));
-          return json({ source: { repo_root: repoRoot, source_workspace_id: workspaceId }, worktrees: this.worktrees
+          // Like Herdr 0.9.5, a linked child lists its repository with the parent as source.
+          const sourceWorkspaceId = child?.linked
+            ? this.repositoryWorkspaces.find((candidate) => candidate.cwd === repoRoot)?.workspaceId ?? null
+            : workspaceId;
+          return json({ source: { repo_root: repoRoot, source_workspace_id: sourceWorkspaceId }, worktrees: this.worktrees
             .filter((worktree) => (worktree.repoRoot ?? worktree.path) === repoRoot)
             .map(({ branch, path, workspaceId: openWorkspaceId, linked }) => ({
               branch, path, open_workspace_id: openWorkspaceId, is_linked_worktree: linked,
