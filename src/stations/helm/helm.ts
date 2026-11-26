@@ -31,7 +31,7 @@ export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
-import { createHcAgentPane, hcVersionProblem } from "./hc-agent-pane.ts";
+import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -49,6 +49,8 @@ export type DelegateOptions = {
   review?: boolean;
   // The resumed agent gets the change's latest review report.
   withReview?: boolean;
+  // The watcher made sure of the repository space before its claim.
+  repositorySpaceChecked?: boolean;
 };
 type Report = {
   ok: boolean;
@@ -595,6 +597,14 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         { ...baseDetails, worktree: existing.path, resume_command: resumeCommand },
       );
     }
+  }
+
+  // On herdr-core, make sure herdr-app has a repository space to nest the
+  // change's space under (ADR 0032). It only affects the display, so a
+  // failure is a warning.
+  if (backend === "hc" && !options.repositorySpaceChecked) {
+    const space = ensureRepositorySpace(runner, repositoryId, repositoryPath);
+    if (!space.ok) warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
   }
 
   // Claim the change for this machine, with where the merge request will come

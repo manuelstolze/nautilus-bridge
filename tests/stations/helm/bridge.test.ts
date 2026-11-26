@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { symlink } from "node:fs/promises";
@@ -3246,6 +3246,98 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
     });
     assert.equal(implementation.sent.length, 1);
     assert.match(implementation.sent[0], /feat\/NBR-0006-sample/);
+  });
+});
+
+function repositoryShells(hc: InMemoryHc) {
+  return hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository" && terminal.state === "live");
+}
+
+async function hcDelegate(fixture: Fixture, runner: Runner, fake: FakeRunner, extra: string[] = []) {
+  return captureStdout(() => main([
+    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json", ...extra,
+  ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+}
+
+test("herdr-core delegation starts one kept repository shell in the main checkout before the claim and the agent", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const runner = routedRunner(fake, { hc });
+    const logbook = logbookFor(fake);
+    let shellsAtClaim = -1;
+    const claim = logbook.claim.bind(logbook);
+    logbook.claim = async (...args) => {
+      shellsAtClaim = repositoryShells(hc).length;
+      return claim(...args);
+    };
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
+    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbook));
+    assert.equal(code, 0, output);
+    assert.equal(shellsAtClaim, 1);
+    const [shell] = repositoryShells(hc);
+    assert.equal(realpathSync(shell.cwd), realpathSync(fixture.repository));
+    assert.deepEqual(shell.labels, { "herdr.space": "nautilus-repo-demo", "nautilus.role": "repository" });
+    assert.equal(shell.keep, true);
+    assert.equal(shell.background, true);
+    const runs = hc.hcCalls().filter((args) => args[0] === "run");
+    assert.equal(runs.length, 2);
+    assert.ok(runs[0].includes("nautilus.role=repository"));
+    assert.ok(runs[1].includes("nautilus.role=implementation"));
+  });
+});
+
+test("herdr-core delegation starts no repository shell when a live labelled terminal is in the main checkout", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    hc.addTerminal({ cwd: `${fixture.repository}/`, labels: { "herdr.space": "sp-owner" } });
+    const { code, output } = await hcDelegate(fixture, routedRunner(fake, { hc }), fake);
+    assert.equal(code, 0, output);
+    assert.equal(hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
+  });
+});
+
+test("a herdr-core delegation and a later resume leave one repository shell, and a resume starts one when none is live", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const runner = routedRunner(fake, { hc });
+    assert.equal((await hcDelegate(fixture, runner, fake)).code, 0);
+    fake.worktreeListResult = {
+      code: 0,
+      stdout: `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
+        `worktree ${fixture.worktree}\nHEAD abc123\nbranch refs/heads/feat/NBR-0006-sample\n`,
+      stderr: "",
+    };
+    const agent = () => hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation" && terminal.state === "live")!;
+    agent().status = "idle";
+    const resumed = await hcDelegate(fixture, runner, fake, ["--resume"]);
+    assert.equal(resumed.code, 0, resumed.output);
+    assert.equal(repositoryShells(hc).length, 1);
+    assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository").length, 1);
+
+    repositoryShells(hc)[0].state = "finished";
+    agent().status = "idle";
+    const again = await hcDelegate(fixture, runner, fake, ["--resume"]);
+    assert.equal(again.code, 0, again.output);
+    assert.equal(repositoryShells(hc).length, 1);
+  });
+});
+
+test("a failed repository shell is a warning, and herdr-core delegation still sends its prompt", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    hc.failures.run = { stderr: JSON.stringify({ error: { kind: "spawn", message: "no shell here" } }), times: 1 };
+    const { code, output } = await hcDelegate(fixture, routedRunner(fake, { hc }), fake);
+    assert.equal(code, 0, output);
+    const report = JSON.parse(output) as { warnings: string[] };
+    assert.match(report.warnings.join("\n"), /repository space: no shell here/);
+    assert.equal(repositoryShells(hc).length, 0);
+    const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation")!;
+    assert.equal(implementation.sent.length, 1);
   });
 });
 
