@@ -62,19 +62,22 @@ Keep the picker in the first tab, so it lands in the worktree's first pane.
 
 ## herdr-core
 
-herdr-core runs programs in terminals that stay alive, and reports the status of the agents it recognizes, such as Claude and Pi, with `hc get --json`. It has no worktrees, workspaces, tabs, or harness picker, so the Bridge creates the worktrees itself with Git and starts the agent directly ([ADR 0029](adr/0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md)).
+herdr-core (`hc`) runs programs in persistent terminals and reports the status of recognized agents, such as Claude and Pi, with `hc get --json`. Herdr's command-line tool and server provide the workspaces and worktree commands that group these checkouts. The Herdr-app interface is optional. Bridge does not start Herdr or its interface ([ADR 0029](adr/0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md)).
 
 1. Install herdr-core so that `hc` is on `PATH`. The Bridge reads hc's JSON and needs `hc --version` 0.1.22 or a later 0.1 release; `hc update --version 0.1.22` installs at least that version. Another version stops `bridge delegate`, `bridge review`, and `bridge watch` with a message that names it.
-2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt.
-3. Start your agent session in an hc terminal in the Bridge repository, for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
+2. Install the Herdr command-line tool (`herdr`) at version 0.9.5 through 0.9.x and keep its server running. Check it with `herdr status server`. Bridge checks the version and server before it claims a herdr-core implementation change. It does not start the server or Herdr-app.
+3. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt.
+4. Start your agent session in an hc terminal in the Bridge repository, for example with `hc run claude` there, or from Herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
 
 On herdr-core:
 
-- `bridge delegate` creates the worktree with `git worktree add` at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">`, the same path Herdr TUI uses, and starts the harness type it is given, `pi` or `claude`, in a new hc terminal there. The terminal is labelled `nautilus.change=<change-id>`, `nautilus.role=implementation`, and `herdr.space=nautilus-<change-id>`. Find it with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
+- Before a direct or watcher-queued implementation claim, Bridge reuses one repository workspace rooted at the main checkout or creates it. If Herdr is unavailable or Bridge cannot find or create one safe match, a direct claim does not happen and a queued change stays unclaimed.
+- After the claim, Herdr creates a child workspace and worktree at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">`, the same checkout path used before. Bridge starts the given agent, `pi` or `claude`, in a new hc terminal only after Herdr confirms the child. Find it with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
+- On resume, Herdr opens the existing checkout under the repository workspace before Bridge starts or resumes hc. If Herdr cannot open it, Bridge sends no prompt.
 - The terminal has no parent (`--no-parent`), so it keeps running after the Bridge command ends.
-- `bridge review` opens one hc terminal per review axis in the worktree, labelled `nautilus.axis=<axis>` and `herdr.space=nautilus-<change-id>`. With no harness type given or recorded, it opens none, since there is no picker.
-- The watcher ends a merged change's terminals with `hc kill`, then removes the worktree and its branch with Git.
-- The Bridge gives every implementation and review terminal the label `herdr.space=nautilus-<change-id>`, whether or not its own terminal appears in herdr-app. When herdr-app is open, it names the change's space after the worktree folder, such as `feat-herdr-app-spaces`. herdr-app stays optional because the Bridge does not call it. Closing the space in herdr-app ends the change's terminals, including a working agent.
+- The watcher ends the implementation terminals, removes a linked child workspace and its checkout through Herdr, then deletes the branch. It keeps the repository workspace. If Herdr cannot report or remove a child, cleanup keeps the checkout. An ungrouped legacy worktree keeps the Git cleanup path when Herdr confirms that it has no child workspace.
+- `bridge review` keeps its current behavior. It opens one hc terminal per review axis in the worktree, labelled `nautilus.axis=<axis>` and `herdr.space=nautilus-<change-id>`. With no harness type given or recorded, it opens none, since there is no picker.
+- The Bridge keeps the per-change `herdr.space=nautilus-<change-id>` labels on every implementation and review terminal. Herdr-app stays optional for viewing. Closing a space in Herdr-app ends the change's terminals, including a working agent.
 
 ## Claude and new folders
 

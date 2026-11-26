@@ -102,9 +102,17 @@ _Avoid_: Base ref, parent branch, target branch
 The branch a repository's Charts entry names as its default, else the one `origin` points to, else `main`. The watcher's delegations use it as their base.
 _Avoid_: main branch, trunk
 
+**Herdr workspace**:
+An open context in Herdr with one or more tabs and panes. It can be rooted at a repository's main checkout or at a Git worktree.
+_Avoid_: Git worktree, checkout
+
+**Repository workspace**:
+The Herdr workspace rooted at a target repository's main checkout. It groups Herdr workspaces opened on that repository's Git worktrees.
+_Avoid_: Main checkout, Git worktree
+
 **Worktree**:
-The separate Git worktree of the target repository that a delegation creates on the change's branch, where the implementation agent works.
-_Avoid_: Workspace, sandbox
+A separate Git checkout of the target repository for a branch. Herdr may open it in a child workspace; the checkout and its workspace are different things.
+_Avoid_: Herdr workspace, workspace, sandbox
 
 **Agent pane**:
 The Herdr pane or hc terminal in a delegation's worktree where the implementation agent runs.
