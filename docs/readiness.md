@@ -21,7 +21,7 @@ A repository is `check failed` when the Bridge cannot read it. It is `not checke
 
 ## How the command reads repositories
 
-The Bridge gets the repository list from `charts find --json`. It gets each repository's local path with `charts show <id> --json`.
+The Bridge gets catalog names from `charts catalog list --json`. It runs `charts find --catalog <name> --json` once for each catalog and combines the results. It gets each repository's local path with `charts show <id> --json`.
 
 For an entry with a remote, the Bridge reads the default branch through a temporary, shallow Git clone. A shallow clone has limited history. Git downloads only the checked file contents that it needs. The Bridge does not read or change the local checkout, even when Charts lists one. It removes the temporary clone after the read. The clone does not wait for a password prompt.
 

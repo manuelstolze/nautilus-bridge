@@ -16,7 +16,7 @@ class FakeRunner implements Runner {
   origin?: string = ORIGIN;
   ticketKey: string | null = null;
   logbookVersion = "1.1.0";
-  chartsVersion = "1.0.0";
+  chartsVersion = "3.0.0";
   private readonly repository: string;
   constructor(repository: string) {
     this.repository = repository;

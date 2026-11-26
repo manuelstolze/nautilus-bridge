@@ -43,6 +43,8 @@ const DEFAULT_ENTRY: JsonRecord = {
 
 type RunnerOptions = {
   entries?: JsonRecord[];
+  catalogEntries?: Record<string, JsonRecord[]>;
+  catalogNames?: string[];
   searchResults?: Record<string, JsonRecord[]>;
   failCharts?: string[];
   failGit?: boolean;
@@ -60,6 +62,8 @@ class FakeRunner implements Runner {
   readonly modules: ModuleDiscovery;
   readonly entries: JsonRecord[];
   readonly searches: Map<string, JsonRecord[]>;
+  readonly catalogEntries: Map<string, JsonRecord[]>;
+  readonly catalogNames: string[];
   readonly failures: Set<string>;
   readonly chartsVersion: string;
   readonly logbookVersion: string;
@@ -74,8 +78,12 @@ class FakeRunner implements Runner {
     this.entries = (options.entries ?? [{ ...DEFAULT_ENTRY, local_path: repositoryPath }])
       .map((entry) => entry.local_path === undefined ? { ...entry, local_path: repositoryPath } : entry);
     this.searches = new Map(Object.entries(options.searchResults ?? {}));
+    this.catalogNames = options.catalogNames ?? ["private", "work"];
+    this.catalogEntries = new Map(Object.entries(options.catalogEntries ?? {
+      [this.catalogNames[0] ?? "private"]: this.entries,
+    }));
     this.failures = new Set(options.failCharts ?? []);
-    this.chartsVersion = options.chartsVersion ?? "1.0.0";
+    this.chartsVersion = options.chartsVersion ?? "3.0.0";
     this.logbookVersion = options.logbookVersion ?? "1.1.0";
     this.failGit = options.failGit ?? false;
     this.logbookChanges = options.logbookChanges ?? [];
@@ -122,6 +130,16 @@ class FakeRunner implements Runner {
         stderr: "",
       };
     }
+    if (command === "charts" && args[0] === "catalog" && args[1] === "list") {
+      if (this.failures.has("catalog:list")) return this.chartFailure();
+      return {
+        code: 0,
+        stdout: JSON.stringify({
+          catalogs: this.catalogNames.map((name) => ({ name, path: `/catalogs/${name}`, remote: `git@example.test:${name}.git` })),
+        }),
+        stderr: "",
+      };
+    }
     if (command === "charts" && args[0] === "show") {
       const id = args[1];
       if (this.failures.has(`show:${id}`)) return this.chartFailure();
@@ -131,9 +149,21 @@ class FakeRunner implements Runner {
         : { code: 2, stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }), stderr: "" };
     }
     if (command === "charts" && args[0] === "find") {
-      const text = args[1];
-      if (this.failures.has(`find:${text}`)) return this.chartFailure();
-      const matches = this.searches.get(text) ?? this.entries.filter((entry) => entry.key === text);
+      const catalogIndex = args.indexOf("--catalog");
+      if (catalogIndex < 0 || !this.catalogNames.includes(args[catalogIndex + 1])) {
+        return {
+          code: 1,
+          stdout: JSON.stringify({ error: { code: "usage", message: "find requires --catalog" } }),
+          stderr: "",
+        };
+      }
+      const text = args[1] === "--catalog" ? undefined : args[1];
+      if (text && this.failures.has(`find:${text}`)) return this.chartFailure();
+      const name = args[catalogIndex + 1];
+      const matches = text && this.searches.has(text)
+        ? (name === this.catalogNames[0] ? this.searches.get(text) ?? [] : [])
+        : (this.catalogEntries.get(name) ?? []).filter((entry) =>
+          text === undefined || JSON.stringify(entry).toLowerCase().includes(text.toLowerCase()));
       return { code: 0, stdout: JSON.stringify({ entries: matches }), stderr: "" };
     }
     throw new Error(`unexpected command: ${command} ${args.join(" ")}`);
@@ -276,6 +306,23 @@ test("asks the owner to choose when several repositories match", async () => {
   assert.deepEqual(ownerItems(report)[0].details.candidates, report.candidates);
 });
 
+test("resolves a repository found only in the second catalog", async () => {
+  const entry = { ...DEFAULT_ENTRY, id: "second-only", name: "Demo project" };
+  const result = await runScenario({
+    args: ["Demo project", "--json"],
+    entries: [entry],
+    catalogEntries: { private: [], work: [entry] },
+    changes: [],
+  });
+  const report = reportOf(result);
+  assert.equal(result.code, 0);
+  assert.equal((report.repository as JsonRecord).id, "second-only");
+  assert.deepEqual(ownerItems(report).map((item) => item.code), [], JSON.stringify(ownerItems(report)));
+  assert.ok(result.runner.calls
+    .filter(({ command, args }) => command === "charts" && args[0] === "find")
+    .every(({ args }) => args.includes("--catalog")));
+});
+
 test("reports a repository that Charts does not list and suggests its path folder", async () => {
   const result = await runScenario({
     useRepositoryPath: true,
@@ -294,7 +341,7 @@ test("reports Charts missing as an owner item", async () => {
 });
 
 test("reports an unsupported Charts version as an owner item", async () => {
-  const result = await runScenario({ chartsVersion: "3.0.0" });
+  const result = await runScenario({ chartsVersion: "2.0.0" });
   assert.equal(result.code, 0);
   assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["charts-unavailable"]);
 });
@@ -360,6 +407,41 @@ test("reports a key used by another Charts repository", async () => {
   assert.equal(result.code, 0);
   assert.deepEqual(items.map((item) => item.code), ["key-conflict"]);
   assert.equal(items[0].details.key, "NBR");
+});
+
+test("reports an exact key conflict from the second catalog", async () => {
+  const conflict = { type: "repository", id: "other", name: "Other", key: "NBR" };
+  const result = await runScenario({
+    entries: [DEFAULT_ENTRY, conflict],
+    catalogEntries: { private: [DEFAULT_ENTRY], work: [conflict] },
+  });
+  const items = ownerItems(reportOf(result));
+  assert.equal(result.code, 0);
+  assert.deepEqual(items.map((item) => item.code), ["key-conflict"]);
+  assert.deepEqual(items[0].details.repositories, [{ id: "other", name: "Other" }]);
+});
+
+test("does not report a conflict for a partially matching key in the second catalog", async () => {
+  const partial = { type: "repository", id: "other", name: "Other", key: "NBR-EXTRA" };
+  const result = await runScenario({
+    entries: [DEFAULT_ENTRY, partial],
+    catalogEntries: { private: [DEFAULT_ENTRY], work: [partial] },
+  });
+  assert.equal(result.code, 0);
+  assert.deepEqual(ownerItems(reportOf(result)), []);
+});
+
+test("reports Charts unavailable for an empty or failing catalog list", async () => {
+  const empty = await runScenario({ catalogNames: [], entries: [] });
+  const emptyItem = ownerItems(reportOf(empty))[0];
+  assert.equal(emptyItem.code, "charts-unavailable");
+  assert.match(emptyItem.message, /charts catalog create/);
+  assert.match(emptyItem.message, /charts catalog clone/);
+
+  const failed = await runScenario({ failCharts: ["catalog:list"] });
+  const failedItem = ownerItems(reportOf(failed))[0];
+  assert.equal(failedItem.code, "charts-unavailable");
+  assert.match(failedItem.message, /Charts is down/);
 });
 
 test("reports a key used by Logbook changes for another repository", async () => {
@@ -503,7 +585,7 @@ test("runs only read commands and leaves the target repository unchanged", async
         return args[0] === "-C" && args[1] === fixture.repositoryPath &&
           args[2] === "rev-parse" && args[3] === "--show-toplevel";
       }
-      if (command === "charts") return ["--version", "show", "find"].includes(args[0]);
+      if (command === "charts") return ["--version", "show", "find", "catalog"].includes(args[0]);
       if (command === "logbook") return ["--version", "list", "volumes", "check"].includes(args[0]);
       return false;
     }), "prepare ran a command outside the read-only allowlist");

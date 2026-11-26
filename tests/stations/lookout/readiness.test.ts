@@ -20,15 +20,29 @@ const rootPaths = [
   "README.md", "CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md", "GLOSSARY.md", "GLOSSARY-MAP.md", "CONSTITUTION.md",
 ];
 
-async function writeFakeCharts(directory: string, entries: Array<Record<string, unknown>>): Promise<string> {
+async function writeFakeCharts(
+  directory: string,
+  entries: Array<Record<string, unknown>> | Record<string, Array<Record<string, unknown>>>,
+): Promise<string> {
   const script = join(directory, "bin", "charts.js");
+  const catalogs = Array.isArray(entries) ? { private: entries, work: [] } : entries;
   await mkdir(join(directory, "bin"), { recursive: true });
   await writeFile(script, [
-    `const entries = ${JSON.stringify(entries)};`,
-    "const [command, id] = process.argv.slice(2);",
-    "if (command === '--version') console.log(JSON.stringify({ module: 'charts', version: '2.0.0' }));",
-    "else if (command === 'find') console.log(JSON.stringify({ entries }));",
-    "else if (command === 'show') console.log(JSON.stringify({ ...entries.find((entry) => entry.id === id), local_path: null, local_path_status: 'missing' }));",
+    `const catalogs = ${JSON.stringify(catalogs)};`,
+    "const [command, ...args] = process.argv.slice(2);",
+    "const entries = Object.values(catalogs).flat();",
+    "if (command === '--version') console.log(JSON.stringify({ module: 'charts', version: '3.0.0' }));",
+    "else if (command === 'catalog' && args[0] === 'list') console.log(JSON.stringify({ catalogs: Object.keys(catalogs).map((name) => ({ name, path: `/catalogs/${name}`, remote: `git@example.test:${name}.git` })) }));",
+    "else if (command === 'find') {",
+    "  const catalogIndex = args.indexOf('--catalog');",
+    "  if (catalogIndex < 0) { console.log(JSON.stringify({ error: { code: 'usage', message: 'find requires --catalog' } })); process.exitCode = 1; }",
+    "  else console.log(JSON.stringify({ entries: catalogs[args[catalogIndex + 1]] ?? [] }));",
+    "}",
+    "else if (command === 'show') {",
+    "  const entry = entries.find((candidate) => candidate.id === args[0]);",
+    "  if (!entry) { console.log(JSON.stringify({ error: { code: 'entry-not-found', message: 'not listed' } })); process.exitCode = 2; }",
+    "  else console.log(JSON.stringify({ ...entry, local_path: null, local_path_status: 'missing' }));",
+    "}",
     "else process.exit(2);",
   ].join("\n"));
   return script;
@@ -83,6 +97,35 @@ function repositories() {
     "default-branch": "main",
   }));
 }
+
+test("readiness lists repositories from every catalog", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "readiness-catalogs-test-"));
+  try {
+    await writeFakeCharts(directory, {
+      alpha: [{ type: "repository", id: "alpha" }],
+      beta: [{ type: "repository", id: "beta" }],
+    });
+    const temporaryDirectory = join(directory, "tmp");
+    await mkdir(temporaryDirectory);
+    let stdout = "";
+    let stderr = "";
+    const result = await runReadiness(["--json"], {
+      runner: chartsRunner(),
+      environment: { NAUTILUS_CHARTS: directory, NO_COLOR: "" },
+      homeDirectory: directory,
+      stateDirectory: join(directory, "state"),
+      readers: { temporaryDirectory, git: failingGit() },
+      stdout: (text) => { stdout += text; },
+      stderr: (text) => { stderr += text; },
+    });
+
+    assert.equal(result, 0, stderr);
+    const report = JSON.parse(stdout) as { repositories: Array<{ id: string }> };
+    assert.deepEqual(report.repositories.map((repository) => repository.id), ["alpha", "beta"]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("bridge readiness reports all repositories and handles missing Charts", async () => {
   const directory = await mkdtemp(join(tmpdir(), "readiness-cli-test-"));

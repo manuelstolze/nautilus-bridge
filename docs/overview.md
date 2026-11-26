@@ -200,7 +200,7 @@ Every Nautilus module with a `package.json` declares these versions. Change the 
    library init <name>
    ```
 
-6. In Charts, create `local/paths.toml` with the local paths of your repositories. Git ignores it.
+6. In Charts, create or clone a named catalog with `charts catalog create <name>` or `charts catalog clone <name>`. When you add or update a repository, set its local path with `--local-path <path>`.
 7. Make the skills available to your agent. Pi reads `.agents/skills/`. Claude reads the tracked skill links in each module's `.claude/skills/`; no setup is needed.
 8. Check each module:
 
