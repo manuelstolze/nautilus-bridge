@@ -11,14 +11,11 @@ The command checks these files at each repository's root. The `docs/adr/` check 
 | `README.md` exists and is not empty | Required |
 | `CONTRIBUTING.md` exists and is not empty | Required |
 | `AGENTS.md` or `CLAUDE.md` exists and is not empty | Required |
-| `AGENTS.md` or `CLAUDE.md` has a line that is exactly `## Agent skills` | Required |
 | `GLOSSARY.md` or `GLOSSARY-MAP.md` exists and is not empty | Recommended |
 | `docs/adr/` contains at least one file | Recommended |
 | `CONSTITUTION.md` exists and is not empty | Recommended |
 
-The heading check reads `AGENTS.md` and `CLAUDE.md` as they are. It does not follow imports. It ignores spaces at the end of the heading line.
-
-A checked repository is `ready` when all four required checks pass, `partly ready` when some but not all required checks pass, and `not ready` when no required checks pass. The three recommended checks affect the passed count but not the status. Each row shows the passed count out of seven.
+A checked repository is `ready` when all three required checks pass, `partly ready` when some but not all required checks pass, and `not ready` when no required checks pass. The three recommended checks affect the passed count but not the status. Each row shows the passed count out of six.
 
 A repository is `check failed` when the Bridge cannot read it. It is `not checked` when Charts does not give the local path or default branch needed to read a local repository. These statuses are separate from the three readiness statuses.
 

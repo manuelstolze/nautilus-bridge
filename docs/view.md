@@ -108,20 +108,19 @@ The overview shows, from top to bottom:
 - a pill per status with its count, in the order `ready`, `partly ready`, `not ready`, `check failed`, and `not checked`;
 - `checked <age> ago · <checked_at>`, with the age as `<1m`, minutes, hours, or days;
 - a stacked bar of the checked repositories: `ready` in the success colour, `partly ready` in warning, and `not ready` in danger;
-- `Required:` and `Recommended:` lines that name each check with a short label and how many checked repositories pass it, such as `README 20/20` and `Agent skills 7/20`. The labels are `README`, `CONTRIBUTING`, `AGENTS/CLAUDE`, `Agent skills`, `GLOSSARY`, `ADRs`, and `CONSTITUTION`.
+- `Required:` and `Recommended:` lines that name each check with a short label and how many checked repositories pass it, such as `README 20/20`. The labels are `README`, `CONTRIBUTING`, `AGENTS/CLAUDE`, `GLOSSARY`, `ADRs`, and `CONSTITUTION`.
 
 On a short screen, the overview drops its `Required:` and `Recommended:` lines first, so the list keeps at least eight rows. Without a stored report, the overview says that no result is stored and names `s`, and the list and detail are empty.
 
-The list has two sections. `Checked` holds the checked repositories, sorted `not ready`, `partly ready`, then `ready`, and by ID within a status. `Not checked or failed` holds `check failed` and then `not checked` repositories, sorted by ID within a status. A section without repositories is left out. Each row starts with a status icon: `●` ready, `◐` partly ready, `○` not ready, `⚠` check failed, and `–` not checked. A checked repository's row then shows its ID and one mark per check in report order: the four required marks, a gap, and the three recommended marks, such as `●●●● ○○○`. `●` is a passed check in the success colour and `○` a failed one, in danger for a required check and dim for a recommended one. Section headings are strips on a darker surface. A row in the second section shows the icon and the ID only. An ID that does not fit is shortened with `…`. The list scrolls to keep the selected row in view.
+The list has two sections. `Checked` holds the checked repositories, sorted `not ready`, `partly ready`, then `ready`, and by ID within a status. `Not checked or failed` holds `check failed` and then `not checked` repositories, sorted by ID within a status. A section without repositories is left out. Each row starts with a status icon: `●` ready, `◐` partly ready, `○` not ready, `⚠` check failed, and `–` not checked. A checked repository's row then shows its ID and one mark per check in report order: the three required marks, a gap, and the three recommended marks, such as `●●● ○○○`. `●` is a passed check in the success colour and `○` a failed one, in danger for a required check and dim for a recommended one. Section headings are strips on a darker surface. A row in the second section shows the icon and the ID only. An ID that does not fit is shortened with `…`. The list scrolls to keep the selected row in view.
 
-For a checked repository, the detail shows its status pill, `Required <passed>/4 · Recommended <passed>/3`, and its checks under the headings `Required` and `Recommended`, each with `✓` in the success colour or `✗` in danger. Under each failed check, an indented, dim fix hint says what to add:
+For a checked repository, the detail shows its status pill, `Required <passed>/3 · Recommended <passed>/3`, and its checks under the headings `Required` and `Recommended`, each with `✓` in the success colour or `✗` in danger. Under each failed check, an indented, dim fix hint says what to add:
 
 | Check | Fix hint |
 | --- | --- |
 | `README.md` | Add a non-empty README.md at the repository root. |
 | `CONTRIBUTING.md` | Add a non-empty CONTRIBUTING.md at the repository root. |
 | `AGENTS.md or CLAUDE.md` | Add a non-empty AGENTS.md or CLAUDE.md at the repository root. |
-| `## Agent skills heading` | Add a line that is exactly `## Agent skills` to AGENTS.md or CLAUDE.md. |
 | `GLOSSARY.md or GLOSSARY-MAP.md` | Add a non-empty GLOSSARY.md or GLOSSARY-MAP.md at the repository root. |
 | `docs/adr/ contains a file` | Add at least one file to docs/adr/. |
 | `CONSTITUTION.md` | Add a non-empty CONSTITUTION.md at the repository root. |
