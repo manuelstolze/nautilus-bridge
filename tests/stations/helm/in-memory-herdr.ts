@@ -88,6 +88,7 @@ export class InMemoryHerdr implements Runner {
   readonly repositoryWorkspaces: RepositoryWorkspace[] = [];
   readonly panes: HerdrPane[] = [];
   readonly failures: Partial<Record<HerdrCommand, HerdrFailure>> = {};
+  missingCli = false;
   // The root pane of the next created or opened worktree.
   newPane: NewPane = { content: "agent", agent: "pi" };
   // The root pane of the next created tab: a plain shell, as without a layout.
@@ -146,6 +147,9 @@ export class InMemoryHerdr implements Runner {
 
   run(command: string, args: string[]): CommandResult {
     this.calls.push({ command, args });
+    if (command === "herdr" && this.missingCli) {
+      throw Object.assign(new Error("spawn herdr ENOENT"), { code: "ENOENT" });
+    }
     if (command !== "herdr") return result(2, "", `unexpected command: ${command}`);
     if (args[0] === "--version") return result(0, `herdr ${this.version}\n`);
     const [group, action, ...rest] = args;
