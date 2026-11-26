@@ -90,6 +90,19 @@ test("the helm reuses a single repository workspace or creates one without focus
   ]);
 });
 
+test("the helm skips a change's open child workspace when it finds the repository workspace", () => {
+  const machine = new Machine();
+  machine.herdr.addRepositoryWorkspace("repo-parent", REPOSITORY);
+  const child = machine.herdr.addWorktree(BRANCH, PATH, "workspace-7");
+  child.linked = true;
+  child.repoRoot = REPOSITORY;
+  assert.equal(ensureRepositoryWorkspace(machine, REPOSITORY), "repo-parent");
+  assert.deepEqual(machine.herdr.herdrCalls(), [
+    ["workspace", "list"], ["--version"],
+    ["worktree", "list", "--workspace", "repo-parent"],
+  ]);
+});
+
 test("the helm refuses ambiguous repository workspaces and other Herdr failures", () => {
   const ambiguous = new Machine();
   ambiguous.herdr.addRepositoryWorkspace("repo-one", REPOSITORY);

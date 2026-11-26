@@ -135,13 +135,15 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
 
   const listed = herdrResult(listResult.stdout, listLabel);
   if (!Array.isArray(listed.workspaces)) throw new WorktreeError(`${listLabel} returned no workspace list`);
-  const workspaceIds = listed.workspaces.flatMap((value) => {
-    const id = record(value)?.workspace_id;
-    return typeof id === "string" && id.length > 0 ? [id] : [];
+  const workspaces = listed.workspaces.map((value) => {
+    const workspace = record(value);
+    const id = workspace?.workspace_id;
+    if (typeof id !== "string" || id.length === 0) throw new WorktreeError(`${listLabel} returned a workspace without an ID`);
+    return { id, linked: record(workspace?.worktree)?.is_linked_worktree === true };
   });
-  if (workspaceIds.length !== listed.workspaces.length) {
-    throw new WorktreeError(`${listLabel} returned a workspace without an ID`);
-  }
+  // A linked checkout's workspace is a child, never the repository workspace;
+  // Herdr lists its parent repository for it, so it is skipped here.
+  const workspaceIds = workspaces.filter((workspace) => !workspace.linked).map((workspace) => workspace.id);
 
   const expectedRoot = resolve(repository);
   const matches: string[] = [];

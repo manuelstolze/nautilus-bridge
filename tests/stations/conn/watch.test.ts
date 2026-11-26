@@ -99,14 +99,15 @@ class FakeRunner implements Runner {
         if (workspaceId) {
           const workspace = this.workspaces.find((value) => (value as Record<string, unknown>).workspace_id === workspaceId) as Record<string, unknown> | undefined;
           const membership = workspace?.worktree as Record<string, unknown> | undefined;
-          if (membership?.is_linked_worktree === true) {
-            return failed(JSON.stringify({ error: { code: "linked_worktree_source", message: "linked worktree" } }));
-          }
           const repoRoot = this.repositoryWorkspaces.get(workspaceId) ?? membership?.repo_root;
           if (typeof repoRoot !== "string") {
             return failed(JSON.stringify({ error: { code: "not_git_worktree", message: "not a Git worktree" } }));
           }
-          return ok(JSON.stringify({ result: { source: { repo_root: repoRoot, source_workspace_id: workspaceId }, worktrees: [] } }));
+          // Like Herdr 0.9.5, a linked child lists its repository with the parent as source.
+          const sourceWorkspaceId = membership?.is_linked_worktree === true
+            ? [...this.repositoryWorkspaces].find(([, cwd]) => cwd === repoRoot)?.[0] ?? null
+            : workspaceId;
+          return ok(JSON.stringify({ result: { source: { repo_root: repoRoot, source_workspace_id: sourceWorkspaceId }, worktrees: [] } }));
         }
         const list = (this.worktrees.get(args[3]) ?? []).map((item) => ({
           branch: item.branch, path: item.path, is_linked_worktree: item.linked,
