@@ -6,6 +6,7 @@ const expectedCodes = [
   "usage",
   "not-found",
   "volume-not-found",
+  "worktree-exists",
   "entry-not-found",
   "change-not-found",
   "unrecorded-change-not-found",
