@@ -7,7 +7,7 @@ description: Use when the change owner asks to draft tasks for a change with an 
 
 Create an ordered task list that covers the approved plan. Do not implement the tasks.
 
-Started directly, this skill drafts inline. When `bridge-specify` starts it in a subagent, draft and write the task list, return its body, and stop: the main session asks for approval, records it, and queues the change. When the main session resumes it with feedback, write the changed body and return it again.
+Started directly, this skill drafts inline. When `bridge-specify` starts it in a subagent, draft and write the task list, then return whether the write succeeded, the task count, and the acceptance-criterion coverage result (all covered or the uncovered IDs), and stop. After a resume with feedback, return those fields plus a short list of what changed. Do not return the task-list body. The main session asks for approval, records it, and queues the change.
 
 ## Choose the path
 
@@ -44,7 +44,7 @@ For a recorded change:
    ```
 2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task a clear outcome and an observable check. Include important failure and boundary cases.
 3. Write the task list with `logbook write <change-id> tasks --json`. Send the body on standard input, starting with `# Tasks: <title>` and using the `Task list` and `Verification` sections. Do not copy a template or add frontmatter; the Logbook creates and manages it. The `write` command checks the change and refuses a body that adds errors.
-4. Do not run `logbook check` or read the task list back after `write`. Show the body written in step 3 to the change owner and ask for approval. Do not approve it yourself.
+4. Do not run `logbook check` or read the task list back after `write`. After a successful first write, show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval. Do not print the task-list body. After a rewrite for feedback, show only a short list of what changed, then ask for approval again. Do not approve the task list yourself.
 
 For an unrecorded change, read "Draft the task list" in `rare-paths.md` in this skill's folder instead.
 
