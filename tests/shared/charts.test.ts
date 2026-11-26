@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ChartCommandError, findCharts, listCharts, showChart } from "../../src/shared/charts.ts";
+import { ChartCommandError, findCharts, listCatalogs, listCharts, showChart } from "../../src/shared/charts.ts";
 import type { CommandResult, Runner } from "../../src/shared/types.ts";
 
 function lookup(result: CommandResult): { answer: ReturnType<typeof showChart>; calls: Array<{ command: string; args: string[] }> } {
@@ -77,66 +77,142 @@ test("throws when Charts returns a non-object record", () => {
   assert.throws(() => lookup({ code: 0, stdout: "[]", stderr: "" }), /charts show returned an invalid record/);
 });
 
-test("finds matching entries with the search text", () => {
+function fakeCharts(
+  entries: Record<string, Array<Record<string, unknown>>>,
+  showEntries: Record<string, Record<string, unknown>> = {},
+): { runner: Runner; calls: Array<{ command: string; args: string[] }> } {
   const calls: Array<{ command: string; args: string[] }> = [];
   const runner: Runner = {
     run(command, args) {
       calls.push({ command, args });
-      return { code: 0, stdout: JSON.stringify({ entries: [{ type: "repository", id: "demo" }] }), stderr: "" };
+      if (args[0] === "catalog" && args[1] === "list") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ catalogs: Object.keys(entries).map((name) => ({ name, path: `/catalogs/${name}`, remote: `git@example.test:${name}.git` })) }),
+          stderr: "",
+        };
+      }
+      if (args[0] === "find") {
+        const catalogIndex = args.indexOf("--catalog");
+        if (catalogIndex < 0) {
+          return { code: 1, stdout: JSON.stringify({ error: { code: "usage", message: "find requires --catalog" } }), stderr: "" };
+        }
+        const name = args[catalogIndex + 1];
+        return { code: 0, stdout: JSON.stringify({ entries: entries[name] ?? [] }), stderr: "" };
+      }
+      if (args[0] === "show") {
+        const entry = showEntries[args[1]];
+        return entry
+          ? { code: 0, stdout: JSON.stringify(entry), stderr: "" }
+          : { code: 2, stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }), stderr: "" };
+      }
+      return { code: 1, stdout: JSON.stringify({ error: { code: "usage", message: "unexpected command" } }), stderr: "" };
     },
   };
-  const charts = { command: "charts", args: [], available: true, overridden: false };
+  return { runner, calls };
+}
 
-  assert.deepEqual(findCharts(runner, charts, "demo"), [{ type: "repository", id: "demo" }]);
-  assert.deepEqual(calls, [{ command: "charts", args: ["find", "demo", "--json"] }]);
+const charts = { command: "charts", args: [], available: true, overridden: false };
+
+test("lists the registered catalogs", () => {
+  const { runner, calls } = fakeCharts({ alpha: [], beta: [] });
+
+  assert.deepEqual(listCatalogs(runner, charts), ["alpha", "beta"]);
+  assert.deepEqual(calls, [{ command: "charts", args: ["catalog", "list", "--json"] }]);
 });
 
-test("returns no entries when a Charts search has no matches", () => {
-  const runner: Runner = {
-    run: () => ({ code: 0, stdout: JSON.stringify({ entries: [] }), stderr: "" }),
-  };
-  const charts = { command: "charts", args: [], available: true, overridden: false };
+test("searches each catalog and merges matching entries", () => {
+  const { runner, calls } = fakeCharts({
+    alpha: [{ type: "repository", id: "alpha-repo" }],
+    beta: [{ type: "repository", id: "beta-repo" }],
+  });
+
+  assert.deepEqual(findCharts(runner, charts, "demo"), [
+    { type: "repository", id: "alpha-repo" },
+    { type: "repository", id: "beta-repo" },
+  ]);
+  assert.deepEqual(calls, [
+    { command: "charts", args: ["catalog", "list", "--json"] },
+    { command: "charts", args: ["find", "demo", "--catalog", "alpha", "--json"] },
+    { command: "charts", args: ["find", "demo", "--catalog", "beta", "--json"] },
+  ]);
+});
+
+test("returns no entries when searches have no matches", () => {
+  const { runner } = fakeCharts({ alpha: [], beta: [] });
 
   assert.deepEqual(findCharts(runner, charts, "missing"), []);
 });
 
 test("keeps typed Charts errors for a failing search", () => {
-  const runner: Runner = {
-    run: () => ({
-      code: 1,
-      stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down" } }),
-      stderr: "",
-    }),
+  const { runner } = fakeCharts({ alpha: [], beta: [] });
+  const failingRunner: Runner = {
+    run(command, args) {
+      if (args[0] === "catalog") return runner.run(command, args);
+      return { code: 1, stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down" } }), stderr: "" };
+    },
   };
-  const charts = { command: "charts", args: [], available: true, overridden: false };
 
-  assert.throws(() => findCharts(runner, charts, "demo"), (error) => {
+  assert.throws(() => findCharts(failingRunner, charts, "demo"), (error) => {
     assert.ok(error instanceof ChartCommandError);
     assert.equal(error.failure.code, "charts-error");
     return true;
   });
 });
 
-test("lists repository entries and reads each local path with charts show", () => {
-  const calls: Array<{ command: string; args: string[] }> = [];
-  const outputs = [
-    JSON.stringify({ entries: [
+test("treats an empty catalog list as Charts unavailable", () => {
+  const runner: Runner = {
+    run: () => ({ code: 0, stdout: JSON.stringify({ catalogs: [] }), stderr: "" }),
+  };
+
+  assert.throws(() => listCatalogs(runner, charts), (error) => {
+    assert.ok(error instanceof ChartCommandError);
+    assert.match(error.message, /charts catalog create/);
+    assert.match(error.message, /charts catalog clone/);
+    return true;
+  });
+});
+
+test("keeps the Charts message when catalog list fails", () => {
+  const runner: Runner = {
+    run: () => ({
+      code: 1,
+      stdout: JSON.stringify({ error: { code: "usage", message: "Charts catalog setup is required" } }),
+      stderr: "",
+    }),
+  };
+
+  assert.throws(() => listCatalogs(runner, charts), (error) => {
+    assert.ok(error instanceof ChartCommandError);
+    assert.equal(error.failure.message, "Charts catalog setup is required");
+    assert.match(error.message, /Charts catalog setup is required/);
+    return true;
+  });
+});
+
+test("rejects malformed catalog list output", () => {
+  const runner: Runner = {
+    run: () => ({ code: 0, stdout: JSON.stringify({ catalogs: [{ path: "/catalog" }] }), stderr: "" }),
+  };
+
+  assert.throws(() => listCatalogs(runner, charts), ChartCommandError);
+});
+
+test("lists repositories from every catalog and reads each local path", () => {
+  const { runner, calls } = fakeCharts({
+    alpha: [
       { type: "repository", id: "alpha", remote: "git@example.test:alpha.git" },
       { type: "system", id: "platform" },
+    ],
+    beta: [
       { type: "repository", id: "beta", "default-branch": "main" },
       { type: "repository", id: "gamma" },
-    ] }),
-    JSON.stringify({ id: "alpha", local_path: "/work/alpha", local_path_status: "ok" }),
-    JSON.stringify({ id: "beta", local_path: "/work/beta", local_path_status: "ok" }),
-    JSON.stringify({ id: "gamma", local_path: "/work/gamma", local_path_status: "ok" }),
-  ];
-  const runner: Runner = {
-    run(command, args) {
-      calls.push({ command, args });
-      return { code: 0, stdout: outputs.shift() ?? "", stderr: "" };
-    },
-  };
-  const charts = { command: "charts", args: [], available: true, overridden: false };
+    ],
+  }, {
+    alpha: { id: "alpha", local_path: "/work/alpha", local_path_status: "ok" },
+    beta: { id: "beta", local_path: "/work/beta", local_path_status: "ok" },
+    gamma: { id: "gamma", local_path: "/work/gamma", local_path_status: "ok" },
+  });
 
   const result = listCharts(runner, charts);
 
@@ -145,10 +221,12 @@ test("lists repository entries and reads each local path with charts show", () =
     ["beta", "/work/beta"],
     ["gamma", "/work/gamma"],
   ]);
-  assert.deepEqual(calls, [
-    { command: "charts", args: ["find", "--json"] },
-    { command: "charts", args: ["show", "alpha", "--json"] },
-    { command: "charts", args: ["show", "beta", "--json"] },
-    { command: "charts", args: ["show", "gamma", "--json"] },
+  assert.deepEqual(calls.map(({ args }) => args), [
+    ["catalog", "list", "--json"],
+    ["find", "--catalog", "alpha", "--json"],
+    ["find", "--catalog", "beta", "--json"],
+    ["show", "alpha", "--json"],
+    ["show", "beta", "--json"],
+    ["show", "gamma", "--json"],
   ]);
 });
