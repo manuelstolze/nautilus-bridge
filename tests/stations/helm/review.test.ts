@@ -173,7 +173,7 @@ function world(options: { worktree?: boolean; changes?: Change[] } = {}): World 
       if (command === "hc") return { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
       // The Logbook only answers the version check; the in-memory Logbook
       // answers the rest.
-      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.0.0" }), stderr: "" };
+      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.1.0" }), stderr: "" };
       const result = spawnSync(command, args, { encoding: "utf8" });
       return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
     },
@@ -473,7 +473,7 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
   const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
   const hc = new InMemoryHc(runtime.now, {
     run(command, args) {
-      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.0.0" }), stderr: "" };
+      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.1.0" }), stderr: "" };
       if (command === "herdr" && herdr) return herdr.run(command, args);
       return gitRunner.run(command, args);
     },

@@ -76,7 +76,7 @@ class FakeRunner implements Runner {
     this.searches = new Map(Object.entries(options.searchResults ?? {}));
     this.failures = new Set(options.failCharts ?? []);
     this.chartsVersion = options.chartsVersion ?? "1.0.0";
-    this.logbookVersion = options.logbookVersion ?? "1.0.0";
+    this.logbookVersion = options.logbookVersion ?? "1.1.0";
     this.failGit = options.failGit ?? false;
     this.logbookChanges = options.logbookChanges ?? [];
     this.logbookVolumes = options.logbookVolumes ?? [{ name: "private" }];
