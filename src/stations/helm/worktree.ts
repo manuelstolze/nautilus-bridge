@@ -11,12 +11,16 @@ import { supportsVersion } from "../../shared/versions.ts";
 // is `unauthenticated` when Git's login is missing or was rejected.
 export class WorktreeError extends Error {
   readonly failure?: BridgeError;
+  readonly originalError?: unknown;
 
-  constructor(message: string, failure?: BridgeError) {
+  constructor(message: string, failure?: BridgeError, originalError?: unknown) {
     super(message);
     if (failure) this.failure = failure;
+    if (originalError !== undefined) this.originalError = originalError;
   }
 }
+
+export class HerdrUnavailableError extends WorktreeError {}
 
 // A WorktreeError for a failed command, `unauthenticated` for a Git login
 // failure.
@@ -43,7 +47,7 @@ function runResult(runner: Runner, command: string, args: string[], options?: { 
   try {
     return runner.run(command, args, options);
   } catch (error) {
-    throw new WorktreeError(message(error));
+    throw new WorktreeError(message(error), undefined, error);
   }
 }
 
@@ -104,11 +108,32 @@ function herdrErrorCode(result: CommandResult, label: string): string | undefine
 
 // Finds or creates the open Herdr workspace for the repository's main checkout.
 export function ensureRepositoryWorkspace(runner: Runner, repository: string): string {
+  const listLabel = "herdr workspace list";
+  let listResult: CommandResult;
+  try {
+    listResult = runResult(runner, "herdr", ["workspace", "list"]);
+  } catch (error) {
+    const originalError = error instanceof WorktreeError ? error.originalError : undefined;
+    if (record(originalError)?.code === "ENOENT") {
+      throw new HerdrUnavailableError(`Herdr CLI is unavailable: ${message(originalError)}`);
+    }
+    throw error;
+  }
+  if (listResult.code !== 0) {
+    const code = herdrErrorCode(listResult, listLabel);
+    if (code === "server_not_running") {
+      throw new HerdrUnavailableError("Herdr server is unavailable: server_not_running");
+    }
+    const detail = (listResult.stderr || listResult.stdout).trim();
+    throw commandError("herdr", listResult, detail
+      ? `${listLabel} failed: ${detail}`
+      : `${listLabel} failed with exit code ${listResult.code}`);
+  }
+
   const versionProblem = herdrVersionProblem(runner);
   if (versionProblem) throw new WorktreeError(versionProblem);
 
-  const listLabel = "herdr workspace list";
-  const listed = herdrResult(run(runner, listLabel, "herdr", ["workspace", "list"]), listLabel);
+  const listed = herdrResult(listResult.stdout, listLabel);
   if (!Array.isArray(listed.workspaces)) throw new WorktreeError(`${listLabel} returned no workspace list`);
   const workspaceIds = listed.workspaces.flatMap((value) => {
     const id = record(value)?.workspace_id;

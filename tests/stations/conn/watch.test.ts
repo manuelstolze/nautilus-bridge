@@ -3961,7 +3961,7 @@ test("inside herdr-core the watcher checks the repository workspace before it cl
     assert.equal(hc.terminals[0].labels["nautilus.change"], "NBR-0006");
     assert.equal(hc.terminals[0].sent.length, 1);
     const expected = [
-      ["--version"], ["workspace", "list"],
+      ["workspace", "list"], ["--version"],
       ["workspace", "create", "--cwd", path, "--no-focus"],
     ];
     assert.deepEqual(herdrAtClaim, expected);
@@ -3974,7 +3974,7 @@ test("inside herdr-core the watcher checks the repository workspace before it cl
   });
 });
 
-test("inside herdr-core a queued change stays unclaimed when Herdr is unavailable", async () => {
+test("inside herdr-core the watcher delegates on its first poll when Herdr is unavailable", async () => {
   await withFixture([queued()], async (fixture) => {
     const path = charted(fixture);
     const hc = new InMemoryHc(() => 0);
@@ -3982,24 +3982,64 @@ test("inside herdr-core a queued change stays unclaimed when Herdr is unavailabl
       if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
       if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
       if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
-      if (command === "herdr" && args[0] === "workspace" && args[1] === "list") return failed("server is down");
+      if (command === "herdr" && args[0] === "workspace" && args[1] === "list") {
+        return failed(JSON.stringify({ error: { code: "server_not_running" } }));
+      }
       return undefined;
     };
-    const delegated: string[] = [];
     const run = await watch(fixture, [], 1, {
       environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
-      delegate: async (request) => {
-        delegated.push(request.changeId);
-        return { ok: true, message: "Delegation prompt sent.", claimed: true };
-      },
     });
     assert.equal(run.code, 0, run.stderr);
-    assert.deepEqual(claims(fixture), []);
-    assert.deepEqual(delegated, []);
-    assert.equal(fixture.logbook.changes[0].claimedBy, null);
-    assert.deepEqual(changeLines(run, "NBR-0006"), [
-      "retrying: herdr workspace list failed: server is down (attempt 1, next in 5m)",
-    ]);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
+    const lines = changeLines(run, "NBR-0006");
+    assert.match(lines.find((line) => line.startsWith("worktree is not grouped")) ?? "", /because Herdr is unavailable/);
+    assert.equal(lines.filter((line) => line.startsWith("worktree is not grouped")).length, 1);
+    assert.ok(lines.some((line) => line.startsWith("delegated ")));
+    assert.equal(lines.some((line) => line.startsWith("retrying:")), false);
+    assert.equal(hc.terminals.length, 1);
+    assert.equal(hc.terminals[0].sent.length, 1);
+  });
+});
+
+test("inside herdr-core answering Herdr setup failures still retry before the claim", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const path = charted(fixture);
+    for (const failure of ["version", "ambiguous", "create"] as const) {
+      const hc = new InMemoryHc(() => 0);
+      fixture.runner.override = (command, args) => {
+        if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+        if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
+        if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
+        if (command !== "herdr") return undefined;
+        if (args[0] === "workspace" && args[1] === "list") {
+          const workspaces = failure === "ambiguous"
+            ? [{ workspace_id: "one" }, { workspace_id: "two" }]
+            : [];
+          return ok(JSON.stringify({ result: { workspaces } }));
+        }
+        if (args[0] === "--version" && failure === "version") return ok("herdr 0.9.4\n");
+        if (args[0] === "worktree" && args[1] === "list" && failure === "ambiguous") {
+          const workspaceId = args[args.indexOf("--workspace") + 1];
+          return ok(JSON.stringify({ result: {
+            source: { repo_root: path, source_workspace_id: workspaceId }, worktrees: [],
+          } }));
+        }
+        if (args[0] === "workspace" && args[1] === "create" && failure === "create") {
+          return failed("creation refused");
+        }
+        return undefined;
+      };
+      const run = await watch(fixture, [], 1, {
+        environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
+      });
+      assert.equal(run.code, 0, `${failure}: ${run.stderr}`);
+      assert.equal(claims(fixture).length, 0, failure);
+      const lines = changeLines(run, "NBR-0006");
+      assert.match(lines[0] ?? "", /^retrying: /, failure);
+      assert.equal(lines.some((line) => line.startsWith("worktree is not grouped")), false, failure);
+    }
   });
 });
 

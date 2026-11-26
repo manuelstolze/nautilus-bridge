@@ -11,7 +11,7 @@ import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 import type { Backend } from "../helm/backend.ts";
-import { ensureRepositoryWorkspace } from "../helm/worktree.ts";
+import { ensureRepositoryWorkspace, HerdrUnavailableError } from "../helm/worktree.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -230,8 +230,12 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       try {
         repositoryWorkspaceId = ensureRepositoryWorkspace(context.runner, target.path);
       } catch (error) {
-        context.failed(id, error);
-        continue;
+        if (error instanceof HerdrUnavailableError) {
+          context.log(id, `worktree is not grouped because Herdr is unavailable: ${error.message}`);
+        } else {
+          context.failed(id, error);
+          continue;
+        }
       }
     }
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");

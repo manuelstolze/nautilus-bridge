@@ -195,6 +195,22 @@ test("a new delegation creates its Herdr worktree under the repository workspace
   });
 });
 
+test("a new delegation without a repository workspace uses the matching Git worktree path", async () => {
+  await withWorld(async (world) => {
+    world.hc.newTerminal = { status: undefined, changes: [{ at: 2_000, status: "idle" }] };
+    const prepared = await pane(world).prepare(options(world, { repositoryWorkspaceId: undefined }));
+    assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
+    if (!prepared.ok) return;
+    assert.equal(prepared.ready.worktreePath, world.worktree);
+    assert.equal(existsSync(world.worktree), true);
+    assert.deepEqual(world.herdr.herdrCalls(), []);
+    assert.deepEqual(world.hc.terminals[0].argv, ["claude"]);
+    assert.equal(world.hc.terminals[0].cwd, world.worktree);
+    assert.deepEqual(await prepared.ready.send("the prompt"), { ok: true, status: "working" });
+    assert.deepEqual(world.hc.terminals[0].sent, ["the prompt"]);
+  });
+});
+
 test("worktrees for different branches share the repository workspace", async () => {
   await withWorld(async (world) => {
     const first = await pane(world).prepare(options(world));
@@ -327,9 +343,10 @@ test("a label failure warns but still sends the resume prompt", async () => {
   });
 });
 
-test("a resume opens the checkout under the repository workspace before starting hc", async () => {
+test("a resume groups an ungrouped checkout under the repository workspace before starting hc", async () => {
   await withWorld(async (world) => {
-    existingWorktree(world);
+    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    world.herdr.addWorktree(BRANCH, world.worktree);
     world.hc.addTerminal({ argv: ["claude"], status: "idle", state: "finished", labels: IMPLEMENTATION });
     const resumed = await pane(world).prepare(options(world, { resume: true }));
     assert.equal(resumed.ok, true);
@@ -344,6 +361,20 @@ test("a resume opens the checkout under the repository workspace before starting
     assert.ok(openIndex >= 0 && startIndex > openIndex);
     assert.equal(world.hc.terminals.length, 2);
     assert.equal(world.hc.terminals[1].cwd, world.worktree);
+  });
+});
+
+test("a resume without a repository workspace does not call Herdr", async () => {
+  await withWorld(async (world) => {
+    existingWorktree(world);
+    const terminal = world.hc.addTerminal({ argv: ["claude"], status: "idle", labels: { ...IMPLEMENTATION, "nautilus.harness": "claude", [HERDR_SPACE_LABEL]: "nautilus-NBR-0006" } });
+    const resumed = await pane(world).prepare(options(world, { resume: true, repositoryWorkspaceId: undefined }));
+    assert.equal(resumed.ok, true, resumed.ok ? "" : resumed.message);
+    if (!resumed.ok) return;
+    assert.equal(resumed.ready.mode, "resumed");
+    assert.deepEqual(world.herdr.herdrCalls(), []);
+    assert.deepEqual(await resumed.ready.send("resume prompt"), { ok: true, status: "working" });
+    assert.deepEqual(terminal.sent, ["resume prompt"]);
   });
 });
 

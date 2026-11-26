@@ -111,7 +111,7 @@ An open context in Herdr with one or more tabs and panes. It can be rooted at a 
 _Avoid_: Git worktree, checkout
 
 **Repository workspace**:
-The Herdr workspace rooted at a target repository's main checkout. It groups Herdr workspaces opened on that repository's Git worktrees.
+The Herdr workspace rooted at a target repository's main checkout. It groups worktree workspaces when Herdr is available; herdr-core implementation delegation can continue without one.
 _Avoid_: Main checkout, Git worktree
 
 **Worktree**:

@@ -48,10 +48,10 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0026: The change owner pauses the watcher's delegation](0026-the-change-owner-pauses-the-watchers-delegation.md) (accepted)
 - [ADR 0027: The Bridge opens one review agent per review axis](0027-the-bridge-opens-one-review-agent-per-axis.md) (accepted)
 - [ADR 0028: Specifying keeps its main context small](0028-specifying-keeps-its-main-context-small.md) (accepted)
-- [ADR 0029: On herdr-core the Bridge creates its own worktrees](0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md) (accepted)
+- [ADR 0029: On herdr-core the Bridge creates its own worktrees](0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md) (partly superseded by ADR 0031)
 - [ADR 0030: On herdr-core each change gets its own herdr-app space](0030-on-herdr-core-each-change-gets-its-own-herdr-app-space.md) (accepted)
+- [ADR 0031: Herdr is optional for herdr-core implementation](0031-herdr-is-optional-for-herdr-core-implementation.md) (accepted)
 
 ## Follow-up tasks
 
-- **ADR 0029** — Update the decision to describe Herdr creating and opening herdr-core worktrees under one repository workspace, at the current checkout path.
 - **ADR 0030** — Clarify that repository workspaces group worktree workspaces, while `herdr.space` remains a per-change terminal label.
