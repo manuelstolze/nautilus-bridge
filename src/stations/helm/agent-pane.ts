@@ -53,6 +53,10 @@ export type ExistingWorktreeResult = { ok: true; path?: string } | PaneFailure;
 
 export type AgentPane = {
   existingWorktree(repositoryPath: string, branch: string): Promise<ExistingWorktreeResult>;
+  // The harness that the agent of the branch's existing worktree names, read
+  // before a resume's claim for the harness check. Undefined when there is no
+  // such agent or it cannot be read; prepare reports those cases.
+  existingHarness(repositoryPath: string, branch: string, changeId?: string): Promise<HarnessType | undefined>;
   prepare(options: PrepareOptions): Promise<{ ok: true; ready: ReadyPane } | PaneFailure>;
 };
 
@@ -78,6 +82,16 @@ export function createAgentPane({ runner, runtime }: { runner: Runner; runtime: 
       if (existing.length === 0) return { ok: true };
       if (typeof existing[0].path !== "string") return failure("Herdr did not return the existing worktree path.");
       return { ok: true, path: resolve(existing[0].path) };
+    },
+    async existingHarness(repositoryPath, branch) {
+      try {
+        const existing = worktreeList(runner, repositoryPath).filter((worktree) => worktree.branch === branch);
+        if (existing.length !== 1 || typeof existing[0].path !== "string") return undefined;
+        const pane = findPane(runner, existing[0], resolve(existing[0].path));
+        return pane.agent && isHarnessType(pane.agent) ? pane.agent : undefined;
+      } catch {
+        return undefined;
+      }
     },
     prepare: (options) => prepare(runner, runtime, options),
   };

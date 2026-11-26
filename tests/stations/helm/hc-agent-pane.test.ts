@@ -133,6 +133,16 @@ test("existingWorktree fails when more than one worktree has the branch", async 
   });
 });
 
+test("existingHarness reads the harness label of the change's implementation terminal", async () => {
+  await withWorld(async (world) => {
+    assert.equal(await pane(world).existingHarness(world.repository, BRANCH, "NBR-0006"), undefined);
+    world.hc.addTerminal({ argv: ["claude"], status: "idle", labels: { ...IMPLEMENTATION, "nautilus.harness": "claude" } });
+    assert.equal(await pane(world).existingHarness(world.repository, BRANCH, "NBR-0006"), "claude");
+    assert.equal(await pane(world).existingHarness(world.repository, BRANCH), undefined);
+    assert.equal(world.hc.hcCalls().some((args) => args[0] === "run" || args[0] === "send"), false);
+  });
+});
+
 test("a new delegation creates a plain Git worktree at the established path, without Herdr", async () => {
   await withWorld(async (world) => {
     world.hc.newTerminal = { status: undefined, changes: [{ at: 2_000, status: "idle" }] };

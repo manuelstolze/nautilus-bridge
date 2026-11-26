@@ -301,6 +301,13 @@ export function createHcAgentPane(
       if (worktrees.length > 1) return failure(`More than one Git worktree uses branch ${branch}.`);
       return worktrees.length === 0 ? { ok: true } : { ok: true, path: worktrees[0].path };
     },
+    async existingHarness(_repositoryPath, _branch, changeId): Promise<HarnessType | undefined> {
+      if (!changeId) return undefined;
+      const terminals = hcTerminals(runner, { [CHANGE_LABEL]: changeId, [ROLE_LABEL]: "implementation" });
+      if (!terminals.ok || terminals.addresses.length !== 1) return undefined;
+      const named = hcTerminal(runner, terminals.addresses[0]).labels[HARNESS_LABEL];
+      return named && isHarnessType(named) ? named : undefined;
+    },
     prepare: (options) => prepare(runner, runtime, homeDirectory, options),
   };
 }

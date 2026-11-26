@@ -153,6 +153,17 @@ test("existingWorktree fails when more than one worktree has the branch", async 
   assert.equal(sentLines(world.herdr).length, 0);
 });
 
+test("existingHarness reads the existing pane's agent, and nothing without one", async () => {
+  const world = setup();
+  const pane = createAgentPane({ runner: world.herdr, runtime: world.runtime });
+  assert.equal(await pane.existingHarness(REPOSITORY, BRANCH), undefined);
+  seedExisting(world.herdr, "idle", { agent: "claude" });
+  assert.equal(await pane.existingHarness(REPOSITORY, BRANCH), "claude");
+  world.herdr.failures["pane list"] = { stderr: "boom" };
+  assert.equal(await pane.existingHarness(REPOSITORY, BRANCH), undefined);
+  assert.equal(sentLines(world.herdr).length, 0);
+});
+
 test("creates a worktree and reports a ready pane for a new delegation", async () => {
   const world = setup();
   const ready = await prepared(world);
