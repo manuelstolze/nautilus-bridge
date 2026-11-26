@@ -14,7 +14,7 @@ import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from
 import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
-import { documentLink } from "../../shared/remote.ts";
+import { documentLink, hostTool, type HostTool } from "../../shared/remote.ts";
 import { latestReview } from "../../shared/review-report.ts";
 import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
 import { findRepository, hasConstitution } from "../../shared/repository.ts";
@@ -219,15 +219,18 @@ const OPENING_HEADING = "# Opening: ";
 const REVIEW_HEADING = "# Review";
 const REVIEW_LABEL_HEADING = "# Review: label";
 const REVIEW_LABEL_MR_HEADING = "# Merge request: review label";
+const REVIEW_LABEL_HOST_HEADING = "# Merge request: review label: ";
 const REVIEW_NO_REMOTE_HEADING = "# Merge request: review without remote";
 const RESUME_REVIEW_HEADING = "# Resume: review";
 const COMMITS_HEADING = "# Commits";
 const UNRECORDED_COMMITS_HEADING = "# Commits: unrecorded";
 const MERGE_REQUEST_HEADING = "# Merge request";
+const MERGE_REQUEST_HOST_HEADING = "# Merge request: ";
+const UNKNOWN_HOST_HEADING = "# Merge request: unknown host";
 const CONSTITUTION_HEADING = "# Constitution";
 const NO_REMOTE_HEADING = "# Merge request: no remote";
 const DOCUMENT_LINKS_HEADING = "# Merge request: document links";
-const NOTHING_TO_MARK_DONE = "This change is not in the Logbook, so there is nothing to mark done.";
+const NOTHING_TO_MARK_DONE = "Nothing to mark done: the change is unrecorded.";
 
 const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
@@ -240,14 +243,13 @@ export function documentReading(
   unrecordedPaths?: { spec: string; plan: string; tasks: string },
 ): string {
   return unrecordedPaths
-    ? `Read these change documents at their absolute paths:\n\n- Specification: \`${unrecordedPaths.spec}\`\n- Plan: \`${unrecordedPaths.plan}\`\n- Tasks: \`${unrecordedPaths.tasks}\``
+    ? `Read the specification \`${unrecordedPaths.spec}\`, plan \`${unrecordedPaths.plan}\`, and task list \`${unrecordedPaths.tasks}\` once.`
     : recordedDocumentInstructions(logbook, changeId);
 }
 
 function recordedDocumentInstructions(logbook: ModuleLocation, changeId: string): string {
   return [
-    "Read the specification, plan, and task list with these Logbook commands.",
-    "Check each result's `frontmatter.status`. Stop and ask the change owner if any status is not `approved`.",
+    "Read the specification, plan, and task list once with these Logbook commands.",
     "",
     "```sh",
     ...(["spec", "plan", "tasks"] as const).map((document) =>
@@ -271,15 +273,36 @@ function reviewWarning(template: string, labelled: boolean): string {
 
 // With --review, the merge request step adds the review label, which the
 // watcher follows only for a recorded change with an `origin` remote; any
-// other change gets a pointer to `bridge review`. Both sections must exist.
-function reviewLabelSection(template: string, review: boolean, watched: boolean): string {
+// other change gets a pointer to `bridge review`. Every section must exist.
+function reviewLabelSection(template: string, review: boolean, origin: string | undefined, watched: boolean): string {
   const sections = [REVIEW_LABEL_MR_HEADING, REVIEW_NO_REMOTE_HEADING].map((heading) => {
     const content = templateSection(template, heading);
     if (!content) throw new Error(`prompt template has no content for '${heading}'`);
     return content;
   });
+  const steps = hostSteps(template, REVIEW_LABEL_HOST_HEADING, origin);
   if (!review) return "";
-  return watched ? sections[0] : sections[1];
+  return watched ? sections[0].replace("{{host_steps}}", () => steps) : sections[1];
+}
+
+// The host-specific steps under a heading prefix: the `gh` section for a
+// github.com origin, the `glab` section for any other host, and both in the
+// unknown-host section for a remote of unknown form (ADR 0010). Every section
+// must exist, whichever one is used. The steps keep their placeholders.
+function hostSteps(template: string, prefix: string, origin: string | undefined): string {
+  const tools: HostTool[] = ["gh", "glab"];
+  const [gh, glab] = tools.map((tool) => {
+    const heading = `${prefix}${tool}`;
+    const content = templateSection(template, heading);
+    if (!content) throw new Error(`prompt template has no content for '${heading}'`);
+    return content;
+  });
+  const unknown = templateSection(template, UNKNOWN_HOST_HEADING);
+  if (!unknown) throw new Error(`prompt template has no content for '${UNKNOWN_HOST_HEADING}'`);
+  const tool = origin === undefined ? undefined : hostTool(origin);
+  if (tool === "gh") return gh;
+  if (tool === "glab") return glab;
+  return unknown.replace("{{gh}}", () => gh).replace("{{glab}}", () => glab);
 }
 
 function commitSection(template: string, recorded: boolean): string {
@@ -292,14 +315,16 @@ function commitSection(template: string, recorded: boolean): string {
 }
 
 // The merge request step depends on whether the target repository has an
-// `origin` remote. Both sections must exist, whichever one is used.
-function mergeRequestSection(template: string, hasRemote: boolean): string {
+// `origin` remote, and its commands on that remote's host. Every section must
+// exist, whichever one is used.
+function mergeRequestSection(template: string, origin: string | undefined): string {
   const sections = [MERGE_REQUEST_HEADING, NO_REMOTE_HEADING].map((heading) => {
     const content = templateSection(template, heading);
     if (!content) throw new Error(`prompt template has no content for '${heading}'`);
     return content;
   });
-  return hasRemote ? sections[0] : sections[1];
+  const steps = hostSteps(template, MERGE_REQUEST_HOST_HEADING, origin);
+  return origin === undefined ? sections[1] : sections[0].replace("{{host_steps}}", () => steps);
 }
 
 // The `## Nautilus` section that links the approved documents at the end of
@@ -558,7 +583,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (!resumeReviewSection) throw new Error(`prompt template has no content for '${RESUME_REVIEW_HEADING}'`);
     promptValues.resume_review = resumeReview ? fillTemplate(resumeReviewSection, resumeReview) : "";
     promptValues.review_label = fillTemplate(
-      reviewLabelSection(template, options.review === true, !options.unrecorded && origin !== undefined),
+      reviewLabelSection(template, options.review === true, origin, !options.unrecorded && origin !== undefined),
       promptValues,
     );
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
@@ -566,7 +591,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     // placeholders and the links are filled after the claim.
     const placeholder = documentLinksSection(template, options.changeId, { spec: "<link>", plan: "<link>", tasks: "<link>" });
     promptValues.document_links = options.unrecorded ? "" : placeholder;
-    promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin !== undefined), promptValues);
+    promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin), promptValues);
     promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, resolvedBase.ref));
     // Check both prompts before Herdr is asked about the worktree: the mode is
     // only known after that.
@@ -645,7 +670,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       const links = await documentLinks(dependencies.logbook, options.changeId, template);
       if (links.warning) warnings.push(links.warning);
       promptValues.document_links = links.section;
-      promptValues.merge_request = fillTemplate(mergeRequestSection(template, true), promptValues);
+      promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin), promptValues);
     }
     if (addRemote) {
       const recorded = await dependencies.logbook.record(options.changeId, {

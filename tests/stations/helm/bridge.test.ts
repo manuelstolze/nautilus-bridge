@@ -41,8 +41,10 @@ type Fixture = {
 type Environment = Record<string, string | undefined>;
 
 const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
-const TASK_TRACEABILITY_INSTRUCTION = "Read the specification and plan once in full, and the task list. Then, before each task, read only the requirements, acceptance criteria, plan sections, decisions, and files that its `Covers:`, `Plan:`, and `Files:` lines name.";
-const TASK_WITHOUT_TRACE_LINES = "A task without these lines is implemented as before.";
+const UNRECORDED_NEXT_STEP = "Nothing to mark done: the change is unrecorded.";
+// The start of the merge request step and of its no-remote form.
+const MERGE_REQUEST_STEP = "Before the report, and only when every check passes";
+const NO_REMOTE_STEP = "No `origin` remote:";
 const BLOCKED_BY = [
   { id: "NLO-0011", reason: "approved" },
   { id: "NCH-0009", reason: "abandoned" },
@@ -381,27 +383,50 @@ function dependencies(fixture: Fixture, runner: FakeRunner, env = environment(fi
 function assertWorktreePrompt(fixture: Fixture, prompt: string): void {
   assert.ok(prompt.includes(`in the worktree at \`${resolve(fixture.worktree)}\``));
   assert.equal(prompt.includes(resolve(fixture.repository)), false);
-  assert.equal(prompt.split("Change files only inside this worktree.").length - 1, 1);
-  const installInstruction = "Before running checks, install the worktree's dependencies as the target repository's instructions describe, for example `npm ci` or `mvn install`. If the instructions name no method, say so in your report.";
-  assert.equal(prompt.split(installInstruction).length - 1, 1);
+  assert.equal(prompt.split("only in this worktree").length - 1, 1);
+  assert.equal(prompt.split("Install dependencies").length - 1, 1);
+  assert.match(prompt, /Install dependencies[^.]*report that it names none/);
 }
 
+// The approval scope, the plan deviation limits and their stop conditions,
+// and the report sections, whatever their wording.
 function assertPlanDeviationPrompt(prompt: string): void {
-  assert.ok(prompt.includes("This delegation approves implementing the change, editing files in the worktree, running the listed checks, and committing locally. Do not ask for routine confirmation."));
-  assert.ok(prompt.includes("plan deviation"));
-  assert.ok(prompt.includes("specification's requirements and scope stay the same"));
-  assert.ok(prompt.includes("add no dependency"));
-  assert.ok(prompt.includes("rule or configuration that others rely on"));
-  assert.ok(prompt.includes("compiler, lint, or CI settings"));
-  assert.ok(prompt.includes("does not fit the repository"));
-  assert.ok(prompt.includes("breaks one of these limits"));
-  assert.ok(prompt.includes("precondition about the base or other changes"));
-  assert.ok(prompt.includes("change this one depends on is not merged"));
-  assert.ok(prompt.includes("check fails on the base before any change"));
-  assert.ok(prompt.includes('Other "stop and ask" lines in the task list follow the plan deviation rule.'));
-  assert.ok(prompt.includes("Deviations from the plan"));
-  assert.ok(prompt.includes('or says "None"'));
+  assert.match(prompt, /Without asking, edit files only in this worktree, run checks, and commit locally; never merge\./);
+  const limits = prompt.slice(prompt.indexOf("Deviate from the plan"), prompt.indexOf("Before pushing"));
+  for (const limit of ["requirements and scope stay", "no dependency", "shared rule or configuration", "compiler, lint, CI"]) {
+    assert.ok(limits.includes(limit), limit);
+  }
+  for (const stop of ["does not fit the repository", "precondition fails", "unmerged prerequisite", "a check failing on the base", "stop and ask the change owner"]) {
+    assert.ok(limits.includes(stop), stop);
+  }
+  assert.match(limits, /"stop and ask" lines follow this rule/);
+  assert.match(prompt, /"Deviations from the plan" with reasons and commits, or "None"/);
   assert.doesNotMatch(prompt, /ask the owner/);
+}
+
+// The acceptance trace (R4): every criterion paired with evidence before the
+// push, a manual check marked without stopping, and missing evidence stopping
+// like a failed check, before the merge request step.
+function assertAcceptanceTracePrompt(prompt: string): void {
+  const trace = prompt.indexOf("Before pushing, pair each acceptance criterion with evidence");
+  assert.ok(trace >= 0, "the prompt asks for the acceptance trace");
+  const text = prompt.slice(trace, prompt.indexOf("Report changed files"));
+  assert.match(text, /a check, test, or commit/);
+  assert.match(text, /`needs change owner` for a manual check you cannot run/);
+  assert.match(text, /Missing evidence fails like a check: push nothing, open no merge request, ask the change owner\./);
+  assert.match(prompt, /Report changed files, checks passed, failed, or skipped, this acceptance trace/);
+  const step = [MERGE_REQUEST_STEP, NO_REMOTE_STEP].map((marker) => prompt.indexOf(marker)).find((index) => index >= 0);
+  assert.ok(step !== undefined && trace < step, "the trace comes before the merge request step");
+}
+
+// The reading rule (R2, R3): the documents once, then per task only its
+// `Files:`, and no status check.
+function assertReadingPrompt(prompt: string): void {
+  assert.match(prompt, /Read the specification(?:, plan, and task list| `[^`]+`, plan `[^`]+`, and task list `[^`]+`) once\b/);
+  assert.match(prompt, /in order, reading before each only the files its `Files:` line names, never the documents again\./);
+  assert.match(prompt, /Never change the documents\./);
+  assert.doesNotMatch(prompt, /Covers:|requirements, acceptance criteria, plan sections/);
+  assert.equal(prompt.includes("frontmatter.status"), false);
 }
 
 // No prompt asks the agent to review its own branch (ADR 0022); every prompt
@@ -411,7 +436,7 @@ function assertReviewWarningPrompt(prompt: string): void {
   for (const text of ["/code-review", "sub-agent", '"Code review" section', "code review finding"]) {
     assert.equal(prompt.includes(text), false, text);
   }
-  const step = ["Before you write the report, open the merge request.", "The target repository has no `origin` remote."]
+  const step = [MERGE_REQUEST_STEP, NO_REMOTE_STEP]
     .map((text) => prompt.indexOf(text))
     .find((index) => index >= 0);
   assert.ok(step !== undefined, "the prompt has a merge request step");
@@ -423,8 +448,7 @@ function assertRecordedDocumentCommands(prompt: string, logbookPath: string, cha
   for (const document of ["spec", "plan", "tasks"]) {
     assert.ok(prompt.includes(`${command} show ${changeId} --document ${document} --json`), `${document} command missing`);
   }
-  assert.match(prompt, /Check each result's `frontmatter\.status`\. Stop and ask the change owner if any status is not `approved`\./);
-  assert.ok(prompt.includes("Never change these documents."));
+  assertReadingPrompt(prompt);
   assert.equal(prompt.includes(join(logbookPath, "changes")), false);
   assert.doesNotMatch(prompt, /\{\{[^}]+\}\}/);
 }
@@ -1503,8 +1527,8 @@ test("resumes with the resume prompt when the agent pane resumes", async () => {
     assert.equal(result.workspace, "workspace-old");
     assert.equal(result.agent_status, "working");
     assert.equal(sentPrompts(runner).length, 1);
-    assert.match(sentPrompts(runner)[0], /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
-    assert.match(sentPrompts(runner)[0], /Continue the approved change/);
+    assert.match(sentPrompts(runner)[0], /^Continue the approved change/);
+    assert.match(sentPrompts(runner)[0], /tasks already started from the `Task:` trailers in `git log`, and finish the last one/);
     assertWorktreePrompt(fixture, sentPrompts(runner)[0]);
     assertPlanDeviationPrompt(sentPrompts(runner)[0]);
     assertReviewWarningPrompt(sentPrompts(runner)[0]);
@@ -1530,7 +1554,7 @@ test("uses the ticket scope and requires a Change trailer in delegation and resu
       assert.ok(prompt.includes("Every commit must include a `Change: ABC-0049` trailer after the `Task:` trailers"));
       assert.ok(prompt.includes("including when the target repository has its own commit rules."));
       assert.ok(prompt.indexOf("Change: ABC-0049") > prompt.indexOf("Task: <task-id>"));
-      assert.ok(prompt.includes("For a recorded change, follow the target repository's commit rules when it has them."));
+      assert.match(prompt, /Follow the repository's commit rules if it has them\./);
     });
   }
 });
@@ -1564,7 +1588,7 @@ test("uses the ticket as scope without Charts and keeps the change ID when no ti
       const prompt = sentPrompts(runner)[0];
       assert.ok(prompt.includes("<emoji> <type>(ABC-0049): <subject>"));
       assert.equal(prompt.includes("Every commit must include a `Change:"), false);
-      assert.ok(prompt.includes("For a recorded change, follow the target repository's commit rules when it has them."));
+      assert.match(prompt, /Follow the repository's commit rules if it has them\./);
     });
   }
 });
@@ -1606,7 +1630,7 @@ test("sends one one-line delegation prompt and reports the agent pane", async ()
     assert.equal(sentPrompts(runner).length, 1);
     assert.doesNotMatch(sentPrompts(runner)[0], /\n/);
     assert.match(sentPrompts(runner)[0], /Implement the approved change/);
-    assert.match(sentPrompts(runner)[0], /Use branch `feat\/NBR-0006-sample` with base `main`/);
+    assert.match(sentPrompts(runner)[0], /on branch `feat\/NBR-0006-sample` from base `main`/);
     assertRecordedDocumentCommands(sentPrompts(runner)[0], fixture.logbook, "NBR-0006");
     assertReviewWarningPrompt(sentPrompts(runner)[0]);
   });
@@ -1948,16 +1972,16 @@ test("the unrecorded prompt names the temporary documents and has nothing to mar
       for (const name of ["spec", "plan", "tasks"]) {
         assert.ok(prompt.includes(`\`${join(folder, `${name}.md`)}\``), `${name}.md path missing`);
       }
-      assert.match(prompt, /Read these change documents at their absolute paths/);
-      assert.match(prompt, /Never change these documents\./);
+      assertReadingPrompt(prompt);
       if (resume) {
-        assert.match(prompt, /^Continue `tasks\.md`, and check `git log` for the tasks already started\. The `Task:` trailers name them when the commits have them; check that the last task named is finished before you move on\./);
+        assert.match(prompt, /^Continue the approved change/);
+        assert.match(prompt, /`Task:` trailers in `git log`/);
       }
-      assert.ok(prompt.includes("follow the target repository's commit rules."));
+      assert.match(prompt, /Follow the repository's commit rules\./);
       assert.doesNotMatch(prompt, /<emoji> <type>\([^)]*change-id/);
       assert.doesNotMatch(prompt, /body of one to three lines/);
       assert.doesNotMatch(prompt, /Task: <task-id>/);
-      assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
+      assert.ok(prompt.includes(UNRECORDED_NEXT_STEP));
       assert.doesNotMatch(prompt, /logbook-status/);
     });
   }
@@ -1974,27 +1998,46 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
-      assert.ok(prompt.includes(TASK_TRACEABILITY_INSTRUCTION));
-      assert.ok(prompt.includes(TASK_WITHOUT_TRACE_LINES));
+      assertAcceptanceTracePrompt(prompt);
       assert.ok(prompt.includes(`Check the result against the approved specification with \`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
+      // The commit layout: header, empty line, a short body, empty line, and
+      // the trailers, then one `Task:` trailer per task touched.
       const headerRule = prompt.indexOf("`<emoji> <type>(NBR-0006): <subject>`");
-      const bodyRule = prompt.indexOf("a body of one to three lines");
-      const trailerRule = prompt.indexOf("End every commit message with one `Task: <task-id>` trailer");
+      const bodyRule = prompt.indexOf("a body of one to three lines of at most 72 characters");
+      const trailerRule = prompt.indexOf("one `Task: <task-id>` trailer per task it touches");
       assert.ok(headerRule >= 0 && bodyRule > headerRule && trailerRule > bodyRule);
-      assert.ok(prompt.includes("says what changed, and why when the header does not make it clear"));
-      assert.ok(prompt.includes("keep each body line to 72 characters or fewer"));
-      assert.ok(prompt.includes("Follow the body with an empty line, then the `Task:` trailers. Plan deviations follow the same layout."));
+      assert.match(prompt.slice(headerRule, trailerRule), /`, an empty line, a body[^.]*saying what changed, and why if the header does not, an empty line, and the trailers\./);
       assert.equal(prompt.includes("A fix commit's body says which finding it fixes."), false);
-      assert.ok(prompt.includes("one `Task: <task-id>` trailer for each task the commit touches"));
-      assert.ok(prompt.includes("for example `Task: T03`"));
-      assert.ok(prompt.includes("A commit that touches several tasks has one trailer for each task."));
-      assert.ok(prompt.includes("Every commit must name at least one task."));
+      assert.match(prompt, /Always end a commit with one `Task: <task-id>` trailer per task it touches, for example `Task: T03`/);
+      assert.match(prompt, /every commit names at least one task, and a plan deviation its own/);
       assert.equal(prompt.includes("A code review fix names the task whose code it fixes."), false);
-      assert.ok(prompt.includes("A plan deviation names the task it belongs to."));
       assert.doesNotMatch(prompt, /\\{\\{[^}]+\\}\\}/);
       assert.doesNotMatch(prompt, /logbook-status/);
     });
   }
+});
+
+// The prompt names no task list format: a change whose approved task list
+// uses the earlier `Outcome:` sub-bullets, such as NBR-0088, gets the same
+// tasks, reading, and check instructions as any other (R8).
+test("a change with an earlier task list format gets the same reading and check instructions", async () => {
+  const prompts: string[] = [];
+  for (const changeId of ["NBR-0088", "NBR-0006"]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.change.id = changeId;
+      runner.origin = "https://github.com/example/demo.git";
+      const result = await delegate(options({ changeId, branch: `feat/${changeId}-sample` }), dependencies(fixture, runner));
+      assert.equal(result.ok, true, result.message);
+      const prompt = sentPrompts(runner)[0];
+      assert.ok(prompt.includes(`show ${changeId} --document tasks --json`));
+      assertReadingPrompt(prompt);
+      assert.match(prompt, /Implement the tasks in order/);
+      assert.match(prompt, /run the checks the plan and tasks name/);
+      prompts.push(prompt.split(fixture.root).join("<root>").split(changeId).join("<change>"));
+    });
+  }
+  assert.equal(prompts[0], prompts[1]);
 });
 
 test("accepts a quoted or commented approved status in an unrecorded document", async () => {
@@ -2076,7 +2119,7 @@ test("every prompt warns that code review is not automated, with the specificati
 
       const unrecorded = await promptFor(agent, resume, false);
       assertReviewWarningPrompt(unrecorded);
-      assert.match(unrecorded, /> ⚠️ \*\*Code review is not automated yet\.\*\* Check the result against the approved specification at `<root>\/[^`]*spec\.md`\. This change is not in the Logbook, so there is nothing to mark done\./);
+      assert.match(unrecorded, /> ⚠️ \*\*Code review is not automated yet\.\*\* Check the result against the approved specification at `<root>\/[^`]*spec\.md`\. Nothing to mark done: the change is unrecorded\./);
       assert.doesNotMatch(unrecorded, /logbook-status/);
     }
   }
@@ -2089,33 +2132,60 @@ async function writeSpec(path: string, frontmatter = "status: approved"): Promis
   await writeFile(path, `---\n${frontmatter}\n---\n\n# Specification: ${SPEC_TITLE}\n\nBody.\n`);
 }
 
-function assertMergeRequestPrompt(prompt: string, branch: string, base: string, title: string): void {
-  assert.ok(prompt.includes("Do not merge."));
+type HostCase = "gh" | "glab" | "both";
+
+// The host tool commands of the merge request step, with the review label
+// commands when the prompt adds that label.
+function hostCommands(branch: string, base: string): Record<"gh" | "glab", string[]> {
+  return {
+    gh: [
+      `\`gh pr edit ${branch} --add-assignee @me\``,
+      '`gh label create nautilus --description "Opened by a Nautilus agent" --force`',
+      `\`gh pr create --draft --base ${base} --head ${branch} --label nautilus --assignee @me\``,
+      `\`gh pr view ${branch}\``,
+    ],
+    glab: [
+      "`glab api user`",
+      `\`glab mr update ${branch} --assignee +<username>\``,
+      "`glab label create --name nautilus`",
+      "`glab label list`",
+      `\`glab mr create --draft --target-branch ${base} --source-branch ${branch} --label nautilus --assignee <username>\``,
+    ],
+  };
+}
+
+// Only the origin host's tool appears in the prompt, both for an origin of
+// unknown form (R1).
+function assertHostTools(prompt: string, host: HostCase): void {
+  for (const tool of ["gh", "glab"] as const) {
+    const expected = host === "both" || host === tool;
+    assert.equal(new RegExp(`\`${tool} `).test(prompt), expected, `${host}: ${tool}`);
+  }
+}
+
+function assertMergeRequestPrompt(prompt: string, branch: string, base: string, title: string, host: HostCase): void {
+  assert.match(prompt, /never merge/);
   assert.doesNotMatch(prompt, /Do not push/);
-  assert.ok(prompt.includes("Push and open it only when every check passes. Otherwise stop and ask the change owner, and push nothing."));
-  assert.ok(prompt.includes(`\`git push -u origin ${branch}\``));
-  assert.ok(prompt.includes(`open a draft merge request from \`${branch}\` into \`${base}\``));
-  assert.ok(prompt.includes("`gh pr create --draft"));
-  assert.ok(prompt.includes("`origin` remote is `github.com`"));
-  assert.ok(prompt.includes("`glab mr create --draft"));
-  assert.ok(prompt.includes("for every other host"));
-  assert.ok(prompt.includes("`.github/pull_request_template.md`"));
-  assert.ok(prompt.includes("`.gitlab/merge_request_templates/Default.md`"));
-  assert.ok(prompt.includes("and otherwise your report"));
-  assert.ok(prompt.includes(`Title it "${title}".`));
-  assert.ok(prompt.includes("read your username from the `username` field that `glab api user` prints."));
-  assert.ok(prompt.includes(`If a merge request for \`${branch}\` already exists, for example on a resume, push, then add the account that \`gh\` or \`glab\` is logged in as, the change owner, as assignee without removing others: \`gh pr edit ${branch} --add-assignee @me\` on \`github.com\`, and \`glab mr update ${branch} --assignee +<username>\` on every other host; when the username lookup failed, skip \`glab mr update\`.`));
-  assert.doesNotMatch(prompt, /only push/);
-  assert.ok(prompt.includes(`skip \`glab mr update\`. Leave the body of an existing merge request unchanged. Otherwise open`));
-  assert.ok(prompt.includes("with the label `nautilus`, assigned to that account."));
-  assert.ok(prompt.includes(`\`gh pr create --draft --base ${base} --head ${branch} --label nautilus --assignee @me\``));
-  assert.ok(prompt.includes(`\`glab mr create --draft --target-branch ${base} --source-branch ${branch} --label nautilus --assignee <username>\`; when the username lookup failed, leave out \`--assignee\`.`));
-  assert.ok(prompt.includes("If the push, the label creation, or the merge request creation fails, for example because `gh` or `glab` is missing or not logged in, stop and report the error. Do not retry."));
-  assert.ok(prompt.includes(`When \`gh pr create\` fails, first check with \`gh pr view ${branch}\` whether the merge request exists; if it does, treat the failure as a failed assignment.`));
-  assert.ok(prompt.includes("If the username lookup or the assignment fails, keep the merge request, note the failure in your report, and finish normally."));
-  const step = prompt.slice(prompt.indexOf("Before you write the report, open the merge request."), prompt.indexOf("Add the merge request link to your report."));
-  assert.ok(step.includes("--draft"));
-  assert.doesNotMatch(step, /reviewer|\bready\b/);
+  const step = prompt.slice(prompt.indexOf(MERGE_REQUEST_STEP), prompt.indexOf("Add the merge request link to your report."));
+  assert.ok(step.length > 0, "the prompt has a merge request step");
+  assert.match(step, /only when every check passes, push with `git push -u origin [^`]+` and open the merge request; otherwise push nothing and ask the change owner/);
+  assert.ok(step.includes(`\`git push -u origin ${branch}\``));
+  assertHostTools(prompt, host);
+  const commands = hostCommands(branch, base);
+  for (const tool of ["gh", "glab"] as const) {
+    if (host === "both" || host === tool) for (const command of commands[tool]) assert.ok(step.includes(command), command);
+  }
+  if (host === "both") assert.match(step, /When the `origin` host is `github\.com`: .*On any other host: /);
+  assert.equal(step.split("leave its body unchanged").length - 1, host === "both" ? 2 : 1);
+  if (host !== "gh") assert.match(step, /If the lookup fails, skip `glab mr update` and `--assignee`, and treat it as a failed assignment\./);
+  if (host !== "glab") assert.match(step, /If that fails but `gh pr view [^`]+` finds the merge request, the assignment failed\./);
+  assert.ok(step.includes(`Title it "${title}".`));
+  assert.ok(step.includes("`.github/pull_request_template.md`"));
+  assert.ok(step.includes("`.gitlab/merge_request_templates/Default.md`"));
+  assert.match(step, /or else your report\./);
+  assert.match(step, /If the push, a label creation, or the merge request creation fails, stop and report the error without retrying\./);
+  assert.match(step, /If only the assignment fails, note it in your report and finish normally\./);
+  assert.doesNotMatch(step, /reviewer|\bready\b|only push/);
   assert.ok(prompt.includes("Add the merge request link to your report."));
 }
 
@@ -2132,7 +2202,7 @@ test("the recorded prompts push and open a draft merge request for both agents",
         const result = await delegate(options(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
         assert.equal(result.ok, true, result.message);
         const prompt = sentPrompts(runner)[0];
-        assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`);
+        assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`, "gh");
         assert.ok(prompt.includes(RECORDED_NEXT_STEP));
         assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
         assert.doesNotMatch(prompt, /logbook-status/);
@@ -2152,35 +2222,39 @@ test("the resume prompt leaves an existing merge request's body unchanged", asyn
       const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
       assert.equal(result.outcome, "resumed", result.message);
       const prompt = sentPrompts(runner)[0];
-      const existing = prompt.slice(prompt.indexOf("If a merge request for"), prompt.indexOf("Otherwise open a draft merge request"));
-      assert.ok(existing.includes("Leave the body of an existing merge request unchanged."), existing);
+      const existing = prompt.slice(prompt.indexOf("If a merge request for"), prompt.indexOf("Otherwise run"));
+      assert.ok(existing.includes("leave its body unchanged."), existing);
       assert.doesNotMatch(existing, /--body|--description|edit (?:the|its) body|update (?:the|its) body/);
     });
   }
 });
 
-test("the merge request section names the label nautilus and how to create it for gh and glab", async () => {
-  for (const origin of ["https://github.com/example/demo.git", "git@gitlab.example:group/demo.git"]) {
+test("the merge request step names only the origin host's tool, and both for an origin of unknown form", async () => {
+  const origins: Array<[string, HostCase]> = [
+    ["https://github.com/example/demo.git", "gh"],
+    ["git@github.com:example/demo.git", "gh"],
+    ["git@gitlab.example:group/demo.git", "glab"],
+    ["ssh://git@gitlab.example:2222/group/demo.git", "glab"],
+    ["/srv/git/demo.git", "both"],
+  ];
+  for (const [origin, host] of origins) {
     for (const resume of [false, true]) {
-      await withFixture(async (fixture) => {
-        const runner = new FakeRunner(fixture);
-        runner.origin = origin;
-        runner.change = { ...runner.change, remote: origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
-        if (resume) {
-          resumeExisting(runner, "claude");
-        }
-        const result = await delegate(options(resume ? { resume } : { harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
-        assert.equal(result.ok, true, result.message);
-        const prompt = sentPrompts(runner)[0];
-        assert.ok(prompt.includes("open a draft merge request from `feat/NBR-0006-sample` into `main` with the label `nautilus`, assigned to that account."));
-        assert.ok(prompt.includes('`gh label create nautilus --description "Opened by a Nautilus agent" --force`'));
-        assert.ok(prompt.includes("`gh pr create --draft --base main --head feat/NBR-0006-sample --label nautilus --assignee @me`"));
-        assert.ok(prompt.includes("first run `glab label list`, create the label with `glab label create --name nautilus` when the list does not show it"));
-        assert.ok(prompt.includes("`glab mr create --draft --target-branch main --source-branch feat/NBR-0006-sample --label nautilus --assignee <username>`"));
-        assert.ok(prompt.includes("`gh pr edit feat/NBR-0006-sample --add-assignee @me`"));
-        assert.ok(prompt.includes("`glab mr update feat/NBR-0006-sample --assignee +<username>`"));
-        assert.doesNotMatch(prompt, /\{\{|\}\}/);
-      });
+      for (const review of [false, true]) {
+        await withFixture(async (fixture) => {
+          const runner = new FakeRunner(fixture);
+          runner.origin = origin;
+          if (resume) resumeExisting(runner, "claude");
+          const result = await delegate(options({ review, resume, ...(resume ? {} : { harnessType: "claude", harnessTypeGiven: true }) }), dependencies(fixture, runner));
+          assert.equal(result.ok, true, result.message);
+          const prompt = sentPrompts(runner)[0];
+          const name = `${origin} ${resume ? "resume" : "delegate"} ${review ? "review" : ""}`;
+          assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`, host);
+          assertHostTools(prompt, host);
+          assert.equal(prompt.includes("`nautilus-review`"), review, name);
+          if (review) assertReviewLabelPrompt(prompt, host);
+          assert.doesNotMatch(prompt, /\{\{|\}\}/);
+        });
+      }
     }
   }
 });
@@ -2199,8 +2273,8 @@ test("the unrecorded prompts open a merge request titled with the specification 
         const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), deps);
         assert.equal(result.ok, true, result.message);
         const prompt = sentPrompts(runner)[0];
-        assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE);
-        assert.match(prompt, /This change is not in the Logbook, so there is nothing to mark done\./);
+        assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE, "glab");
+        assert.ok(prompt.includes(UNRECORDED_NEXT_STEP));
         assert.doesNotMatch(prompt, /watch --once|logbook-status/);
       });
     }
@@ -2214,11 +2288,12 @@ test("without an origin remote, the prompt skips the push and the merge request"
       const result = await delegate(options({ harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
-      assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report."));
+      assert.match(prompt, /No `origin` remote: skip the push and merge request, and report that\./);
       assert.doesNotMatch(prompt, /git push/);
-      assert.doesNotMatch(prompt, /assignee|glab api user/);
+      assert.doesNotMatch(prompt, /assignee|`gh |`glab /);
       assert.doesNotMatch(prompt, /Do not push/);
-      assert.ok(prompt.includes("Do not merge."));
+      assert.match(prompt, /never merge/);
+      assertAcceptanceTracePrompt(prompt);
       assert.ok(prompt.includes("After the merge, mark the change done with the `logbook-status` skill."));
       assert.doesNotMatch(prompt, /watch --once/);
     });
@@ -2750,7 +2825,6 @@ test("every Herdr name delegate() builds matches Herdr's rule", async () => {
 });
 
 test("the prompt tells the agent to adapt or wait only when the target repository has a constitution", async () => {
-  const instruction = "The target repository has a `CONSTITUTION.md`. Follow it. When the change conflicts with it, adapt the change within the plan deviation limits below and report the adaptation as a plan deviation. When the change cannot fit within those limits, stop and wait for the change owner: push nothing and open no merge request.";
   for (const [where, resume] of [["checkout", false], ["base", false], ["none", false], ["checkout", true], ["none", true]] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
@@ -2765,7 +2839,10 @@ test("the prompt tells the agent to adapt or wait only when the target repositor
       const result = await delegate(options({ resume }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
-      assert.equal(prompt.includes(instruction), where !== "none", `${where} ${resume}`);
+      const present = where !== "none";
+      assert.equal(prompt.includes("`CONSTITUTION.md`; follow it"), present, `${where} ${resume}`);
+      assert.equal(/adapting the change within the plan deviation limits below and reporting that as a deviation\. If it cannot, stop and wait for the change owner: push nothing, open no merge request\./.test(prompt), present);
+      if (present) assert.ok(prompt.indexOf("`CONSTITUTION.md`") < prompt.indexOf("Deviate from the plan"));
       assert.doesNotMatch(prompt, /CONSTITUTION\.md`, follow it, and stop and ask/);
       assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
       assert.doesNotMatch(prompt, /# Constitution/);
@@ -2789,6 +2866,11 @@ test("stops on a template without a constitution section before any Herdr call",
 
 // The full sent prompt for every combination, with the fixture root as <root>,
 // pinned to the text in tests/fixtures/delegate-prompts.json.
+const PINNED_ORIGINS: Record<string, string> = {
+  "origin": "https://github.com/example/demo.git",
+  "gitlab-origin": "git@gitlab.example:group/demo.git",
+  "unknown-origin": "/srv/git/demo.git",
+};
 const PINNED_PROMPTS = JSON.parse(readFileSync(new URL("../../fixtures/delegate-prompts.json", import.meta.url), "utf8")) as Record<string, string>;
 
 test("every rendered prompt matches its pinned text", async () => {
@@ -2796,13 +2878,17 @@ test("every rendered prompt matches its pinned text", async () => {
   for (const resume of [false, true]) {
     for (const agent of ["pi", "claude"] as const) {
       for (const recorded of [true, false]) {
-        for (const withOrigin of [true, false]) {
+        // "origin" is a github.com remote for a recorded change and a GitLab
+        // remote for an unrecorded one.
+        const origins = recorded ? ["origin", "gitlab-origin", "unknown-origin", "no-origin"] : ["origin", "no-origin"];
+        for (const originCase of origins) {
+          const withOrigin = originCase !== "no-origin";
           for (const withConstitution of [true, false]) {
             const name = [
               resume ? "resume" : "delegate",
               agent,
               recorded ? "recorded" : "unrecorded",
-              withOrigin ? "origin" : "no-origin",
+              originCase,
               withConstitution ? "constitution" : "no-constitution",
             ].join(" ");
             names.push(name);
@@ -2813,7 +2899,7 @@ test("every rendered prompt matches its pinned text", async () => {
               if (recorded) {
                 runner = new FakeRunner(fixture);
                 if (withOrigin) {
-                  runner.origin = "https://github.com/example/demo.git";
+                  runner.origin = PINNED_ORIGINS[originCase];
                   runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
                 }
                 if (withConstitution) await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
@@ -2869,15 +2955,20 @@ test("the merge request step links the documents at the volume commit after the 
     const commit = logbook.changes[0].remoteLocation?.commit;
     assert.notEqual(commit, "before");
     const base = `https://github.com/owner/volume/blob/${commit}`;
-    assert.ok(prompt.includes(
-      "End the body of a new merge request with a section that links the approved documents, also after a template. " +
-      "Copy its heading, change ID, and links exactly as given here, without building or changing them, and put each item on its own line: " +
-      "the heading `## Nautilus`, then `Change: NBR-0006`, then " +
-      `\`- [Specification](${base}/${VOLUME_PATHS.spec})\`, \`- [Plan](${base}/${VOLUME_PATHS.plan})\`, and \`- [Task list](${base}/${VOLUME_PATHS.tasks})\`.`,
-    ), prompt);
+    const section = prompt.slice(prompt.indexOf("End a new merge request's body"), prompt.indexOf("If the push"));
+    assert.match(section, /also after a template, with this section, copied exactly, each item on its own line/);
+    const items = [
+      "`## Nautilus`",
+      "`Change: NBR-0006`",
+      `\`- [Specification](${base}/${VOLUME_PATHS.spec})\``,
+      `\`- [Plan](${base}/${VOLUME_PATHS.plan})\``,
+      `\`- [Task list](${base}/${VOLUME_PATHS.tasks})\``,
+    ];
+    const positions = items.map((item) => section.indexOf(item));
+    assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])), section);
     assert.equal(prompt.includes("/blob/before/"), false);
-    assert.ok(prompt.indexOf("and otherwise your report.") < prompt.indexOf("## Nautilus"));
-    assert.ok(prompt.indexOf("## Nautilus") < prompt.indexOf("If the push, the label creation"));
+    assert.ok(prompt.indexOf("or else your report.") < prompt.indexOf("## Nautilus"));
+    assert.ok(prompt.indexOf("## Nautilus") < prompt.indexOf("If the push, a label creation"));
   });
 });
 
@@ -2905,7 +2996,7 @@ test("no document links and no warning without a volume remote or remote_locatio
       assert.equal(result.warnings, undefined);
       const prompt = sentPrompts(runner)[0];
       assert.equal(prompt.includes("## Nautilus"), false);
-      assert.ok(prompt.includes("and otherwise your report. If the push, the label creation"));
+      assert.ok(prompt.includes("or else your report. If the push, a label creation"));
     });
   }
   await withFixture(async (fixture) => {
@@ -3005,16 +3096,31 @@ test("review help shows its options", async () => {
 
 // The review label (NBR-0073)
 
-const REVIEW_LABEL_LINES = [
-  "Also give the merge request the label `nautilus-review`, so the watcher reviews it.",
-  'on `github.com` with `gh label create nautilus-review --description "Reviewed by the Nautilus watcher" --force`',
-  "with `glab label create --name nautilus-review` when `glab label list` does not show it",
-  "On a new merge request, add `--label nautilus-review` to `gh pr create` or `glab mr create`.",
-  "add the label with `gh pr edit feat/NBR-0006-sample --add-label nautilus-review` on `github.com`, and `glab mr update feat/NBR-0006-sample --label nautilus-review` on every other host.",
-  "Unlike the `nautilus` label, a failure to create or add `nautilus-review` does not stop you: note it in your report and finish normally.",
-];
-const UNCHANGED_WARNING = "Then include this warning: > ⚠️ **Code review is not automated yet.** Check the result against the approved specification with `";
-const LABEL_WARNING = "Then include this warning: > ⚠️ **The code review is advisory.** While the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report. Check the review report and the result against the approved specification with `";
+// The review label step: its commands for the origin host's tool, and a
+// failure that does not stop the agent.
+function assertReviewLabelPrompt(prompt: string, host: HostCase): void {
+  const commands = {
+    gh: [
+      '`gh label create nautilus-review --description "Reviewed by the Nautilus watcher" --force`',
+      "add `--label nautilus-review` to `gh pr create`",
+      "`gh pr edit feat/NBR-0006-sample --add-label nautilus-review`",
+    ],
+    glab: [
+      "`glab label create --name nautilus-review` unless `glab label list` shows it",
+      "add `--label nautilus-review` to `glab mr create`",
+      "`glab mr update feat/NBR-0006-sample --label nautilus-review`",
+    ],
+  };
+  const step = prompt.slice(prompt.indexOf("Also add the label `nautilus-review`"));
+  assert.match(step, /^Also add the label `nautilus-review`, so the watcher reviews the merge request\./);
+  for (const tool of ["gh", "glab"] as const) {
+    for (const command of commands[tool]) assert.equal(step.includes(command), host === "both" || host === tool, command);
+  }
+  assert.match(step, /Unlike `nautilus`, a failure with this label does not stop you: note it in your report\./);
+}
+
+const UNCHANGED_WARNING = "Add this warning: > ⚠️ **Code review is not automated yet.** Check the result against the approved specification with `";
+const LABEL_WARNING = "Add this warning: > ⚠️ **The code review is advisory.** While the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report. Check the review report and the result against the approved specification with `";
 
 test("with --review the merge request step creates and adds the review label, on delegation and resume", async () => {
   for (const resume of [false, true]) {
@@ -3025,12 +3131,12 @@ test("with --review the merge request step creates and adds the review label, on
       const result = await delegate(options({ review: true, resume }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
-      for (const line of REVIEW_LABEL_LINES) assert.ok(prompt.includes(line), `${resume}: ${line}`);
+      assertReviewLabelPrompt(prompt, "gh");
       // The label step follows the failure rule of the merge request step.
-      assert.ok(prompt.indexOf("If the push, the label creation") < prompt.indexOf("Also give the merge request the label `nautilus-review`"));
+      assert.ok(prompt.indexOf("If the push, a label creation") < prompt.indexOf("Also add the label `nautilus-review`"));
       assert.ok(prompt.includes(LABEL_WARNING), prompt);
       assert.equal(prompt.includes("Code review is not automated yet."), false);
-      assert.ok(prompt.indexOf("The code review is advisory.") < prompt.indexOf("Before you write the report, open the merge request."));
+      assert.ok(prompt.indexOf("The code review is advisory.") < prompt.indexOf(MERGE_REQUEST_STEP));
       assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
     });
   }
@@ -3042,9 +3148,9 @@ test("with --review and no origin remote the prompt points to bridge review", as
     const result = await delegate(options({ review: true }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     const prompt = sentPrompts(runner)[0];
-    assert.ok(prompt.includes("The target repository has no `origin` remote. Skip the push and the merge request, and say so in your report. " +
-      "No automatic review can run for this change, because the watcher reviews only a recorded change's merge request. " +
-      "Say in your report that the change owner can start a review with `bridge review NBR-0006`."), prompt);
+    const step = prompt.slice(prompt.indexOf(NO_REMOTE_STEP));
+    assert.match(step, /skip the push and merge request/);
+    assert.match(step, /The watcher reviews only a recorded change's merge request, so say in your report that the change owner can start a review with `bridge review NBR-0006`\.$/);
     assert.equal(prompt.includes("gh label create nautilus-review"), false);
   });
 });
@@ -3058,7 +3164,7 @@ test("an unrecorded change with --review gets the bridge review pointer, not the
     const result = await delegate(unrecordedOptions({ review: true }), setup.deps);
     assert.equal(result.ok, true, result.message);
     const prompt = sentPrompts(setup.runner)[0];
-    assert.ok(prompt.includes("Say in your report that the change owner can start a review with `bridge review demo/sample --unrecorded --branch "), prompt);
+    assert.ok(prompt.includes("say in your report that the change owner can start a review with `bridge review demo/sample --unrecorded --branch "), prompt);
     assert.equal(prompt.includes("glab label create --name nautilus-review"), false);
   });
 });
@@ -3127,10 +3233,9 @@ test("--resume --with-review names the latest review's axis files and asks for t
     const result = await delegate(options({ resume: true, withReview: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
     assert.equal(result.ok, true, result.message);
     const prompt = sentPrompts(runner)[0];
-    assert.ok(prompt.includes(`The change has a review report of commit \`${COMMIT_B}\` with the verdict \`findings\`. ` +
-      `Read its axis files: \`${axisFile(latest, "spec")}\`, \`${axisFile(latest, "standards")}\`. ` +
-      "Fix the findings you agree with, in the task each one belongs to. " +
-      'In your report, add a "Review findings not addressed" section that lists each finding you leave, with your reason, or says "None".'), prompt);
+    assert.ok(prompt.includes(`review report of commit \`${COMMIT_B}\`, verdict \`findings\`: \`${axisFile(latest, "spec")}\`, \`${axisFile(latest, "standards")}\`.`), prompt);
+    assert.match(prompt, /Fix the findings you agree with, in the task each belongs to/);
+    assert.match(prompt, /"Review findings not addressed" report section listing each finding you leave with your reason, or "None"/);
     assert.equal(prompt.includes(COMMIT_A), false);
     assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
   });
