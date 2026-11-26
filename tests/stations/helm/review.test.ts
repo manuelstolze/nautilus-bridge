@@ -137,6 +137,7 @@ function change(overrides: Partial<Change> = {}): Change {
     queued: false,
     claimedBy: "mbp",
     harnessType: "claude",
+    targetMachine: null,
     ...overrides,
   };
 }

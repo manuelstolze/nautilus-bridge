@@ -30,7 +30,7 @@ type QueueReport = {
   harness_type?: string;
   remote?: string | null;
   queued?: boolean;
-  target_machine: string | null;
+  target_machine?: string | null;
 };
 type QueueOutput = QueueReport | { error: BridgeError };
 
