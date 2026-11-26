@@ -21,6 +21,7 @@ type InMemoryCall = {
   syncNow?: true;
   fields?: RecordedFields;
   claim?: ClaimFields;
+  queue?: { machine?: string };
 };
 type Options = {
   changes?: Change[];
@@ -58,11 +59,11 @@ function copy<T>(value: T): T {
 function summary(change: Change): ChangeSummary {
   const {
     id, volume, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
-    queued, claimedBy, harnessType,
+    queued, claimedBy, harnessType, targetMachine,
   } = change;
   return copy({
     id, volume, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
-    queued, claimedBy, harnessType,
+    queued, claimedBy, harnessType, targetMachine,
   });
 }
 
@@ -169,12 +170,13 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       if (change.remoteLocation) change.remoteLocation.commit = `${change.remoteLocation.commit}-claimed`;
       return { ok: true, value: { id: changeId }, warnings: copy(state.syncWarnings.claim ?? []) };
     },
-    async queue(changeId) {
-      state.calls.push({ operation: "queue", changeId });
+    async queue(changeId, options) {
+      state.calls.push({ operation: "queue", changeId, ...(options ? { queue: copy(options) } : {}) });
       if (state.failures.queue) return failure(state.failures.queue);
       const change = state.changes.find((item) => item.id === changeId);
       if (!change) return failure(`Change not found: ${changeId}`, [], bridgeError("change-not-found", `Change not found: ${changeId}`, { change: changeId }));
       change.queued = true;
+      change.targetMachine = options?.machine ?? null;
       return result<LogbookWriteResult>({ id: changeId });
     },
     async unqueue(changeId) {
@@ -187,6 +189,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
         return failure(message, [], bridgeError("claim-held", message, { change: changeId, claimed_by: change.claimedBy }));
       }
       change.queued = false;
+      change.targetMachine = null;
       return result<LogbookWriteResult>({ id: changeId });
     },
   };
