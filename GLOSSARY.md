@@ -37,7 +37,7 @@ The tracker key Charts resolves for tickets in a repository, using the repositor
 _Avoid_: Project key, repository key
 
 **Scope**:
-The value used for a change in commit headers and suggested branch names. It is the ticket when set; otherwise `<ticket key>-0` when the repository has a ticket key, or the change ID.
+The value used in commit headers and suggested branch names for a recorded change. It is the ticket when set; otherwise `<ticket key>-0` when the repository has a ticket key, or the change ID. For an unrecorded change's branch, it is the ticket named by the change owner, else `<ticket key>-0`, else `<repository key>-0`. Commit headers of unrecorded changes do not use this scope.
 _Avoid_: Ticket number, branch name
 
 **Unrecorded change**:
