@@ -121,6 +121,38 @@ test("a resume makes the same Herdr calls as before the move", async () => {
 
 // Worktrees
 
+test("existingWorktree returns nothing when the branch is absent", async () => {
+  const world = setup();
+  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(REPOSITORY, BRANCH);
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(world.herdr.herdrCalls(), [["worktree", "list", "--cwd", REPOSITORY]]);
+  assert.equal(calls(world.herdr, "worktree", "create"), 0);
+  assert.equal(sentLines(world.herdr).length, 0);
+});
+
+test("existingWorktree returns the path for one matching branch", async () => {
+  const world = setup();
+  seedExisting(world.herdr, "missing");
+  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(REPOSITORY, BRANCH);
+  assert.deepEqual(result, { ok: true, path: WORKTREE });
+  assert.equal(calls(world.herdr, "worktree", "create"), 0);
+  assert.equal(sentLines(world.herdr).length, 0);
+});
+
+test("existingWorktree fails when more than one worktree has the branch", async () => {
+  const world = setup();
+  world.herdr.addWorktree(BRANCH, WORKTREE);
+  world.herdr.addWorktree(BRANCH, "/worktrees/other");
+  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(REPOSITORY, BRANCH);
+  assert.deepEqual(result, {
+    ok: false,
+    message: `More than one Herdr worktree uses branch ${BRANCH}.`,
+    details: {},
+  });
+  assert.equal(calls(world.herdr, "worktree", "create"), 0);
+  assert.equal(sentLines(world.herdr).length, 0);
+});
+
 test("creates a worktree and reports a ready pane for a new delegation", async () => {
   const world = setup();
   const ready = await prepared(world);

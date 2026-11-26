@@ -6,6 +6,7 @@ import type { PaneState } from "../../shared/review-report.ts";
 import type {
   AgentPane,
   AgentStatus,
+  ExistingWorktreeResult,
   PaneDetails,
   PaneFailure,
   PrepareOptions,
@@ -224,7 +225,19 @@ export function sendHcPrompt(
 export function createHcAgentPane(
   { runner, runtime, homeDirectory = homedir() }: { runner: Runner; runtime: Runtime; homeDirectory?: string },
 ): AgentPane {
-  return { prepare: (options) => prepare(runner, runtime, homeDirectory, options) };
+  return {
+    async existingWorktree(repositoryPath, branch): Promise<ExistingWorktreeResult> {
+      let worktrees;
+      try {
+        worktrees = listGitWorktrees(runner, repositoryPath).filter((worktree) => worktree.branch === branch);
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error));
+      }
+      if (worktrees.length > 1) return failure(`More than one Git worktree uses branch ${branch}.`);
+      return worktrees.length === 0 ? { ok: true } : { ok: true, path: worktrees[0].path };
+    },
+    prepare: (options) => prepare(runner, runtime, homeDirectory, options),
+  };
 }
 
 async function prepare(

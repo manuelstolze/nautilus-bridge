@@ -12,6 +12,7 @@ export const ERROR_CODES = {
   "not-approved": { category: "refused", exitCode: 3, meaning: "a required document is not approved" },
   "prerequisites-open": { category: "refused", exitCode: 3, meaning: "one or more prerequisites are not done" },
   "branch-mismatch": { category: "refused", exitCode: 3, meaning: "the recorded branch does not match" },
+  "worktree-exists": { category: "refused", exitCode: 3, meaning: "a worktree already exists for the branch" },
   "ticket-mismatch": { category: "refused", exitCode: 3, meaning: "the ticket does not match the repository" },
   external: { category: "external", exitCode: 4, meaning: "an external command or resource failed" },
   "logbook-unavailable": { category: "external", exitCode: 4, meaning: "the Logbook command is not available" },

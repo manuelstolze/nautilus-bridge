@@ -51,7 +51,10 @@ export type ReadyPane = {
   send(prompt: string): Promise<{ ok: true; workspace?: string; status: AgentStatus } | PaneFailure>;
 };
 
+export type ExistingWorktreeResult = { ok: true; path?: string } | PaneFailure;
+
 export type AgentPane = {
+  existingWorktree(repositoryPath: string, branch: string): Promise<ExistingWorktreeResult>;
   prepare(options: PrepareOptions): Promise<{ ok: true; ready: ReadyPane } | PaneFailure>;
 };
 
@@ -64,7 +67,22 @@ const PICKER_MARKER = "Nautilus harness type?";
 const SETUP_GUIDE = "docs/herdr-setup.md";
 
 export function createAgentPane({ runner, runtime }: { runner: Runner; runtime: Runtime }): AgentPane {
-  return { prepare: (options) => prepare(runner, runtime, options) };
+  return {
+    async existingWorktree(repositoryPath, branch) {
+      let worktrees: JsonRecord[];
+      try {
+        worktrees = worktreeList(runner, repositoryPath);
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error));
+      }
+      const existing = worktrees.filter((worktree) => worktree.branch === branch);
+      if (existing.length > 1) return failure(`More than one Herdr worktree uses branch ${branch}.`);
+      if (existing.length === 0) return { ok: true };
+      if (typeof existing[0].path !== "string") return failure("Herdr did not return the existing worktree path.");
+      return { ok: true, path: resolve(existing[0].path) };
+    },
+    prepare: (options) => prepare(runner, runtime, options),
+  };
 }
 
 function failure(message: string, details: PaneDetails = {}): PaneFailure {

@@ -58,6 +58,8 @@ type Report = {
   outcome?: "delegated" | "resumed";
   message: string;
   error?: BridgeError;
+  code?: string;
+  claimed?: boolean;
   change?: string;
   workspace?: string;
   worktree?: string;
@@ -397,6 +399,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const { runner, environment, homeDirectory, templatePath } = dependencies;
   // agent becomes the worktree's agent once a resume finds it.
   const baseDetails: Partial<Report> = {
+    claimed: false,
     change: options.changeId,
     branch: options.branch,
     base: options.base,
@@ -584,6 +587,19 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (other) return stop("refused", other, baseDetails);
   }
 
+  if (!options.resume) {
+    const existing = await dependencies.agentPane.existingWorktree(repositoryPath, options.branch);
+    if (!existing.ok) return stop("external", existing.message, { ...baseDetails, ...existing.details });
+    if (existing.path) {
+      const resumeCommand = `bridge delegate ${options.changeId} --resume --branch ${options.branch} --base ${options.base}`;
+      return stop(
+        "worktree-exists",
+        `A worktree for ${options.branch} exists at ${existing.path}. Resume with ${resumeCommand}.`,
+        { ...baseDetails, worktree: existing.path, resume_command: resumeCommand },
+      );
+    }
+  }
+
   // herdr-core requires a live repository workspace before it can claim or
   // prepare a worktree. A queued watcher supplies the workspace it checked.
   let repositoryWorkspaceId = options.repositoryWorkspaceId;
@@ -624,6 +640,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       ? { machine, remote: origin, branch: options.branch }
       : { machine });
     if (!claimed.ok) return stop(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...claimed.failure?.details });
+    baseDetails.claimed = true;
     warnings.push(...claimed.warnings);
     // Read before the record below: a successful claim is pushed, but the
     // record may only sync with a warning, and a link to an unpushed commit
@@ -726,14 +743,20 @@ export type QueuedContext = {
 
 // Delegates a change the watcher has claimed, as `bridge delegate` would with
 // the recorded branch and harness type. It never resumes.
-export async function delegateQueued(request: QueuedRequest, logbook: Logbook, context: QueuedContext): Promise<Report> {
+export async function delegateQueued(
+  request: QueuedRequest,
+  logbook: Logbook,
+  context: QueuedContext,
+): Promise<Report & { code?: string; claimed: boolean }> {
   if (!isHarnessType(request.harnessType)) {
-    return stop("usage", `the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
+    const report = stop("usage", `the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
       change: request.changeId,
+      claimed: false,
     });
+    return { ...report, code: report.error?.code, claimed: false };
   }
   const runtime = context.runtime ?? realRuntime;
-  return delegate({
+  const report = await delegate({
     changeId: request.changeId,
     branch: request.branch,
     base: request.base,
@@ -755,6 +778,11 @@ export async function delegateQueued(request: QueuedRequest, logbook: Logbook, c
     agentPane: agentPaneFor(detectBackend(context.environment), context.runner, runtime),
     hostname: context.hostname,
   });
+  return {
+    ...report,
+    ...(report.error ? { code: report.error.code } : {}),
+    claimed: report.claimed === true,
+  };
 }
 
 export async function runDelegateCommand(
@@ -768,7 +796,7 @@ export async function runDelegateCommand(
   try {
     options = parseDelegateOptions(args);
   } catch (error) {
-    const report: Report = stop("usage", error instanceof Error ? error.message : String(error));
+    const report: Report = stop("usage", error instanceof Error ? error.message : String(error), { claimed: false });
     return { kind: "report", code: errorExitCode(report.error!), report, json: args.includes("--json") };
   }
   if (options === "help") return { kind: "help", code: 0 };
@@ -778,7 +806,7 @@ export async function runDelegateCommand(
   if (!options.unrecorded && modules.logbook.available) {
     const version = await checkModuleVersion(modules.logbook, "logbook", run);
     if (!version.supported) {
-      const details = { change: options.changeId, branch: options.branch, base: options.base, agent: options.harnessType };
+      const details = { change: options.changeId, branch: options.branch, base: options.base, agent: options.harnessType, claimed: false };
       const report = stop("module-version-unsupported", logbookVersionMessage(version), {
         ...details,
         module: "logbook",

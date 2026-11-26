@@ -9,6 +9,15 @@ Delegate the approved change to one implementation agent in a worktree, inside H
 
 Delegating a recorded change claims it for this machine first (ADR 0009). The machine name is `NAUTILUS_MACHINE`, else the lowercased host name. A change claimed by another machine is refused. A watcher may also delegate a queued change on its own; delegating a queued change by hand is allowed, and its claim makes the watcher skip it.
 
+## Recover a watcher failure
+
+Use this path when `bridge watch` marks a change as needing the change owner.
+
+1. Run `logbook show <change-id> --json`. Show the needs-owner reason from `bridge view` or the watcher log. Find and show the worktree path with `herdr worktree list --cwd <repository-path>` or `git -C <repository-path> worktree list --porcelain`, for the active backend.
+2. Offer the change owner two choices:
+   - **Resume:** use the full command from the watcher reason: `bridge delegate <change-id> --resume --branch <branch> --base <base>`. Ask the change owner to confirm this command in the current session before running it.
+   - **Stop:** ask the change owner to release the claim with the Logbook's `logbook-status` skill. Then run `bridge unqueue <change-id>`.
+
 ## Choose the path
 
 1. Find the `logbook` command on `PATH`. When `NAUTILUS_LOGBOOK` names a checkout, use `node "$NAUTILUS_LOGBOOK/bin/logbook.js"` instead. A missing command means the Logbook is unavailable.
@@ -41,7 +50,7 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
 2. Run inside Herdr TUI or herdr-core from the Bridge repository root:
 
    ```sh
-   bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--timeout <seconds>] [--json]
+   bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--review] [--with-review] [--timeout <seconds>] [--json]
    ```
 
    A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`. Pass `--json` so a failure includes `error.code`, `error.message`, and `error.details`.
@@ -55,6 +64,7 @@ Delegating a recorded change claims it for this machine first (ADR 0009). The ma
    - If `error.code` is `prerequisites-open`, read `error.details.blocked_by`, show every prerequisite ID and reason in order, and stop. If `error.code` is `not-approved`, read `error.details.documents`, show the documents and `error.message`, and stop.
    - If `error.code` is `claim-held`, show `error.message` and the machine in `error.details` when present, then stop; do not retry. If another claim error occurs, show `error.message` and stop.
    - If `error.code` is `branch-mismatch`, show `error.message`, which names the recorded and requested values. Stop and ask how to continue.
+   - If `error.code` is `worktree-exists`, show `error.message` and `error.details.resume_command`. Ask whether to run that resume command, and wait for confirmation in this session.
    - If `error.code` is `not-in-herdr`, tell the change owner to run the session inside Herdr TUI or herdr-core, and stop. If `error.code` is `refused` and the message names the other backend, the change stays on the backend that started it: tell the change owner to resume it there, and stop.
    - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the change owner to that guide.
 4. Report the command result, workspace, worktree, branch, agent, and agent status; inside herdr-core there is no workspace, and `hc ls --label nautilus.change=<change-id>` finds the agent's terminal. If it times out, leave the workspace or terminal for the change owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
