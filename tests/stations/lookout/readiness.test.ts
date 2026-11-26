@@ -14,7 +14,7 @@ const BRIDGE = fileURLToPath(new URL("../../../scripts/bridge.ts", import.meta.u
 const readyFiles: Record<string, string> = {
   "README.md": "Project README\n",
   "CONTRIBUTING.md": "Contribution guide\n",
-  "AGENTS.md": "## Agent skills\n",
+  "AGENTS.md": "Instructions without a skills heading\n",
 };
 const rootPaths = [
   "README.md", "CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md", "GLOSSARY.md", "GLOSSARY-MAP.md", "CONSTITUTION.md",
@@ -150,8 +150,11 @@ test("readiness prints the table and JSON, replaces the saved result, and does n
     assert.equal(first, 0);
     assert.equal(stderr, "");
     assert.match(stdout, /^Repository ID \| Status \| Passed \| README\.md/m);
-    assert.deepEqual(readReadiness(state)?.repositories.map((repository) => repository.reason), [undefined, undefined, undefined]);
-    for (const id of ["alpha", "beta", "gamma"]) assert.match(stdout, new RegExp(`^${id} \\| ready \\| 4/7 \\| yes \\| yes \\| yes \\| yes`, "m"));
+    const saved = readReadiness(state);
+    assert.deepEqual(saved?.repositories.map((repository) => repository.reason), [undefined, undefined, undefined]);
+    assert.ok(saved?.repositories.every((repository) => repository.total === 6 && repository.checks.length === 6));
+    assert.ok(saved?.repositories.every((repository) => repository.checks.filter((check) => check.kind === "required").length === 3));
+    for (const id of ["alpha", "beta", "gamma"]) assert.match(stdout, new RegExp(`^${id} \\| ready \\| 3/6 \\| yes \\| yes \\| yes`, "m"));
     assert.match(stdout, /Totals: ready 3, partly ready 0, not ready 0, check failed 0, not checked 0/);
     assert.doesNotMatch(stdout, /✓|✗/);
     assert.equal(readReadiness(state)?.checked_at, "2026-11-23T12:00:00.000Z");

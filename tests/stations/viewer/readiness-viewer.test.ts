@@ -18,12 +18,12 @@ function report(): ReadinessReport {
     repositories: [{
       id: "stored",
       status: "ready",
-      passed: 4,
-      total: 7,
+      passed: 3,
+      total: 6,
       checks: READINESS_CHECK_NAMES.map((name, index) => ({
         name,
-        kind: index < 4 ? "required" as const : "recommended" as const,
-        passed: index < 4,
+        kind: index < 3 ? "required" as const : "recommended" as const,
+        passed: index < 3,
       })),
     }],
   };
@@ -157,9 +157,9 @@ function columns(lines: string[], left: number): { list: string[]; detail: strin
 const LEFT_160 = 53;
 
 test("j moves from the last checked row into the second section, and g and G reach the ends", () => {
-  const start = readinessState({ readinessSelected: "nautilus-logbook" });
+  const start = readinessState({ readinessSelected: "zigbee-bridge" });
   assert.equal(press(start, "j").readinessSelected, NOT_CHECKED_IDS[0]);
-  assert.equal(press(start, "j", "k").readinessSelected, "nautilus-logbook");
+  assert.equal(press(start, "j", "k").readinessSelected, "zigbee-bridge");
   assert.equal(press(start, "down").readinessSelected, NOT_CHECKED_IDS[0]);
   assert.equal(press(start, "G").readinessSelected, NOT_CHECKED_IDS.at(-1));
   assert.equal(press(start, "G", "j").readinessSelected, NOT_CHECKED_IDS.at(-1));
@@ -223,11 +223,11 @@ test("the overview shows the status counts, the report time, and the per-check c
   const lines = draw(readinessState({ readiness: exampleReport(checkedAt) })).map(plain);
   const overview = lines.slice(1, lines.findIndex((line) => line.includes("Repositories ("))).join("\n");
   assert.match(lines[1], /^ Agent readiness/);
-  const badges = ["[ready 5]", "[partly ready 15]", "[not ready 0]", "[check failed 0]", "[not checked 7]"].map((badge) => overview.indexOf(badge));
+  const badges = ["[ready 9]", "[partly ready 11]", "[not ready 0]", "[check failed 0]", "[not checked 7]"].map((badge) => overview.indexOf(badge));
   assert.ok(badges.every((index) => index >= 0), overview);
   assert.deepEqual(badges, [...badges].sort((left, right) => left - right));
   assert.match(overview, new RegExp(`checked 3h ago · ${checkedAt.replace(/[.]/g, "\\.")}`));
-  assert.match(overview, /Required: README 20\/20 · CONTRIBUTING 13\/20 · AGENTS\/CLAUDE 12\/20 · Agent skills 7\/20/);
+  assert.match(overview, /Required: README 20\/20 · CONTRIBUTING 13\/20 · AGENTS\/CLAUDE 12\/20/);
   assert.match(overview, /Recommended: GLOSSARY 6\/20 · ADRs 5\/20 · CONSTITUTION 6\/20/);
   assert.match(overview, /█+▓+/);
 });
@@ -250,7 +250,7 @@ test("the overview shows a running or failed check, and names s without a report
 
 test("on a short screen the overview drops its per-check lines first", () => {
   const lines = draw(readinessState({ height: 16 })).map(plain).join("\n");
-  assert.match(lines, /\[ready 5\] \[partly ready 15\]/);
+  assert.match(lines, /\[ready 9\] \[partly ready 11\]/);
   assert.doesNotMatch(lines, /Required:|Recommended:/);
   assert.match(lines, /Repositories \(27\)/);
 });
@@ -258,11 +258,11 @@ test("on a short screen the overview drops its per-check lines first", () => {
 test("the list has two sections, and rows in the second have no marks", () => {
   const { list } = columns(draw(readinessState({ height: 60 })), LEFT_160);
   assert.equal(list[0], " Checked");
-  assert.match(list[1], /^> ◐ backstage-templates +●●○○ ○○○$/);
+  assert.match(list[1], /^> ◐ backstage-templates +●●○ ○○○$/);
   const herdr = list.findIndex((line) => line.includes("herdr-config"));
   const lastPartly = list.map((line) => line.includes("◐")).lastIndexOf(true);
   assert.ok(herdr > lastPartly);
-  assert.match(list[herdr], /^  ● herdr-config +●●●● ○○○$/);
+  assert.match(list[herdr], /^  ● herdr-config +●●● ○○○$/);
   const other = list.indexOf(" Not checked or failed");
   assert.ok(other > herdr);
   const notChecked = list.slice(other + 1, other + 8);
@@ -275,9 +275,9 @@ test("a long ID is shortened with an ellipsis, and the list scrolls to the selec
   const { list } = columns(draw(readinessState({ readiness: report })), LEFT_160);
   const long = list.find((line) => line.includes("a-very-long"));
   assert.ok(long);
-  assert.match(long, /a-very-long-repository-identifier-of-…/);
+  assert.match(long, /a-very-long-repository-identifier-of-f…/);
   assert.doesNotMatch(long, /forty/);
-  assert.match(long, /●●○○ ○○○$/);
+  assert.match(long, /●●○ ○○○$/);
 
   const short = readinessState({ height: 24 });
   const top = columns(draw(short), LEFT_160).list.join("\n");
@@ -293,7 +293,7 @@ test("the detail shows a checked repository's counts, checks, and fix hints", ()
   assert.match(plain(lines.find((line) => plain(line).includes("Repositories (")) ?? "").slice(LEFT_160), /^ herdr-config +$/);
   const { detail } = columns(lines, LEFT_160);
   assert.equal(detail[0], "[ready]");
-  assert.equal(detail[1], "Required 4/4 · Recommended 0/3");
+  assert.equal(detail[1], "Required 3/3 · Recommended 0/3");
   const recommended = detail.indexOf("Recommended");
   assert.ok(detail.indexOf("Required") < recommended);
   const hints = detail.map((line, index) => ({ line, index })).filter(({ line }) => line.startsWith("    "));
@@ -304,7 +304,8 @@ test("the detail shows a checked repository's counts, checks, and fix hints", ()
     "✗ docs/adr/ contains a file",
     "✗ CONSTITUTION.md",
   ]);
-  assert.deepEqual(detail.slice(4, 8), ["✓ README.md", "✓ CONTRIBUTING.md", "✓ AGENTS.md or CLAUDE.md", "✓ ## Agent skills heading"]);
+  const required = detail.indexOf("Required");
+  assert.deepEqual(detail.slice(required + 1, required + 4), ["✓ README.md", "✓ CONTRIBUTING.md", "✓ AGENTS.md or CLAUDE.md"]);
 });
 
 test("the detail shows the reason of a repository that was not checked", () => {
@@ -318,14 +319,14 @@ test("below 100 columns the list opens a full detail screen that scrolls and ret
   const list = readinessState({ width: 80, height: 24, readinessSelected: "herdr-config" });
   const listLines = draw(list).map(plain);
   assert.ok(!listLines.some((line) => line.includes("╮╭")), listLines.join("\n"));
-  assert.ok(!listLines.some((line) => line.includes("Required 4/4")));
+  assert.ok(!listLines.some((line) => line.includes("Required 3/3")));
   assert.match(listLines.join("\n"), /> ● herdr-config/);
 
   const opened = handleKey(list, "enter").state;
   assert.equal(opened.readinessDetail, true);
   const detail = draw(opened).map(plain);
   assert.equal(detail[1].trimEnd(), " herdr-config");
-  assert.match(detail.join("\n"), /Required 4\/4 · Recommended 0\/3/);
+  assert.match(detail.join("\n"), /Required 3\/3 · Recommended 0\/3/);
   assert.doesNotMatch(detail.join("\n"), /Agent readiness|Repositories/);
 
   for (const key of ["escape", "q"]) {
@@ -383,8 +384,8 @@ test("with colour the readiness screen draws pills, palette tones, and fills wit
     const fg = (token: Token) => colorCode(token, "fg", 24);
     const split = draw(readinessState({ color: true, readinessSelected: "herdr-config" }));
     const line = (text: string) => split.find((candidate) => plain(candidate).includes(text)) ?? "";
-    assert.ok(stylesAt(line(" ready 5 "), " ready 5 ")?.has(bg("success")), "the ready pill is filled in success");
-    assert.ok(stylesAt(line(" partly ready 15 "), " partly ready 15 ")?.has(bg("warning")));
+    assert.ok(stylesAt(line(" ready 9 "), " ready 9 ")?.has(bg("success")), "the ready pill is filled in success");
+    assert.ok(stylesAt(line(" partly ready 11 "), " partly ready 11 ")?.has(bg("warning")));
     assert.ok(stylesAt(line("Agent readiness"), "Agent readiness")?.has(bg("surface1")), "the overview is a surface");
     const bar = split.find((candidate) => /^ █+ *$/.test(plain(candidate))) ?? "";
     const tones = new Set(styledChars(bar).filter(({ char }) => char === "█").map(({ styles }) => [fg("success"), fg("warning"), fg("danger")].find((code) => styles.has(code))));
@@ -412,13 +413,13 @@ test("with NO_COLOR the readiness screen writes no escapes and keeps its shapes"
   const [split, notChecked, single, detail] = readinessScreens(false).map(({ lines }) => lines);
   for (const lines of [split, single]) {
     const text = lines.join("\n");
-    for (const badge of ["[ready 5]", "[partly ready 15]", "[not ready 0]", "[check failed 0]", "[not checked 7]"]) {
+    for (const badge of ["[ready 9]", "[partly ready 11]", "[not ready 0]", "[check failed 0]", "[not checked 7]"]) {
       assert.ok(text.includes(badge), badge);
     }
     const selected = lines.filter((line) => line.startsWith("> "));
     assert.equal(selected.length, 1, text);
-    assert.match(selected[0], /^> ● herdr-config +●●●● ○○○/);
-    assert.match(text, /◐ [a-z-]+ +●[●○]{3} [●○]{3}/);
+    assert.match(selected[0], /^> ● herdr-config +●●● ○○○/);
+    assert.match(text, /◐ [a-z-]+ +●[●○]{2} [●○]{3}/);
   }
   assert.match(split.join("\n"), /– archive-legacy/);
   assert.match(split.join("\n"), /█+▓+/);

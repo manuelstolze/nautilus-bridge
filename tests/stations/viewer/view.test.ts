@@ -173,15 +173,15 @@ function readinessReport(rows: Array<{ id: string; status: ReadinessStatus; pass
   };
   const repositories = rows.map((row) => {
     totals[statusKey[row.status]] += 1;
-    const passed = row.passed ?? (row.status === "ready" ? 4 : row.status === "partly ready" ? 3 : 0);
+    const passed = row.passed ?? (row.status === "ready" ? 3 : row.status === "partly ready" ? 2 : 0);
     return {
       id: row.id,
       status: row.status,
       passed,
-      total: 7 as const,
+      total: 6 as const,
       checks: READINESS_CHECK_NAMES.map((name, index) => ({
         name,
-        kind: index < 4 ? "required" as const : "recommended" as const,
+        kind: index < 3 ? "required" as const : "recommended" as const,
         passed: index < passed,
       })),
       ...(row.reason ? { reason: row.reason } : {}),

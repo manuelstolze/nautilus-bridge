@@ -37,7 +37,7 @@ async function makeRepository(directory: string): Promise<string> {
   git(["init", "-b", "main", repository]);
   await writeFile(join(repository, "README.md"), "main branch README\n");
   await writeFile(join(repository, "CONTRIBUTING.md"), "Contribution guide\n");
-  await writeFile(join(repository, "AGENTS.md"), "## Agent skills\n");
+  await writeFile(join(repository, "AGENTS.md"), "Instructions without a skills heading\n");
   await mkdir(join(repository, "docs", "adr"), { recursive: true });
   await writeFile(join(repository, "docs", "adr", "0001.md"), "Decision\n");
   git(["-C", repository, "add", "."]);
