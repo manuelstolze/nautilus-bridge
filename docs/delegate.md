@@ -38,7 +38,7 @@ A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecor
 
 ### Branch and base
 
-- **Branch**: follows the target repository's branch rules when it has them. Otherwise, a recorded change uses `<type>/<scope>-<slug>`; an unrecorded change uses `<type>/<slug>`. See [Ticket scope](#ticket-scope). The agent proposes the type and the change owner confirms it.
+- **Branch**: if the Logbook already records a branch, keep it. Otherwise, follow the target repository's branch rules when it has them. Otherwise, a recorded change uses `<type>/<scope>_<slug>`. An unrecorded change uses the ticket named by the change owner, else `<ticket key>-0`, else `<repository key>-0`; only when none exists, use `<type>/<slug>`. See [Ticket scope](#ticket-scope). The agent proposes the type and the change owner confirms it.
 - **Base**: the repository's `default-branch` from Charts. Without Charts, the repository's `origin/HEAD`, else `main`. The skill shows it to the change owner before running the command. This base as given stays the merge request target.
 - **Harness type**: `--harness-type pi` or `--harness-type claude`, with Pi as the default. The skill asks the change owner and shows it with the branch and base. On a resume, it is left out unless the change owner names one. Any other value, or `--agent`, is a usage error before anything is created.
 
