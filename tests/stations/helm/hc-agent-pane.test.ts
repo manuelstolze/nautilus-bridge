@@ -104,6 +104,55 @@ function existingWorktree(world: World): void {
   worktree.repoRoot = world.repository;
 }
 
+test("existingWorktree returns nothing when the branch is absent", async () => {
+  await withWorld(async (world) => {
+    const result = await pane(world).existingWorktree(world.repository, BRANCH);
+    assert.deepEqual(result, { ok: true });
+    assert.deepEqual(world.runnerCalls.map(({ command, args }) => [command, ...args]), [[
+      "git", "-C", world.repository, "worktree", "list", "--porcelain",
+    ]]);
+    assert.equal(world.hc.hcCalls().length, 0);
+    assert.equal(world.herdr.herdrCalls().length, 0);
+  });
+});
+
+test("existingWorktree returns the path for one matching branch", async () => {
+  await withWorld(async (world) => {
+    existingWorktree(world);
+    const result = await pane(world).existingWorktree(world.repository, BRANCH);
+    assert.deepEqual(result, { ok: true, path: world.worktree });
+    assert.equal(world.hc.hcCalls().length, 0);
+    assert.equal(world.herdr.herdrCalls().length, 0);
+  });
+});
+
+test("existingWorktree fails when more than one worktree has the branch", async () => {
+  await withWorld(async (world) => {
+    const runner: Runner = {
+      run(command, args) {
+        if (command === "git" && args.includes("--porcelain")) {
+          return {
+            code: 0,
+            stdout: `worktree ${world.repository}\nbranch refs/heads/main\n\n` +
+              `worktree /first\nbranch refs/heads/${BRANCH}\n\n` +
+              `worktree /second\nbranch refs/heads/${BRANCH}\n`,
+            stderr: "",
+          };
+        }
+        return world.runner.run(command, args);
+      },
+    };
+    const result = await createHcAgentPane({ runner, runtime: world.runtime }).existingWorktree(world.repository, BRANCH);
+    assert.deepEqual(result, {
+      ok: false,
+      message: `More than one Git worktree uses branch ${BRANCH}.`,
+      details: {},
+    });
+    assert.equal(world.hc.hcCalls().length, 0);
+    assert.equal(world.herdr.herdrCalls().length, 0);
+  });
+});
+
 test("a new delegation creates its Herdr worktree under the repository workspace", async () => {
   await withWorld(async (world) => {
     world.hc.newTerminal = { status: undefined, changes: [{ at: 2_000, status: "idle" }] };
