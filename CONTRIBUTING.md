@@ -25,17 +25,23 @@ Set the version in `package.json` in the merge request. After the merge, the [`t
 Use a branch for changes that will be shared for review. Use this branch format:
 
 ```text
-<type>/<optional-issue-number>-<short-description>
+<type>/<scope>-<short-description>
 ```
 
-Use a lowercase, hyphen-separated description. Omit the issue number when there is no issue.
+The scope is required. For a recorded change, choose its scope in this order:
 
-Examples:
+1. Use the ticket ID when one is set.
+2. Otherwise, use `<ticket-key>-0` when Charts provides a ticket key.
+3. Otherwise, use the Logbook change ID.
+
+An unrecorded change needs a ticket ID to use a shared branch. If it has no ticket ID, record it in the Logbook first. Use a lowercase, hyphen-separated short description.
+
+Examples for the three recorded-change scope choices, in order:
 
 ```text
-feat/add-delegate-skill
-fix/5-check-approved-plan
-docs/explain-handoff
+docs/D6Y-1234-require-scoped-branches
+docs/D6Y-0-require-scoped-branches
+docs/NBR-0006-require-scoped-branches
 ```
 
 When using a shared remote, open a merge request (a GitHub pull request) before merging. Keep it focused and explain why the change is needed. List the checks you ran and any known limitations.
