@@ -166,6 +166,10 @@ _Avoid_: Result, status, score
 A difference between an implementation and its plan that the implementation agent chose without asking, while still meeting the specification. Each one is reported to the change owner.
 _Avoid_: Workaround, change of plan
 
+**Acceptance trace**:
+The list in an implementation agent's report that pairs each acceptance criterion with the evidence that it is met: a check, a test, or a commit. It is not a review.
+_Avoid_: Self-review, acceptance check
+
 **Specification**:
 What a change must achieve and why, recorded as `spec.md`.
 _Avoid_: Spec (in prose), requirements document
