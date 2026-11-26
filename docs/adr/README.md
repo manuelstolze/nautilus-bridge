@@ -50,3 +50,8 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0028: Specifying keeps its main context small](0028-specifying-keeps-its-main-context-small.md) (accepted)
 - [ADR 0029: On herdr-core the Bridge creates its own worktrees](0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md) (accepted)
 - [ADR 0030: On herdr-core each change gets its own herdr-app space](0030-on-herdr-core-each-change-gets-its-own-herdr-app-space.md) (accepted)
+
+## Follow-up tasks
+
+- **ADR 0029** — Update the decision to describe Herdr creating and opening herdr-core worktrees under one repository workspace, at the current checkout path.
+- **ADR 0030** — Clarify that repository workspaces group worktree workspaces, while `herdr.space` remains a per-change terminal label.

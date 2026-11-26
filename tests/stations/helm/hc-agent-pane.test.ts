@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
-import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
+import { createGitWorktree, herdrStylePath } from "../../../src/stations/helm/git-worktree.ts";
 import { createHcAgentPane, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId } from "../../../src/stations/helm/hc-agent-pane.ts";
 import type { Runner } from "../../../src/shared/types.ts";
 import { InMemoryHc } from "./in-memory-hc.ts";
+import { InMemoryHerdr } from "./in-memory-herdr.ts";
 
 const BRANCH = "feat/NBR-0006-sample";
 const IMPLEMENTATION = { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" };
@@ -23,7 +24,18 @@ const gitRunner: Runner = {
   },
 };
 
-type World = { hc: InMemoryHc; runtime: Runtime; repository: string; home: string; worktree: string; tick(ms: number): void };
+type World = {
+  hc: InMemoryHc;
+  herdr: InMemoryHerdr;
+  runner: Runner;
+  runnerCalls: Array<{ command: string; args: string[] }>;
+  runtime: Runtime;
+  repository: string;
+  home: string;
+  worktree: string;
+  repositoryWorkspaceId: string;
+  tick(ms: number): void;
+};
 
 function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-hc-pane-")));
@@ -32,10 +44,34 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   spawnSync("git", ["-C", repository, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
   let time = 0;
   const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
-  const hc = new InMemoryHc(() => time, gitRunner);
   const home = join(root, "home");
+  const repositoryWorkspaceId = "repo-parent";
+  const herdr = new InMemoryHerdr(() => time);
+  herdr.addRepositoryWorkspace(repositoryWorkspaceId, repository);
+  const hc = new InMemoryHc(() => time, gitRunner);
+  const runnerCalls: Array<{ command: string; args: string[] }> = [];
+  const runner: Runner = {
+    run(command, args) {
+      runnerCalls.push({ command, args });
+      if (command === "hc") return hc.run(command, args);
+      if (command === "herdr") {
+        const result = herdr.run(command, args);
+        if (result.code === 0 && args[0] === "worktree" && args[1] === "create") {
+          const branch = args[args.indexOf("--branch") + 1];
+          const base = args[args.indexOf("--base") + 1];
+          try {
+            createGitWorktree(gitRunner, repository, branch, base, home);
+          } catch (error) {
+            return { code: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+          }
+        }
+        return result;
+      }
+      return gitRunner.run(command, args);
+    },
+  };
   return body({
-    hc, runtime, repository, home,
+    hc, herdr, runner, runnerCalls, runtime, repository, home, repositoryWorkspaceId,
     worktree: join(home, ".herdr", "worktrees", "demo", "feat-nbr-0006-sample"),
     tick: (milliseconds) => { time += milliseconds; },
   }).finally(() => rmSync(root, { recursive: true, force: true }));
@@ -52,15 +88,23 @@ function options(world: World, overrides: Partial<PrepareOptions> = {}): Prepare
     timeoutMs: 10_000,
     herdrName: "nbr-0006",
     changeId: "NBR-0006",
+    repositoryWorkspaceId: world.repositoryWorkspaceId,
     ...overrides,
   };
 }
 
 function pane(world: World) {
-  return createHcAgentPane({ runner: world.hc, runtime: world.runtime, homeDirectory: world.home });
+  return createHcAgentPane({ runner: world.runner, runtime: world.runtime, homeDirectory: world.home });
 }
 
-test("a new delegation creates the Git worktree, starts one labelled terminal, and sends the prompt once", async () => {
+function existingWorktree(world: World): void {
+  createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+  const worktree = world.herdr.addWorktree(BRANCH, world.worktree);
+  worktree.linked = true;
+  worktree.repoRoot = world.repository;
+}
+
+test("a new delegation creates its Herdr worktree under the repository workspace", async () => {
   await withWorld(async (world) => {
     world.hc.newTerminal = { status: undefined, changes: [{ at: 2_000, status: "idle" }] };
     const prepared = await pane(world).prepare(options(world));
@@ -69,6 +113,15 @@ test("a new delegation creates the Git worktree, starts one labelled terminal, a
     assert.equal(prepared.ready.mode, "delegated");
     assert.equal(prepared.ready.worktreePath, world.worktree);
     assert.equal(existsSync(world.worktree), true);
+    assert.deepEqual(world.herdr.herdrCalls(), [[
+      "worktree", "create", "--workspace", world.repositoryWorkspaceId,
+      "--branch", BRANCH, "--base", "main", "--path", world.worktree, "--no-focus",
+    ]]);
+    const [createdWorktree] = world.herdr.worktrees;
+    assert.equal(createdWorktree.parentWorkspaceId, world.repositoryWorkspaceId);
+    const createIndex = world.runnerCalls.findIndex(({ command, args }) => command === "herdr" && args[0] === "worktree" && args[1] === "create");
+    const startIndex = world.runnerCalls.findIndex(({ command, args }) => command === "hc" && args[0] === "run");
+    assert.ok(createIndex >= 0 && startIndex > createIndex);
 
     assert.equal(world.hc.terminals.length, 1);
     const [terminal] = world.hc.terminals;
@@ -90,6 +143,24 @@ test("a new delegation creates the Git worktree, starts one labelled terminal, a
     assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
     assert.ok(run.includes("--bg") && run.includes("--no-parent"));
+  });
+});
+
+test("worktrees for different branches share the repository workspace", async () => {
+  await withWorld(async (world) => {
+    const first = await pane(world).prepare(options(world));
+    assert.equal(first.ok, true, first.ok ? "" : first.message);
+    const second = await pane(world).prepare(options(world, {
+      branch: "feat/NBR-0007-sample",
+      changeId: "NBR-0007",
+      herdrName: "nbr-0007",
+    }));
+    assert.equal(second.ok, true, second.ok ? "" : second.message);
+    assert.deepEqual(world.herdr.worktrees.map(({ branch, parentWorkspaceId }) => ({ branch, parentWorkspaceId })), [
+      { branch: BRANCH, parentWorkspaceId: world.repositoryWorkspaceId },
+      { branch: "feat/NBR-0007-sample", parentWorkspaceId: world.repositoryWorkspaceId },
+    ]);
+    assert.equal(world.herdr.repositoryWorkspaces.length, 1);
   });
 });
 
@@ -141,7 +212,7 @@ test("no ready agent within the timeout stops and names the terminal", async () 
 
 test("an existing worktree needs --resume, and a resume reuses its idle terminal without a new one", async () => {
   await withWorld(async (world) => {
-    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    existingWorktree(world);
     const terminal = world.hc.addTerminal({ argv: ["pi"], status: "done", labels: { ...IMPLEMENTATION, "nautilus.harness": "pi" } });
 
     const refused = await pane(world).prepare(options(world, { harnessTypeGiven: false }));
@@ -173,7 +244,7 @@ test("an existing worktree needs --resume, and a resume reuses its idle terminal
 
 test("a resume keeps any existing herdr space label without relabelling", async () => {
   await withWorld(async (world) => {
-    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    existingWorktree(world);
     const terminal = world.hc.addTerminal({
       argv: ["claude"], status: "done",
       labels: { ...IMPLEMENTATION, "nautilus.harness": "claude", [HERDR_SPACE_LABEL]: "existing-space" },
@@ -189,7 +260,7 @@ test("a resume keeps any existing herdr space label without relabelling", async 
 
 test("a label failure warns but still sends the resume prompt", async () => {
   await withWorld(async (world) => {
-    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    existingWorktree(world);
     const terminal = world.hc.addTerminal({
       argv: ["claude"], status: "done",
       labels: { ...IMPLEMENTATION, "nautilus.harness": "claude" },
@@ -207,22 +278,42 @@ test("a label failure warns but still sends the resume prompt", async () => {
   });
 });
 
-test("a resume of a worktree whose terminal is gone starts a new terminal in it", async () => {
+test("a resume opens the checkout under the repository workspace before starting hc", async () => {
   await withWorld(async (world) => {
-    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    existingWorktree(world);
     world.hc.addTerminal({ argv: ["claude"], status: "idle", state: "finished", labels: IMPLEMENTATION });
     const resumed = await pane(world).prepare(options(world, { resume: true }));
     assert.equal(resumed.ok, true);
     if (!resumed.ok) return;
     assert.equal(resumed.ready.mode, "resumed");
+    assert.deepEqual(world.herdr.herdrCalls(), [[
+      "worktree", "open", "--workspace", world.repositoryWorkspaceId,
+      "--path", world.worktree, "--no-focus",
+    ]]);
+    const openIndex = world.runnerCalls.findIndex(({ command, args }) => command === "herdr" && args[0] === "worktree" && args[1] === "open");
+    const startIndex = world.runnerCalls.findIndex(({ command, args }) => command === "hc" && args[0] === "run");
+    assert.ok(openIndex >= 0 && startIndex > openIndex);
     assert.equal(world.hc.terminals.length, 2);
     assert.equal(world.hc.terminals[1].cwd, world.worktree);
   });
 });
 
+test("a failed Herdr open prevents an hc start or prompt", async () => {
+  await withWorld(async (world) => {
+    existingWorktree(world);
+    world.herdr.failures["worktree open"] = { stderr: "cannot open checkout" };
+    const resumed = await pane(world).prepare(options(world, { resume: true }));
+    assert.equal(resumed.ok, false);
+    if (resumed.ok) return;
+    assert.match(resumed.message, /Could not open the existing worktree under the repository workspace/);
+    assert.equal(world.hc.hcCalls().some((args) => args[0] === "run" || args[0] === "send"), false);
+    assert.equal(world.hc.terminals.length, 0);
+  });
+});
+
 test("a working agent in the worktree's terminal is left alone", async () => {
   await withWorld(async (world) => {
-    createGitWorktree(gitRunner, world.repository, BRANCH, "main", world.home);
+    existingWorktree(world);
     world.hc.addTerminal({ argv: ["claude"], status: "working", labels: IMPLEMENTATION });
     const prepared = await pane(world).prepare(options(world, { resume: true }));
     assert.equal(prepared.ok, false);

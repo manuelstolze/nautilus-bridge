@@ -3106,20 +3106,35 @@ function routedRunner(fake: FakeRunner, routes: { hc?: InMemoryHc; herdr?: InMem
   };
 }
 
-test("with HC_TERMINAL_ID and HERDR_ENV both set, delegate runs on herdr-core in a Git worktree and runs no herdr command", async () => {
+test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation creates the parent before its claim", async () => {
   await withFixture(async (fixture) => {
     const fake = new FakeRunner(fixture);
     const hc = new InMemoryHc(() => 0, fake);
+    const herdr = new InMemoryHerdr(() => 0);
+    const runner = routedRunner(fake, { hc, herdr });
+    const logbook = logbookFor(fake);
+    let herdrCallsAtClaim: string[][] = [];
+    const claim = logbook.claim.bind(logbook);
+    logbook.claim = async (...args) => {
+      herdrCallsAtClaim = herdr.herdrCalls();
+      return claim(...args);
+    };
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
-    ], hc, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbook));
     assert.equal(code, 0, output);
     const report = JSON.parse(output) as { worktree: string; agent: string; agent_status: string };
     const path = herdrStylePath(fixture.repository, "feat/NBR-0006-sample", homedir());
     assert.equal(report.worktree, path);
     assert.equal(report.agent, "claude");
-    assert.ok(fake.calls.some((call) => call.command === "git" && call.args.slice(2, 4).join(" ") === "worktree add" && call.args.includes(path)));
-    assert.equal(fake.calls.some((call) => call.command === "herdr"), false);
+    assert.equal(fake.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add")), false);
+    assert.deepEqual(herdrCallsAtClaim, [
+      ["--version"], ["workspace", "list"], ["workspace", "create", "--cwd", fixture.repository, "--no-focus"],
+    ]);
+    assert.deepEqual(herdr.herdrCalls().at(-1), [
+      "worktree", "create", "--workspace", "workspace-1", "--branch", "feat/NBR-0006-sample",
+      "--base", "main", "--path", path, "--no-focus",
+    ]);
     assert.equal(hc.calls.some((call) => call.command === "herdr-app"), false);
     assert.equal(hc.terminals.length, 1);
     assert.deepEqual(hc.terminals[0].labels, {
@@ -3128,6 +3143,51 @@ test("with HC_TERMINAL_ID and HERDR_ENV both set, delegate runs on herdr-core in
     });
     assert.equal(hc.terminals[0].sent.length, 1);
     assert.match(hc.terminals[0].sent[0], /feat\/NBR-0006-sample/);
+  });
+});
+
+test("direct herdr-core delegation stops before the claim when Herdr cannot find a safe parent", async () => {
+  await withFixture(async (fixture) => {
+    for (const fail of ["workspace list", "workspace create", "ambiguous"] as const) {
+      const fake = new FakeRunner(fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const herdr = new InMemoryHerdr(() => 0);
+      if (fail === "workspace list") herdr.failures[fail] = { stderr: "server is down" };
+      if (fail === "workspace create") herdr.failures[fail] = { stderr: "creation refused" };
+      if (fail === "ambiguous") {
+        herdr.addRepositoryWorkspace("repo-one", fixture.repository);
+        herdr.addRepositoryWorkspace("repo-two", fixture.repository);
+      }
+      const runner = routedRunner(fake, { hc, herdr });
+      const result = await delegate(options(), {
+        ...dependencies(fixture, fake, { ...environment(fixture), HC_TERMINAL_ID: "t0" }),
+        runner,
+      });
+      assert.equal(result.ok, false, fail);
+      assert.equal(result.error?.code, "external", fail);
+      assert.equal(logbookFor(fake).calls.some(({ operation }) => operation === "claim"), false, fail);
+      assert.equal(preparedPane(fake), false, fail);
+      assert.equal(fake.calls.some((call) => call.command === "git" && call.args.includes("worktree")), false, fail);
+      assert.equal(hc.terminals.length, 0, fail);
+    }
+  });
+});
+
+test("direct herdr-core delegation reuses an existing parent workspace", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const herdr = new InMemoryHerdr(() => 0);
+    herdr.addRepositoryWorkspace("repo-parent", fixture.repository);
+    const runner = routedRunner(fake, { hc, herdr });
+    const result = await delegate(options(), {
+      ...dependencies(fixture, fake, { ...environment(fixture), HC_TERMINAL_ID: "t0" }),
+      runner,
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(herdr.herdrCalls(), [
+      ["--version"], ["workspace", "list"], ["worktree", "list", "--workspace", "repo-parent"],
+    ]);
   });
 });
 

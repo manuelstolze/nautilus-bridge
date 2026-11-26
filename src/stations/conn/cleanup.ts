@@ -150,8 +150,8 @@ export type ChangeWorktree = {
 
 // The change's worktree on this machine: in the repository at its Charts
 // path, or else in the repository Herdr knows for its branch. Inside
-// herdr-core, Git lists the worktrees and Herdr is asked only when it
-// answers. Undefined without a branch, repository, or worktree; a
+// herdr-core, Git lists worktrees and Herdr identifies linked children before
+// cleanup. Undefined without a branch, repository, or worktree; a
 // repository that Charts does not list is noted as skipped.
 export function findChangeWorktree(context: CleanupContext, change: Change): ChangeWorktree | undefined {
   const { id, branch } = change;
@@ -182,30 +182,41 @@ function herdrRepository(context: CleanupContext, branch: string): string | unde
 // Where a merged change's worktree is removed: on the backend that started
 // the change (D3). Inside Herdr TUI, a worktree with a Herdr workspace is
 // Herdr's, and one without is herdr-core's when hc holds a terminal of the
-// change. Inside herdr-core, hc terminals mean herdr-core, a Herdr workspace
-// means Herdr TUI, and neither means no terminals are left, so Git removes
-// it; while Herdr does not answer, the change is skipped.
+// change. Inside herdr-core, hc terminals mean herdr-core. A linked Herdr
+// child is removed through Herdr; an ungrouped legacy worktree uses Git. If
+// Herdr cannot answer, cleanup skips.
 function removalBackend(context: CleanupContext, change: Change, repository: string, worktree: Worktree): { backend: Backend; worktree: Worktree } | { skip: string } {
   const { runner } = context;
   if (context.backend !== "hc") {
     return { backend: !worktree.workspace && hcHoldsChange(runner, change.id) ? "hc" : "herdr", worktree };
   }
-  if (hcHoldsChange(runner, change.id)) return { backend: "hc", worktree };
+  const hasHcTerminal = hcHoldsChange(runner, change.id);
   let herdrWorktree: Worktree | undefined;
   try {
     herdrWorktree = listWorktrees(runner, context.cache, repository).find((item) => item.branch === worktree.branch);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return { skip: `skipped: ${change.id} has no hc terminal and herdr does not answer (${reason}), so it may belong to Herdr TUI` };
+    return hasHcTerminal
+      ? { skip: `skipped: ${change.id} has an hc terminal, but herdr does not answer (${reason}); keeping the checkout` }
+      : { skip: `skipped: ${change.id} has no hc terminal and herdr does not answer (${reason}), so it may belong to Herdr TUI` };
+  }
+  if (hasHcTerminal) {
+    return herdrWorktree?.linked && herdrWorktree.workspace
+      ? { backend: "hc", worktree: herdrWorktree }
+      : { backend: "hc", worktree };
   }
   return herdrWorktree?.workspace ? { backend: "herdr", worktree: herdrWorktree } : { backend: "hc", worktree };
 }
 
-// Ends the change's hc terminals, then removes the worktree and its branch
-// with Git.
+// Ends the change's hc terminals, then removes a linked Herdr child when one
+// is known. Ungrouped legacy worktrees keep the Git removal path.
 function removeOnHc(context: CleanupContext, change: Change, repository: string, worktree: Worktree): void {
   const ended = endHcTerminals(context.runner, change.id);
   if (ended !== undefined) throw new WatchStop(change.id, ended);
+  if (worktree.workspace) {
+    helm(change.id, () => removeWorktree(context.runner, context.cache, repository, worktree));
+    return;
+  }
   helm(change.id, () => removeGitWorktree(context.runner, repository, worktree));
   context.cache.worktrees.delete(repository);
   context.cache.linkedRoots = undefined;
@@ -238,7 +249,7 @@ export function cleanUp(context: CleanupContext, change: Change): void {
     context.note(id, removal.skip);
     return;
   }
-  if (removal.backend === "hc") removeOnHc(context, change, repository, worktree);
+  if (removal.backend === "hc") removeOnHc(context, change, repository, removal.worktree);
   else helm(id, () => removeWorktree(runner, cache, repository, removal.worktree));
   context.log(id, `cleaned up ${worktree.path}`);
   const refreshFailure = helm(id, () => hasOrigin(runner, repository))
