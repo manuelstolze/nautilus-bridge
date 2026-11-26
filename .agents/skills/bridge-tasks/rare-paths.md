@@ -8,7 +8,7 @@ For an unrecorded change `<repository-id>/<slug>`, use the folder `${TMPDIR:-/tm
 
 ## Draft the task list
 
-For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections `Task list` and `Verification`. They match the Logbook template. Start each task with `- [ ] **T<nn>** — <outcome>`, numbered from `T01`. Give each task a `Covers:` line with the requirement and acceptance criterion IDs it covers, a `Plan:` line with the plan section, affected area, or `D<n>` decision IDs it follows, a `Files:` line with the paths or globs from the plan's affected files, or `None`, and a `Check:` line. Put them in the order `Covers:`, `Plan:`, `Files:`, `Check:`.
+For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections `Task list` and `Verification`. They match the Logbook template. Start each task with `- [ ] **T<nn>** — <outcome>`, numbered from `T01`, where the outcome is the observable result in one or two sentences, as in "Draft and review tasks" in `SKILL.md`. Give each task a `Covers:` line with the requirement and acceptance criterion IDs it covers, a `Plan:` line with the plan section, affected area, or `D<n>` decision IDs it follows, a `Files:` line with the paths or globs from the plan's affected files, or `None`, and a `Check:` line. Put them in the order `Covers:`, `Plan:`, `Files:`, `Check:`.
 
 ## Record approval
 

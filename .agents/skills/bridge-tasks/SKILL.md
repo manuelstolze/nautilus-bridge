@@ -31,6 +31,8 @@ For a recorded change:
 
 ## Draft and review tasks
 
+State each task's outcome in its title line, in one or two sentences, as the observable result: what a user, a test, or a reviewer sees when the task is done. Code-level choices, such as function names, data shapes, and libraries, live in the plan's `D<n>` decisions or approach, and the task's `Plan:` line points to them. The title line holds the whole outcome, so a task has no `Outcome:` sub-bullet.
+
 Every task has a `Covers:` line with the requirement and acceptance criterion IDs it covers, a `Plan:` line with the plan section, affected area, or `D<n>` decision IDs it follows, a `Files:` line with the paths or globs from the plan's affected files that the task reads or changes, or `None`, and a `Check:` line. Put them in the order `Covers:`, `Plan:`, `Files:`, `Check:`. This applies to recorded and unrecorded task lists.
 
 Before showing a task-list draft, check that every acceptance criterion appears in at least one `Covers:` line and that every ID in those lines exists in the approved specification. Correct any ID that does not exist. If a criterion is uncovered, name it to the change owner and add coverage before showing the draft. When the specification has no IDs, refer to its requirements and acceptance criteria by position in `Covers:`, such as `requirement 2` and `acceptance criterion 3`, and do not change the specification.
@@ -42,7 +44,7 @@ For a recorded change:
    ```sh
    logbook check --json
    ```
-2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task a clear outcome and an observable check. Include important failure and boundary cases.
+2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task an outcome as described above and an observable check. Include important failure and boundary cases.
 3. Write the task list with `logbook write <change-id> tasks --json`. Send the body on standard input, starting with `# Tasks: <title>` and using the `Task list` and `Verification` sections. Do not copy a template or add frontmatter; the Logbook creates and manages it. The `write` command checks the change and refuses a body that adds errors.
 4. Do not run `logbook check` or read the task list back after `write`. After a successful first write, show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval. Do not print the task-list body. After a rewrite for feedback, show only a short list of what changed, then ask for approval again. Do not approve the task list yourself.
 
