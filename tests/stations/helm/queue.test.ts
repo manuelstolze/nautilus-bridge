@@ -390,10 +390,12 @@ test("unqueue uses usage and not-found category exit codes", async () => {
   assert.deepEqual(output.error.details, { change: "NBR-0007" });
 });
 
-test("unqueue removes the queue flag", async () => {
-  const result = await run("unqueue", ["NBR-0006"], [change({ queued: true })]);
+test("unqueue removes the queue flag and target machine", async () => {
+  const pinned = change({ queued: true, targetMachine: "laptop-1" });
+  const result = await run("unqueue", ["NBR-0006"], [pinned]);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.logbook.changes[0].queued, false);
+  assert.equal(result.logbook.changes[0].targetMachine, null);
 });
 
 test("unqueue on a claimed change keeps the typed Logbook error", async () => {
