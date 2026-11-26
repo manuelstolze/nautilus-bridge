@@ -12,7 +12,7 @@ import {
 import { exampleReport, NOT_CHECKED_IDS } from "./readiness-fixture.ts";
 
 test("the example report has the change owner's totals", () => {
-  assert.deepEqual(exampleReport().totals, { ready: 5, partly_ready: 15, not_ready: 0, check_failed: 0, not_checked: 7 });
+  assert.deepEqual(exampleReport().totals, { ready: 9, partly_ready: 11, not_ready: 0, check_failed: 0, not_checked: 7 });
 });
 
 test("rows put checked repositories first, worst first, then those not checked or failed", () => {
@@ -46,18 +46,18 @@ test("rows order not ready before partly ready and check failed before not check
 test("pass counts cover the checked repositories with short labels", () => {
   const counts = checkPassCounts(exampleReport());
   assert.deepEqual(counts.map((count) => count.name), [...READINESS_CHECK_NAMES]);
-  assert.deepEqual(counts.map((count) => count.label), ["README", "CONTRIBUTING", "AGENTS/CLAUDE", "Agent skills", "GLOSSARY", "ADRs", "CONSTITUTION"]);
+  assert.deepEqual(counts.map((count) => count.label), ["README", "CONTRIBUTING", "AGENTS/CLAUDE", "GLOSSARY", "ADRs", "CONSTITUTION"]);
   const byLabel = Object.fromEntries(counts.map((count) => [count.label, `${count.passed}/${count.total}`]));
   assert.equal(byLabel.README, "20/20");
-  assert.equal(byLabel["Agent skills"], "7/20");
-  assert.deepEqual(counts.map((count) => count.kind), ["required", "required", "required", "required", "recommended", "recommended", "recommended"]);
+  assert.equal(byLabel.GLOSSARY, "6/20");
+  assert.deepEqual(counts.map((count) => count.kind), ["required", "required", "required", "recommended", "recommended", "recommended"]);
   assert.deepEqual(checkPassCounts(undefined), []);
 });
 
 test("kind counts come from each check's kind", () => {
   const herdr = exampleReport().repositories.find((repository) => repository.id === "herdr-config");
   assert.ok(herdr);
-  assert.deepEqual(kindCounts(herdr), { required: { passed: 4, total: 4 }, recommended: { passed: 0, total: 3 } });
+  assert.deepEqual(kindCounts(herdr), { required: { passed: 3, total: 3 }, recommended: { passed: 0, total: 3 } });
 });
 
 test("every known check has a label and a hint, and an unknown check has no hint", () => {
@@ -65,7 +65,8 @@ test("every known check has a label and a hint, and an unknown check has no hint
     assert.ok(CHECK_LABELS[name]);
     assert.ok(fixHint(name));
   }
-  assert.equal(fixHint("## Agent skills heading"), "Add a line that is exactly `## Agent skills` to AGENTS.md or CLAUDE.md.");
+  assert.equal(Object.hasOwn(CHECK_LABELS, "## Agent skills heading"), false);
+  assert.equal(fixHint("## Agent skills heading"), undefined);
   assert.equal(fixHint("docs/adr/ contains a file"), "Add at least one file to docs/adr/.");
   assert.equal(fixHint("SECURITY.md"), undefined);
   assert.equal(checkLabel("SECURITY.md"), "SECURITY.md");
