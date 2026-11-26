@@ -3,7 +3,7 @@ import type { CommandResult, ModuleLocation } from "./types.ts";
 
 export const MODULE_VERSION_RANGES = {
   logbook: "^1.1",
-  charts: "^1.0 || ^2.0",
+  charts: "^3.0",
 } as const;
 
 export type ModuleName = keyof typeof MODULE_VERSION_RANGES;

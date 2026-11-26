@@ -89,7 +89,7 @@ class FakeRunner implements Runner {
   change = structuredClone(APPROVED);
   chartStatus = "ok";
   logbookVersion = "1.1.0";
-  chartsVersion = "1.0.0";
+  chartsVersion = "3.0.0";
   resolvedTicketKey: string | null = null;
   gitRootError = false;
   // The target repository's `origin` remote, or undefined when it has none.
@@ -1098,10 +1098,10 @@ test("a resume fetches the base before its claim", async () => {
   });
 });
 
-test("delegate uses Charts 2.0.0", async () => {
+test("delegate uses Charts 3.0.0", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.chartsVersion = "2.0.0";
+    runner.chartsVersion = "3.0.0";
     const result = await runDelegateCommand(
       ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       runner,

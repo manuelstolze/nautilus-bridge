@@ -75,7 +75,7 @@ class FakeRunner implements Runner {
       .map((entry) => entry.local_path === undefined ? { ...entry, local_path: repositoryPath } : entry);
     this.searches = new Map(Object.entries(options.searchResults ?? {}));
     this.failures = new Set(options.failCharts ?? []);
-    this.chartsVersion = options.chartsVersion ?? "1.0.0";
+    this.chartsVersion = options.chartsVersion ?? "3.0.0";
     this.logbookVersion = options.logbookVersion ?? "1.1.0";
     this.failGit = options.failGit ?? false;
     this.logbookChanges = options.logbookChanges ?? [];
@@ -294,7 +294,7 @@ test("reports Charts missing as an owner item", async () => {
 });
 
 test("reports an unsupported Charts version as an owner item", async () => {
-  const result = await runScenario({ chartsVersion: "3.0.0" });
+  const result = await runScenario({ chartsVersion: "2.0.0" });
   assert.equal(result.code, 0);
   assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["charts-unavailable"]);
 });
