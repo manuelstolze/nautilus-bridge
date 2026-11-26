@@ -23,10 +23,10 @@ Use this for the `needs_owner` items of "Prepare" in `SKILL.md`. Ask about all i
 
 `prepare` does not check a key or choose a volume for a repository that Charts does not resolve. For an unrecorded change, skip this. For a recorded change:
 
-1. Check that the key follows ADR 0003 and belongs to no other repository. Inspect the key fields; do not treat any text match as a key match. Run `charts find` only when Charts is available:
+1. Check that the key follows ADR 0003 and belongs to no other repository. Inspect the key fields; do not treat any text match as a key match. When Charts is available, run `charts catalog list --json`, then search once in each catalog:
 
    ```sh
-   charts find <key> --json
+   charts find <key> --catalog <name> --json
    logbook list --json
    ```
 
