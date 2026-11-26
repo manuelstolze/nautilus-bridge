@@ -50,6 +50,27 @@ test("the fake starts a labelled terminal, lists it by label, reads its state, s
   assert.equal(hc.hcCalls().length, hc.calls.length);
 });
 
+test("the fake keeps a background shell, lists it with its folder, and ends it", () => {
+  const hc = new InMemoryHc(() => 0);
+  const started = hc.run("hc", [
+    "run", "--bg", "--keep", "--no-parent", "--json", "--cwd", "/repositories/x",
+    "--label", "herdr.space=nautilus-repo-x", "--label", "nautilus.role=repository", "sh",
+  ]);
+  assert.equal(started.code, 0);
+  const address = parsed(started.stdout).address as string;
+  assert.equal(hc.terminal(address)!.keep, true);
+  assert.equal(hc.terminal(address)!.background, true);
+
+  const listed = parsed(hc.run("hc", ["ls", "--json"]).stdout).terminals as Array<Record<string, unknown>>;
+  assert.deepEqual(listed.map((item) => [item.address, item.cwd, item.state]), [[address, "/repositories/x", "live"]]);
+  const details = parsed(hc.run("hc", ["get", address, "--json"]).stdout);
+  assert.equal(details.keep, true);
+  assert.deepEqual(details.labels, { "herdr.space": "nautilus-repo-x", "nautilus.role": "repository" });
+
+  assert.equal(hc.run("hc", ["kill", address, "--json"]).code, 0);
+  assert.equal(hc.terminal(address)!.state, "finished");
+});
+
 test("the fake refuses a command it is told to refuse, and passes other commands to its fallback", () => {
   const hc = new InMemoryHc(() => 0, { run: (command) => ({ code: 0, stdout: `ran ${command}`, stderr: "" }) });
   hc.failures["server status"] = { stderr: "cannot connect", times: 1 };
