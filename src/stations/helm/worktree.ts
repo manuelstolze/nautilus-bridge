@@ -4,6 +4,7 @@ import { bridgeError, type BridgeError } from "../../shared/errors.ts";
 import { toolLoginFailure } from "../../shared/failure-class.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
+import { supportsVersion } from "../../shared/versions.ts";
 
 // A failure of a Herdr or Git command that finding, inspecting, or removing a
 // worktree relies on. The message is the text the caller reports. `failure`
@@ -68,6 +69,98 @@ function herdrResult(text: string, label: string): JsonRecord {
   } catch (error) {
     throw new WorktreeError(message(error));
   }
+}
+
+export const HERDR_VERSION_RANGE = "^0.9.5";
+
+// Why the Herdr CLI cannot be used, or undefined when its version is supported.
+export function herdrVersionProblem(runner: Runner): string | undefined {
+  let result: CommandResult;
+  try {
+    result = runner.run("herdr", ["--version"]);
+  } catch (error) {
+    return `Herdr CLI does not answer: ${message(error)}`;
+  }
+  if (result.code !== 0) {
+    return `Herdr CLI does not answer: ${(result.stderr || result.stdout).trim() || `exit code ${result.code}`}`;
+  }
+  const version = /^herdr\s+(\S+)/i.exec(result.stdout.trim())?.[1];
+  if (supportsVersion(version, HERDR_VERSION_RANGE)) return undefined;
+  return `Herdr CLI ${version ?? "with an unknown version"} is not supported; the Bridge needs Herdr CLI ${HERDR_VERSION_RANGE}.`;
+}
+
+function herdrErrorCode(result: CommandResult, label: string): string | undefined {
+  for (const text of [result.stderr, result.stdout]) {
+    try {
+      const parsed = record(parseJson(text, label));
+      const error = record(parsed?.error);
+      if (typeof error?.code === "string") return error.code;
+    } catch {
+      // A non-JSON command error is handled by the caller.
+    }
+  }
+  return undefined;
+}
+
+// Finds or creates the open Herdr workspace for the repository's main checkout.
+export function ensureRepositoryWorkspace(runner: Runner, repository: string): string {
+  const versionProblem = herdrVersionProblem(runner);
+  if (versionProblem) throw new WorktreeError(versionProblem);
+
+  const listLabel = "herdr workspace list";
+  const listed = herdrResult(run(runner, listLabel, "herdr", ["workspace", "list"]), listLabel);
+  if (!Array.isArray(listed.workspaces)) throw new WorktreeError(`${listLabel} returned no workspace list`);
+  const workspaceIds = listed.workspaces.flatMap((value) => {
+    const id = record(value)?.workspace_id;
+    return typeof id === "string" && id.length > 0 ? [id] : [];
+  });
+  if (workspaceIds.length !== listed.workspaces.length) {
+    throw new WorktreeError(`${listLabel} returned a workspace without an ID`);
+  }
+
+  const expectedRoot = resolve(repository);
+  const matches: string[] = [];
+  for (const workspaceId of workspaceIds) {
+    const label = "herdr worktree list";
+    let result: CommandResult;
+    try {
+      result = runResult(runner, "herdr", ["worktree", "list", "--workspace", workspaceId]);
+    } catch (error) {
+      throw new WorktreeError(message(error));
+    }
+    if (result.code !== 0) {
+      const code = herdrErrorCode(result, label);
+      if (code === "not_git_worktree" || code === "linked_worktree_source") continue;
+      const detail = (result.stderr || result.stdout).trim();
+      throw commandError("herdr", result, detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`);
+    }
+    const answer = herdrResult(result.stdout, label);
+    const source = record(answer.source);
+    if (!Array.isArray(answer.worktrees)) throw new WorktreeError(`${label} returned no worktree list`);
+    if (!source || typeof source.repo_root !== "string") {
+      throw new WorktreeError(`${label} returned no repository root for workspace ${workspaceId}`);
+    }
+    if (resolve(source.repo_root) !== expectedRoot) continue;
+    if (source.source_workspace_id !== workspaceId) {
+      throw new WorktreeError(`${label} returned an unexpected source workspace for ${expectedRoot}`);
+    }
+    matches.push(workspaceId);
+  }
+
+  if (matches.length > 1) {
+    throw new WorktreeError(`More than one open Herdr repository workspace matches ${expectedRoot} (${matches.join(", ")}); refusing to choose one.`);
+  }
+  if (matches.length === 1) return matches[0];
+
+  const createLabel = "herdr workspace create";
+  const created = herdrResult(run(runner, createLabel, "herdr", [
+    "workspace", "create", "--cwd", expectedRoot, "--no-focus",
+  ]), createLabel);
+  const workspaceId = record(created.workspace)?.workspace_id;
+  if (typeof workspaceId !== "string" || workspaceId.length === 0) {
+    throw new WorktreeError(`${createLabel} returned no workspace ID`);
+  }
+  return workspaceId;
 }
 
 // The worktrees Herdr lists for the repository.

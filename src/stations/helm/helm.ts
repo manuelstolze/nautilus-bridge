@@ -32,6 +32,7 @@ import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from 
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, hcVersionProblem } from "./hc-agent-pane.ts";
+import { ensureRepositoryWorkspace } from "./worktree.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -49,6 +50,8 @@ export type DelegateOptions = {
   review?: boolean;
   // The resumed agent gets the change's latest review report.
   withReview?: boolean;
+  // The watcher supplies the repository workspace it checked before its claim.
+  repositoryWorkspaceId?: string;
 };
 type Report = {
   ok: boolean;
@@ -581,6 +584,17 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (other) return stop("refused", other, baseDetails);
   }
 
+  // herdr-core requires a live repository workspace before it can claim or
+  // prepare a worktree. A queued watcher supplies the workspace it checked.
+  if (backend === "hc" && options.repositoryWorkspaceId === undefined) {
+    try {
+      ensureRepositoryWorkspace(runner, repositoryPath);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return stop("external", `${message} Nothing was delegated.`, baseDetails);
+    }
+  }
+
   // Claim the change for this machine, with where the merge request will come
   // from, before any Herdr call (ADR 0009). Another machine's claim, a
   // mismatch, or a failed claim stops before a worktree exists. A later stop
@@ -689,7 +703,14 @@ export function agentPaneFor(backend: Backend | undefined, runner: Runner, runti
   return backend === "hc" ? createHcAgentPane({ runner, runtime }) : createAgentPane({ runner, runtime });
 }
 
-export type QueuedRequest = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string };
+export type QueuedRequest = {
+  changeId: string;
+  branch: string;
+  base: string;
+  harnessType: string;
+  repoPath: string;
+  repositoryWorkspaceId?: string;
+};
 export type QueuedContext = {
   runner: Runner;
   environment: Environment;
@@ -713,6 +734,7 @@ export async function delegateQueued(request: QueuedRequest, logbook: Logbook, c
     branch: request.branch,
     base: request.base,
     repoPath: request.repoPath,
+    repositoryWorkspaceId: request.repositoryWorkspaceId,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
     resume: false,

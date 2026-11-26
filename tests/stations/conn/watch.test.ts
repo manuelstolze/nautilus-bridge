@@ -45,7 +45,10 @@ class FakeRunner implements Runner {
   readonly host = new Map<string, unknown[] | { error: string }>();
   readonly worktrees = new Map<string, Worktree[]>();
   readonly workspaces: unknown[] = [];
+  readonly repositoryWorkspaces = new Map<string, string>();
   readonly charts = new Map<string, Record<string, unknown>>();
+  herdrVersion = "0.9.5";
+  private nextWorkspaceId = 1;
   readonly status = new Map<string, string>();
   readonly unpushed = new Map<string, number>();
   readonly missingCommits = new Set<string>();
@@ -81,8 +84,29 @@ class FakeRunner implements Runner {
       return ok(JSON.stringify({ module: "charts", version: "1.0.0" }));
     }
     if (command === "herdr") {
+      if (args[0] === "--version") return ok(`herdr ${this.herdrVersion}\n`);
       if (joined === "workspace list") return ok(JSON.stringify({ result: { workspaces: this.workspaces } }));
+      if (args[0] === "workspace" && args[1] === "create") {
+        const cwd = args[args.indexOf("--cwd") + 1];
+        const workspaceId = `repository-${this.nextWorkspaceId++}`;
+        this.repositoryWorkspaces.set(workspaceId, cwd);
+        this.workspaces.push({ workspace_id: workspaceId });
+        return ok(JSON.stringify({ result: { workspace: { workspace_id: workspaceId } } }));
+      }
       if (args[0] === "worktree" && args[1] === "list") {
+        const workspaceId = args.includes("--workspace") ? args[args.indexOf("--workspace") + 1] : undefined;
+        if (workspaceId) {
+          const workspace = this.workspaces.find((value) => (value as Record<string, unknown>).workspace_id === workspaceId) as Record<string, unknown> | undefined;
+          const membership = workspace?.worktree as Record<string, unknown> | undefined;
+          if (membership?.is_linked_worktree === true) {
+            return failed(JSON.stringify({ error: { code: "linked_worktree_source", message: "linked worktree" } }));
+          }
+          const repoRoot = this.repositoryWorkspaces.get(workspaceId) ?? membership?.repo_root;
+          if (typeof repoRoot !== "string") {
+            return failed(JSON.stringify({ error: { code: "not_git_worktree", message: "not a Git worktree" } }));
+          }
+          return ok(JSON.stringify({ result: { source: { repo_root: repoRoot, source_workspace_id: workspaceId }, worktrees: [] } }));
+        }
         const list = (this.worktrees.get(args[3]) ?? []).map((item) => ({
           branch: item.branch, path: item.path, is_linked_worktree: item.linked,
           ...(item.workspace ? { open_workspace_id: item.workspace } : {}),
@@ -3556,7 +3580,7 @@ test("inside Herdr TUI a merged change that hc holds is cleaned up through hc an
   });
 });
 
-test("inside herdr-core the watcher delegates a queued change on herdr-core", async () => {
+test("inside herdr-core the watcher checks the repository workspace before it claims", async () => {
   await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
     const path = charted(fixture);
     const hc = new InMemoryHc(() => 0);
@@ -3566,6 +3590,12 @@ test("inside herdr-core the watcher delegates a queued change on herdr-core", as
       if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
       return undefined;
     };
+    const herdrAtClaim: string[][] = [];
+    const claim = fixture.logbook.claim.bind(fixture.logbook);
+    fixture.logbook.claim = async (...args) => {
+      if (herdrAtClaim.length === 0) herdrAtClaim.push(...fixture.runner.commands("herdr"));
+      return claim(...args);
+    };
     const run = await watch(fixture, [], 1, { environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath } });
     assert.equal(run.code, 0, run.stderr);
     assert.match(changeLines(run, "NBR-0006").join("\n"), /delegated/);
@@ -3573,7 +3603,41 @@ test("inside herdr-core the watcher delegates a queued change on herdr-core", as
     assert.deepEqual(hc.terminals[0].argv, ["claude"]);
     assert.equal(hc.terminals[0].labels["nautilus.change"], "NBR-0006");
     assert.equal(hc.terminals[0].sent.length, 1);
-    assert.deepEqual(fixture.runner.commands("herdr"), []);
+    const expected = [
+      ["--version"], ["workspace", "list"],
+      ["workspace", "create", "--cwd", path, "--no-focus"],
+    ];
+    assert.deepEqual(herdrAtClaim, expected);
+    assert.deepEqual(fixture.runner.commands("herdr"), expected);
+  });
+});
+
+test("inside herdr-core a queued change stays unclaimed when Herdr is unavailable", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const path = charted(fixture);
+    const hc = new InMemoryHc(() => 0);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+      if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
+      if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
+      if (command === "herdr" && args[0] === "workspace" && args[1] === "list") return failed("server is down");
+      return undefined;
+    };
+    const delegated: string[] = [];
+    const run = await watch(fixture, [], 1, {
+      environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
+      delegate: async (request) => {
+        delegated.push(request.changeId);
+        return { ok: true, message: "Delegation prompt sent." };
+      },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      "retrying: herdr workspace list failed: server is down (attempt 1, next in 5m)",
+    ]);
   });
 });
 

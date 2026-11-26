@@ -10,6 +10,8 @@ import { defaultBranchOf } from "../../shared/default-branch.ts";
 import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
+import type { Backend } from "../helm/backend.ts";
+import { ensureRepositoryWorkspace } from "../helm/worktree.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -19,6 +21,7 @@ export type QueuedDelegation = {
   base: string;
   harnessType: string;
   repoPath: string;
+  repositoryWorkspaceId?: string;
 };
 export type WatchDelegateResult = {
   ok: boolean;
@@ -32,6 +35,7 @@ export type DelegationContext = {
   runner: Runner;
   logbook: Logbook;
   chartsModule?: ModuleLocation;
+  backend: Backend;
   machine: string;
   maxAgents: number;
   delegate?: WatchDelegate;
@@ -213,6 +217,15 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
+    let repositoryWorkspaceId: string | undefined;
+    if (context.backend === "hc") {
+      try {
+        repositoryWorkspaceId = ensureRepositoryWorkspace(context.runner, target.path);
+      } catch (error) {
+        context.failed(id, error);
+        continue;
+      }
+    }
     const claim = await context.logbook.claim(id, {
       machine: context.machine,
       ...(change.remote !== null ? { remote: change.remote } : {}),
@@ -232,6 +245,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
+        ...(repositoryWorkspaceId ? { repositoryWorkspaceId } : {}),
       }, context.logbook);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

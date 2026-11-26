@@ -3,6 +3,7 @@ import test from "node:test";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import {
   commitsAfter,
+  ensureRepositoryWorkspace,
   fetchCommit,
   findRepository,
   hasOrigin,
@@ -67,6 +68,52 @@ test("the helm finds a change's worktree and its repository through Herdr", () =
   ]);
   // Each answer is asked for once.
   assert.equal(machine.herdr.herdrCalls().filter((args) => args[1] === "list").length, 2);
+});
+
+test("the helm reuses a single repository workspace or creates one without focus", () => {
+  const machine = new Machine();
+  const created = ensureRepositoryWorkspace(machine, REPOSITORY);
+  assert.equal(created, "workspace-1");
+  assert.deepEqual(machine.herdr.herdrCalls(), [
+    ["--version"], ["workspace", "list"], ["workspace", "create", "--cwd", REPOSITORY, "--no-focus"],
+  ]);
+
+  const existing = new Machine();
+  existing.herdr.addRepositoryWorkspace("repo-parent", REPOSITORY);
+  existing.herdr.addRepositoryWorkspace("other-parent", "/repositories/other");
+  assert.equal(ensureRepositoryWorkspace(existing, REPOSITORY), "repo-parent");
+  assert.deepEqual(existing.herdr.herdrCalls(), [
+    ["--version"], ["workspace", "list"],
+    ["worktree", "list", "--workspace", "repo-parent"],
+    ["worktree", "list", "--workspace", "other-parent"],
+  ]);
+});
+
+test("the helm refuses ambiguous repository workspaces and unavailable Herdr", () => {
+  const ambiguous = new Machine();
+  ambiguous.herdr.addRepositoryWorkspace("repo-one", REPOSITORY);
+  ambiguous.herdr.addRepositoryWorkspace("repo-two", REPOSITORY);
+  assert.throws(() => ensureRepositoryWorkspace(ambiguous, REPOSITORY),
+    (error: unknown) => error instanceof WorktreeError && /More than one open Herdr repository workspace/.test(error.message));
+  assert.equal(ambiguous.herdr.herdrCalls().some((args) => args[1] === "create"), false);
+
+  const unavailable = new Machine();
+  unavailable.herdr.failures["workspace list"] = { stderr: "server is down" };
+  assert.throws(() => ensureRepositoryWorkspace(unavailable, REPOSITORY),
+    (error: unknown) => error instanceof WorktreeError && error.message === "herdr workspace list failed: server is down");
+
+  const createFailure = new Machine();
+  createFailure.herdr.failures["workspace create"] = { stderr: "cannot create workspace" };
+  assert.throws(() => ensureRepositoryWorkspace(createFailure, REPOSITORY),
+    (error: unknown) => error instanceof WorktreeError && error.message === "herdr workspace create failed: cannot create workspace");
+});
+
+test("the helm refuses a Herdr CLI below the confirmed minimum", () => {
+  const machine = new Machine();
+  machine.herdr.version = "0.9.4";
+  assert.throws(() => ensureRepositoryWorkspace(machine, REPOSITORY),
+    (error: unknown) => error instanceof WorktreeError && error.message.includes("needs Herdr CLI ^0.9.5"));
+  assert.deepEqual(machine.herdr.herdrCalls(), [["--version"]]);
 });
 
 test("the helm reports a Herdr failure with the command's message", () => {
