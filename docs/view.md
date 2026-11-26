@@ -131,7 +131,7 @@ A check without a hint shows none. For a `check failed` or `not checked` reposit
 
 Press `s` to start `bridge readiness --json` as a child. While it runs, the overview shows `Checking agent readiness…` when no result is stored, or `Checking agent readiness… showing the last result.` above the stored result. The status bar starts with `checking…`; another `s` does nothing. When it ends, the screen reads the saved report again. If the child fails, the overview shows its last error line. When the viewer closes, it sends SIGTERM to a running check child and waits for it to stop. The viewer itself writes no files.
 
-With `NO_COLOR`, pills show their status in brackets, such as `[ready 5]`; the selected row starts with `>`; and the stacked bar uses `█` for ready, `▓` for partly ready, and `░` for not ready. The status icons and the check marks keep their different shapes.
+With `NO_COLOR`, pills show their status in brackets, such as `[ready 9]`; the selected row starts with `>`; and the stacked bar uses `█` for ready, `▓` for partly ready, and `░` for not ready. The status icons and the check marks keep their different shapes.
 
 ### Focus and keys
 
