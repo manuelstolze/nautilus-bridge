@@ -49,8 +49,12 @@ Giving an approved change to one implementation agent in its own worktree of the
 _Avoid_: Handoff, dispatch
 
 **Queued change**:
-A recorded change with an approved task list that the change owner has flagged for the watcher. The change owner can remove the flag until the change is delegated.
+A recorded change with an approved task list that the change owner has flagged for the watcher. The change may name a target machine; without one, any watcher may delegate it. The change owner can remove the flag until the change is delegated.
 _Avoid_: Auto change, scheduled change
+
+**Target machine**:
+The machine whose watcher alone may delegate a queued change. The change owner names it when they queue the change, and may leave it out so that any machine may.
+_Avoid_: pinned machine, assigned machine
 
 **Watcher**:
 The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
