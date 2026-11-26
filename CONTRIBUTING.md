@@ -118,6 +118,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [src/stations/helm/review-prompt.md](./src/stations/helm/review-prompt.md) | The review agents' instructions | Prompt wording: the shared part with the read-only rule and the axis file format, and one section per review axis |
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
+| [AGENTS.md](./AGENTS.md) | Entry point, for any agent working in this repository; `CLAUDE.md` links to it | The Nautilus command reference: what each tool holds and how to list its scopes |
 | CONTRIBUTING.md | Conventions, for contributors | Branches, commits, checks, shared skills, and this map |
 
 Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills and finding a module in four.
