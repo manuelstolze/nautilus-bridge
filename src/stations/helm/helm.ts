@@ -722,6 +722,7 @@ export type QueuedRequest = {
   base: string;
   harnessType: string;
   repoPath: string;
+  repositorySpaceChecked?: boolean;
 };
 export type QueuedContext = {
   runner: Runner;
@@ -752,6 +753,7 @@ export async function delegateQueued(
     branch: request.branch,
     base: request.base,
     repoPath: request.repoPath,
+    repositorySpaceChecked: request.repositorySpaceChecked,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
     resume: false,

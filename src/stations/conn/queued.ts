@@ -11,6 +11,7 @@ import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 import type { Backend } from "../helm/backend.ts";
+import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -20,6 +21,8 @@ export type QueuedDelegation = {
   base: string;
   harnessType: string;
   repoPath: string;
+  // The watcher made sure of the repository space before the claim.
+  repositorySpaceChecked?: boolean;
 };
 export type WatchDelegateResult = {
   ok: boolean;
@@ -223,11 +226,19 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
+    // On herdr-core, herdr-app nests the change's space under a repository
+    // space (ADR 0032). It only affects the display: a failure is logged and
+    // does not stop or retry the delegation.
+    if (context.backend === "hc") {
+      const space = ensureRepositorySpace(context.runner, change.repository, target.path);
+      if (!space.ok) context.log(id, `warning: herdr-app may not nest this change under its repository: ${space.error}`);
+    }
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
     let result: WatchDelegateResult;
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
+        ...(context.backend === "hc" ? { repositorySpaceChecked: true } : {}),
       }, context.logbook);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

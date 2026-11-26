@@ -3961,6 +3961,37 @@ test("inside herdr-core the watcher delegates a queued change with a Git worktre
     assert.equal(implementation[0].sent.length, 1);
     assert.ok(fixture.runner.commands("git").some((args) => args.includes("worktree") && args.includes("add")));
     assert.deepEqual(fixture.runner.commands("herdr"), []);
+    const shells = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository");
+    assert.equal(shells.length, 1);
+    assert.equal(shells[0].cwd, path);
+    assert.equal(shells[0].keep, true);
+    assert.equal(shells[0].labels["herdr.space"], "nautilus-repo-demo");
+    const runs = hc.hcCalls().filter((args) => args[0] === "run");
+    assert.ok(runs[0].includes("nautilus.role=repository"));
+  });
+});
+
+test("inside herdr-core a failed repository shell is logged as a warning and the watcher still delegates", async () => {
+  await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
+    const path = charted(fixture);
+    const hc = new InMemoryHc(() => 0);
+    hc.failures.run = { stderr: JSON.stringify({ error: { kind: "spawn", message: "no shell here" } }), times: 1 };
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+      if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
+      if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
+      return undefined;
+    };
+    const run = await watch(fixture, [], 1, { environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath } });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.match(lines.find((line) => line.startsWith("warning:")) ?? "", /repository space: no shell here/);
+    assert.ok(lines.some((line) => line.startsWith("delegated ")), lines.join("\n"));
+    assert.equal(lines.some((line) => line.startsWith("retrying:")), false);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository").length, 0);
+    assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation").length, 1);
+    assert.deepEqual(fixture.runner.commands("herdr"), []);
   });
 });
 
