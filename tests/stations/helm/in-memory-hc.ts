@@ -1,8 +1,8 @@
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 
 // A runner that answers the hc (herdr-core) commands the Bridge uses from a
-// model of terminals, as hc 0.1.22 does: `run`, `ls`, `get`, `send`, `kill`,
-// `server status`, and `--version`. Like hc, `ls` reports each terminal's
+// model of terminals, as hc 0.1.22 does: `run`, `ls`, `get`, `send`, `read`,
+// `kill`, `server status`, and `--version`. Like hc, `ls` reports each terminal's
 // absolute start folder as `cwd` but not its labels; `get` reports both. Time comes from the test's fake clock.
 // Every other command goes to the fallback runner, or is an error. Every
 // call is recorded.
@@ -23,6 +23,8 @@ export type HcTerminal = {
   changes: Array<{ at: number; status?: string; finished?: boolean }>;
   // Text `send` pasted.
   sent: string[];
+  // What `read` prints.
+  screen?: string;
   parent: string | null;
   // `run --keep` and `run --bg`.
   keep?: boolean;
@@ -31,7 +33,7 @@ export type HcTerminal = {
 
 export type NewTerminal = Partial<Omit<HcTerminal, "address" | "sent">>;
 
-export type HcCommand = "run" | "ls" | "get" | "label" | "send" | "kill" | "server status" | "--version";
+export type HcCommand = "run" | "ls" | "get" | "label" | "send" | "read" | "kill" | "server status" | "--version";
 
 // A refusal: hc's output and exit code, and how many calls it refuses (all
 // by default).
@@ -220,6 +222,11 @@ export class InMemoryHc implements Runner {
         const before = terminal.status;
         if (terminal.status) terminal.status = "working";
         return json({ started: true, status: before ?? "unknown", turn: terminal.sent.length - 1 });
+      }
+      case "read": {
+        const terminal = this.terminal(parse(rest, false).positional[0] ?? "");
+        if (!terminal) return hcError(3, "not_found", `no terminal "${rest[0]}"`);
+        return result(0, terminal.screen ?? "");
       }
       case "kill": {
         const terminal = this.terminal(parse(rest, false).positional[0] ?? "");

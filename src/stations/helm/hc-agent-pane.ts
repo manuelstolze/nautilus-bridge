@@ -20,6 +20,7 @@ import type {
 } from "./agent-pane.ts";
 import { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { createGitWorktree, listGitWorktrees } from "./git-worktree.ts";
+import { blockedDetails } from "./harness-check.ts";
 
 // The herdr-core side of a delegation: the agent pane is a plain hc terminal
 // in the change's worktree, labelled with the change ID and its role, that
@@ -39,7 +40,6 @@ export const HERDR_SPACE_LABEL = "herdr.space";
 export const HC_VERSION_RANGE = "^0.1.22";
 
 const POLL_INTERVAL_MS = 1_000;
-const SETUP_GUIDE = "docs/herdr-setup.md";
 
 type Labels = Record<string, string>;
 
@@ -208,10 +208,15 @@ export function hcVersionProblem(runner: Runner): string | undefined {
   return `hc ${version ?? "with an unknown version"} is not supported; the Bridge needs hc ${HC_VERSION_RANGE}. Install a supported hc, for example with hc update --version 0.1.22.`;
 }
 
-export function hcBlockedHint(status: AgentStatus, address: string): string {
-  return status === "blocked"
-    ? ` The agent may be asking whether to trust the folder; answer it with hc attach ${address} and resume with --resume. See ${SETUP_GUIDE}.`
-    : "";
+// The screen lines and harness hint of a blocked agent's failure, from
+// `hc read`.
+export function hcBlocked(runner: Runner, status: AgentStatus, address: string, harness: HarnessType): string {
+  return blockedDetails(harness, status, { kind: "hc", address }, () => {
+    const result = runner.run("hc", ["read", address]);
+    return result.code === 0
+      ? { ok: true, text: result.stdout }
+      : { ok: false, error: `hc read failed: ${errorText(result.stdout, result.stderr) || `exit code ${result.code}`}` };
+  });
 }
 
 // Starts the agent in a new terminal in the worktree. The terminal has no
@@ -267,10 +272,10 @@ function ready(status: AgentStatus): boolean {
   return status === "idle" || status === "done";
 }
 
-export function notReadyMessage(status: AgentStatus, address: string, role: string): string {
+export function notReadyMessage(runner: Runner, status: AgentStatus, address: string, role: string, harness: HarnessType): string {
   return status === "missing"
     ? `The ${role} in hc terminal ${address} exited before the prompt was sent. No prompt was sent.`
-    : `The ${role} in hc terminal ${address} became '${status}' before the prompt was sent. No prompt was sent.${hcBlockedHint(status, address)}`;
+    : `The ${role} in hc terminal ${address} became '${status}' before the prompt was sent. No prompt was sent.${hcBlocked(runner, status, address, harness)}`;
 }
 
 // Pastes the one-line prompt and reads the status after it.
@@ -278,11 +283,12 @@ export function sendHcPrompt(
   runner: Runner,
   address: string,
   prompt: string,
+  harness: HarnessType,
 ): { ok: true; status: AgentStatus } | { ok: false; error: string; status: AgentStatus } {
   const sent = runner.run("hc", ["send", address, prompt, "--json"]);
   if (sent.code !== 0) {
     const { status } = hcTerminal(runner, address);
-    return { ok: false, error: `Could not send the prompt. The failed send was not retried: ${errorText(sent.stdout, sent.stderr)}${hcBlockedHint(status, address)}`, status };
+    return { ok: false, error: `Could not send the prompt. The failed send was not retried: ${errorText(sent.stdout, sent.stderr)}${hcBlocked(runner, status, address, harness)}`, status };
   }
   return { ok: true, status: hcTerminal(runner, address).status };
 }
@@ -410,7 +416,7 @@ async function prepare(
       });
     }
     if (!ready(status)) {
-      return failure(notReadyMessage(status, address, "agent"), { ...found, worktree: worktreePath, agent_status: status });
+      return failure(notReadyMessage(runner, status, address, "agent", agent), { ...found, worktree: worktreePath, agent_status: status });
     }
   }
 
@@ -424,7 +430,7 @@ async function prepare(
       status,
       ...(warnings.length ? { warnings } : {}),
       async send(prompt) {
-        const sent = sendHcPrompt(runner, readyAddress, prompt);
+        const sent = sendHcPrompt(runner, readyAddress, prompt, agent);
         if (!sent.ok) return failure(sent.error, { ...found, worktree: worktreePath, agent_status: sent.status });
         return { ok: true, status: sent.status === "missing" ? status : sent.status };
       },
@@ -470,9 +476,9 @@ function openReviewTerminal(
           });
         }
         if (!ready(waited.status)) {
-          return failure(notReadyMessage(waited.status, address, "review agent"), { ...details, agent, agent_status: waited.status });
+          return failure(notReadyMessage(runner, waited.status, address, "review agent", agent), { ...details, agent, agent_status: waited.status });
         }
-        const sent = sendHcPrompt(runner, address, prompt);
+        const sent = sendHcPrompt(runner, address, prompt, agent);
         if (!sent.ok) return failure(sent.error, { ...details, agent, agent_status: sent.status });
         return { ok: true, harnessType: agent, status: sent.status === "missing" ? waited.status : sent.status };
       },

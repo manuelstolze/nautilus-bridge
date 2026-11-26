@@ -17,7 +17,17 @@ const BRANCH = "feat/NBR-0006-sample";
 const WORKTREE = "/worktrees/feat-NBR-0006-sample";
 // A one-line prompt longer than Herdr's line limit, as a rendered prompt is.
 const PROMPT = `Implement the approved change. ${"x".repeat(1_100)}`;
-const SETUP_HINT = " The agent may be asking whether to trust the folder; answer it in the pane and resume with --resume. See docs/herdr-setup.md.";
+const CLAUDE_HINT = "The agent may be asking whether to trust the folder; answer it in the pane and resume with --resume. See docs/herdr-setup.md.";
+const PI_HINT = "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.";
+// Pi's screen without a model login, with more than 5 non-blank lines.
+const PI_SCREEN = "pi v1.6.1\n\nmodel: none\n> \nWarning: no model selected\nError: No API key found for the selected model\nUse /login to log in to a provider\n> \n\n";
+const PI_SCREEN_TAIL = [
+  "    > ",
+  "    Warning: no model selected",
+  "    Error: No API key found for the selected model",
+  "    Use /login to log in to a provider",
+  "    > ",
+].map((line) => line.trimEnd()).join("\n");
 
 type Setup = { herdr: InMemoryHerdr; runtime: Runtime };
 
@@ -528,12 +538,13 @@ test("passes the Herdr name it is given to the agent start", async () => {
 });
 
 test("stops when the agent cannot be started, naming the setup guide when blocked", async () => {
-  const world = setup({ content: "shell", agent: undefined });
+  const world = setup({ content: "shell", agent: undefined, screen: "$ claude\nDo you trust the files in this folder?\n" });
   world.herdr.failures["agent start"] = { stderr: "agent implementation is blocked during startup and is not ready for prompts" };
   const failure = await refused(world, { harnessType: "claude", harnessTypeGiven: true, timeoutMs: 120_000 });
   assert.equal(
     failure.message,
-    `Could not start 'claude' in the pane. No prompt was sent: agent implementation is blocked during startup and is not ready for prompts${SETUP_HINT}`,
+    "Could not start 'claude' in the pane. No prompt was sent: agent implementation is blocked during startup and is not ready for prompts" +
+      ` The agent's screen ends with:\n    $ claude\n    Do you trust the files in this folder?\n${CLAUDE_HINT}`,
   );
   assert.deepEqual(failure.details, { workspace: "workspace-new", worktree: WORKTREE, agent_status: "blocked" });
 });
@@ -571,15 +582,35 @@ test("continues after answering the picker when one status read fails", async ()
 
 test("stops if a new agent is working or blocked before the prompt is sent", async () => {
   for (const status of ["working", "blocked"]) {
-    const world = setup({ status });
+    const world = setup({ status, screen: PI_SCREEN });
     const failure = await refused(world);
     assert.equal(
       failure.message,
-      `The Herdr agent became '${status}' before the prompt was sent. No prompt was sent.${status === "blocked" ? SETUP_HINT : ""}`,
+      `The Herdr agent became '${status}' before the prompt was sent. No prompt was sent.` +
+        (status === "blocked" ? ` The agent's screen ends with:\n${PI_SCREEN_TAIL}\n${PI_HINT}` : ""),
     );
+    assert.doesNotMatch(failure.message, /trust/);
     assert.deepEqual(failure.details, { workspace: "workspace-new", worktree: WORKTREE, agent_status: status });
     assert.equal(calls(world.herdr, "pane", "run"), 0);
+    assert.equal(calls(world.herdr, "pane", "read"), status === "blocked" ? 1 : 0);
   }
+});
+
+test("a blocked Claude gets the folder-trust hint, and an unreadable screen is reported", async () => {
+  const claude = setup({ agent: "claude", status: "blocked", screen: "Do you trust the files in this folder?\n" });
+  const trust = await refused(claude, { harnessType: "claude", harnessTypeGiven: true });
+  assert.equal(
+    trust.message,
+    `The Herdr agent became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:\n    Do you trust the files in this folder?\n${CLAUDE_HINT}`,
+  );
+
+  const unreadable = setup({ status: "blocked" });
+  unreadable.herdr.failures["pane read"] = { stderr: "pane read failed" };
+  const failure = await refused(unreadable);
+  assert.equal(
+    failure.message,
+    `The Herdr agent became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen could not be read: pane read failed. ${PI_HINT}`,
+  );
 });
 
 test("stops after the configured wait timeout and does not send a prompt", async () => {
@@ -698,7 +729,7 @@ test("stops after a line-limit refusal when the pane becomes blocked", async () 
   const failure = await sendRefused(ready);
   assert.equal(
     failure.message,
-    `No prompt was sent: after Herdr refused the line-limit prompt, the pane did not show the same 'pi' agent with status 'idle' (agent 'pi', status 'blocked').${SETUP_HINT}`,
+    `No prompt was sent: after Herdr refused the line-limit prompt, the pane did not show the same 'pi' agent with status 'idle' (agent 'pi', status 'blocked'). The agent's screen is empty. ${PI_HINT}`,
   );
   assert.deepEqual(failure.details, { workspace: "workspace-new", worktree: WORKTREE, agent_status: "blocked" });
   assert.equal(calls(world.herdr, "pane", "run"), 1);
@@ -862,5 +893,6 @@ test("a Claude review agent that asks about trust is reported as blocked", async
   world.herdr.pane(tab.pane)!.status = "blocked";
   const sent = await tab.send(PROMPT);
   assert.equal(sent.ok, false);
-  assert.match((sent as PaneFailure).message, /became 'blocked'.*trust the folder/);
+  assert.match((sent as PaneFailure).message, /became 'blocked' before the prompt was sent\. No prompt was sent\. The agent's screen ends with:\n {4}.*starting claude\n/s);
+  assert.ok((sent as PaneFailure).message.endsWith(`\n${CLAUDE_HINT}`));
 });

@@ -49,10 +49,33 @@ export const HARNESS_HINTS: Record<HarnessType, HarnessHint> = {
   },
 };
 
-// The hint for an agent of the harness that reports `blocked` before the
-// prompt, with a leading space; empty for any other status.
-export function blockedHint(harness: HarnessType, status: string, place: BlockedPlace): string {
-  return status === "blocked" ? ` ${HARNESS_HINTS[harness].blocked(place)}` : "";
+export type ScreenRead = { ok: true; text: string } | { ok: false; error: string };
+
+const SCREEN_LINES = 5;
+
+// What follows "No prompt was sent." in the failure of an agent that reports
+// `blocked`: the last non-blank lines of its screen as an indented block,
+// then the hint for its harness. The screen shows the real cause for any
+// harness; when it cannot be read, the failure says so and still gives the
+// hint. Empty for any other status, without reading the screen.
+export function blockedDetails(
+  harness: HarnessType,
+  status: string,
+  place: BlockedPlace,
+  readScreen: () => ScreenRead,
+): string {
+  if (status !== "blocked") return "";
+  const hint = HARNESS_HINTS[harness].blocked(place);
+  let screen: ScreenRead;
+  try {
+    screen = readScreen();
+  } catch (error) {
+    screen = { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!screen.ok) return ` The agent's screen could not be read: ${screen.error.replace(/\.$/, "")}. ${hint}`;
+  const lines = screen.text.split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim()).slice(-SCREEN_LINES);
+  if (lines.length === 0) return ` The agent's screen is empty. ${hint}`;
+  return ` The agent's screen ends with:\n${lines.map((line) => `    ${line}`).join("\n")}\n${hint}`;
 }
 
 function outputText(result: CommandResult): string {
