@@ -10,11 +10,11 @@ The Nautilus modules are commands on `PATH`. Run `<tool> describe --json` for ev
 | --- | --- | --- |
 | `bridge` | This repository's CLI: viewer, watcher, delegation, review, readiness | – |
 | `logbook` | Specifications, plans, and task lists of changes | Volumes: `logbook volumes`; `list` and `show` read all volumes |
-| `charts` | Systems, repositories, externals, their dependencies, and local paths | Catalogs: no list command; read the names from `${XDG_CONFIG_HOME:-~/.config}/nautilus-charts/catalogs.json`. Pass `--catalog <name>` to every read except an exact-ID `show` or `find` |
+| `charts` | Systems, repositories, externals, their dependencies, and local paths | Catalogs: `charts catalog list`. Pass `--catalog <name>` to every read except an exact-ID `show` or `find` |
 | `library` | Approved knowledge entries | Shelves: `library shelves`; `find` and `list` read all shelves |
 | `herdr` | Workspaces, panes, and worktrees for delegated agents | Load the `herdr` skill |
 | `gh`, `glab` | Merge requests on GitHub and GitLab | – |
 
-To list everything in Charts, run `charts find --catalog <name>` once per catalog. To change Charts entries, follow `bridge-charts` for repositories and Charts' own skill at `nautilus-charts/.agents/skills/charts/SKILL.md` for systems and externals.
+To list everything in Charts, run `charts find --catalog <name>` once for each catalog from `charts catalog list`. To change Charts entries, follow `bridge-charts` for repositories and Charts' own skill at `nautilus-charts/.agents/skills/charts/SKILL.md` for systems and externals.
 
 Bridge code reaches these modules only through their commands; see [docs/overview.md](docs/overview.md#calling-modules).
