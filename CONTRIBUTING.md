@@ -28,7 +28,7 @@ Use a branch for changes that will be shared for review. Use this branch format:
 <type>/<scope>_<short-description>
 ```
 
-The scope is required. For a recorded change, choose its scope in this order:
+For a recorded change, the scope is required. Choose its scope in this order:
 
 1. Use the ticket ID when one is set.
 2. Otherwise, use `<ticket-key>-0` when Charts provides a ticket key.
