@@ -262,9 +262,11 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       continue;
     }
     if (!result.ok) {
-      context.log(id, `error: delegation failed after the claim, which is kept: ${result.message} ` +
-        `Resume with bridge delegate ${id} --resume, or release the claim with the Logbook.`);
-      context.needsOwner(id, result.message);
+      const message = result.message.replace(/\.$/, "");
+      const resumeCommand = `bridge delegate ${id} --resume --branch ${branch} --base ${target.base}`;
+      const resumeHint = `Resume with ${resumeCommand}, or release the claim with the Logbook.`;
+      context.log(id, `error: delegation failed after the claim, which is kept: ${message}. ${resumeHint}`);
+      context.needsOwner(id, `${message}. ${resumeHint}`);
       // The claimed change counts toward the limit until its claim is released.
       held += 1;
       continue;

@@ -2670,8 +2670,7 @@ test("delegate claims after its checks and before creating a Herdr worktree", as
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: cannot create the worktree/);
-    assert.match(lines[0], /bridge delegate NBR-0006 --resume/);
+    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: cannot create the worktree\. Resume with bridge delegate NBR-0006 --resume --branch feat\/NBR-0006-sample --base main/);
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     assert.equal(fixture.logbook.calls.some(({ operation }) => (operation as string) === "release"), false);
     assert.equal(existsSync(lockPath(fixture)), false);
@@ -2780,6 +2779,80 @@ test("a recorded remote mismatch is retried before the claim", async () => {
   });
 });
 
+test("a released claim with an existing worktree is skipped once over later polls", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main";
+    let calls = 0;
+    const run = await watch(fixture, [], 3, {
+      delegate: async (request, logbook) => {
+        calls += 1;
+        if (calls === 1) {
+          const claim = await logbook.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+          assert.equal(claim.ok, true);
+          return { ok: false, message: "Could not send the prompt.", claimed: true };
+        }
+        return {
+          ok: false,
+          message: "worktree already exists",
+          code: "worktree-exists",
+          claimed: false,
+          worktree: WORKTREE,
+          resume_command: resumeCommand,
+        };
+      },
+    }, clock("2026-11-17T10:00:00Z", () => {
+      if (fixture.logbook.changes[0].claimedBy === "laptop-1") fixture.logbook.changes[0].claimedBy = null;
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(calls, 3);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `error: delegation failed after the claim, which is kept: Could not send the prompt. Resume with ${resumeCommand}, or release the claim with the Logbook.`,
+      `skipped: a worktree for feat/NBR-0006-sample exists at ${WORKTREE}; resume with ${resumeCommand}, or unqueue the change`,
+    ]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+    assert.deepEqual(Object.keys(readState(fixture)?.needsOwner ?? {}), []);
+  });
+});
+
+test("a worktree-exists skip does not take a --max-agents slot", async () => {
+  const first = queued();
+  const second = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  await withFixture([first, second], async (fixture) => {
+    charted(fixture);
+    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main";
+    const delegated: string[] = [];
+    const run = await watch(fixture, ["--max-agents", "1"], 1, {
+      delegate: async (request, logbook) => {
+        delegated.push(request.changeId);
+        if (request.changeId === first.id) {
+          return {
+            ok: false,
+            message: "worktree already exists",
+            code: "worktree-exists",
+            claimed: false,
+            worktree: WORKTREE,
+            resume_command: resumeCommand,
+          };
+        }
+        const claim = await logbook.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+        assert.equal(claim.ok, true);
+        return { ok: true, message: "Delegation prompt sent.", claimed: true };
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(delegated, [first.id, second.id]);
+    assert.deepEqual(claims(fixture), [second.id]);
+    assert.deepEqual(changeLines(run, first.id), [
+      `skipped: a worktree for ${first.branch} exists at ${WORKTREE}; resume with ${resumeCommand}, or unqueue the change`,
+    ]);
+    assert.deepEqual(changeLines(run, second.id), [`delegated ${second.branch} with harness type pi`]);
+  });
+});
+
 test("a delegation that fails after its claim is not tried again, keeps the claim, and needs the change owner", async () => {
   await withFixture([queued(), queued({ id: "NBR-0007", branch: "feat/NBR-0007" })], async (fixture) => {
     charted(fixture);
@@ -2801,11 +2874,14 @@ test("a delegation that fails after its claim is not tried again, keeps the clai
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: no space left\. Resume with bridge delegate NBR-0006 --resume/);
+    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: no space left\. Resume with bridge delegate NBR-0006 --resume --branch feat\/NBR-0006-sample --base main/);
     assert.deepEqual(changeLines(run, "NBR-0007"), ["delegated feat/NBR-0007 with harness type pi"]);
     for (const snapshot of snapshots) {
       assert.deepEqual(snapshot?.needsOwner, {
-        "NBR-0006": { reason: "Could not create the Herdr worktree: no space left.", since: "2026-11-17T10:00:00.000Z" },
+        "NBR-0006": {
+          reason: "Could not create the Herdr worktree: no space left. Resume with bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main, or release the claim with the Logbook.",
+          since: "2026-11-17T10:00:00.000Z",
+        },
       });
     }
   });
