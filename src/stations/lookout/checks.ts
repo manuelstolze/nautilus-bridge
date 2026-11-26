@@ -11,7 +11,7 @@ export type RepositoryReadResult =
 export type ReadinessEvaluation = {
   status: ReadinessStatus;
   passed: number;
-  total: 7;
+  total: 6;
   checks: ReadinessCheck[];
   reason?: string;
 };
@@ -28,17 +28,11 @@ const checkInputs: readonly CheckInput[] = [
   },
   {
     name: READINESS_CHECK_NAMES[3],
-    kind: "required",
-    passed: ({ files }) => ["AGENTS.md", "CLAUDE.md"].some((file) =>
-      (files.get(file) ?? "").split(/\r?\n/).some((line) => line.trimEnd() === "## Agent skills")),
-  },
-  {
-    name: READINESS_CHECK_NAMES[4],
     kind: "recommended",
     passed: ({ files }) => nonEmpty(files, "GLOSSARY.md") || nonEmpty(files, "GLOSSARY-MAP.md"),
   },
-  { name: READINESS_CHECK_NAMES[5], kind: "recommended", passed: ({ adrFiles }) => adrFiles.length > 0 },
-  { name: READINESS_CHECK_NAMES[6], kind: "recommended", passed: ({ files }) => nonEmpty(files, "CONSTITUTION.md") },
+  { name: READINESS_CHECK_NAMES[4], kind: "recommended", passed: ({ adrFiles }) => adrFiles.length > 0 },
+  { name: READINESS_CHECK_NAMES[5], kind: "recommended", passed: ({ files }) => nonEmpty(files, "CONSTITUTION.md") },
 ];
 
 function nonEmpty(files: ReadonlyMap<string, string>, name: string): boolean {
@@ -50,7 +44,7 @@ export function checkReadiness(result: RepositoryReadResult): ReadinessEvaluatio
     return {
       status: result.kind,
       passed: 0,
-      total: checkInputs.length as 7,
+      total: checkInputs.length as 6,
       checks: checkInputs.map(({ name, kind }) => ({ name, kind, passed: false })),
       reason: result.reason,
     };
@@ -66,7 +60,7 @@ export function checkReadiness(result: RepositoryReadResult): ReadinessEvaluatio
   return {
     status,
     passed: checks.filter((check) => check.passed).length,
-    total: checkInputs.length as 7,
+    total: checkInputs.length as 6,
     checks,
   };
 }

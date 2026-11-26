@@ -6,12 +6,11 @@ export type ReadinessStatus = "ready" | "partly ready" | "not ready" | "check fa
 export type ReadinessCheck = { name: string; kind: CheckKind; passed: boolean };
 
 export const READINESS_FILE_NAME = "readiness.json";
-export const READINESS_TOTAL = 7;
+export const READINESS_TOTAL = 6;
 export const READINESS_CHECK_NAMES = [
   "README.md",
   "CONTRIBUTING.md",
   "AGENTS.md or CLAUDE.md",
-  "## Agent skills heading",
   "GLOSSARY.md or GLOSSARY-MAP.md",
   "docs/adr/ contains a file",
   "CONSTITUTION.md",
@@ -28,7 +27,7 @@ export type ReadinessRepository = {
   id: string;
   status: ReadinessStatus;
   passed: number;
-  total: 7;
+  total: 6;
   checks: ReadinessCheck[];
   reason?: string;
 };

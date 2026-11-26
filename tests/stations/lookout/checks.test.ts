@@ -15,65 +15,51 @@ test("checks each readiness condition from repository contents", () => {
   const complete = read({
     "README.md": "Project README",
     "CONTRIBUTING.md": "How to contribute",
-    "AGENTS.md": "## Agent skills\nUse the skills.",
+    "AGENTS.md": "Follow repository guidance.",
     "GLOSSARY.md": "Terms",
     "CONSTITUTION.md": "Rules",
   }, ["docs/adr/0001-choice.md"]);
-  assert.deepEqual(complete.checks.map((item) => item.passed), [true, true, true, true, true, true, true]);
+  assert.deepEqual(complete.checks.map((item) => item.passed), [true, true, true, true, true, true]);
 
   check(0, false, read({
     "CONTRIBUTING.md": "How to contribute",
-    "AGENTS.md": "## Agent skills",
+    "AGENTS.md": "Guidance without a skills heading",
   }));
   check(1, false, read({
     "README.md": "Project README",
     "CONTRIBUTING.md": "   ",
-    "AGENTS.md": "## Agent skills",
+    "AGENTS.md": "Guidance without a skills heading",
   }));
 
   const agentsAlternative = read({
     "README.md": "Project README",
     "CONTRIBUTING.md": "How to contribute",
-    "AGENTS.md": "## Agent skills",
+    "AGENTS.md": "Guidance without a skills heading",
   });
   check(2, true, agentsAlternative);
   const claudeAlternative = read({
     "README.md": "Project README",
     "CONTRIBUTING.md": "How to contribute",
-    "CLAUDE.md": "## Agent skills  ",
+    "CLAUDE.md": "Use project guidance.",
   });
   check(2, true, claudeAlternative);
-  check(3, true, claudeAlternative);
 
-  const importedSkills = read({
-    "README.md": "Project README",
-    "CONTRIBUTING.md": "How to contribute",
-    "CLAUDE.md": "@AGENTS.md",
-    "AGENTS.md": "## Agent skills\nSkill list.",
-  });
-  check(3, true, importedSkills);
-  check(3, false, read({
-    "README.md": "Project README",
-    "CONTRIBUTING.md": "How to contribute",
-    "AGENTS.md": "# Agent skills",
-  }));
-
-  check(4, true, read({ "GLOSSARY-MAP.md": "Contexts" }));
-  check(4, false, read({ "GLOSSARY.md": "" }));
-  check(5, false, read({}, []));
-  check(5, true, read({}, ["docs/adr/0001.md"]));
-  check(6, false, read({ "CONSTITUTION.md": "" }));
+  check(3, true, read({ "GLOSSARY-MAP.md": "Contexts" }));
+  check(3, false, read({ "GLOSSARY.md": "" }));
+  check(4, false, read({}, []));
+  check(4, true, read({}, ["docs/adr/0001.md"]));
+  check(5, false, read({ "CONSTITUTION.md": "" }));
 });
 
 test("required checks determine status and recommended checks only affect the count", () => {
   const ready = read({
     "README.md": "Project README",
     "CONTRIBUTING.md": "How to contribute",
-    "AGENTS.md": "## Agent skills",
+    "AGENTS.md": "Guidance without a skills heading",
   });
   assert.equal(ready.status, "ready");
-  assert.equal(ready.passed, 4);
-  assert.equal(ready.total, 7);
+  assert.equal(ready.passed, 3);
+  assert.equal(ready.total, 6);
 
   const partlyReady = read({
     "README.md": "Project README",
@@ -83,7 +69,7 @@ test("required checks determine status and recommended checks only affect the co
   }, ["docs/adr/0001-choice.md"]);
   assert.equal(partlyReady.status, "partly ready");
   assert.equal(partlyReady.passed, 5);
-  assert.equal(partlyReady.total, 7);
+  assert.equal(partlyReady.total, 6);
 
   const notReady = read({
     "GLOSSARY.md": "Terms",

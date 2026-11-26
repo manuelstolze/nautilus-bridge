@@ -1,31 +1,31 @@
 // A readiness report shaped like the change owner's example: 27
-// repositories, 5 ready, 15 partly ready, and 7 not checked. Every checked
-// repository passes README, and 7 of the 20 pass the Agent skills check.
+// repositories, 9 ready, 11 partly ready, and 7 not checked. Every checked
+// repository passes README.
 
 import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../../src/shared/readiness-file.ts";
 
 // Each checked repository's marks in report order: 1 passes, 0 fails.
 const CHECKED: Array<[string, string]> = [
-  ["herdr-config", "1111000"],
-  ["nautilus-bridge", "1111111"],
-  ["nautilus-charts", "1111111"],
-  ["nautilus-library", "1111110"],
-  ["nautilus-logbook", "1111101"],
-  ["backstage-templates", "1100000"],
-  ["bambu-filament-import", "1000000"],
-  ["dotfiles", "1010000"],
-  ["gitops-cluster", "1101001"],
-  ["home-assistant-config", "1001000"],
-  ["homelab-ansible", "1110000"],
-  ["infra-terraform", "1110010"],
-  ["k8s-manifests", "1010100"],
-  ["mobile-app", "1100001"],
-  ["notes-site", "1000000"],
-  ["photo-archive", "1010000"],
-  ["recipe-api", "1110100"],
-  ["terraform-modules", "1100010"],
-  ["web-portfolio", "1000000"],
-  ["zigbee-bridge", "1110001"],
+  ["herdr-config", "111000"],
+  ["nautilus-bridge", "111111"],
+  ["nautilus-charts", "111111"],
+  ["nautilus-library", "111110"],
+  ["nautilus-logbook", "111101"],
+  ["backstage-templates", "110000"],
+  ["bambu-filament-import", "100000"],
+  ["dotfiles", "101000"],
+  ["gitops-cluster", "110001"],
+  ["home-assistant-config", "100000"],
+  ["homelab-ansible", "111000"],
+  ["infra-terraform", "111010"],
+  ["k8s-manifests", "101100"],
+  ["mobile-app", "110001"],
+  ["notes-site", "100000"],
+  ["photo-archive", "101000"],
+  ["recipe-api", "111100"],
+  ["terraform-modules", "110010"],
+  ["web-portfolio", "100000"],
+  ["zigbee-bridge", "111001"],
 ];
 
 export const NOT_CHECKED_IDS = [
@@ -41,8 +41,8 @@ export const NOT_CHECKED_IDS = [
 export const NOT_CHECKED_REASON = "Charts gives no local path or default branch";
 
 function status(marks: string): ReadinessStatus {
-  const required = marks.slice(0, 4).split("").filter((mark) => mark === "1").length;
-  return required === 4 ? "ready" : required === 0 ? "not ready" : "partly ready";
+  const required = marks.slice(0, 3).split("").filter((mark) => mark === "1").length;
+  return required === 3 ? "ready" : required === 0 ? "not ready" : "partly ready";
 }
 
 export function exampleReport(checkedAt = new Date().toISOString()): ReadinessReport {
@@ -51,10 +51,10 @@ export function exampleReport(checkedAt = new Date().toISOString()): ReadinessRe
       id,
       status: status(marks),
       passed: marks.split("").filter((mark) => mark === "1").length,
-      total: 7 as const,
+      total: 6 as const,
       checks: READINESS_CHECK_NAMES.map((name, index) => ({
         name,
-        kind: index < 4 ? "required" as const : "recommended" as const,
+        kind: index < 3 ? "required" as const : "recommended" as const,
         passed: marks[index] === "1",
       })),
     })),
@@ -62,10 +62,10 @@ export function exampleReport(checkedAt = new Date().toISOString()): ReadinessRe
       id,
       status: "not checked" as const,
       passed: 0,
-      total: 7 as const,
+      total: 6 as const,
       checks: READINESS_CHECK_NAMES.map((name, index) => ({
         name,
-        kind: index < 4 ? "required" as const : "recommended" as const,
+        kind: index < 3 ? "required" as const : "recommended" as const,
         passed: false,
       })),
       reason: NOT_CHECKED_REASON,
