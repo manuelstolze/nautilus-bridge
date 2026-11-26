@@ -2,7 +2,7 @@ import { moduleTransport } from "./modules.ts";
 import type { CommandResult, ModuleLocation } from "./types.ts";
 
 export const MODULE_VERSION_RANGES = {
-  logbook: "^1.0",
+  logbook: "^1.1",
   charts: "^1.0 || ^2.0",
 } as const;
 
