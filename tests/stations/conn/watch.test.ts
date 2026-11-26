@@ -54,6 +54,8 @@ class FakeRunner implements Runner {
   readonly unpushed = new Map<string, number>();
   readonly missingCommits = new Set<string>();
   readonly missingHarnesses = new Set<string>();
+  // Answers of the harness check's status commands; a harness without one passes.
+  readonly harnessStatus = new Map<string, CommandResult>();
   fetchFails = false;
   refreshFetchFails = false;
   lsRemoteCode = 0;
@@ -74,6 +76,8 @@ class FakeRunner implements Runner {
       const harness = args[3];
       return this.missingHarnesses.has(harness) ? { code: 1, stdout: "", stderr: "" } : ok(`/usr/local/bin/${harness}\n`);
     }
+    if (command === "pi" && joined === "--list-models") return this.harnessStatus.get("pi") ?? ok("provider  model\nopencode  big-pickle\n");
+    if (command === "claude" && joined === "auth status") return this.harnessStatus.get("claude") ?? ok(JSON.stringify({ loggedIn: true }));
     if ((command === "gh" && args[0] === "pr") || (command === "glab" && args[0] === "mr")) {
       const output = this.host.get(args[args.indexOf(command === "gh" ? "--head" : "--source-branch") + 1]) ?? [];
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
@@ -1874,7 +1878,7 @@ test("Charts and Herdr are asked once per repository in a poll", async () => {
 
 // Queued delegation
 
-type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string };
+type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string; harnessChecked?: boolean };
 
 function queued(overrides: Partial<Change> = {}): Change {
   return change({ queued: true, harnessType: "pi", ...overrides });
@@ -2153,7 +2157,7 @@ test("only queued, approved, unclaimed, unblocked changes with a branch and a ha
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     assert.deepEqual(delegated, [{
-      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path,
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true,
     }]);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["delegated feat/NBR-0006-sample with harness type pi"]);
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
@@ -2246,7 +2250,7 @@ test("logs a default-branch warning before a successful delegation", async () =>
 
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(delegated, [{
-      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path,
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true,
     }]);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
       warning,
@@ -2603,6 +2607,27 @@ test("a harness installed while the watcher runs is used from the next poll", as
     ]);
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0006"]);
+  });
+});
+
+test("a failed harness check is skipped once over three polls, and the change is delegated once it passes", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    let checks = 0;
+    fixture.runner.override = (command, args) => command === "pi" && args[0] === "--list-models" && ++checks <= 3
+      ? ok("No models available\n")
+      : undefined;
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 4, fakeDelegate(delegated));
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 2);
+    assert.match(lines[0], /^skipped: Pi has no model on this machine .*\/login/);
+    assert.equal(lines[1], "delegated feat/NBR-0006-sample with harness type pi");
+    assert.equal(checks, 4);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.deepEqual(delegated.map(({ changeId, harnessChecked }) => ({ changeId, harnessChecked })), [{ changeId: "NBR-0006", harnessChecked: true }]);
+    assert.deepEqual(Object.keys(readState(fixture)?.needsOwner ?? {}), []);
   });
 });
 

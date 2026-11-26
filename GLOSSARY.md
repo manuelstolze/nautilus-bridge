@@ -24,6 +24,10 @@ _Avoid_: AI readiness, AI ready, repository health
 A check of one part of a repository's agent readiness. Unlike a prerequisite, it does not block a change.
 _Avoid_: prerequisite, requirement, rule
 
+**Harness check**:
+A check, before a claim or a review, that the harness on this machine can run a turn because it is installed and logged in to a model. Unlike a readiness check, it concerns the change owner's machine, not a repository.
+_Avoid_: harness readiness, agent preflight
+
 **Prerequisite**:
 A recorded change that must be done before another recorded change may be delegated or resumed. It is recorded only on the change it blocks, and it may belong to another target repository. A prerequisite that is abandoned keeps blocking until the change owner removes it from the specification. Unrecorded changes neither have nor are prerequisites.
 _Avoid_: Dependency, blocker, linked change

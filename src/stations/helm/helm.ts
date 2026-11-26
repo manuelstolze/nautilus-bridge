@@ -32,6 +32,7 @@ import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from 
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
+import { harnessCheckProblem } from "./harness-check.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -51,6 +52,8 @@ export type DelegateOptions = {
   withReview?: boolean;
   // The watcher made sure of the repository space before its claim.
   repositorySpaceChecked?: boolean;
+  // The watcher ran the harness check before its claim.
+  harnessChecked?: boolean;
 };
 type Report = {
   ok: boolean;
@@ -607,6 +610,18 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (!space.ok) warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
   }
 
+  // The harness check, before the claim: a harness that cannot run a turn on
+  // this machine stops here with nothing claimed. A resume checks the harness
+  // its existing agent names, which prepare uses unless --harness-type is
+  // given.
+  if (!options.harnessChecked) {
+    const harness = options.resume && !options.harnessTypeGiven
+      ? await dependencies.agentPane.existingHarness(repositoryPath, options.branch, options.changeId) ?? options.harnessType
+      : options.harnessType;
+    const harnessProblem = harnessCheckProblem(runner, harness);
+    if (harnessProblem) return stop("external", `${harnessProblem} Nothing was delegated.`, { ...baseDetails, agent: harness });
+  }
+
   // Claim the change for this machine, with where the merge request will come
   // from, before any Herdr call (ADR 0009). Another machine's claim, a
   // mismatch, or a failed claim stops before a worktree exists. A later stop
@@ -723,6 +738,7 @@ export type QueuedRequest = {
   harnessType: string;
   repoPath: string;
   repositorySpaceChecked?: boolean;
+  harnessChecked?: boolean;
 };
 export type QueuedContext = {
   runner: Runner;
@@ -754,6 +770,7 @@ export async function delegateQueued(
     base: request.base,
     repoPath: request.repoPath,
     repositorySpaceChecked: request.repositorySpaceChecked,
+    harnessChecked: request.harnessChecked,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
     resume: false,

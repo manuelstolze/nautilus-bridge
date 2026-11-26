@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { bridgeErrorOutput, errorExitCode } from "../../../src/shared/errors.ts";
 import type { Change } from "../../../src/shared/logbook.ts";
-import type { ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
+import type { CommandResult, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
 import { createReviewTabs, type Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import {
   parseReviewOptions,
@@ -108,7 +108,28 @@ type World = {
   runner: Runner;
   logbook: InMemoryLogbook;
   dependencies: ReviewDependencies;
+  harness: HarnessFake;
 };
+
+// Answers the harness check's status commands: Claude is logged in and Pi
+// has a model, unless a test sets another answer. Records each check.
+type HarnessFake = { answers: Map<string, CommandResult>; calls: string[] };
+
+function harnessFake(): HarnessFake {
+  return { answers: new Map(), calls: [] };
+}
+
+function harnessAnswer(fake: HarnessFake, command: string, args: string[]): CommandResult | undefined {
+  if (command === "claude" && args.join(" ") === "auth status") {
+    fake.calls.push(command);
+    return fake.answers.get(command) ?? { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
+  }
+  if (command === "pi" && args[0] === "--list-models") {
+    fake.calls.push(command);
+    return fake.answers.get(command) ?? { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
+  }
+  return undefined;
+}
 
 const BRANCH = "feat/NBR-0006-sample";
 const NO_CHARTS: ModuleDiscovery = {
@@ -167,8 +188,11 @@ function world(options: { worktree?: boolean; changes?: Change[] } = {}): World 
     const worktree = herdr.addWorktree(BRANCH, repository, "workspace-1");
     herdr.addPane(worktree, { id: "pane-implementation", agent: "pi", status: "done" });
   }
+  const harness = harnessFake();
   const runner: Runner = {
     run(command, args) {
+      const checked = harnessAnswer(harness, command, args);
+      if (checked) return checked;
       if (command === "herdr") return herdr.run(command, args);
       // hc holds no terminal of the change.
       if (command === "hc") return { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
@@ -186,6 +210,7 @@ function world(options: { worktree?: boolean; changes?: Change[] } = {}): World 
     herdr,
     runner,
     logbook,
+    harness,
     dependencies: {
       runner,
       environment: { HERDR_ENV: "1" },
@@ -308,6 +333,46 @@ test("without a given or recorded harness type each tab leaves the picker to the
     assert.equal(report.ok, false);
     assert.match(report.message, /No harness type was picked/);
   });
+});
+
+test("a known harness that fails the harness check starts no review agent", async () => {
+  await withWorld({}, async ({ herdr, harness, repository, root, dependencies }) => {
+    harness.answers.set("claude", { code: 0, stdout: JSON.stringify({ loggedIn: false }), stderr: "" });
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "external");
+    assert.match(report.message, /^Claude is not logged in on this machine .*claude auth login.* Nothing was reviewed\.$/);
+    assert.deepEqual(harness.calls, ["claude"]);
+    assert.equal(herdr.tabs.length, 0);
+    assert.equal(existsSync(join(root, "nautilus-bridge", "reviews")), false);
+  });
+  await withWorld({}, async ({ herdr, harness, repository, dependencies }) => {
+    harness.answers.set("pi", { code: 0, stdout: "No models available\n", stderr: "" });
+    const report = await review(options({ repoPath: repository, harnessType: "pi" }), dependencies);
+    assert.equal(report.ok, false);
+    assert.match(report.message, /^Pi has no model on this machine .*\/login.* Nothing was reviewed\.$/);
+    assert.equal(herdr.tabs.length, 0);
+  });
+});
+
+test("with the Herdr TUI picker and no known harness, review runs no harness check", async () => {
+  await withWorld({ changes: [change({ harnessType: null })] }, async ({ harness, repository, dependencies }) => {
+    await review(options({ repoPath: repository }), dependencies);
+    assert.deepEqual(harness.calls, []);
+  });
+});
+
+test("on herdr-core a harness that fails the check starts no review terminal", async () => {
+  const world = hcWorld();
+  try {
+    world.harness.answers.set("claude", { code: 1, stdout: "", stderr: "Not logged in" });
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, false);
+    assert.match(report.message, /^Claude is not logged in .*Not logged in.*claude auth login.* Nothing was reviewed\.$/);
+    assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
+  } finally {
+    world.cleanup();
+  }
 });
 
 test("an unrecorded change with --branch opens the same two tabs without a Logbook call", async () => {
@@ -472,8 +537,11 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
 
   let time = 0;
   const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const harness = harnessFake();
   const hc = new InMemoryHc(runtime.now, {
     run(command, args) {
+      const checked = harnessAnswer(harness, command, args);
+      if (checked) return checked;
       if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "1.1.0" }), stderr: "" };
       if (command === "herdr" && herdr) return herdr.run(command, args);
       return gitRunner.run(command, args);
@@ -493,7 +561,7 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
     now: () => new Date("2026-11-25T10:00:00.000Z"),
     timeoutMs: 5_000,
   };
-  return { root, repository, worktree, hc, spy, dependencies, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, repository, worktree, hc, spy, harness, dependencies, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 const gitRunner: Runner = {

@@ -18,6 +18,7 @@ import { createHcReviewTabs, ensureRepositorySpace, hcReviewPaneState, hcVersion
 export { hcReviewPaneState } from "./hc-agent-pane.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
+import { harnessCheckProblem } from "./harness-check.ts";
 import { invalidBranchName } from "./repository.ts";
 import { listWorktrees, openWorkspace, WorktreeError } from "./worktree.ts";
 
@@ -315,6 +316,13 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       return stop("usage", `The recorded harness type '${recordedHarnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type.`, details);
     }
     harnessType = recordedHarnessType;
+  }
+  // The harness check, whenever the harness is known. herdr-core always needs
+  // one; with the Herdr TUI picker the change owner chooses it later, so
+  // there is nothing to check.
+  if (harnessType) {
+    const harnessProblem = harnessCheckProblem(runner, harnessType);
+    if (harnessProblem) return stop("external", `${harnessProblem} Nothing was reviewed.`, details);
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);

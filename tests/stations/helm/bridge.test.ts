@@ -109,6 +109,9 @@ class FakeRunner implements Runner {
   // resolve to a commit. Both are empty by default.
   invalidBranches = new Set<string>();
   missingRefs = new Set<string>();
+  // The answers of the harness check's status commands; both pass by default.
+  piModels: CommandResult = { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
+  claudeStatus: CommandResult = { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
 
   constructor(fixture: Fixture) {
     this.worktreePath = fixture.worktree;
@@ -170,6 +173,8 @@ class FakeRunner implements Runner {
       }
       return this.result(2, "unexpected git command");
     }
+    if (command === "pi" && args[0] === "--list-models") return this.piModels;
+    if (command === "claude" && args[0] === "auth" && args[1] === "status") return this.claudeStatus;
 
     return this.result(2, "unexpected command");
   }
@@ -184,6 +189,9 @@ type SendResult = Awaited<ReturnType<ReadyPane["send"]>>;
 // An agent pane with fixed results. It records what delegate() asks of it.
 class FakeAgentPane implements AgentPane {
   readonly worktreeLookups: Array<{ repositoryPath: string; branch: string }> = [];
+  readonly harnessLookups: Array<{ repositoryPath: string; branch: string; changeId?: string }> = [];
+  // The harness the existing worktree's agent names, read before a resume's claim.
+  existingAgent?: ReadyPane["harnessType"];
   readonly prepared: PrepareOptions[] = [];
   readonly prompts: string[] = [];
   existingWorktreePath?: string;
@@ -206,6 +214,11 @@ class FakeAgentPane implements AgentPane {
     return this.existingWorktreePath === undefined
       ? { ok: true }
       : { ok: true, path: this.existingWorktreePath };
+  }
+
+  async existingHarness(repositoryPath: string, branch: string, changeId?: string): ReturnType<AgentPane["existingHarness"]> {
+    this.harnessLookups.push({ repositoryPath, branch, changeId });
+    return this.existingAgent;
   }
 
   async prepare(options: PrepareOptions): ReturnType<AgentPane["prepare"]> {
@@ -795,6 +808,99 @@ test("recorded delegation ignores Logbook paths and claims before Herdr", async 
     assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: runner.origin, branch: "feat/NBR-0006-sample" });
     assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
     assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
+  });
+});
+
+function harnessCheckCalls(runner: FakeRunner): FakeRunner["calls"] {
+  return runner.calls.filter(({ command }) => command === "pi" || command === "claude");
+}
+
+test("a Pi without a model stops a delegation and a resume before the claim", async () => {
+  for (const resume of [false, true]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.piModels = { code: 0, stdout: "No models available\n", stderr: "" };
+      if (resume) resumeExisting(runner, "pi");
+
+      const result = await delegate(options({ resume }), dependencies(fixture, runner));
+
+      assert.equal(result.ok, false);
+      assert.equal(result.claimed, false);
+      assert.equal(result.error?.code, "external");
+      assert.match(result.message, /^Pi has no model on this machine .*\/login.* Nothing was delegated\.$/);
+      assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+      assert.equal(preparedPane(runner), false);
+      assert.deepEqual(harnessCheckCalls(runner).map(({ args }) => args), [["--list-models"]]);
+    });
+  }
+});
+
+test("a Claude that is not logged in stops a delegation before the claim", async () => {
+  const answers = [
+    { code: 0, stdout: JSON.stringify({ loggedIn: false }), stderr: "" },
+    { code: 1, stdout: "", stderr: "Not logged in" },
+  ];
+  for (const answer of answers) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.claudeStatus = answer;
+
+      const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
+
+      assert.equal(result.ok, false);
+      assert.equal(result.claimed, false);
+      assert.equal(result.agent, "claude");
+      assert.match(result.message, /^Claude is not logged in on this machine .*claude auth login.* Nothing was delegated\.$/);
+      assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+      assert.equal(preparedPane(runner), false);
+    });
+  }
+});
+
+test("a resume checks the harness its existing agent names, unless --harness-type is given", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.piModels = { code: 0, stdout: "No models available\n", stderr: "" };
+    resumeExisting(runner, "claude");
+    paneFor(runner).existingAgent = "claude";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(paneFor(runner).harnessLookups, [{ repositoryPath: resolve(fixture.repository), branch: "feat/NBR-0006-sample", changeId: "NBR-0006" }]);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["claude"]);
+  });
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.claudeStatus = { code: 0, stdout: JSON.stringify({ loggedIn: false }), stderr: "" };
+    resumeExisting(runner, "pi");
+    paneFor(runner).existingAgent = "claude";
+
+    const result = await delegate(options({ resume: true, harnessTypeGiven: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(paneFor(runner).harnessLookups, []);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+  });
+});
+
+test("a passing harness check runs once, before the claim, and delegation proceeds", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const logbook = logbookFor(runner);
+    assertClaimBeforeHerdr(logbook, runner);
+    const claim = logbook.claim.bind(logbook);
+    logbook.claim = async (...args) => {
+      assert.equal(harnessCheckCalls(runner).length, 1);
+      return claim(...args);
+    };
+
+    const result = await delegate(options(), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.outcome, "delegated");
+    assert.equal(sentPrompts(runner).length, 1);
+    assert.equal(harnessCheckCalls(runner).length, 1);
   });
 });
 

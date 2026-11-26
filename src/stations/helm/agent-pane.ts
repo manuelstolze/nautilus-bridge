@@ -4,6 +4,7 @@ import { parseJson, record, successful } from "../../shared/json.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
 import { HARNESS_TYPE_NAMES, HARNESS_TYPES, isHarnessType, type HarnessType } from "./harness-types.ts";
+import { blockedDetails } from "./harness-check.ts";
 
 // The agent pane is the Herdr pane in a delegation's worktree where the
 // implementation agent runs. This module holds the Herdr side of a delegation:
@@ -53,6 +54,10 @@ export type ExistingWorktreeResult = { ok: true; path?: string } | PaneFailure;
 
 export type AgentPane = {
   existingWorktree(repositoryPath: string, branch: string): Promise<ExistingWorktreeResult>;
+  // The harness that the agent of the branch's existing worktree names, read
+  // before a resume's claim for the harness check. Undefined when there is no
+  // such agent or it cannot be read; prepare reports those cases.
+  existingHarness(repositoryPath: string, branch: string, changeId?: string): Promise<HarnessType | undefined>;
   prepare(options: PrepareOptions): Promise<{ ok: true; ready: ReadyPane } | PaneFailure>;
 };
 
@@ -78,6 +83,16 @@ export function createAgentPane({ runner, runtime }: { runner: Runner; runtime: 
       if (existing.length === 0) return { ok: true };
       if (typeof existing[0].path !== "string") return failure("Herdr did not return the existing worktree path.");
       return { ok: true, path: resolve(existing[0].path) };
+    },
+    async existingHarness(repositoryPath, branch) {
+      try {
+        const existing = worktreeList(runner, repositoryPath).filter((worktree) => worktree.branch === branch);
+        if (existing.length !== 1 || typeof existing[0].path !== "string") return undefined;
+        const pane = findPane(runner, existing[0], resolve(existing[0].path));
+        return pane.agent && isHarnessType(pane.agent) ? pane.agent : undefined;
+      } catch {
+        return undefined;
+      }
     },
     prepare: (options) => prepare(runner, runtime, options),
   };
@@ -227,7 +242,7 @@ async function prepare(
       });
     }
     if (status !== "idle") {
-      return failure(`The Herdr agent became '${status}' before the prompt was sent. No prompt was sent.${blockedHint(status)}`, {
+      return failure(`The Herdr agent became '${status}' before the prompt was sent. No prompt was sent.${blocked(runner, paneId, promptAgent, status)}`, {
         ...found, workspace, worktree: worktreePath, agent_status: status,
       });
     }
@@ -412,7 +427,7 @@ async function openReviewTab(
           });
         }
         if (ready.status !== "idle") {
-          return failure(`The review agent became '${ready.status}' before the prompt was sent. No prompt was sent.${blockedHint(ready.status)}`, {
+          return failure(`The review agent became '${ready.status}' before the prompt was sent. No prompt was sent.${blocked(runner, readyPaneId, agent, ready.status)}`, {
             ...details, agent: agent, agent_status: ready.status,
           });
         }
@@ -657,7 +672,7 @@ async function sendPrompt({
       const reason = current.error ? ` ${current.error}.` : "";
       return {
         sent: false,
-        message: `No prompt was sent: after Herdr refused the line-limit prompt, the pane did not show the same '${agent}' agent with status 'idle' (agent '${agentName}', status '${current.status}').${reason}${blockedHint(current.status)}`,
+        message: `No prompt was sent: after Herdr refused the line-limit prompt, the pane did not show the same '${agent}' agent with status 'idle' (agent '${agentName}', status '${current.status}').${reason}${blocked(runner, paneId, agent, current.status)}`,
         workspace: currentWorkspace,
         status: current.status,
       };
@@ -716,10 +731,14 @@ function shellInForeground(runner: Runner, paneId: string): boolean {
   return typeof info?.shell_pid === "number" && info.foreground_process_group_id === info.shell_pid;
 }
 
-function blockedHint(status: AgentStatus): string {
-  return status === "blocked"
-    ? ` The agent may be asking whether to trust the folder; answer it in the pane and resume with --resume. See ${SETUP_GUIDE}.`
-    : "";
+// The screen lines and harness hint of a blocked agent's failure.
+function blocked(runner: Runner, paneId: string, harness: HarnessType, status: AgentStatus): string {
+  return blockedDetails(harness, status, { kind: "herdr" }, () => {
+    const result = runner.run("herdr", ["pane", "read", paneId, "--source", "recent-unwrapped", "--format", "text"]);
+    return result.code === 0
+      ? { ok: true, text: result.stdout }
+      : { ok: false, error: (result.stderr || result.stdout).trim() || `herdr pane read exited with code ${result.code}` };
+  });
 }
 
 // Gets the requested agent going in a new pane: answers the harness picker, accepts
@@ -758,7 +777,7 @@ async function prepareAgent(
         const after = getPaneStatus(runner, paneId);
         return {
           ...after,
-          error: `Could not start '${agent}' in the pane. No prompt was sent: ${(started.stderr || started.stdout).trim()}${blockedHint(after.status)}`,
+          error: `Could not start '${agent}' in the pane. No prompt was sent: ${(started.stderr || started.stdout).trim()}${blocked(runner, paneId, agent, after.status)}`,
         };
       }
       return getPaneStatus(runner, paneId);

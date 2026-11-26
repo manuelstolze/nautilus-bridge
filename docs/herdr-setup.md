@@ -9,7 +9,7 @@ A change stays on the backend that started it. `bridge delegate --resume` and `b
 ## Install Herdr TUI
 
 1. Install Herdr as described on [herdr.dev](https://herdr.dev).
-2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt.
+2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
 3. Open the Bridge repository in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
 
 The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
@@ -65,7 +65,7 @@ Keep the picker in the first tab, so it lands in the worktree's first pane.
 herdr-core (`hc`) runs programs in persistent terminals and reports the status of recognized agents, such as Claude and Pi, with `hc get --json`. On herdr-core the Bridge needs neither Herdr's command-line tool nor its server, and never runs `herdr`. The herdr-app interface is optional. Bridge does not start herdr-app or call it ([ADR 0029](adr/0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md), [ADR 0032](adr/0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md)).
 
 1. Install herdr-core so that `hc` is on `PATH`. The Bridge reads hc's JSON and needs `hc --version` 0.1.22 or a later 0.1 release; `hc update --version 0.1.22` installs at least that version. Another version stops `bridge delegate`, `bridge review`, and `bridge watch` with a message that names it.
-2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt.
+2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
 3. Start your agent session in an hc terminal in the Bridge repository, for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
 
 On herdr-core:
@@ -78,14 +78,35 @@ On herdr-core:
 - `bridge review` opens one hc terminal per review axis in the worktree, labelled `nautilus.axis=<axis>` and `herdr.space=nautilus-<change-id>`. With no harness type given or recorded, it opens none, since there is no picker.
 - The Bridge keeps the per-change `herdr.space=nautilus-<change-id>` labels on every implementation and review terminal. herdr-app stays optional for viewing. Closing a change's space in herdr-app ends its terminals, including a working agent. Closing the repository space ends the Bridge's shell; the next delegation, resume, or review starts it again.
 
-## Claude and new folders
+## The harness check
+
+Before it claims a change, and before `bridge review` starts a review agent, the Bridge runs a [harness check](../GLOSSARY.md): it asks the harness on this machine, with the harness's own status command, whether it can run a turn. The check costs no tokens.
+
+- **Claude** passes when `claude auth status` reports `loggedIn: true`. Otherwise run `claude auth login`.
+- **Pi** passes when `pi --list-models` lists at least one model. Until you log in to a provider or configure a model, Pi prints `No models available`. Start `pi` and use `/login`, or configure a model.
+
+A missing command, a nonzero exit code, or an answer the Bridge cannot read also fails the check, and the message quotes the harness's own text. `bridge delegate`, also with `--resume`, then stops with nothing claimed, `bridge review` starts no review agent, and the watcher logs one `skipped:` line and checks again on the next poll. When the Herdr TUI picker chooses the harness of a review later, there is nothing to check.
+
+## Blocked agents
+
+An agent that reports `blocked` before the prompt is sent stops the command without sending the prompt; a claim made before it stays. The failure quotes the last 5 non-blank lines of the agent's screen, read with `herdr pane read` or `hc read`, and gives a hint for the harness that was used. When the screen cannot be read, the failure says so and still gives the hint. For example, a Pi without a model inside herdr-core:
+
+```text
+The agent in hc terminal t1w became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:
+    Error: No API key found for the selected model
+Pi may have no model: attach with hc attach t1w, then log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.
+```
+
+### Claude and new folders
 
 Claude asks whether you trust a folder the first time it starts there, and every new worktree is a new folder. Until you answer, Herdr TUI or hc reports Claude as `blocked`, and `bridge delegate` stops without sending the prompt. Either:
 
 - answer the question in the worktree's pane, or in its hc terminal with `hc attach <address>`, then run the same `bridge delegate` command again with `--resume`, or
 - tell Claude once to trust the folder that holds your worktrees, `~/.herdr/worktrees`, if your Claude version applies that to the folders inside it.
 
-Pi does not ask.
+### Pi needs a model
+
+Pi does not ask about folders. Without a model login it shows `No API key found for the selected model`, and Herdr TUI or hc reports it as `blocked`. The harness check stops this before the claim. If it still happens, open Pi in the worktree's pane, or in its hc terminal with `hc attach <address>`, log in with `/login` or configure a model, then run the same `bridge delegate` command again with `--resume`.
 
 ## Adding an agent
 

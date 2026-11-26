@@ -12,6 +12,8 @@ import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 import type { Backend } from "../helm/backend.ts";
 import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
+import { harnessCheckProblem } from "../helm/harness-check.ts";
+import { isHarnessType } from "../helm/harness-types.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -23,6 +25,8 @@ export type QueuedDelegation = {
   repoPath: string;
   // The watcher made sure of the repository space before the claim.
   repositorySpaceChecked?: boolean;
+  // The watcher ran the harness check before the claim.
+  harnessChecked?: boolean;
 };
 export type WatchDelegateResult = {
   ok: boolean;
@@ -178,8 +182,8 @@ function yieldToEvents(): Promise<void> {
 
 // Delegates ready changes, oldest first, while this machine holds fewer
 // changes than its limit. `delegate` owns the claim. A pinned change for
-// another machine, or one whose harness is not installed, is skipped before
-// delegation. Refused claims are noted, other failures before the claim are
+// another machine, or one whose harness is not installed or fails the harness
+// check, is skipped before delegation. Refused claims are noted, other failures before the claim are
 // retried, and failures after the claim need the change owner's attention.
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   if (context.delegationPaused()) return;
@@ -225,6 +229,13 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       context.note(id, `skipped: ${harnessType} is not installed on this machine`, key);
       continue;
     }
+    // A harness that cannot run a turn is a skip, checked again on the next
+    // poll: no claim, no backoff.
+    const harnessProblem = isHarnessType(harnessType) ? harnessCheckProblem(context.runner, harnessType) : undefined;
+    if (harnessProblem) {
+      context.note(id, `skipped: ${harnessProblem}`, key);
+      continue;
+    }
     if (context.stopping() || context.delegationPaused()) return;
     // On herdr-core, herdr-app nests the change's space under a repository
     // space (ADR 0032). It only affects the display: a failure is logged and
@@ -238,6 +249,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
+        harnessChecked: true,
         ...(context.backend === "hc" ? { repositorySpaceChecked: true } : {}),
       }, context.logbook);
     } catch (error) {
