@@ -113,7 +113,28 @@ class FakeRunner implements Runner {
         }));
         return ok(JSON.stringify({ result: { worktrees: list } }));
       }
-      if (args[0] === "worktree" && args[1] === "open") return ok(JSON.stringify({ result: { workspace: { workspace_id: "wOpened" } } }));
+      if (args[0] === "worktree" && args[1] === "create") {
+        const parentWorkspaceId = args[args.indexOf("--workspace") + 1];
+        const branch = args[args.indexOf("--branch") + 1];
+        const path = args[args.indexOf("--path") + 1];
+        const repository = this.repositoryWorkspaces.get(parentWorkspaceId) ?? args[args.indexOf("--cwd") + 1];
+        const workspaceId = `child-${this.nextWorkspaceId++}`;
+        this.workspaces.push({ workspace_id: workspaceId, worktree: { is_linked_worktree: true, repo_root: repository } });
+        this.worktrees.set(repository, [...this.worktrees.get(repository) ?? [], { branch, path, linked: true, workspace: workspaceId }]);
+        return ok(JSON.stringify({ result: {
+          workspace: { workspace_id: workspaceId },
+          root_pane: { pane_id: `${workspaceId}:p1`, workspace_id: workspaceId },
+          worktree: { path, branch, open_workspace_id: workspaceId },
+        } }));
+      }
+      if (args[0] === "worktree" && args[1] === "open") {
+        const path = args[args.indexOf("--path") + 1];
+        return ok(JSON.stringify({ result: {
+          workspace: { workspace_id: "wOpened" },
+          root_pane: { pane_id: "wOpened:p1", workspace_id: "wOpened" },
+          worktree: { path },
+        } }));
+      }
       if (args[0] === "worktree" && args[1] === "remove") return ok(JSON.stringify({ result: { type: "worktree_removed" } }));
     }
     if (chartsCommand(command, args)) {
@@ -3608,7 +3629,12 @@ test("inside herdr-core the watcher checks the repository workspace before it cl
       ["workspace", "create", "--cwd", path, "--no-focus"],
     ];
     assert.deepEqual(herdrAtClaim, expected);
-    assert.deepEqual(fixture.runner.commands("herdr"), expected);
+    const herdrCalls = fixture.runner.commands("herdr");
+    assert.deepEqual(herdrCalls.slice(0, expected.length), expected);
+    assert.deepEqual(herdrCalls.at(-1)?.slice(0, 6), [
+      "worktree", "create", "--workspace", "repository-1", "--branch", "feat/NBR-0006-sample",
+    ]);
+    assert.ok(herdrCalls.at(-1)?.includes("--no-focus"));
   });
 });
 

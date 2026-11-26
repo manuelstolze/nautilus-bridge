@@ -163,6 +163,56 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
   return workspaceId;
 }
 
+function repositoryWorktree(
+  runner: Runner,
+  label: string,
+  args: string[],
+  path: string,
+  branch: string,
+): Worktree {
+  const answer = herdrResult(run(runner, label, "herdr", args), label);
+  const item = record(answer.worktree);
+  if (typeof item?.path !== "string") throw new WorktreeError(`${label} returned no worktree path`);
+  const actualPath = resolve(item.path);
+  if (actualPath !== resolve(path)) {
+    throw new WorktreeError(`${label} returned worktree path ${actualPath}, expected ${resolve(path)}`);
+  }
+  const workspaceId = record(answer.workspace)?.workspace_id ?? record(answer.root_pane)?.workspace_id;
+  if (typeof workspaceId !== "string" || workspaceId.length === 0) {
+    throw new WorktreeError(`${label} returned no child workspace`);
+  }
+  if (typeof item.branch === "string" && item.branch !== branch) {
+    throw new WorktreeError(`${label} returned branch ${item.branch}, expected ${branch}`);
+  }
+  return { path: actualPath, branch, linked: true, workspace: workspaceId };
+}
+
+// Creates the branch checkout under its repository workspace at the given path.
+export function createRepositoryWorktree(
+  runner: Runner,
+  repositoryWorkspaceId: string,
+  path: string,
+  branch: string,
+  base: string,
+): Worktree {
+  return repositoryWorktree(runner, "herdr worktree create", [
+    "worktree", "create", "--workspace", repositoryWorkspaceId,
+    "--branch", branch, "--base", base, "--path", resolve(path), "--no-focus",
+  ], path, branch);
+}
+
+// Opens an existing branch checkout under its repository workspace.
+export function openRepositoryWorktree(
+  runner: Runner,
+  repositoryWorkspaceId: string,
+  worktree: Worktree,
+): Worktree {
+  return repositoryWorktree(runner, "herdr worktree open", [
+    "worktree", "open", "--workspace", repositoryWorkspaceId,
+    "--path", worktree.path, "--no-focus",
+  ], worktree.path, worktree.branch);
+}
+
 // The worktrees Herdr lists for the repository.
 export function listWorktrees(runner: Runner, cache: WorktreeCache, repository: string): Worktree[] {
   const cached = cache.worktrees.get(repository);

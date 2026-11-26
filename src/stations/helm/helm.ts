@@ -586,9 +586,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   // herdr-core requires a live repository workspace before it can claim or
   // prepare a worktree. A queued watcher supplies the workspace it checked.
-  if (backend === "hc" && options.repositoryWorkspaceId === undefined) {
+  let repositoryWorkspaceId = options.repositoryWorkspaceId;
+  if (backend === "hc" && repositoryWorkspaceId === undefined) {
     try {
-      ensureRepositoryWorkspace(runner, repositoryPath);
+      repositoryWorkspaceId = ensureRepositoryWorkspace(runner, repositoryPath);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return stop("external", `${message} Nothing was delegated.`, baseDetails);
@@ -668,7 +669,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? { changeId: options.changeId } : {}),
+    ...(backend === "hc" ? {
+      changeId: options.changeId,
+      repositoryWorkspaceId,
+    } : {}),
   });
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;

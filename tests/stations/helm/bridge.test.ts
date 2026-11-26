@@ -3127,9 +3127,13 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
     const path = herdrStylePath(fixture.repository, "feat/NBR-0006-sample", homedir());
     assert.equal(report.worktree, path);
     assert.equal(report.agent, "claude");
-    assert.ok(fake.calls.some((call) => call.command === "git" && call.args.slice(2, 4).join(" ") === "worktree add" && call.args.includes(path)));
+    assert.equal(fake.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add")), false);
     assert.deepEqual(herdrCallsAtClaim, [
       ["--version"], ["workspace", "list"], ["workspace", "create", "--cwd", fixture.repository, "--no-focus"],
+    ]);
+    assert.deepEqual(herdr.herdrCalls().at(-1), [
+      "worktree", "create", "--workspace", "workspace-1", "--branch", "feat/NBR-0006-sample",
+      "--base", "main", "--path", path, "--no-focus",
     ]);
     assert.equal(hc.calls.some((call) => call.command === "herdr-app"), false);
     assert.equal(hc.terminals.length, 1);

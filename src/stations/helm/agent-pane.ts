@@ -26,6 +26,8 @@ export type PrepareOptions = {
   // The change ID that herdr-core terminals are labelled with; Herdr TUI
   // does not use it.
   changeId?: string;
+  // The Herdr parent workspace for herdr-core worktrees.
+  repositoryWorkspaceId?: string;
 };
 
 // The report fields a failure knows. `agent` is the worktree's agent once a

@@ -337,7 +337,7 @@ export class InMemoryHerdr implements Runner {
     for (let index = this.panes.length - 1; index >= 0; index -= 1) {
       if (this.panes[index].workspaceId === worktree.workspaceId) this.panes.splice(index, 1);
     }
-    worktree.workspaceId = workspaceId ?? `workspace-${this.nextId++}`;
+    worktree.workspaceId = workspaceId ?? worktree.workspaceId ?? `workspace-${this.nextId++}`;
     return this.addPane(worktree, { ...pane, changes: [...pane.changes ?? []], workspaceId: worktree.workspaceId });
   }
 

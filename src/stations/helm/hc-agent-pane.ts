@@ -16,14 +16,15 @@ import type {
   Runtime,
 } from "./agent-pane.ts";
 import { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType } from "./harness-types.ts";
-import { createGitWorktree, listGitWorktrees } from "./git-worktree.ts";
+import { herdrStylePath, listGitWorktrees } from "./git-worktree.ts";
+import { createRepositoryWorktree, openRepositoryWorktree } from "./worktree.ts";
 
 // The herdr-core side of a delegation: the agent pane is a plain hc terminal
 // in the change's worktree, labelled with the change ID and its role, that
-// runs `pi` or `claude` directly, without a picker (ADR 0029). The Bridge
-// creates the worktree itself with Git. hc's JSON may still change, so only
-// `address`, `state`, `status.state`, and `labels` are read. This is the only
-// helm module that runs `hc`.
+// runs `pi` or `claude` directly, without a picker (ADR 0029). Herdr creates
+// the checkout under its repository workspace. hc's JSON may still change, so
+// only `address`, `state`, `status.state`, and `labels` are read. This is the
+// only helm module that runs `hc`.
 
 export const CHANGE_LABEL = "nautilus.change";
 export const ROLE_LABEL = "nautilus.role";
@@ -233,6 +234,7 @@ async function prepare(
   options: PrepareOptions,
 ): Promise<{ ok: true; ready: ReadyPane } | PaneFailure> {
   if (!options.changeId) return failure("The hc agent pane needs the change ID to label its terminal.");
+  if (!options.repositoryWorkspaceId) return failure("The hc agent pane needs the repository workspace ID.");
   const labels = { [CHANGE_LABEL]: options.changeId, [ROLE_LABEL]: "implementation" };
   const warnings: string[] = [];
 
@@ -289,6 +291,13 @@ async function prepare(
         ...found, worktree: worktreePath, agent_status: status,
       });
     }
+    try {
+      worktreePath = openRepositoryWorktree(runner, options.repositoryWorkspaceId, existing[0]).path;
+    } catch (error) {
+      return failure(`Could not open the existing worktree under the repository workspace: ${error instanceof Error ? error.message : String(error)}`, {
+        ...found, worktree: worktreePath, agent_status: status,
+      });
+    }
     if (address && ready(status) && existingLabels && !(HERDR_SPACE_LABEL in existingLabels)) {
       const labelled = runner.run("hc", ["label", address, `${HERDR_SPACE_LABEL}=${herdrSpaceId(options.changeId)}`]);
       if (labelled.code !== 0) {
@@ -303,10 +312,13 @@ async function prepare(
     if (address) {
       return failure(`hc terminal ${address} is labelled ${CHANGE_LABEL}=${options.changeId}, but no worktree uses branch ${options.branch}. No prompt was sent.`);
     }
+    const path = herdrStylePath(options.repositoryPath, options.branch, homeDirectory);
     try {
-      worktreePath = createGitWorktree(runner, options.repositoryPath, options.branch, options.base, homeDirectory).path;
+      worktreePath = createRepositoryWorktree(
+        runner, options.repositoryWorkspaceId, path, options.branch, options.base,
+      ).path;
     } catch (error) {
-      return failure(`Could not create the Git worktree: ${error instanceof Error ? error.message : String(error)}`);
+      return failure(`Could not create the Herdr worktree: ${error instanceof Error ? error.message : String(error)}`);
     }
     mode = "delegated";
   }
