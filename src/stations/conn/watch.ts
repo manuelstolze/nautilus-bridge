@@ -102,6 +102,8 @@ function usage(): string {
     "On the machine that holds a done change's worktree, it removes the Herdr workspace or",
     "ends the hc terminals, and removes the worktree and the local branch, unless they hold",
     "uncommitted or unpushed work. A change is cleaned up on the backend that started it.",
+    "On herdr-core it never runs herdr: it removes the worktree with Git, keeps the",
+    "repository space, and makes sure herdr-app has that space before each delegation.",
     "It skips changes in repositories Charts does not list during cleanup and delegation.",
     "Both steps log the skip once; delegation does not claim the change.",
     "Then it claims ready queued changes for this machine and delegates them, oldest task",

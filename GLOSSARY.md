@@ -110,12 +110,16 @@ _Avoid_: main branch, trunk
 An open context in Herdr with one or more tabs and panes. It can be rooted at a repository's main checkout or at a Git worktree.
 _Avoid_: Git worktree, checkout
 
+**Repository space**:
+The herdr-app space for a target repository's main checkout, under which herdr-app shows the spaces of the repository's changes.
+_Avoid_: Repository workspace, for herdr-core
+
 **Repository workspace**:
-The Herdr workspace rooted at a target repository's main checkout. It groups worktree workspaces when Herdr is available; herdr-core implementation delegation can continue without one.
+The Herdr workspace rooted at a target repository's main checkout. It groups worktree workspaces in Herdr TUI only.
 _Avoid_: Main checkout, Git worktree
 
 **Worktree**:
-A separate Git checkout of the target repository for a branch. Herdr may open it in a child workspace; the checkout and its workspace are different things.
+A separate Git checkout of the target repository for a branch. Herdr TUI may open it in a child workspace, and herdr-app shows it in a change's space; the checkout and its workspace are different things.
 _Avoid_: Herdr workspace, workspace, sandbox
 
 **Agent pane**:
