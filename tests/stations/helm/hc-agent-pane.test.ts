@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import { createGitWorktree, herdrStylePath } from "../../../src/stations/helm/git-worktree.ts";
-import { createHcAgentPane, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId } from "../../../src/stations/helm/hc-agent-pane.ts";
+import { createHcAgentPane, ensureRepositorySpace, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId } from "../../../src/stations/helm/hc-agent-pane.ts";
 import type { Runner } from "../../../src/shared/types.ts";
-import { InMemoryHc } from "./in-memory-hc.ts";
+import { InMemoryHc, type HcTerminal } from "./in-memory-hc.ts";
 import { InMemoryHerdr } from "./in-memory-herdr.ts";
 
 const BRANCH = "feat/NBR-0006-sample";
@@ -431,4 +431,87 @@ test("hcVersionProblem accepts hc 0.1.22 and later 0.1 releases, and names an un
   }
   hc.failures["--version"] = { stderr: "hc: command not found", code: 127 };
   assert.equal(hcVersionProblem(hc), "hc does not answer: hc: command not found");
+});
+
+// The repository space (ADR 0032): a live terminal with a herdr space in the
+// main checkout, or one kept Bridge shell started there.
+function withCheckout(body: (checkout: string, root: string) => void): void {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-hc-space-")));
+  const checkout = join(root, "demo");
+  mkdirSync(checkout);
+  try {
+    body(checkout, root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function repositoryShells(hc: InMemoryHc): HcTerminal[] {
+  return hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository" && terminal.state === "live");
+}
+
+test("ensureRepositorySpace starts one kept background shell with both labels in an empty hc", () => {
+  withCheckout((checkout) => {
+    const hc = new InMemoryHc(() => 0);
+    assert.deepEqual(ensureRepositorySpace(hc, "nautilus-bridge", checkout, "bash"), {
+      ok: true, space: "nautilus-repo-nautilus-bridge", started: true,
+    });
+    const shells = repositoryShells(hc);
+    assert.equal(shells.length, 1);
+    assert.deepEqual(shells[0].labels, { "herdr.space": "nautilus-repo-nautilus-bridge", "nautilus.role": "repository" });
+    assert.equal(shells[0].cwd, checkout);
+    assert.deepEqual(shells[0].argv, ["bash"]);
+    assert.equal(shells[0].keep, true);
+    assert.equal(shells[0].background, true);
+    assert.equal(shells[0].parent, null);
+  });
+});
+
+test("ensureRepositorySpace reuses a live labelled terminal at the main checkout, also through a trailing slash or a symlink", () => {
+  withCheckout((checkout, root) => {
+    const link = join(root, "link");
+    symlinkSync(checkout, link);
+    for (const [listed, asked] of [[checkout, checkout], [`${checkout}/`, checkout], [checkout, `${checkout}/`], [link, checkout], [checkout, link]]) {
+      const hc = new InMemoryHc(() => 0);
+      hc.addTerminal({ cwd: listed, labels: { "herdr.space": "sp-owner" } });
+      assert.deepEqual(ensureRepositorySpace(hc, "demo", asked), { ok: true, space: "sp-owner", started: false }, `${listed} ~ ${asked}`);
+      assert.equal(hc.hcCalls().some((args) => args[0] === "run"), false);
+    }
+  });
+});
+
+test("ensureRepositorySpace ignores finished, unlabelled, and other-folder terminals", () => {
+  withCheckout((checkout, root) => {
+    const hc = new InMemoryHc(() => 0);
+    hc.addTerminal({ cwd: checkout, labels: { "herdr.space": "sp-old" }, state: "finished" });
+    hc.addTerminal({ cwd: checkout, labels: {} });
+    hc.addTerminal({ cwd: join(root, "other"), labels: { "herdr.space": "sp-other" } });
+    const result = ensureRepositorySpace(hc, "demo", checkout);
+    assert.deepEqual(result, { ok: true, space: "nautilus-repo-demo", started: true });
+    assert.equal(repositoryShells(hc).length, 1);
+  });
+});
+
+test("two calls in a row leave one repository shell", () => {
+  withCheckout((checkout) => {
+    const hc = new InMemoryHc(() => 0);
+    assert.equal((ensureRepositorySpace(hc, "demo", checkout) as { started: boolean }).started, true);
+    assert.deepEqual(ensureRepositorySpace(hc, "demo", checkout), { ok: true, space: "nautilus-repo-demo", started: false });
+    assert.equal(repositoryShells(hc).length, 1);
+  });
+});
+
+test("a failing hc ls or hc run returns the error instead of throwing", () => {
+  withCheckout((checkout) => {
+    const listing = new InMemoryHc(() => 0);
+    listing.failures.ls = { stderr: JSON.stringify({ error: { kind: "server", message: "no server" } }) };
+    assert.deepEqual(ensureRepositorySpace(listing, "demo", checkout), { ok: false, error: "hc ls failed: no server" });
+
+    const running = new InMemoryHc(() => 0);
+    running.failures.run = { stderr: "cannot start" };
+    const result = ensureRepositorySpace(running, "demo", checkout);
+    assert.equal(result.ok, false);
+    assert.match((result as { error: string }).error, /cannot start/);
+    assert.equal(repositoryShells(running).length, 0);
+  });
 });

@@ -1,4 +1,6 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
+import { resolve } from "node:path";
 import { parseJson, record } from "../../shared/json.ts";
 import type { JsonRecord, Runner } from "../../shared/types.ts";
 import { supportsVersion } from "../../shared/versions.ts";
@@ -68,6 +70,11 @@ export function herdrSpaceId(changeId: string): string {
   return `nautilus-${changeId}`;
 }
 
+// The herdr space ID of the Bridge's own repository space.
+export function repositorySpaceId(repositoryId: string): string {
+  return `nautilus-repo-${repositoryId}`;
+}
+
 function labelArguments(labels: Labels): string[] {
   return Object.entries(labels).flatMap(([key, value]) => ["--label", `${key}=${value}`]);
 }
@@ -100,6 +107,65 @@ export function hcTerminals(
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+export type RepositorySpaceResult =
+  | { ok: true; space: string; started: boolean }
+  | { ok: false; error: string };
+
+// A folder's real path, or its resolved path when it cannot be read.
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+// Makes sure herdr-app has a space for the repository's main checkout, so it
+// nests the spaces of the repository's changes under it. Any live terminal
+// with a `herdr.space` label that started in the main checkout counts, the
+// owner's too. Otherwise it starts one idle, kept shell there in the
+// background. hc's `ls` shows no labels, so terminals in the main checkout are
+// read one by one. hc failures are returned, never thrown: the space only
+// affects how herdr-app shows things.
+export function ensureRepositorySpace(
+  runner: Runner,
+  repositoryId: string,
+  mainCheckout: string,
+  shell = process.env.SHELL || "sh",
+): RepositorySpaceResult {
+  const main = realPath(mainCheckout);
+  const listed = runner.run("hc", ["ls", "--json"]);
+  if (listed.code !== 0) return { ok: false, error: `hc ls failed: ${errorText(listed.stdout, listed.stderr) || `exit code ${listed.code}`}` };
+  let terminals: unknown[];
+  try {
+    const value = hcAnswer(listed.stdout, "hc ls").terminals;
+    if (!Array.isArray(value)) return { ok: false, error: "hc ls returned no terminal list" };
+    terminals = value;
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  for (const item of terminals) {
+    const terminal = record(item);
+    const address = terminal?.address;
+    const cwd = terminal?.cwd;
+    if (typeof address !== "string" || typeof cwd !== "string" || terminal?.state !== "live") continue;
+    if (realPath(cwd) !== main) continue;
+    const details = hcTerminal(runner, address);
+    const space = details.labels[HERDR_SPACE_LABEL];
+    if (space && details.status !== "missing") return { ok: true, space, started: false };
+  }
+  const space = repositorySpaceId(repositoryId);
+  const started = runner.run("hc", [
+    "run", "--bg", "--keep", "--no-parent", "--no-notify", "--json", "--cwd", mainCheckout,
+    ...labelArguments({ [HERDR_SPACE_LABEL]: space, [ROLE_LABEL]: "repository" }),
+    shell,
+  ]);
+  if (started.code !== 0) {
+    return { ok: false, error: `hc run failed for the repository space: ${errorText(started.stdout, started.stderr) || `exit code ${started.code}`}` };
+  }
+  return { ok: true, space, started: true };
 }
 
 export type HcTerminalState = {
