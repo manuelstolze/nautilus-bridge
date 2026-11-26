@@ -480,6 +480,7 @@ test("delegate checks the Logbook version before its first Logbook call", async 
       branch: "feat/NBR-0006-sample",
       base: "main",
       agent: "pi",
+      claimed: false,
       module: "logbook",
       version: "2.0.0",
       supported_range: "^1.1",
@@ -1017,6 +1018,7 @@ test("refuses an existing worktree before claiming or preparing a new delegation
     assert.equal(report.error.message, `A worktree for feat/NBR-0006-sample exists at ${fixture.worktree}. Resume with ${resumeCommand}.`);
     assert.equal(report.error.details.worktree, fixture.worktree);
     assert.equal(report.error.details.resume_command, resumeCommand);
+    assert.equal(report.error.details.claimed, false);
     assert.deepEqual(pane.worktreeLookups, [{ repositoryPath: fixture.repository, branch: "feat/NBR-0006-sample" }]);
     assert.equal(logbook.calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
     assert.equal(runner.calls.some(({ command }) => command === "herdr" || command === "hc"), false);
@@ -1038,6 +1040,39 @@ test("does not stop with worktree-exists when resuming the same branch", async (
     assert.equal(code, 0, output);
     assert.equal(pane.worktreeLookups.length, 0);
     assert.equal(pane.prepared[0].resume, true);
+  });
+});
+
+test("JSON failure details report whether the claim succeeded", async () => {
+  await withFixture(async (fixture) => {
+    const baseRunner = new FakeRunner(fixture);
+    baseRunner.origin = "https://github.com/example/demo.git";
+    baseRunner.fetchResult = { code: 128, stdout: "", stderr: "fatal: fetch refused" };
+    const baseFailure = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
+    ], baseRunner, environment(fixture), logbookFor(baseRunner), paneFor(baseRunner)));
+    assert.equal(baseFailure.code, 4);
+    assert.equal(JSON.parse(baseFailure.output).error.details.claimed, false);
+
+    const claimRunner = new FakeRunner(fixture);
+    claimRunner.change.claimed_by = "laptop-2";
+    const claimFailure = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
+    ], claimRunner, environment(fixture), logbookFor(claimRunner), paneFor(claimRunner)));
+    assert.equal(claimFailure.code, 3);
+    const refused = JSON.parse(claimFailure.output).error;
+    assert.equal(refused.code, "claim-held");
+    assert.equal(refused.details.claimed, false);
+
+    const paneRunner = new FakeRunner(fixture);
+    const pane = paneFor(paneRunner);
+    pane.prepareFailure = { ok: false, message: "Could not create the worktree", details: {} };
+    const paneFailure = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
+    ], paneRunner, environment(fixture), logbookFor(paneRunner), pane));
+    assert.equal(paneFailure.code, 4);
+    assert.equal(JSON.parse(paneFailure.output).error.details.claimed, true);
+    assert.ok(logbookFor(paneRunner).calls.some(({ operation }) => operation === "claim"));
   });
 });
 
@@ -1211,6 +1246,8 @@ test("a watcher delegation with an invalid recorded branch fails with usage befo
 
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "usage");
+    assert.equal(result.code, "usage");
+    assert.equal(result.claimed, false);
     assert.equal(result.message, "'bad..name' is not a valid Git branch name. Nothing was delegated.");
     assert.deepEqual(logbookFor(runner).calls, []);
     assert.equal(calledHerdr(runner), false);
@@ -1328,6 +1365,7 @@ test("an agent pane failure stops with its message and details in the report", a
           branch: "feat/NBR-0006-sample",
           base: "main",
           agent: "claude",
+          claimed: true,
           warnings: ["remote unreachable; saved locally"],
           workspace: "workspace-old",
           worktree: fixture.worktree,
@@ -1338,13 +1376,14 @@ test("an agent pane failure stops with its message and details in the report", a
       branch: "feat/NBR-0006-sample",
       base: "main",
       agent: "claude",
+      claimed: true,
       warnings: ["remote unreachable; saved locally"],
       workspace: "workspace-old",
       worktree: fixture.worktree,
       agent_status: "blocked",
     });
     assert.deepEqual(Object.keys(result), [
-      "ok", "message", "error", "change", "branch", "base", "agent", "warnings", "workspace", "worktree", "agent_status",
+      "ok", "message", "error", "claimed", "change", "branch", "base", "agent", "warnings", "workspace", "worktree", "agent_status",
     ]);
     assert.equal(sentPrompts(runner).length, 0);
   });
@@ -1367,6 +1406,7 @@ test("an agent pane failure without details reports the requested harness type",
           branch: "feat/NBR-0006-sample",
           base: "main",
           agent: "claude",
+          claimed: true,
           default_branch_warning: "kept local main: the repository has no origin remote",
           warnings: ["kept local main: the repository has no origin remote"],
         },
@@ -1375,6 +1415,7 @@ test("an agent pane failure without details reports the requested harness type",
       branch: "feat/NBR-0006-sample",
       base: "main",
       agent: "claude",
+      claimed: true,
       default_branch_warning: "kept local main: the repository has no origin remote",
       warnings: ["kept local main: the repository has no origin remote"],
     });
@@ -1602,6 +1643,7 @@ test("a refused send stops with its message and details in the report", async ()
           branch: "feat/NBR-0006-sample",
           base: "main",
           agent: "pi",
+          claimed: true,
           default_branch_warning: "kept local main: the repository has no origin remote",
           warnings: ["kept local main: the repository has no origin remote"],
           workspace: "workspace-new",
@@ -1613,6 +1655,7 @@ test("a refused send stops with its message and details in the report", async ()
       branch: "feat/NBR-0006-sample",
       base: "main",
       agent: "pi",
+      claimed: true,
       default_branch_warning: "kept local main: the repository has no origin remote",
       warnings: ["kept local main: the repository has no origin remote"],
       workspace: "workspace-new",
@@ -1641,13 +1684,14 @@ test("returns a compact JSON report from --json", async () => {
       process.stdout.write = originalWrite;
     }
     const report = JSON.parse(output) as {
-      ok: boolean; outcome: string; worktree: string; agent: string; agent_status: string;
+      ok: boolean; outcome: string; worktree: string; agent: string; agent_status: string; claimed: boolean;
     };
     assert.equal(report.ok, true);
     assert.equal(report.outcome, "delegated");
     assert.equal(report.worktree, fixture.worktree);
     assert.equal(report.agent, "pi");
     assert.equal(report.agent_status, "working");
+    assert.equal(report.claimed, true);
   });
 });
 
