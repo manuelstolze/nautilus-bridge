@@ -78,7 +78,7 @@ class FakeRunner implements Runner {
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
     }
     if (command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version") {
-      return ok(JSON.stringify({ module: "logbook", version: "1.0.0" }));
+      return ok(JSON.stringify({ module: "logbook", version: "1.1.0" }));
     }
     if (command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version") {
       return ok(JSON.stringify({ module: "charts", version: "1.0.0" }));
@@ -206,6 +206,7 @@ function change(overrides: Partial<Change> = {}): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    targetMachine: null,
     ...overrides,
   };
 }
@@ -543,11 +544,26 @@ test("watch checks the Logbook version before its first Logbook call", async () 
 
     assert.equal(run.code, 4);
     assert.match(run.stderr, /2\.0\.0/);
-    assert.match(run.stderr, /\^1\.0/);
+    assert.match(run.stderr, /\^1\.1/);
     assert.match(run.stderr, /git pull && npm ci/);
     const calls = fixture.runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].args.slice(1), ["--version", "--json"]);
+    assert.deepEqual(fixture.logbook.calls, []);
+  });
+});
+
+test("watch refuses a Logbook below version 1.1", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.override = (command, args) =>
+      command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version"
+        ? ok(JSON.stringify({ module: "logbook", version: "1.0.0" }))
+        : undefined;
+    const run = await watch(fixture, [], 1, { logbook: undefined });
+
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /version 1\.0\.0 is not supported/);
+    assert.match(run.stderr, /Supported range is \^1\.1/);
     assert.deepEqual(fixture.logbook.calls, []);
   });
 });
@@ -1894,8 +1910,10 @@ function claims(fixture: Fixture): string[] {
 
 test("ready changes require delegation eligibility and no blocking prerequisites", () => {
   const ready = queued({ id: "NBR-0006" });
+  const pinned = queued({ id: "NBR-0014", targetMachine: "laptop-1" });
   const candidates = [
     ready,
+    pinned,
     queued({ id: "NBR-0007", prerequisites: [{ id: "NLO-0011", status: "approved" }] }),
     queued({ id: "NBR-0008", queued: false }),
     queued({ id: "NBR-0009", documents: { spec: "approved", plan: "approved", tasks: "draft" } }),
@@ -1905,7 +1923,7 @@ test("ready changes require delegation eligibility and no blocking prerequisites
     queued({ id: "NBR-0013", documents: { spec: "done", plan: "approved", tasks: "approved" } }),
   ];
 
-  assert.deepEqual(readyChanges(candidates), [ready]);
+  assert.deepEqual(readyChanges(candidates), [ready, pinned]);
 });
 
 test("a blocked queued change gets one wait line across two polls", async () => {
@@ -2121,6 +2139,77 @@ test("only queued, approved, unclaimed, unblocked changes with a branch and a ha
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     const claim = fixture.logbook.calls.find(({ operation }) => operation === "claim");
     assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: GITHUB, branch: "feat/NBR-0006-sample" });
+  });
+});
+
+test("only the target machine delegates a pinned change and other watchers skip once", async () => {
+  const pinned = queued({ targetMachine: "laptop-1" });
+  await withFixture([pinned], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const other = await watch(fixture, [], 2, {
+      ...fakeDelegate(delegated),
+      environment: { NAUTILUS_MACHINE: "laptop-2" },
+    });
+
+    assert.equal(other.code, 0, other.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(changeLines(other, pinned.id), ["skipped: queued for laptop-1"]);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+
+    const target = await watch(fixture, [], 1, fakeDelegate(delegated));
+    assert.equal(target.code, 0, target.stderr);
+    assert.deepEqual(claims(fixture), [pinned.id]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), [pinned.id]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
+  });
+});
+
+test("an unpinned change can be delegated by another machine", async () => {
+  const unpinned = queued();
+  await withFixture([unpinned], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const other = await watch(fixture, [], 1, {
+      ...fakeDelegate(delegated),
+      environment: { NAUTILUS_MACHINE: "laptop-2" },
+    });
+
+    assert.equal(other.code, 0, other.stderr);
+    assert.deepEqual(claims(fixture), [unpinned.id]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), [unpinned.id]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-2");
+  });
+});
+
+test("a paused target watcher leaves its pinned change queued on every machine", async () => {
+  const pinned = queued({ targetMachine: "laptop-1" });
+  await withFixture([pinned], async (fixture) => {
+    charted(fixture);
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(join(fixture.state, "delegation-paused"), "2026-11-17T10:00:00.000Z\n");
+    const delegated: Delegated[] = [];
+    const target = await watch(fixture, [], 1, fakeDelegate(delegated));
+
+    assert.equal(target.code, 0, target.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+
+    const other = await watch(fixture, [], 1, {
+      ...fakeDelegate(delegated),
+      environment: {
+        NAUTILUS_MACHINE: "laptop-2",
+        XDG_STATE_HOME: join(fixture.root, "other-state"),
+      },
+    });
+    assert.equal(other.code, 0, other.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(changeLines(other, pinned.id), ["skipped: queued for laptop-1"]);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
   });
 });
 
