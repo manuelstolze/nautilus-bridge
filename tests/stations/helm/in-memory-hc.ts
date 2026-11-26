@@ -2,7 +2,8 @@ import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 
 // A runner that answers the hc (herdr-core) commands the Bridge uses from a
 // model of terminals, as hc 0.1.22 does: `run`, `ls`, `get`, `send`, `kill`,
-// `server status`, and `--version`. Time comes from the test's fake clock.
+// `server status`, and `--version`. Like hc, `ls` reports each terminal's
+// absolute start folder as `cwd` but not its labels; `get` reports both. Time comes from the test's fake clock.
 // Every other command goes to the fallback runner, or is an error. Every
 // call is recorded.
 
@@ -23,6 +24,9 @@ export type HcTerminal = {
   // Text `send` pasted.
   sent: string[];
   parent: string | null;
+  // `run --keep` and `run --bg`.
+  keep?: boolean;
+  background?: boolean;
 };
 
 export type NewTerminal = Partial<Omit<HcTerminal, "address" | "sent">>;
@@ -152,6 +156,8 @@ export class InMemoryHc implements Runner {
           argv: positional,
           labels: labelsOf(values.get("--label")),
           parent: flags.has("--no-parent") ? null : "t0",
+          keep: flags.has("--keep"),
+          background: flags.has("--bg"),
         });
         return json({ address: terminal.address, agent: positional[0], cwd: terminal.cwd, name: terminal.name, state: "live", turn: 0 });
       }
@@ -181,6 +187,7 @@ export class InMemoryHc implements Runner {
           address: terminal.address,
           argv: terminal.argv,
           cwd: terminal.cwd,
+          keep: terminal.keep ?? false,
           labels: terminal.labels,
           name: terminal.name,
           parent: terminal.parent,

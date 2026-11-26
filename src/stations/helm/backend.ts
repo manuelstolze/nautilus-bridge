@@ -1,6 +1,5 @@
 import type { Environment, Runner } from "../../shared/types.ts";
 import { CHANGE_LABEL, hcTerminals } from "./hc-agent-pane.ts";
-import { listWorktrees } from "./worktree.ts";
 
 // The terminal backend the Bridge runs its agents in: Herdr TUI (`herdr`) or
 // herdr-core (`hc`). Both are supported while the change owner moves to
@@ -22,34 +21,22 @@ export function detectBackend(environment: Environment): Backend | undefined {
   return undefined;
 }
 
-// The backend a change was delegated on, from what exists; nothing new is
-// stored (D3). hc terminals labelled with the change ID, finished ones too,
-// mean herdr-core. With `herdrWorktree`, an open Herdr workspace for the
-// change's branch means Herdr TUI. A backend that does not answer counts as
-// holding nothing, so the result is undefined when neither holds the change.
-export function changeBackend(
-  runner: Runner,
-  changeId: string,
-  herdrWorktree?: { repository: string; branch: string },
-): Backend | undefined {
+// Whether herdr-core holds a change, from what exists; nothing new is stored
+// (D3). hc terminals labelled with the change ID, finished ones too, mean
+// herdr-core. An hc that does not answer holds nothing. Herdr is never asked:
+// on herdr-core the Bridge never runs `herdr` (ADR 0032), and inside Herdr
+// TUI the Herdr side finds its own workspace.
+export function changeBackend(runner: Runner, changeId: string): Backend | undefined {
   const terminals = hcTerminals(runner, { [CHANGE_LABEL]: changeId }, true);
-  if (terminals.ok && terminals.addresses.length > 0) return "hc";
-  if (herdrWorktree) {
-    try {
-      const worktrees = listWorktrees(runner, { worktrees: new Map() }, herdrWorktree.repository);
-      if (worktrees.some((worktree) => worktree.branch === herdrWorktree.branch && worktree.workspace)) return "herdr";
-    } catch {
-      // Herdr does not answer.
-    }
-  }
-  return undefined;
+  return terminals.ok && terminals.addresses.length > 0 ? "hc" : undefined;
 }
 
-// A change stays on the backend that started it. Inside Herdr TUI only hc is
-// asked, since the Herdr side finds its own workspace; inside herdr-core both
-// are. Returns the message to stop with, or undefined.
-export function otherBackend(runner: Runner, backend: Backend, changeId: string, repository: string, branch: string, nothing: string): string | undefined {
-  const owner = changeBackend(runner, changeId, backend === "hc" ? { repository, branch } : undefined);
+// A change stays on the backend that started it. Only hc is asked, so inside
+// herdr-core a change is never named as Herdr TUI's: a worktree without an hc
+// terminal for the change is handled as an existing worktree instead. Returns
+// the message to stop with, or undefined.
+export function otherBackend(runner: Runner, backend: Backend, changeId: string, nothing: string): string | undefined {
+  const owner = changeBackend(runner, changeId);
   if (!owner || owner === backend) return undefined;
   return `${changeId} was delegated on ${BACKEND_NAMES[owner]}. Run this command inside ${BACKEND_NAMES[owner]}; ` +
     `a change stays on the backend that started it. ${nothing}`;

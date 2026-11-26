@@ -11,7 +11,7 @@ import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 import type { Backend } from "../helm/backend.ts";
-import { ensureRepositoryWorkspace, HerdrUnavailableError } from "../helm/worktree.ts";
+import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -21,7 +21,8 @@ export type QueuedDelegation = {
   base: string;
   harnessType: string;
   repoPath: string;
-  repositoryWorkspaceId?: string;
+  // The watcher made sure of the repository space before the claim.
+  repositorySpaceChecked?: boolean;
 };
 export type WatchDelegateResult = {
   ok: boolean;
@@ -225,25 +226,19 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
-    let repositoryWorkspaceId: string | undefined;
+    // On herdr-core, herdr-app nests the change's space under a repository
+    // space (ADR 0032). It only affects the display: a failure is logged and
+    // does not stop or retry the delegation.
     if (context.backend === "hc") {
-      try {
-        repositoryWorkspaceId = ensureRepositoryWorkspace(context.runner, target.path);
-      } catch (error) {
-        if (error instanceof HerdrUnavailableError) {
-          context.log(id, `worktree is not grouped because Herdr is unavailable: ${error.message}`);
-        } else {
-          context.failed(id, error);
-          continue;
-        }
-      }
+      const space = ensureRepositorySpace(context.runner, change.repository, target.path);
+      if (!space.ok) context.log(id, `warning: herdr-app may not nest this change under its repository: ${space.error}`);
     }
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
     let result: WatchDelegateResult;
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
-        ...(repositoryWorkspaceId ? { repositoryWorkspaceId } : {}),
+        ...(context.backend === "hc" ? { repositorySpaceChecked: true } : {}),
       }, context.logbook);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

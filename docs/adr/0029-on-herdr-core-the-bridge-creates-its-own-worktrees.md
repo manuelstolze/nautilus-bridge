@@ -1,5 +1,5 @@
 ---
-status: partly superseded by ADR 0031
+status: partly superseded by ADR 0031 and ADR 0032
 ---
 
 # On herdr-core the Bridge creates its own worktrees

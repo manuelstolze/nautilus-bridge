@@ -14,7 +14,7 @@ import { createReviewTabs, reviewPaneState, type AgentStatus, type ReviewTab, ty
 export { reviewPaneState } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { listGitWorktrees } from "./git-worktree.ts";
-import { createHcReviewTabs, hcReviewPaneState, hcVersionProblem } from "./hc-agent-pane.ts";
+import { createHcReviewTabs, ensureRepositorySpace, hcReviewPaneState, hcVersionProblem } from "./hc-agent-pane.ts";
 export { hcReviewPaneState } from "./hc-agent-pane.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
@@ -324,8 +324,19 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   if (warnings.length) details.warnings = warnings;
 
   // A review stays on the backend that started the change (D3).
-  const other = otherBackend(runner, backend, options.changeId, repository.path, branch, "Nothing was reviewed.");
+  const other = otherBackend(runner, backend, options.changeId, "Nothing was reviewed.");
   if (other) return stop("refused", other, details);
+
+  // On herdr-core, the review terminals live in the change's space; make sure
+  // herdr-app has a repository space to nest it under (ADR 0032). A failure
+  // is a warning.
+  if (backend === "hc") {
+    const space = ensureRepositorySpace(runner, repositoryId, repository.path);
+    if (!space.ok) {
+      warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
+      details.warnings = warnings;
+    }
+  }
 
   // The worktree on this machine: no worktree, no review. herdr-core has no
   // workspaces, so its review terminals need none.

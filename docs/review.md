@@ -16,7 +16,7 @@ bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]
 | `--unrecorded` | Read an [unrecorded change](structure.md#unrecorded-changes) from the temporary folder. |
 | `--json` | Print the result, or the [shared error shape](structure.md#command-errors), as JSON. |
 
-The command runs inside Herdr TUI or herdr-core, as [Herdr setup](herdr-setup.md) describes, and stops with `not-in-herdr` elsewhere. A change is reviewed on the backend that started it: a change with hc terminals stops inside Herdr TUI, and a change with a Herdr workspace stops inside herdr-core, with `refused` and a message that names the other backend. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
+The command runs inside Herdr TUI or herdr-core, as [Herdr setup](herdr-setup.md) describes, and stops with `not-in-herdr` elsewhere. A change is reviewed on the backend that started it: a change with hc terminals stops inside Herdr TUI with `refused` and a message that names herdr-core. Inside herdr-core, only hc is asked, so the review never runs `herdr` ([ADR 0032](adr/0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md)). Inside herdr-core, it then makes sure the target repository has a [repository space](herdr-setup.md#herdr-core) in herdr-app, so the change's space nests under it; a failure is a warning, and the review continues. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
 
 ## The review label
 

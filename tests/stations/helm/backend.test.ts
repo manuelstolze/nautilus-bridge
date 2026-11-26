@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BACKEND_NAMES, detectBackend, NOT_IN_HERDR_MESSAGE } from "../../../src/stations/helm/backend.ts";
+import { BACKEND_NAMES, changeBackend, detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend } from "../../../src/stations/helm/backend.ts";
+import type { Runner } from "../../../src/shared/types.ts";
+import { InMemoryHc } from "./in-memory-hc.ts";
 import { ERROR_CODES } from "../../../src/shared/errors.ts";
 
 test("detectBackend prefers herdr-core, then Herdr TUI, else none", () => {
@@ -19,4 +21,43 @@ test("the not-in-herdr message and meaning name both backends", () => {
   assert.match(NOT_IN_HERDR_MESSAGE, /HERDR_ENV=1/);
   assert.match(NOT_IN_HERDR_MESSAGE, /HC_TERMINAL_ID/);
   assert.deepEqual(BACKEND_NAMES, { hc: "herdr-core", herdr: "Herdr TUI" });
+});
+
+function recorded(hc: InMemoryHc): Runner & { commands: string[] } {
+  const commands: string[] = [];
+  return {
+    commands,
+    run(command, args) {
+      commands.push(command);
+      return command === "hc" ? hc.run(command, args) : { code: 1, stdout: "", stderr: `${command}: not found` };
+    },
+  };
+}
+
+test("changeBackend asks hc only and finds herdr-core or nothing", () => {
+  const held = new InMemoryHc(() => 0);
+  held.addTerminal({ state: "finished", labels: { "nautilus.change": "NBR-0006" } });
+  const empty = new InMemoryHc(() => 0);
+  const silent = new InMemoryHc(() => 0);
+  silent.failures.ls = { stderr: "no server" };
+  for (const [hc, expected] of [[held, "hc"], [empty, undefined], [silent, undefined]] as const) {
+    const runner = recorded(hc);
+    assert.equal(changeBackend(runner, "NBR-0006"), expected);
+    assert.deepEqual(runner.commands, ["hc"]);
+  }
+});
+
+test("inside herdr-core otherBackend never names Herdr TUI and never runs herdr", () => {
+  for (const hc of [new InMemoryHc(() => 0), (() => {
+    const held = new InMemoryHc(() => 0);
+    held.addTerminal({ labels: { "nautilus.change": "NBR-0006" } });
+    return held;
+  })()]) {
+    const runner = recorded(hc);
+    assert.equal(otherBackend(runner, "hc", "NBR-0006", "No prompt was sent."), undefined);
+    assert.equal(runner.commands.includes("herdr"), false);
+  }
+  const held = new InMemoryHc(() => 0);
+  held.addTerminal({ labels: { "nautilus.change": "NBR-0006" } });
+  assert.match(otherBackend(recorded(held), "herdr", "NBR-0006", "No prompt was sent.") ?? "", /^NBR-0006 was delegated on herdr-core\./);
 });

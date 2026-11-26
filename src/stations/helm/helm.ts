@@ -31,8 +31,7 @@ export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
-import { createHcAgentPane, hcVersionProblem } from "./hc-agent-pane.ts";
-import { ensureRepositoryWorkspace, HerdrUnavailableError } from "./worktree.ts";
+import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -50,8 +49,8 @@ export type DelegateOptions = {
   review?: boolean;
   // The resumed agent gets the change's latest review report.
   withReview?: boolean;
-  // The watcher supplies the repository workspace it checked before its claim.
-  repositoryWorkspaceId?: string;
+  // The watcher made sure of the repository space before its claim.
+  repositorySpaceChecked?: boolean;
 };
 type Report = {
   ok: boolean;
@@ -583,7 +582,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   // A resume stays on the backend that started the change, and stops before
   // the claim when that is the other one (D3).
   if (options.resume) {
-    const other = otherBackend(runner, backend, options.changeId, repositoryPath, options.branch, "No prompt was sent.");
+    const other = otherBackend(runner, backend, options.changeId, "No prompt was sent.");
     if (other) return stop("refused", other, baseDetails);
   }
 
@@ -600,20 +599,12 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     }
   }
 
-  // Check for grouping before the claim. An unavailable Herdr is a warning;
-  // every other failure still stops before delegation.
-  let repositoryWorkspaceId = options.repositoryWorkspaceId;
-  if (backend === "hc" && repositoryWorkspaceId === undefined) {
-    try {
-      repositoryWorkspaceId = ensureRepositoryWorkspace(runner, repositoryPath);
-    } catch (error) {
-      if (error instanceof HerdrUnavailableError) {
-        warnings.push(`Herdr is unavailable (${error.message}); the worktree is not grouped in a repository workspace.`);
-      } else {
-        const message = error instanceof Error ? error.message : String(error);
-        return stop("external", `${message} Nothing was delegated.`, baseDetails);
-      }
-    }
+  // On herdr-core, make sure herdr-app has a repository space to nest the
+  // change's space under (ADR 0032). It only affects the display, so a
+  // failure is a warning.
+  if (backend === "hc" && !options.repositorySpaceChecked) {
+    const space = ensureRepositorySpace(runner, repositoryId, repositoryPath);
+    if (!space.ok) warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
   }
 
   // Claim the change for this machine, with where the merge request will come
@@ -690,10 +681,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? {
-      changeId: options.changeId,
-      repositoryWorkspaceId,
-    } : {}),
+    ...(backend === "hc" ? { changeId: options.changeId } : {}),
   });
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
@@ -734,7 +722,7 @@ export type QueuedRequest = {
   base: string;
   harnessType: string;
   repoPath: string;
-  repositoryWorkspaceId?: string;
+  repositorySpaceChecked?: boolean;
 };
 export type QueuedContext = {
   runner: Runner;
@@ -765,7 +753,7 @@ export async function delegateQueued(
     branch: request.branch,
     base: request.base,
     repoPath: request.repoPath,
-    repositoryWorkspaceId: request.repositoryWorkspaceId,
+    repositorySpaceChecked: request.repositorySpaceChecked,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
     resume: false,
