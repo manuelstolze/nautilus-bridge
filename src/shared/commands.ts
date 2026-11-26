@@ -133,7 +133,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     },
     errors: [
       "usage", "not-found", "volume-not-found", "change-not-found", "unrecorded-change-not-found", "refused",
-      "not-approved", "prerequisites-open", "branch-mismatch", "ticket-mismatch", "external",
+      "not-approved", "prerequisites-open", "branch-mismatch", "worktree-exists", "ticket-mismatch", "external",
       "logbook-unavailable", "module-version-unsupported", "repository-unavailable", "not-in-herdr",
       "unsupported-runtime", "claim-held", "claim-raced", "push-rejected", "invalid-document",
       "approval-order", "remote-unreachable", "review-missing",

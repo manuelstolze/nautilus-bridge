@@ -584,6 +584,19 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (other) return stop("refused", other, baseDetails);
   }
 
+  if (!options.resume) {
+    const existing = await dependencies.agentPane.existingWorktree(repositoryPath, options.branch);
+    if (!existing.ok) return stop("external", existing.message, { ...baseDetails, ...existing.details });
+    if (existing.path) {
+      const resumeCommand = `bridge delegate ${options.changeId} --resume --branch ${options.branch} --base ${options.base}`;
+      return stop(
+        "worktree-exists",
+        `A worktree for ${options.branch} exists at ${existing.path}. Resume with ${resumeCommand}.`,
+        { ...baseDetails, worktree: existing.path, resume_command: resumeCommand },
+      );
+    }
+  }
+
   // herdr-core requires a live repository workspace before it can claim or
   // prepare a worktree. A queued watcher supplies the workspace it checked.
   let repositoryWorkspaceId = options.repositoryWorkspaceId;

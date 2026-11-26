@@ -182,8 +182,10 @@ type SendResult = Awaited<ReturnType<ReadyPane["send"]>>;
 
 // An agent pane with fixed results. It records what delegate() asks of it.
 class FakeAgentPane implements AgentPane {
+  readonly worktreeLookups: Array<{ repositoryPath: string; branch: string }> = [];
   readonly prepared: PrepareOptions[] = [];
   readonly prompts: string[] = [];
+  existingWorktreePath?: string;
   mode: ReadyPane["mode"] = "delegated";
   // The pane's agent; the requested harness type when unset.
   harnessType?: ReadyPane["harnessType"];
@@ -196,6 +198,13 @@ class FakeAgentPane implements AgentPane {
 
   constructor(worktreePath: string) {
     this.worktreePath = worktreePath;
+  }
+
+  async existingWorktree(repositoryPath: string, branch: string): ReturnType<AgentPane["existingWorktree"]> {
+    this.worktreeLookups.push({ repositoryPath, branch });
+    return this.existingWorktreePath === undefined
+      ? { ok: true }
+      : { ok: true, path: this.existingWorktreePath };
   }
 
   async prepare(options: PrepareOptions): ReturnType<AgentPane["prepare"]> {
@@ -988,6 +997,48 @@ test("a failed base lookup uses the external exit code before claiming or prepar
       assert.equal(preparedPane(runner), false);
     });
   }
+});
+
+test("refuses an existing worktree before claiming or preparing a new delegation", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const logbook = logbookFor(runner);
+    const pane = paneFor(runner);
+    pane.existingWorktreePath = fixture.worktree;
+
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
+    ], runner, environment(fixture), logbook, pane));
+
+    assert.equal(code, 3);
+    const report = JSON.parse(output) as { error: { code: string; message: string; details: Record<string, unknown> } };
+    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main";
+    assert.equal(report.error.code, "worktree-exists");
+    assert.equal(report.error.message, `A worktree for feat/NBR-0006-sample exists at ${fixture.worktree}. Resume with ${resumeCommand}.`);
+    assert.equal(report.error.details.worktree, fixture.worktree);
+    assert.equal(report.error.details.resume_command, resumeCommand);
+    assert.deepEqual(pane.worktreeLookups, [{ repositoryPath: fixture.repository, branch: "feat/NBR-0006-sample" }]);
+    assert.equal(logbook.calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
+    assert.equal(runner.calls.some(({ command }) => command === "herdr" || command === "hc"), false);
+    assert.equal(preparedPane(runner), false);
+    assert.deepEqual(sentPrompts(runner), []);
+  });
+});
+
+test("does not stop with worktree-exists when resuming the same branch", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const pane = paneFor(runner);
+    pane.existingWorktreePath = fixture.worktree;
+
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
+    ], runner, environment(fixture), logbookFor(runner), pane));
+
+    assert.equal(code, 0, output);
+    assert.equal(pane.worktreeLookups.length, 0);
+    assert.equal(pane.prepared[0].resume, true);
+  });
 });
 
 test("a resume fetches the base before its claim", async () => {
