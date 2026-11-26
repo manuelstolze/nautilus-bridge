@@ -58,7 +58,7 @@ Unrecorded: follow "Unrecorded change" in `rare-paths.md` instead of this and "R
 2. Read the sections with `logbook show <id> --document <spec|plan> --json`.
 3. Draft both: `**R<n>** —`, `**AC<n>** —` (with R IDs), `**D<n>** —`; keep IDs, leave gaps. Spec: what and why. Plan: how. Each plan approach item cites a digest path.
 4. Send each body, without frontmatter, on stdin to `logbook write <id> <spec|plan> --json`; fix refusals. Do not run `logbook check` or read back.
-5. Show the bodies; ask for approval.
+5. After a successful write, show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval. Do not print the document bodies. If you rewrite a document for feedback, show only a short list of what changed, then ask for approval again.
 
 ## Record approval
 
@@ -67,6 +67,6 @@ Only on the change owner's clear approval in this session, run `logbook approve 
 ## After approval
 
 1. Offer knowledge per `library-offer.md`.
-2. When the harness offers subagents, start one with fresh context: it loads `.agents/skills/bridge-tasks/SKILL.md` for this change, skips "Choose the path", drafts and writes the task list, and returns its body; it never approves or queues. Show the body and ask for approval; for edits, resume that subagent with the feedback. Without subagents, follow `bridge-tasks` inline.
+2. When the harness offers subagents, start one with fresh context: it loads `.agents/skills/bridge-tasks/SKILL.md` for this change, skips "Choose the path", drafts and writes the task list, and returns whether the write succeeded, the task count, and the acceptance-criterion coverage result (all covered or the uncovered IDs). After a resume with feedback, it also returns a short list of what changed. It never returns the task-list body, approves, or queues. Show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval; do not print the task-list body. For edits, resume that subagent with the feedback. Without subagents, follow `bridge-tasks` inline.
 3. Record approval and queue in this session, per `bridge-tasks`.
 4. For changes after approval, read `after-approval.md`.
