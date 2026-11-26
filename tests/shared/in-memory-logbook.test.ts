@@ -20,6 +20,7 @@ const change: Change = {
   queued: false,
   claimedBy: null,
   harnessType: null,
+  targetMachine: null,
 };
 const document = {
   text: "---\nstatus: approved\napproved: 2026-11-18\n---\n\n# Specification\n",

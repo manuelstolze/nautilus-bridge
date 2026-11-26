@@ -5,19 +5,19 @@ This document describes the `queue`, `unqueue`, and `delegate` commands and the 
 ## Queue
 
 ```bash
-bridge queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] [--json]
+bridge queue <change-id> --branch <branch> --harness-type <pi|claude> [--machine <name>] [--repo-path <path>] [--json]
 bridge unqueue <change-id> [--json]
 ```
 
 Failed command output and shared exit codes follow [Command errors](structure.md#command-errors).
 
-Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^1.0`. Before it calls Charts, it reads `charts --version --json` once and requires `^1.0 || ^2.0`. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
+Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^1.1`. Before it calls Charts, it reads `charts --version --json` once and requires `^1.0 || ^2.0`. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
 
 `bridge-tasks` proposes queuing by default after task approval, in the main session also when a subagent drafted the task list, in one confirmation line with the change ID, branch, and harness type. Only the change owner's `yes` runs `bridge queue`. `change` lets the change owner edit the branch or harness and shows the line again. `no` or no answer queues nothing. The change owner may ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never queued.
 
-`bridge queue` makes a recorded change a queued change, which a [watcher](watch.md#watch) delegates once it is ready. Queuing is the change owner's request to delegate ([rule II](../CONSTITUTION.md#ii-delegate-only-on-direct-request)). The command writes nothing when it fails. It uses `change-not-found` with exit code 2 when the change is missing; `not-approved` or `refused` with exit code 3 when approval, status, or claim rules block it; `branch-mismatch` or `ticket-mismatch` with exit code 3 for recorded value mismatches; and `repository-unavailable` with exit code 4 when it cannot find the target repository. An invalid branch or harness type is a `usage` error with exit code 1. A failure from Logbook keeps Logbook's error code.
+`bridge queue` makes a recorded change a queued change, which a [watcher](watch.md#watch) delegates once it is ready. Queuing is the change owner's request to delegate ([rule II](../CONSTITUTION.md#ii-delegate-only-on-direct-request)). The optional `--machine <name>` sets the target machine. Only that machine's watcher may delegate the change. Omit the option to clear a previous target and allow any machine. The name follows the Logbook claim name rule. The command writes nothing when it fails. It uses `change-not-found` with exit code 2 when the change is missing; `not-approved` or `refused` with exit code 3 when approval, status, or claim rules block it; `branch-mismatch` or `ticket-mismatch` with exit code 3 for recorded value mismatches; and `repository-unavailable` with exit code 4 when it cannot find the target repository. An invalid branch, harness type, or machine name is a `usage` error with exit code 1. A failure from Logbook keeps Logbook's error code.
 
-Otherwise it finds the target repository as `delegate` does, through Charts, else `--repo-path`, and reads its `origin` remote without credentials. It records the branch, the harness type, and the remote, when there is a recordable one and none is recorded yet, with `logbook record`, then runs `logbook queue`. It writes only the values that differ: queuing a queued change again with the same values changes nothing, and with another harness type records only that.
+Otherwise it finds the target repository as `delegate` does, through Charts, else `--repo-path`, and reads its `origin` remote without credentials. It records the branch, the harness type, and the remote, when there is a recordable one and none is recorded yet, with `logbook record`, then runs `logbook queue`. It writes only values that differ. Re-queuing with the same values makes no changes. A different harness type updates only that value. A changed or omitted target machine updates only the target.
 
 `bridge unqueue` runs `logbook unqueue`. If a claim blocks it, the error code is `claim-held` and the exit code is 3. The failure message is in `error.message`; only the change owner releases a claim, with the Logbook's `logbook-status` skill.
 

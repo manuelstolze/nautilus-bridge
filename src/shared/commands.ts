@@ -226,12 +226,13 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "queue",
-    usage: ["<change-id> --branch <name> --harness-type <type> [--repo-path <path>] [--json]"],
+    usage: ["<change-id> --branch <name> --harness-type <type> [--machine <name>] [--repo-path <path>] [--json]"],
     summary: "Queues an approved change for the watcher.",
     arguments: changeIdArguments,
     options: jsonObject({
       branch: { type: "string", description: "the implementation branch" },
       "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
+      machine: { type: "string", description: "machine whose watcher may delegate the change" },
       "repo-path": { type: "string", description: "local path to the target repository" },
       json: { type: "boolean", description: "print the result as JSON" },
     }, ["branch", "harness-type"]),
@@ -245,6 +246,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         harness_type: "the agent harness",
         remote: "the target repository's origin remote, or null",
         queued: "whether the change is queued",
+        target_machine: "the target machine, or null",
       },
     },
     errors: [

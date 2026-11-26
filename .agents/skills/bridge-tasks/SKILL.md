@@ -83,6 +83,8 @@ This step is only for a recorded change. After the task list is approved, propos
    bridge queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] --json
    ```
 
+   Use `bridge queue --machine <name>` to pin the change to that machine's watcher. Omit it to allow any machine to delegate the change.
+
    If a selected branch or harness differs from the values already in the opening Logbook result, first update those values through `logbook record <change-id> [--branch <branch>] [--harness-type <pi|claude>] --json`. Do this only after `yes`, then run `bridge queue`. Pass `--repo-path` only when Charts has no usable local path for the target repository and the change owner gave one.
 6. Report the result. For a failed JSON command, read `error.message` and branch on `error.code`. When `error.code` is `not-approved`, read `error.details.documents`; when it is `claim-held`, tell the change owner that the claim is held. In either case, stop and do not retry unless the change owner asks. To take a queued change out of the queue later, the change owner runs `bridge unqueue <change-id>`.
 

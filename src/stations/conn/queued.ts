@@ -171,11 +171,12 @@ function yieldToEvents(): Promise<void> {
 }
 
 // Claims and delegates ready changes, oldest first, while this machine holds
-// fewer changes than its limit. A change whose harness is not installed is
-// skipped before the claim. A refused claim is logged and the next change is
-// tried (ADR 0009). A failure before the claim is retried for its change; a
-// failed delegation after a claim is logged, keeps the claim, marks the change
-// as needing the change owner, and is not retried (ADR 0021).
+// fewer changes than its limit. A pinned change for another machine, or one
+// whose harness is not installed, is skipped before the claim. A refused
+// claim is logged and the next change is tried (ADR 0009). A failure before
+// the claim is retried for that change. A failed delegation after a claim is
+// logged, keeps the claim, marks the change as needing the change owner, and
+// is not retried (ADR 0021).
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   if (context.delegationPaused()) return;
   noteWaiting(context, changes);
@@ -191,6 +192,10 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     const branch = change.branch!;
     const harnessType = change.harnessType!;
     const key = `${id} delegation`;
+    if (change.targetMachine !== null && change.targetMachine !== context.machine) {
+      context.note(id, `skipped: queued for ${change.targetMachine}`, key);
+      continue;
+    }
     let target: Repository;
     try {
       const lookup = repository(context, change);

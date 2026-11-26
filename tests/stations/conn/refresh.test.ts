@@ -41,6 +41,7 @@ function change(overrides: Partial<Change> = {}): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    targetMachine: null,
     ...overrides,
   };
 }

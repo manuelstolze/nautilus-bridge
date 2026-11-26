@@ -64,6 +64,7 @@ const APPROVED: {
   prerequisites?: unknown;
   queued?: boolean;
   claimed_by?: string | null;
+  target_machine?: string | null;
   harness_type?: string | null;
   documents: Record<"spec" | "plan" | "tasks", { status: string }>;
 } = {
@@ -73,6 +74,7 @@ const APPROVED: {
   repository: "demo",
   ticket: null,
   prerequisites: [],
+  target_machine: null,
   documents: {
     spec: { status: "approved" },
     plan: { status: "approved" },
@@ -86,7 +88,7 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   change = structuredClone(APPROVED);
   chartStatus = "ok";
-  logbookVersion = "1.0.0";
+  logbookVersion = "1.1.0";
   chartsVersion = "1.0.0";
   resolvedTicketKey: string | null = null;
   gitRootError = false;
@@ -304,6 +306,7 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
     queued: source.queued === true,
     claimedBy: source.claimed_by ?? null,
     harnessType: source.harness_type ?? null,
+    targetMachine: source.target_machine ?? null,
   };
   const specStatus = status("spec") ?? "approved";
   const specDocument: LogbookDocument = {
@@ -470,10 +473,10 @@ test("delegate checks the Logbook version before its first Logbook call", async 
       agent: "pi",
       module: "logbook",
       version: "2.0.0",
-      supported_range: "^1.0",
+      supported_range: "^1.1",
     });
     assert.match(result.report.message, /2\.0\.0/);
-    assert.match(result.report.message, /\^1\.0/);
+    assert.match(result.report.message, /\^1\.1/);
     assert.match(result.report.message, /git pull && npm ci/);
     const calls = runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
     assert.equal(calls.length, 1);
@@ -565,7 +568,7 @@ test("delegate errors keep their specific codes, details, and category exit code
       code: 4,
       errorCode: "module-version-unsupported",
       configure: (runner) => { runner.logbookVersion = "2.0.0"; },
-      details: { module: "logbook", version: "2.0.0", supported_range: "^1.0" },
+      details: { module: "logbook", version: "2.0.0", supported_range: "^1.1" },
     },
     {
       name: "repository-unavailable",
@@ -2159,6 +2162,22 @@ test("delegate claims with the sanitized remote and branch through logbook claim
     assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
     assert.doesNotMatch(result.message, /token/);
     assert.doesNotMatch(sentPrompts(runner)[0], /token/);
+  });
+});
+
+test("hand-run delegate ignores a target machine on another machine", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.queued = true;
+    runner.change.target_machine = "laptop-1";
+    const logbook = logbookFor(runner);
+    const env = { ...environment(fixture), NAUTILUS_MACHINE: "laptop-2" };
+    const result = await delegate(options(), dependencies(fixture, runner, env));
+
+    assert.equal(result.ok, true, result.message);
+    const claim = logbook.calls.find((call) => call.operation === "claim");
+    assert.equal(claim?.claim?.machine, "laptop-2");
+    assert.equal(logbook.changes[0].targetMachine, "laptop-1");
   });
 });
 

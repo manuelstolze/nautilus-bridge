@@ -75,8 +75,9 @@ export type ChangeRow = {
   branch?: string | null;
   remote?: string | null;
   blockedBy: BlockingPrerequisite[];
-  // A recorded change's queue flag, claim, and harness type.
+  // A recorded change's queue flag, target machine, claim, and harness type.
   queued?: boolean;
+  targetMachine?: string | null;
   claimedBy?: string | null;
   harnessType?: string | null;
   // The change's latest review, when it has one.
@@ -724,11 +725,17 @@ function isOpenRecorded(record: ChangeRow): boolean {
 
 const VIEWER_HARNESS_TYPES = ["claude", "pi", "copilot"] as const;
 
-// The queued harness type or claim pill of an open recorded change.
+// The target machine or claim pill of an open recorded change.
 function workflowPill(record: ChangeRow, color: boolean): string | undefined {
   if (!isOpenRecorded(record)) return undefined;
   if (record.claimedBy) return pillText(`@${record.claimedBy}`, "info", color);
-  if (!record.queued) return undefined;
+  if (!record.queued || !record.targetMachine) return undefined;
+  return pillText(`Queued for ${record.targetMachine}`, "info", color);
+}
+
+// The harness pill of an open, unclaimed queued change.
+function harnessPill(record: ChangeRow, color: boolean): string | undefined {
+  if (!isOpenRecorded(record) || record.claimedBy || !record.queued) return undefined;
   const harnessType = record.harnessType;
   if (!harnessType) return pillText("no harness", "warning", color);
   const tone = (VIEWER_HARNESS_TYPES as readonly string[]).includes(harnessType) ? "info" : "neutral";
@@ -756,6 +763,7 @@ function changePills(record: ChangeRow, color: boolean): string[] {
   return [
     isBlocked(record) ? pillText("blocked", "danger", color) : undefined,
     workflowPill(record, color),
+    harnessPill(record, color),
     mergeRequestPill(record, color),
     reviewPill(record, color),
   ].filter((pill): pill is string => pill !== undefined);
@@ -764,7 +772,7 @@ function changePills(record: ChangeRow, color: boolean): string[] {
 function workflowLine(record: ChangeRow): string | undefined {
   if (!isOpenRecorded(record)) return undefined;
   if (record.claimedBy) return `Claimed by ${record.claimedBy}`;
-  if (record.queued) return "Queued";
+  if (record.queued) return record.targetMachine ? `Queued for ${record.targetMachine}` : "Queued";
   return undefined;
 }
 
@@ -1610,6 +1618,7 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
     remote: item.remote,
     blockedBy: blockingPrerequisites(item.prerequisites),
     queued: item.queued,
+    targetMachine: item.targetMachine,
     claimedBy: item.claimedBy,
     harnessType: item.harnessType,
     source: { type: "recorded" },

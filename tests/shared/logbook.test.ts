@@ -6,6 +6,8 @@ import {
   type LogbookResult,
 } from "../../src/shared/logbook.ts";
 import { moduleTransport } from "../../src/shared/modules.ts";
+import { createInMemoryLogbook } from "./in-memory-logbook.ts";
+import type { Change } from "../../src/shared/logbook.ts";
 import type { CommandResult, ModuleLocation } from "../../src/shared/types.ts";
 
 const logbookPath: ModuleLocation = { command: "logbook", args: [], available: true, overridden: false };
@@ -22,6 +24,7 @@ const record = {
   queued: true,
   claimed_by: "laptop-1",
   harness_type: "claude",
+  target_machine: "laptop-1",
   documents: {
     spec: { status: "approved" },
     plan: { status: "draft" },
@@ -56,6 +59,7 @@ test("the module transport covers every operation and the prompt command", async
   const shown = ok(await logbook.show("NBR-0001"));
   assert.equal(shown.id, "NBR-0001");
   assert.equal(shown.remote, record.remote);
+  assert.equal(shown.targetMachine, "laptop-1");
   assert.deepEqual(shown.documents, { spec: "approved", plan: "draft", tasks: "approved" });
   assert.deepEqual(shown.prerequisites, [{ id: "NBR-0002", status: "done" }]);
 
@@ -76,6 +80,7 @@ test("the module transport covers every operation and the prompt command", async
     queued: true,
     claimedBy: "laptop-1",
     harnessType: "claude",
+    targetMachine: "laptop-1",
   });
   assert.equal(listed[0].remote, record.remote);
   assert.equal(listed[0].branch, record.branch);
@@ -142,13 +147,19 @@ test("the client reads the volume from list and show, and null without it", asyn
   const results: CommandResult[] = [
     { code: 0, stdout: JSON.stringify({ ...record, volume: "work" }), stderr: "" },
     { code: 0, stdout: JSON.stringify([{ ...record, volume: "work" }, { ...record, id: "NBR-0003", volume: "private" }]), stderr: "" },
-    { code: 0, stdout: JSON.stringify(record), stderr: "" },
+    { code: 0, stdout: JSON.stringify({ ...record, volume: undefined, target_machine: null }), stderr: "" },
   ];
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
 
-  assert.equal(ok(await logbook.show("NBR-0001")).volume, "work");
-  assert.deepEqual(ok(await logbook.list()).map((change) => change.volume), ["work", "private"]);
-  assert.equal(ok(await logbook.show("NBR-0001")).volume, null);
+  const shownWithTarget = ok(await logbook.show("NBR-0001"));
+  assert.equal(shownWithTarget.volume, "work");
+  assert.equal(shownWithTarget.targetMachine, "laptop-1");
+  const listed = ok(await logbook.list());
+  assert.deepEqual(listed.map((change) => change.volume), ["work", "private"]);
+  assert.deepEqual(listed.map((change) => change.targetMachine), ["laptop-1", "laptop-1"]);
+  const shownWithoutTarget = ok(await logbook.show("NBR-0001"));
+  assert.equal(shownWithoutTarget.volume, null);
+  assert.equal(shownWithoutTarget.targetMachine, null);
 });
 
 test("show reads remote_location, keeps null, and treats an absent or malformed one as absent", async () => {
@@ -367,7 +378,8 @@ test("failed Logbook calls fall back to command output", async () => {
 test("the module transport covers claim, queue, unqueue, and the harness type", async () => {
   const written = (id: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ id, sync: { warnings: [] } }), stderr: "" });
   const results: CommandResult[] = [
-    written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"),
+    written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"),
+    written("NBR-0001"), written("NBR-0001"),
   ];
   const calls: string[][] = [];
   const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
@@ -380,12 +392,14 @@ test("the module transport covers claim, queue, unqueue, and the harness type", 
   });
   assert.equal((await logbook.claim("NBR-0001", { machine: "laptop-1", remote: record.remote, branch: "feat/x" })).ok, true);
   assert.equal((await logbook.claim("NBR-0001", { machine: "laptop-1" })).ok, true);
+  assert.equal((await logbook.queue("NBR-0001", { machine: "laptop-1" })).ok, true);
   assert.equal((await logbook.queue("NBR-0001")).ok, true);
   assert.equal((await logbook.unqueue("NBR-0001")).ok, true);
   assert.deepEqual(calls, [
     ["record", "NBR-0001", "--branch", "feat/x", "--harness-type", "claude", "--json"],
     ["claim", "NBR-0001", "--machine", "laptop-1", "--remote", record.remote, "--branch", "feat/x", "--json"],
     ["claim", "NBR-0001", "--machine", "laptop-1", "--json"],
+    ["queue", "NBR-0001", "--machine", "laptop-1", "--json"],
     ["queue", "NBR-0001", "--json"],
     ["unqueue", "NBR-0001", "--json"],
   ]);
@@ -453,4 +467,40 @@ test("unqueue passes the Logbook's refusal through", async () => {
     failure: { code: "claim-held", category: "refused", message, details: {} },
     warnings: [],
   });
+});
+
+test("the in-memory queue sets, replaces, and clears the target machine", async () => {
+  const change: Change = {
+    id: "NBR-0001",
+    volume: null,
+    repository: "nautilus-bridge",
+    slug: "sample",
+    ticket: null,
+    remote: null,
+    branch: null,
+    documents: { spec: "approved", plan: "approved", tasks: "approved" },
+    mergeRequest: null,
+    mergeRequestStatus: null,
+    prerequisites: [],
+    queued: false,
+    claimedBy: null,
+    harnessType: null,
+    targetMachine: null,
+  };
+  const logbook = createInMemoryLogbook({ changes: [change] });
+
+  await logbook.queue(change.id, { machine: "laptop-1" });
+  assert.equal(logbook.changes[0].targetMachine, "laptop-1");
+  const listed = await logbook.list();
+  assert.equal(listed.ok, true);
+  if (listed.ok) assert.equal(listed.value[0].targetMachine, "laptop-1");
+  await logbook.queue(change.id, { machine: "laptop-2" });
+  assert.equal(logbook.changes[0].targetMachine, "laptop-2");
+  await logbook.queue(change.id);
+  assert.equal(logbook.changes[0].targetMachine, null);
+
+  await logbook.queue(change.id, { machine: "laptop-1" });
+  await logbook.unqueue(change.id);
+  assert.equal(logbook.changes[0].queued, false);
+  assert.equal(logbook.changes[0].targetMachine, null);
 });

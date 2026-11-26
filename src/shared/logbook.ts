@@ -42,6 +42,7 @@ export type ChangeSummary = {
   queued: boolean;
   claimedBy: string | null;
   harnessType: string | null;
+  targetMachine: string | null;
 };
 // Where the change's documents live on its volume's remote, at the volume
 // commit that `logbook show` read.
@@ -83,7 +84,7 @@ export type Logbook = {
   record(changeId: string, fields: RecordedFields): Promise<LogbookResult<LogbookWriteResult>>;
   done(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
   claim(changeId: string, fields: ClaimFields): Promise<ClaimResult>;
-  queue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
+  queue(changeId: string, options?: { machine?: string }): Promise<LogbookResult<LogbookWriteResult>>;
   unqueue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
 };
 
@@ -148,6 +149,7 @@ function parseSummary(value: unknown): ChangeSummary | undefined {
     queued: item.queued === true,
     claimedBy: stringValue(item.claimed_by),
     harnessType: stringValue(item.harness_type),
+    targetMachine: stringValue(item.target_machine),
   };
 }
 
@@ -324,7 +326,11 @@ export function createLogbook(module: ModuleLocation, transport: LogbookTranspor
       const refused = CLAIM_REFUSAL_CODES.some((code) => code === failure?.code);
       return { ok: false, error: result.error, refused, failure, warnings: [] };
     },
-    queue: async (changeId) => (await plainWrite(["queue", changeId], "Logbook queue")).result,
+    queue: async (changeId, options) => {
+      const args = ["queue", changeId];
+      if (options?.machine !== undefined) args.push("--machine", options.machine);
+      return (await plainWrite(args, "Logbook queue")).result;
+    },
     unqueue: async (changeId) => (await plainWrite(["unqueue", changeId], "Logbook unqueue")).result,
   };
 }

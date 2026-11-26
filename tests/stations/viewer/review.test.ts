@@ -49,6 +49,7 @@ function listed(id: string, slug: string): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    targetMachine: null,
   };
 }
 

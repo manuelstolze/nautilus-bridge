@@ -1898,6 +1898,7 @@ function listed(id: string, repository: string, slug: string): Change {
     mergeRequestStatus: null,
     prerequisites: [],
     queued: false,
+    targetMachine: null,
     claimedBy: null,
     harnessType: null,
   };
@@ -1920,6 +1921,7 @@ test("the recorded loader reads changes through the in-memory Logbook", async ()
     remote: null,
     blockedBy: [],
     queued: false,
+    targetMachine: null,
     claimedBy: null,
     harnessType: null,
     source: { type: "recorded" },
@@ -2072,7 +2074,13 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
 });
 
 test("queued and claimed rows show their badge after blocked and before mr at 60 columns", async () => {
-  const queuedOpen = { ...listed("NBR-0020", "demo", "queued"), queued: true, branch: "feat/q", harnessType: "pi" };
+  const queuedOpen = {
+    ...listed("NBR-0020", "demo", "queued"),
+    queued: true,
+    targetMachine: "laptop-1",
+    branch: "feat/q",
+    harnessType: "pi",
+  };
   const claimedOpen = {
     ...listed("NBR-0021", "demo", "claimed"),
     queued: true,
@@ -2104,7 +2112,7 @@ test("queued and claimed rows show their badge after blocked and before mr at 60
   const records = [...await loadRecorded(logbook), unrecorded({ repository: "demo", slug: "unrecorded" })];
   const lines = renderList(state({ records, showAll: true, height: 20, width: 99 })).map(plain);
   const row = (id: string) => lines.find((line) => line.includes(id)) ?? "";
-  assert.match(row("NBR-0020"), /NBR-0020 queued  ● ○ · \[pi\] *(│|$)/);
+  assert.match(row("NBR-0020"), /NBR-0020 queued  ● ○ · \[Queued for laptop-1\] \[pi\] *(│|$)/);
   assert.match(row("NBR-0021"), /NBR-0021 claimed  ● ○ · \[@laptop-1\] \[mr open\]/);
   assert.doesNotMatch(row("NBR-0021"), /\[pi\]|no harness/);
   assert.match(row("NBR-0022"), /NBR-0022 blocked-queued  ● ○ · \[blocked\] \[no harness\] \[mr open\] *(│|$)/);
@@ -2114,6 +2122,28 @@ test("queued and claimed rows show their badge after blocked and before mr at 60
 
   const short = plain(renderList(state({ records, showAll: true, height: 20, width: 50 })).join("\n"));
   assert.doesNotMatch(short, /\[pi\]|no harness|@laptop-1|\[mr /);
+});
+
+test("queued workflow lines and pills show the target machine", () => {
+  const pinned = {
+    ...record({ id: "NBR-0025", repository: "demo", slug: "pinned" }),
+    queued: true,
+    targetMachine: "laptop-1",
+    harnessType: "pi",
+  };
+  const pinnedRow = changeRowLines(pinned, undefined, 120, false)[0];
+  const pinnedCard = cardLines(pinned, 100).join("\n");
+  assert.ok(pinnedRow.includes("[Queued for laptop-1]"));
+  assert.ok(pinnedCard.includes("Queued for laptop-1"));
+  assert.ok(pinnedCard.includes("[pi]"));
+
+  const unpinned = { ...pinned, targetMachine: null };
+  const unpinnedRow = changeRowLines(unpinned, undefined, 120, false)[0];
+  const unpinnedCard = cardLines(unpinned, 100).join("\n");
+  assert.ok(!unpinnedRow.includes("Queued for laptop-1"));
+  assert.ok(!unpinnedCard.includes("Queued for laptop-1"));
+  assert.ok(unpinnedCard.includes("Queued"));
+  assert.ok(unpinnedRow.includes("[pi]"));
 });
 
 test("queued harness pills show known and unknown values on rows and cards", () => {
@@ -3276,7 +3306,7 @@ test("view reports an unsupported Logbook version with the external exit code", 
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.0/);
+  assert.match(result.stderr, /\^1\.1/);
   assert.match(result.stderr, /git pull && npm ci/);
   assert.deepEqual(calls, [{ command: "logbook", args: ["--version", "--json"] }]);
   assert.equal(result.stdout, "");
@@ -3591,6 +3621,7 @@ test("a volume that is not a Git repository still shows its changes", async () =
       ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null, mergeRequest: null, branch: null, remote: null,
       volume: null,
       queued: false,
+      targetMachine: null,
       claimedBy: null,
       harnessType: null,
     };
