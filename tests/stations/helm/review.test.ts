@@ -40,7 +40,7 @@ function values(axis: string, overrides: Partial<ReviewPromptValues> = {}): Revi
     base: "origin/main",
     commit: COMMIT,
     merge_base: MERGE_BASE,
-    document_reading: "Read the specification, plan, and task list with these Logbook commands.",
+    document_reading: "Read the specification, plan, and task list once with these Logbook commands.",
     axis_file: `/tmp/nautilus-bridge/reviews/demo/NBR-0006/${COMMIT}/${axis}.md`,
     uncommitted_changes: false,
     ...overrides,
@@ -60,7 +60,7 @@ test("a third Axis section in the template yields a third axis", () => {
 test("the Spec prompt names the specification, plan, and task list and the plan deviation limits", () => {
   const prompt = renderReviewPrompt(TEMPLATE, "spec", values("spec"));
   assert.match(prompt, /approved specification, plan, and task list/);
-  assert.match(prompt, /Read the specification, plan, and task list with these Logbook commands\./);
+  assert.match(prompt, /Read the specification, plan, and task list once with these Logbook commands\./);
   assert.match(prompt, /requirements and scope stay the same, no dependency is added, and no rule or configuration that others rely on/);
   assert.match(prompt, /A departure from the plan within these limits is a note\. Anything else that does not match the specification, plan, or task list is a finding\./);
   assert.doesNotMatch(prompt, /CONTRIBUTING\.md/);
@@ -260,6 +260,7 @@ test("a recorded change opens one tab per axis in its worktree, each with its ax
       assert.match(prompt, new RegExp(`review agent for the ${axis === "spec" ? "Spec" : "Standards"} review axis`));
       assert.match(prompt, new RegExp(`/${axis}\\.md\``));
       assert.match(prompt, /logbook show NBR-0006 --document spec --json/);
+      assert.equal(prompt.includes("frontmatter.status"), false);
     }
     assert.equal(herdr.pane("pane-implementation")!.sent.length, 0);
     assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok, tab.harness_type]), [["spec", true, "claude"], ["standards", true, "claude"]]);
@@ -383,7 +384,9 @@ test("an unrecorded change with --branch opens the same two tabs without a Logbo
     const report = await review(options({ changeId: "demo/sample", unrecorded: true, branch: BRANCH, repoPath: repository, harnessType: "pi" }), dependencies);
     assert.equal(report.ok, true, report.message);
     assert.equal(tabPanes(herdr).length, 2);
-    assert.match(tabPanes(herdr)[0].pane.sent.at(-1)!, new RegExp(`Specification: \`${join(folder, "spec.md")}\``));
+    const prompt = tabPanes(herdr)[0].pane.sent.at(-1)!;
+    assert.ok(prompt.includes(`Read the specification \`${join(folder, "spec.md")}\``), prompt);
+    assert.equal(prompt.includes("frontmatter.status"), false);
     assert.equal(report.report, join(root, "nautilus-bridge", "reviews", "demo", "sample", report.commit!));
     assert.deepEqual(logbook.calls, []);
   });
