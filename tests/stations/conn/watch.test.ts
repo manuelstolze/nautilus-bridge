@@ -3546,12 +3546,12 @@ function hcCleanup(fixture: Fixture, hc: InMemoryHc, herdr: "answers" | "down" =
 
 const LABELS = { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" };
 
-test("inside herdr-core a merged change's hc terminals end, and Git removes its worktree and branch", async () => {
+test("inside herdr-core an ungrouped legacy worktree keeps the Git cleanup path", async () => {
   await withFixture([doneChange()], async (fixture) => {
     const hc = new InMemoryHc(() => 0);
     const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
     const review = hc.addTerminal({ argv: ["claude"], status: "done", labels: { "nautilus.change": "NBR-0006", "nautilus.axis": "spec" } });
-    hcCleanup(fixture, hc);
+    hcCleanup(fixture, hc, "answers");
     const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
@@ -3559,6 +3559,71 @@ test("inside herdr-core a merged change's hc terminals end, and Git removes its 
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), [["-C", REPO, "worktree", "remove", WORKTREE]]);
     assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
     assert.deepEqual(removals(fixture), []);
+  });
+});
+
+test("inside herdr-core a grouped hc worktree removes its child before the branch", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
+    hcCleanup(fixture, hc, "answers");
+    fixture.runner.worktrees.get(REPO)![1].workspace = "wK";
+    fixture.runner.workspaces.push(
+      { workspace_id: "wParent", worktree: { repo_root: REPO, is_linked_worktree: false } },
+      { workspace_id: "wK", worktree: { repo_root: REPO, is_linked_worktree: true } },
+      { workspace_id: "wOther", worktree: { repo_root: REPO, is_linked_worktree: true } },
+    );
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [`cleaned up ${WORKTREE}`]);
+    assert.equal(live.state, "finished");
+    assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
+    assert.deepEqual(branchDeletions(fixture), [["-C", REPO, "branch", "-D", BRANCH]]);
+    const removeIndex = fixture.runner.calls.findIndex(({ command, args }) => command === "herdr" && args[0] === "worktree" && args[1] === "remove");
+    const deleteIndex = fixture.runner.calls.findIndex(({ command, args }) => command === "git" && args[2] === "branch");
+    assert.ok(removeIndex < deleteIndex);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree", "remove")[0], ["worktree", "remove", "--workspace", "wK"]);
+    assertNoForce(fixture);
+  });
+});
+
+test("Herdr removal failure keeps the linked checkout and never falls back to Git", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
+    hcCleanup(fixture, hc, "answers");
+    fixture.runner.worktrees.get(REPO)![1].workspace = "wK";
+    fixture.runner.workspaces.push(
+      { workspace_id: "wParent", worktree: { repo_root: REPO, is_linked_worktree: false } },
+      { workspace_id: "wK", worktree: { repo_root: REPO, is_linked_worktree: true } },
+    );
+    const previous = fixture.runner.override;
+    fixture.runner.override = (command, args) => command === "herdr" && args[0] === "worktree" && args[1] === "remove"
+      ? failed("cannot remove linked child")
+      : previous?.(command, args);
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(changeLines(run, "NBR-0006")[0], /^retrying: herdr worktree remove failed: cannot remove linked child/);
+    assert.deepEqual(removals(fixture), [["worktree", "remove", "--workspace", "wK"]]);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
+    assert.deepEqual(branchDeletions(fixture), []);
+    assert.ok(fixture.runner.workspaces.some((value) => (value as Record<string, unknown>).workspace_id === "wParent"));
+    assert.ok(fixture.runner.workspaces.some((value) => (value as Record<string, unknown>).workspace_id === "wK"));
+    assertNoForce(fixture);
+  });
+});
+
+test("inside herdr-core cleanup keeps the checkout when Herdr cannot check for a child", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
+    hcCleanup(fixture, hc, "down");
+    const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(changeLines(run, "NBR-0006")[0], /^skipped: NBR-0006 has an hc terminal, but herdr does not answer/);
+    assertKept(fixture);
+    assert.equal(live.state, "live");
   });
 });
 
