@@ -3243,7 +3243,7 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
     assert.equal(report.agent, "claude");
     assert.equal(fake.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add")), false);
     assert.deepEqual(herdrCallsAtClaim, [
-      ["--version"], ["workspace", "list"], ["workspace", "create", "--cwd", fixture.repository, "--no-focus"],
+      ["workspace", "list"], ["--version"], ["workspace", "create", "--cwd", fixture.repository, "--no-focus"],
     ]);
     assert.deepEqual(herdr.herdrCalls().at(-1), [
       "worktree", "create", "--workspace", "workspace-1", "--branch", "feat/NBR-0006-sample",
@@ -3300,8 +3300,66 @@ test("direct herdr-core delegation reuses an existing parent workspace", async (
     });
     assert.equal(result.ok, true);
     assert.deepEqual(herdr.herdrCalls(), [
-      ["--version"], ["workspace", "list"], ["worktree", "list", "--workspace", "repo-parent"],
+      ["workspace", "list"], ["--version"], ["worktree", "list", "--workspace", "repo-parent"],
     ]);
+  });
+});
+
+test("direct herdr-core delegation falls back with a warning when Herdr is unavailable", async () => {
+  await withFixture(async (fixture) => {
+    for (const kind of ["missing", "server_not_running"] as const) {
+      const fake = new FakeRunner(fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const herdr = new InMemoryHerdr(() => 0);
+      if (kind === "missing") herdr.missingCli = true;
+      else herdr.failures["workspace list"] = {
+        stderr: JSON.stringify({ error: { code: "server_not_running" } }),
+      };
+      const runner = routedRunner(fake, { hc, herdr });
+      const logbook = logbookFor(fake);
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
+      ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbook));
+      assert.equal(code, 0, output);
+      const report = JSON.parse(output) as { warnings: string[]; worktree: string };
+      assert.match(report.warnings.join("\n"), /Herdr is unavailable .*worktree is not grouped in a repository workspace/);
+      assert.equal(report.worktree, herdrStylePath(fixture.repository, "feat/NBR-0006-sample", homedir()));
+      assert.equal(logbook.calls.some(({ operation }) => operation === "claim"), true);
+      assert.equal(fake.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add")), true);
+      assert.equal(hc.terminals.length, 1);
+      assert.equal(hc.terminals[0].sent.length, 1);
+      assert.deepEqual(herdr.herdrCalls(), [["workspace", "list"]]);
+    }
+  });
+});
+
+test("direct herdr-core resume warns and makes no Herdr call after availability check", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    fake.worktreeListResult = {
+      code: 0,
+      stdout: `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
+        `worktree ${fixture.worktree}\nHEAD abc123\nbranch refs/heads/feat/NBR-0006-sample\n`,
+      stderr: "",
+    };
+    const hc = new InMemoryHc(() => 0, fake);
+    hc.addTerminal({ argv: ["claude"], status: "idle", labels: {
+      "nautilus.change": "NBR-0006", "nautilus.role": "implementation", "nautilus.harness": "claude",
+      "herdr.space": "nautilus-NBR-0006",
+    } });
+    const herdr = new InMemoryHerdr(() => 0);
+    herdr.failures["workspace list"] = {
+      stderr: JSON.stringify({ error: { code: "server_not_running" } }),
+    };
+    const runner = routedRunner(fake, { hc, herdr });
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--resume", "--json",
+    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    assert.equal(code, 0, output);
+    const report = JSON.parse(output) as { warnings: string[] };
+    assert.match(report.warnings.join("\n"), /Herdr is unavailable .*worktree is not grouped/);
+    assert.deepEqual(herdr.herdrCalls(), [["workspace", "list"]]);
+    assert.equal(hc.terminals[0].sent.length, 1);
   });
 });
 

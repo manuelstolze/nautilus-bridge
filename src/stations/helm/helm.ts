@@ -32,7 +32,7 @@ import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from 
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, hcVersionProblem } from "./hc-agent-pane.ts";
-import { ensureRepositoryWorkspace } from "./worktree.ts";
+import { ensureRepositoryWorkspace, HerdrUnavailableError } from "./worktree.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -600,15 +600,19 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     }
   }
 
-  // herdr-core requires a live repository workspace before it can claim or
-  // prepare a worktree. A queued watcher supplies the workspace it checked.
+  // Check for grouping before the claim. An unavailable Herdr is a warning;
+  // every other failure still stops before delegation.
   let repositoryWorkspaceId = options.repositoryWorkspaceId;
   if (backend === "hc" && repositoryWorkspaceId === undefined) {
     try {
       repositoryWorkspaceId = ensureRepositoryWorkspace(runner, repositoryPath);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return stop("external", `${message} Nothing was delegated.`, baseDetails);
+      if (error instanceof HerdrUnavailableError) {
+        warnings.push(`Herdr is unavailable (${error.message}); the worktree is not grouped in a repository workspace.`);
+      } else {
+        const message = error instanceof Error ? error.message : String(error);
+        return stop("external", `${message} Nothing was delegated.`, baseDetails);
+      }
     }
   }
 
