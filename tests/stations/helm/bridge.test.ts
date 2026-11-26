@@ -3290,21 +3290,50 @@ test("outside both backends delegate stops with not-in-herdr naming Herdr TUI an
   });
 });
 
-test("--resume from herdr-core of a change delegated on Herdr TUI stops before the claim and names Herdr TUI", async () => {
+// A branch worktree with no hc terminal for the change, such as one Herdr
+// TUI opened: herdr-core treats it as an existing worktree and asks no Herdr.
+function unlabelledWorktree(fixture: Fixture): { fake: FakeRunner; hc: InMemoryHc; herdr: InMemoryHerdr; runner: Runner } {
+  const fake = new FakeRunner(fixture);
+  fake.worktreeListResult = {
+    code: 0,
+    stdout: `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
+      `worktree ${fixture.worktree}\nHEAD abc123\nbranch refs/heads/feat/NBR-0006-sample\n`,
+    stderr: "",
+  };
+  const hc = new InMemoryHc(() => 0, fake);
+  const herdr = new InMemoryHerdr(() => 0);
+  herdr.addWorktree("feat/NBR-0006-sample", fixture.worktree, "workspace-1");
+  return { fake, hc, herdr, runner: routedRunner(fake, { hc, herdr }) };
+}
+
+test("on herdr-core an unlabelled branch worktree stops delegate with worktree-exists without naming Herdr TUI", async () => {
   await withFixture(async (fixture) => {
-    const fake = new FakeRunner(fixture);
-    const herdr = new InMemoryHerdr(() => 0);
-    herdr.addWorktree("feat/NBR-0006-sample", fixture.worktree, "workspace-1");
-    const runner = routedRunner(fake, { hc: new InMemoryHc(() => 0), herdr });
-    const result = await delegate(options({ resume: true }), {
-      ...dependencies(fixture, fake, { ...environment(fixture), HC_TERMINAL_ID: "t0" }),
-      runner,
-    });
-    assert.equal(result.ok, false);
-    assert.equal(result.error?.code, "refused");
-    assert.match(result.message, /^NBR-0006 was delegated on Herdr TUI\. Run this command inside Herdr TUI;/);
-    assert.equal(preparedPane(fake), false);
-    assert.equal(logbookFor(fake).calls.some(({ operation }) => operation === "claim"), false);
+    const { fake, hc, herdr, runner } = unlabelledWorktree(fixture);
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
+    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    assert.notEqual(code, 0);
+    const report = JSON.parse(output) as { error: { code: string; message: string } };
+    assert.equal(report.error.code, "worktree-exists");
+    assert.match(report.error.message, /--resume/);
+    assert.doesNotMatch(output, /Herdr TUI/);
+    assert.deepEqual(herdr.herdrCalls(), []);
+    assert.equal(hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "implementation"), false);
+  });
+});
+
+test("on herdr-core --resume of an unlabelled branch worktree goes ahead without naming Herdr TUI or calling Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const { fake, hc, herdr, runner } = unlabelledWorktree(fixture);
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--resume", "--json",
+    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    assert.equal(code, 0, output);
+    assert.doesNotMatch(output, /Herdr TUI/);
+    assert.deepEqual(herdr.herdrCalls(), []);
+    const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.equal(implementation?.cwd, fixture.worktree);
+    assert.equal(implementation?.sent.length, 1);
   });
 });
 

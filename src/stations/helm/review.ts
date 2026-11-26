@@ -324,7 +324,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   if (warnings.length) details.warnings = warnings;
 
   // A review stays on the backend that started the change (D3).
-  const other = otherBackend(runner, backend, options.changeId, repository.path, branch, "Nothing was reviewed.");
+  const other = otherBackend(runner, backend, options.changeId, "Nothing was reviewed.");
   if (other) return stop("refused", other, details);
 
   // The worktree on this machine: no worktree, no review. herdr-core has no

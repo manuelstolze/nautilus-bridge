@@ -580,7 +580,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   // A resume stays on the backend that started the change, and stops before
   // the claim when that is the other one (D3).
   if (options.resume) {
-    const other = otherBackend(runner, backend, options.changeId, repositoryPath, options.branch, "No prompt was sent.");
+    const other = otherBackend(runner, backend, options.changeId, "No prompt was sent.");
     if (other) return stop("refused", other, baseDetails);
   }
 

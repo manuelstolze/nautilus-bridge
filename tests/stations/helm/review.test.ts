@@ -523,8 +523,7 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     ]);
     const recorded = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")) as { panes: Record<string, string> };
     assert.deepEqual(recorded.panes, { spec: "t1", standards: "t2" });
-    // Herdr is only asked whether it holds the change.
-    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr").map((call) => call.args.slice(0, 2)), [["worktree", "list"]]);
+    assert.deepEqual(world.hc.calls.filter((call) => call.command === "herdr"), []);
     assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     assert.equal(hcReviewPaneState(world.hc, "t1"), "working");
     world.hc.terminals[0].state = "finished";
@@ -547,17 +546,15 @@ test("on herdr-core a review without a harness type opens no terminal, because t
   }
 });
 
-test("a review from herdr-core of a change delegated on Herdr TUI stops and names Herdr TUI", async () => {
+test("a review from herdr-core of a worktree Herdr TUI holds goes ahead without asking Herdr", async () => {
   const herdr = new InMemoryHerdr(() => 0);
   const world = hcWorld([change()], herdr);
   try {
     herdr.addWorktree(BRANCH, world.worktree, "workspace-1");
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
-    assert.equal(report.ok, false);
-    assert.equal(report.error?.code, "refused");
-    assert.match(report.message, /^NBR-0006 was delegated on Herdr TUI\. Run this command inside Herdr TUI;.* Nothing was reviewed\.$/);
-    assert.equal(world.hc.terminals.length, 0);
-    assert.equal(report.report, undefined);
+    assert.equal(report.ok, true, report.message);
+    assert.doesNotMatch(report.message, /Herdr TUI/);
+    assert.deepEqual(herdr.herdrCalls(), []);
   } finally {
     world.cleanup();
   }
