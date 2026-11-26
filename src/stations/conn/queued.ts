@@ -26,7 +26,11 @@ export type QueuedDelegation = {
 export type WatchDelegateResult = {
   ok: boolean;
   message: string;
+  code?: string;
+  claimed: boolean;
   error?: BridgeError;
+  worktree?: string;
+  resume_command?: string;
   default_branch_warning?: string;
 };
 export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<WatchDelegateResult>;
@@ -59,6 +63,7 @@ export type DelegationContext = {
 
 const CLOSED = new Set(["done", "abandoned"]);
 const FINISHED_MERGE_REQUEST = new Set(["merged", "closed"]);
+const CLAIM_REFUSAL_CODES = new Set(["claim-held", "claim-raced", "push-rejected", "remote-unreachable", "refused"]);
 
 function open(change: ChangeSummary): boolean {
   return !CLOSED.has(change.documents.spec ?? "");
@@ -170,13 +175,11 @@ function yieldToEvents(): Promise<void> {
   return new Promise((done) => setImmediate(done));
 }
 
-// Claims and delegates ready changes, oldest first, while this machine holds
-// fewer changes than its limit. A pinned change for another machine, or one
-// whose harness is not installed, is skipped before the claim. A refused
-// claim is logged and the next change is tried (ADR 0009). A failure before
-// the claim is retried for that change. A failed delegation after a claim is
-// logged, keeps the claim, marks the change as needing the change owner, and
-// is not retried (ADR 0021).
+// Delegates ready changes, oldest first, while this machine holds fewer
+// changes than its limit. `delegate` owns the claim. A pinned change for
+// another machine, or one whose harness is not installed, is skipped before
+// delegation. Refused claims are noted, other failures before the claim are
+// retried, and failures after the claim need the change owner's attention.
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   if (context.delegationPaused()) return;
   noteWaiting(context, changes);
@@ -231,20 +234,6 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
         continue;
       }
     }
-    const claim = await context.logbook.claim(id, {
-      machine: context.machine,
-      ...(change.remote !== null ? { remote: change.remote } : {}),
-      branch,
-    });
-    if (!claim.ok) {
-      if (!claim.refused) {
-        context.failed(id, new WatchStop(id, claim.error, claim.failure));
-        continue;
-      }
-      context.note(id, `not claimed: ${claim.error}`, key);
-      continue;
-    }
-    for (const warning of claim.warnings) context.log(id, `warning: ${warning}`);
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
     let result: WatchDelegateResult;
     try {
@@ -254,7 +243,23 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       }, context.logbook);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      result = { ok: false, message, error: bridgeError("external", message) };
+      result = { ok: false, message, code: "external", claimed: false, error: bridgeError("external", message) };
+    }
+    if (!result.ok && result.code === "worktree-exists") {
+      const worktree = result.worktree ?? result.error?.details.worktree;
+      const resumeCommand = result.resume_command ?? result.error?.details.resume_command;
+      if (typeof worktree === "string" && typeof resumeCommand === "string") {
+        context.note(id, `skipped: a worktree for ${branch} exists at ${worktree}; resume with ${resumeCommand}, or unqueue the change`, key);
+        continue;
+      }
+    }
+    if (!result.ok && !result.claimed && result.code && CLAIM_REFUSAL_CODES.has(result.code)) {
+      context.note(id, `not claimed: ${result.message}`, key);
+      continue;
+    }
+    if (!result.ok && !result.claimed) {
+      context.failed(id, new WatchStop(id, result.message, result.error));
+      continue;
     }
     if (!result.ok) {
       context.log(id, `error: delegation failed after the claim, which is kept: ${result.message} ` +

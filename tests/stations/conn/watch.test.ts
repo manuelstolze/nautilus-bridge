@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { harnessInstalled, readyChanges } from "../../../src/stations/conn/queued.ts";
+import { harnessInstalled, readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
@@ -1894,12 +1894,28 @@ function charted(fixture: Fixture, entry: Record<string, unknown> = {}): string 
 
 function fakeDelegate(
   delegated: Delegated[],
-  result: { ok: boolean; message: string; default_branch_warning?: string } = { ok: true, message: "Delegation prompt sent." },
+  result: Omit<WatchDelegateResult, "claimed"> & { claimed?: boolean } = { ok: true, message: "Delegation prompt sent." },
+  machine = "laptop-1",
 ): Partial<WatchDependencies> {
   return {
-    delegate: async (request) => {
+    delegate: async (request, logbook) => {
       delegated.push({ ...request });
-      return result;
+      if (result.claimed === false) return { ...result, claimed: false };
+      const claim = await logbook.claim(request.changeId, {
+        machine,
+        remote: GITHUB,
+        branch: request.branch,
+      });
+      if (!claim.ok) {
+        return {
+          ok: false,
+          message: claim.error,
+          code: claim.failure?.code ?? (claim.refused ? "refused" : "external"),
+          claimed: false,
+          ...(claim.failure ? { error: claim.failure } : {}),
+        };
+      }
+      return { ...result, claimed: true };
     },
   };
 }
@@ -2084,12 +2100,14 @@ test("a pause set after one claim stops the next claim in the same poll", async 
     charted(fixture);
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 1, {
-      delegate: async (request) => {
+      delegate: async (request, logbook) => {
         delegated.push({ ...request });
+        const claim = await logbook.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+        assert.equal(claim.ok, true);
         if (delegated.length === 1) {
           writeFileSync(join(fixture.state, "delegation-paused"), "2026-11-17T10:00:00.000Z\n");
         }
-        return { ok: true, message: "Delegation prompt sent." };
+        return { ok: true, message: "Delegation prompt sent.", claimed: true };
       },
     });
 
@@ -2173,7 +2191,7 @@ test("an unpinned change can be delegated by another machine", async () => {
     charted(fixture);
     const delegated: Delegated[] = [];
     const other = await watch(fixture, [], 1, {
-      ...fakeDelegate(delegated),
+      ...fakeDelegate(delegated, undefined, "laptop-2"),
       environment: { NAUTILUS_MACHINE: "laptop-2" },
     });
 
@@ -2422,7 +2440,9 @@ test("a refused claim starts nothing, is logged once over two polls, and the nex
       const run = await watch(fixture, ["--max-agents", "1"], 2, fakeDelegate(delegated));
       assert.equal(run.code, 0, run.stderr);
       assert.deepEqual(changeLines(run, "NBR-0006"), [`not claimed: ${refusal}`]);
-      assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0007"]);
+      assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0006", "NBR-0007"]);
+      assert.equal(fixture.logbook.changes[0].claimedBy, null);
+      assert.deepEqual(Object.keys(readState(fixture)?.needsOwner ?? {}), []);
     });
   }
 });
@@ -2435,7 +2455,7 @@ test("a claim that fails for another reason is retried for the change", async ()
     const run = await watch(fixture, [], 1, fakeDelegate(delegated));
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["retrying: Logbook claim failed: npm ERR! missing script: logbook (attempt 1, next in 5m)"]);
-    assert.deepEqual(delegated, []);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0006"]);
     assert.equal(existsSync(lockPath(fixture)), false);
   });
 });
@@ -2605,14 +2625,20 @@ test("other Charts failures before a claim are retried for the change", async ()
   }
 });
 
-test("the claim comes before Herdr, and a Herdr failure after it keeps the claim and the watcher running", async () => {
+test("delegate claims after its checks and before creating a Herdr worktree", async () => {
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   await withFixture([queued()], async (fixture) => {
     const path = charted(fixture);
     const herdrBeforeClaim: number[] = [];
+    const creationsBeforeClaim: number[] = [];
+    const callsAtClaim: number[] = [];
+    const logbookCallsAtClaim: string[][] = [];
     const claim = fixture.logbook.claim.bind(fixture.logbook);
     fixture.logbook.claim = async (id, fields) => {
-      herdrBeforeClaim.push(fixture.runner.calls.filter(({ command, args }) => command === "herdr" && args[0] === "worktree").length);
+      callsAtClaim.push(fixture.runner.calls.length);
+      logbookCallsAtClaim.push(fixture.logbook.calls.map(({ operation }) => operation));
+      herdrBeforeClaim.push(fixture.runner.calls.filter(({ command, args }) => command === "herdr" && args[0] === "worktree" && args[1] === "list").length);
+      creationsBeforeClaim.push(fixture.runner.calls.filter(({ command, args }) => command === "herdr" && args[0] === "worktree" && args[1] === "create").length);
       return claim(id, fields);
     };
     const runner = fixture.runner;
@@ -2636,7 +2662,12 @@ test("the claim comes before Herdr, and a Herdr failure after it keeps the claim
       }),
     });
     assert.equal(run.code, 0, run.stderr);
-    assert.deepEqual(herdrBeforeClaim, [0, 0]);
+    assert.deepEqual(herdrBeforeClaim, [1]);
+    assert.deepEqual(creationsBeforeClaim, [0]);
+    assert.equal(callsAtClaim.length, 1);
+    assert.ok(fixture.runner.calls.findIndex(({ command, args }) => command === "git" && args[2] === "fetch") < callsAtClaim[0]);
+    assert.ok(logbookCallsAtClaim[0].includes("document"));
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
     assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: cannot create the worktree/);
@@ -2648,7 +2679,7 @@ test("the claim comes before Herdr, and a Herdr failure after it keeps the claim
   });
 });
 
-test("a failed base fetch after the watcher's claim stops delegation and keeps the claim", async () => {
+test("a failed base fetch stays unclaimed and is retried", async () => {
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   await withFixture([queued()], async (fixture) => {
     const path = charted(fixture);
@@ -2675,12 +2706,77 @@ test("a failed base fetch after the watcher's claim stops delegation and keeps t
     assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
-    assert.ok(lines[0].startsWith(`error: delegation failed after the claim, which is kept: Could not fetch main from origin in ${path}: fatal: couldn't find remote ref. Nothing was delegated.`), lines[0]);
-    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
-    assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "claim").length, 1);
-    assert.equal(fixture.logbook.calls.some(({ operation }) => (operation as string) === "release"), false);
+    assert.ok(lines[0].startsWith(`retrying: Could not fetch main from origin in ${path}: fatal: couldn't find remote ref. Nothing was delegated.`), lines[0]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+    assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "claim").length, 0);
+    assert.deepEqual(Object.keys(readState(fixture)?.needsOwner ?? {}), []);
     assert.equal(fixture.runner.calls.some(({ command, args }) => command === "herdr" && args[0] === "worktree"), false);
     assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("approval, prerequisites, and ticket changes stop delegate before claiming", async () => {
+  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  for (const reason of ["prerequisites", "approval", "ticket"] as const) {
+    await withFixture([queued()], async (fixture) => {
+      const path = charted(fixture, { resolved_ticket_key: "ABC" });
+      const environment = {
+        HERDR_ENV: "1",
+        NAUTILUS_HOME: fixture.root,
+        NAUTILUS_LOGBOOK: fixture.logbookPath,
+        NAUTILUS_CHARTS: fixture.chartsPath,
+        NAUTILUS_MACHINE: "laptop-1",
+      };
+      const calls: string[] = [];
+      const run = await watch(fixture, [], 1, {
+        environment,
+        delegate: async (request, logbook) => {
+          calls.push(reason);
+          const change = fixture.logbook.changes[0];
+          if (reason === "prerequisites") change.prerequisites = [{ id: "NLO-0011", status: "approved" }];
+          if (reason === "approval") change.documents.spec = "draft";
+          if (reason === "ticket") change.ticket = "XYZ-77";
+          return delegateQueued(request, logbook, {
+            runner: fixture.runner, environment, homeDirectory: fixture.root,
+            runtime: { now: () => 0, sleep: async () => {} },
+          });
+        },
+      });
+
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(calls, [reason]);
+      assert.match(changeLines(run, "NBR-0006")[0], /^retrying: /);
+      assert.deepEqual(claims(fixture), []);
+      assert.equal(fixture.logbook.changes[0].claimedBy, null);
+      assert.deepEqual(Object.keys(readState(fixture)?.needsOwner ?? {}), []);
+    });
+  }
+});
+
+test("a recorded remote mismatch is retried before the claim", async () => {
+  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  await withFixture([queued({ remote: "git@gitlab.example:group/demo.git" })], async (fixture) => {
+    charted(fixture);
+    const environment = {
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      NAUTILUS_MACHINE: "laptop-1",
+    };
+    const run = await watch(fixture, [], 1, {
+      environment,
+      delegate: (request, logbook) => delegateQueued(request, logbook, {
+        runner: fixture.runner, environment, homeDirectory: fixture.root,
+        runtime: { now: () => 0, sleep: async () => {} },
+      }),
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(changeLines(run, "NBR-0006")[0], /^retrying: the Logbook records remote .* but this delegation uses remote /);
+    assert.deepEqual(claims(fixture), []);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+    assert.deepEqual(Object.keys(readState(fixture)?.needsOwner ?? {}), []);
   });
 });
 
@@ -2690,11 +2786,13 @@ test("a delegation that fails after its claim is not tried again, keeps the clai
     const delegated: string[] = [];
     const snapshots: Array<WatcherState | undefined> = [];
     const run = await watch(fixture, [], 3, {
-      delegate: async (request) => {
+      delegate: async (request, logbook) => {
         delegated.push(request.changeId);
+        const claim = await logbook.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+        assert.equal(claim.ok, true);
         return request.changeId === "NBR-0006"
-          ? { ok: false, message: "Could not create the Herdr worktree: no space left." }
-          : { ok: true, message: "Delegation prompt sent." };
+          ? { ok: false, message: "Could not create the Herdr worktree: no space left.", claimed: true }
+          : { ok: true, message: "Delegation prompt sent.", claimed: true };
       },
     }, clock("2026-11-17T10:00:00Z", () => snapshots.push(readState(fixture))));
     assert.equal(run.code, 0, run.stderr);
@@ -2718,7 +2816,11 @@ test("the needs-owner mark is dropped once the claim is released", async () => {
     charted(fixture);
     const snapshots: Array<WatcherState | undefined> = [];
     const run = await watch(fixture, [], 2, {
-      delegate: async () => ({ ok: false, message: "Could not send the prompt." }),
+      delegate: async (request, logbook) => {
+        const claim = await logbook.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+        assert.equal(claim.ok, true);
+        return { ok: false, message: "Could not send the prompt.", claimed: true };
+      },
     }, clock("2026-11-17T10:00:00Z", () => {
       snapshots.push(readState(fixture));
       // The change owner releases the claim and takes the change off the queue.
@@ -2735,7 +2837,11 @@ test("a clean stop keeps the needs-owner marks, and the next watcher keeps them"
   await withFixture([queued(), change({ id: "NBR-0007", branch: "feat/NBR-0007-other" })], async (fixture) => {
     charted(fixture);
     fixture.runner.host.set("feat/NBR-0007-other", { error: "HTTP 502: Bad Gateway" });
-    const first = await watch(fixture, [], 1, { delegate: async () => ({ ok: false, message: "Could not send the prompt." }) }, clock());
+    const first = await watch(fixture, [], 1, { delegate: async (request, logbook) => {
+      const claim = await logbook.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+      assert.equal(claim.ok, true);
+      return { ok: false, message: "Could not send the prompt.", claimed: true };
+    } }, clock());
     assert.equal(first.code, 0, first.stderr);
     const kept = readState(fixture);
     assert.deepEqual(Object.keys(kept?.needsOwner ?? {}), ["NBR-0006"]);
@@ -3808,7 +3914,7 @@ test("inside herdr-core a queued change stays unclaimed when Herdr is unavailabl
       environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
       delegate: async (request) => {
         delegated.push(request.changeId);
-        return { ok: true, message: "Delegation prompt sent." };
+        return { ok: true, message: "Delegation prompt sent.", claimed: true };
       },
     });
     assert.equal(run.code, 0, run.stderr);
