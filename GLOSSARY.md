@@ -25,7 +25,7 @@ A check of one part of a repository's agent readiness. Unlike a prerequisite, it
 _Avoid_: prerequisite, requirement, rule
 
 **Harness check**:
-A check, before a claim or a review, that the harness on this machine can run a turn because it is installed and logged in to a model. Unlike a readiness check, it concerns the change owner's machine, not a repository.
+A check, before a claim or a review, that the harness on this machine can run a turn because it is installed, found on the Bridge's PATH, and logged in to a model. Unlike a readiness check, it concerns the change owner's machine, not a repository.
 _Avoid_: harness readiness, agent preflight
 
 **Prerequisite**:
