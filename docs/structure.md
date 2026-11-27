@@ -36,6 +36,7 @@ nautilus-bridge/
 │       ├── grill-me/
 │       ├── grill-with-docs/
 │       ├── grilling/
+│       ├── newspaper-code-structure/
 │       └── update-constitution/
 ├── .claude/skills/             # tracked relative symlinks for Claude Code
 │   ├── bridge-charts -> ../../.agents/skills/bridge-charts
@@ -46,6 +47,7 @@ nautilus-bridge/
 │   ├── grill-me -> ../../.agents/skills/engineering/grill-me
 │   ├── grill-with-docs -> ../../.agents/skills/engineering/grill-with-docs
 │   ├── grilling -> ../../.agents/skills/engineering/grilling
+│   ├── newspaper-code-structure -> ../../.agents/skills/engineering/newspaper-code-structure
 │   └── update-constitution -> ../../.agents/skills/engineering/update-constitution
 ├── brand/                       # logos and icons
 ├── docs/
