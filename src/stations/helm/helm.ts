@@ -83,6 +83,7 @@ export type Dependencies = {
   environment: Environment;
   homeDirectory: string;
   templatePath: string;
+  template?: string;
   runtime: Runtime;
   logbook: Logbook;
   agentPane: AgentPane;
@@ -550,7 +551,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   let template: string;
   try {
-    template = readFileSync(templatePath, "utf8");
+    template = dependencies.template ?? readFileSync(templatePath, "utf8");
   } catch (error) {
     return stop("external", `Could not read the delegation prompt template: ${String(error)}`, baseDetails);
   }
@@ -751,6 +752,15 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   });
 }
 
+export function readDelegateTemplate(): string {
+  try {
+    return readFileSync(TEMPLATE_PATH, "utf8");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`cannot read the prompt template ${TEMPLATE_PATH}: ${reason}`);
+  }
+}
+
 // The agent pane of the backend: a Herdr pane, or an hc terminal.
 export function agentPaneFor(backend: Backend | undefined, runner: Runner, runtime: Runtime = realRuntime): AgentPane {
   return backend === "hc" ? createHcAgentPane({ runner, runtime }) : createAgentPane({ runner, runtime });
@@ -771,6 +781,8 @@ export type QueuedContext = {
   homeDirectory: string;
   runtime?: Runtime;
   templatePath?: string;
+  template?: string;
+  agentPane?: AgentPane;
   hostname?: () => string;
 };
 
@@ -806,10 +818,11 @@ export async function delegateQueued(
     environment: context.environment,
     homeDirectory: context.homeDirectory,
     templatePath: context.templatePath ?? TEMPLATE_PATH,
+    template: context.template,
     runtime,
     temporaryDirectory: tmpdir(),
     logbook,
-    agentPane: agentPaneFor(detectBackend(context.environment), context.runner, runtime),
+    agentPane: context.agentPane ?? agentPaneFor(detectBackend(context.environment), context.runner, runtime),
     hostname: context.hostname,
   });
   return {

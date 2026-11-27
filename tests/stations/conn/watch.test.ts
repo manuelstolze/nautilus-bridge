@@ -8,6 +8,8 @@ import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { harnessInstalled, readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
+import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
+import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
 import {
@@ -465,6 +467,96 @@ async function assertRefused(fixture: Fixture, message: RegExp, code = 4): Promi
   assert.deepEqual(fixture.logbook.calls, []);
   assert.deepEqual(fixture.runner.commands("herdr", "worktree", "remove"), []);
 }
+
+test("refuses to start when it cannot read a prompt template", async () => {
+  await withFixture([change()], async (fixture) => {
+    const path = join(fixture.root, "missing-prompt.md");
+    const run = await watch(fixture, [], 1, {
+      readTemplates: () => { throw new Error(`cannot read the prompt template ${path}: permission denied`); },
+    });
+
+    assert.equal(run.code, 4);
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, new RegExp(`cannot read the prompt template ${path}: permission denied`));
+    assert.deepEqual(fixture.logbook.calls, []);
+    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.equal(existsSync(fixture.state), false);
+  });
+});
+
+test("--once skips prompt reads while it starts the poll", async () => {
+  await withFixture([], async (fixture) => {
+    let read = false;
+    const run = await watch(fixture, ["--once"], 1, {
+      readTemplates: () => {
+        read = true;
+        throw new Error("must not read templates");
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(read, false);
+    assert.match(run.lines[0], /watch started once/);
+  });
+});
+
+test("refuses to start when it cannot read the Bridge version", async () => {
+  for (const args of [[], ["--once"]]) {
+    await withFixture([change()], async (fixture) => {
+      const run = await watch(fixture, args, 1, {
+        bridgeVersion: () => ({ error: "package.json is unreadable" }),
+        readTemplates: () => assert.fail("template read followed a failed version check"),
+      });
+
+      assert.equal(run.code, 4);
+      assert.equal(run.stdout, "");
+      assert.match(run.stderr, /cannot read the Bridge version: package\.json is unreadable/);
+      assert.deepEqual(fixture.logbook.calls, []);
+      assert.equal(existsSync(lockPath(fixture)), false);
+      assert.equal(existsSync(fixture.state), false);
+    });
+  }
+});
+
+test("logs a warning for each newer Bridge version and keeps polling", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const versions = ["2.8.3", "2.8.3", "2.8.4", "2.8.4", "2.8.5", "2.8.3"];
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 5, {
+      ...fakeDelegate(delegated),
+      bridgeVersion: () => ({ version: versions.shift() ?? "2.8.3" }),
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.lines.filter((line) => line.includes("warning: the Bridge changed")), [
+      "2026-11-17T10:05:00Z watch warning: the Bridge changed from 2.8.3 to 2.8.4 since this watcher started; restart it to use 2.8.4",
+      "2026-11-17T10:05:00Z watch warning: the Bridge changed from 2.8.3 to 2.8.5 since this watcher started; restart it to use 2.8.5",
+    ]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), ["NBR-0006"]);
+    assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, 5);
+  });
+});
+
+test("logs one Bridge version read warning while the failure lasts", async () => {
+  await withFixture([], async (fixture) => {
+    const versions = [
+      { version: "2.8.3" },
+      { error: "package.json is unreadable" },
+      { error: "package.json is unreadable" },
+      { version: "2.8.3" },
+    ];
+    const run = await watch(fixture, [], 3, {
+      bridgeVersion: () => versions.shift() ?? { version: "2.8.3" },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.lines.filter((line) => line.includes("warning: cannot read the Bridge version")), [
+      "2026-11-17T10:05:00Z watch warning: cannot read the Bridge version: package.json is unreadable",
+    ]);
+    assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, 3);
+  });
+});
 
 test("refuses to start when neither gh nor glab is available", async () => {
   await withFixture([change()], async (fixture) => {
@@ -3557,6 +3649,40 @@ test("a labelled held change gets one review per head commit", async () => {
   });
 });
 
+test("the watcher review closure uses the review template it read at start", async () => {
+  await withFixture([heldForReview({ harnessType: "claude" })], async (fixture) => {
+    const repository = charted(fixture);
+    const worktreePath = join(fixture.root, "review-worktree");
+    const hc = new InMemoryHc(() => 0);
+    hostShows(fixture, BRANCH);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+      if (command === "git" && args[2] === "worktree" && args[3] === "list") {
+        return ok(`worktree ${repository}\nHEAD ${SHA}\nbranch refs/heads/main\n\nworktree ${worktreePath}\nHEAD ${SHA}\nbranch refs/heads/${BRANCH}\n`);
+      }
+      if (command === "git" && args[2] === "rev-parse") return ok(`${SHA}\n`);
+      if (command === "git" && args[2] === "merge-base") return ok(`${"c".repeat(40)}\n`);
+      return undefined;
+    };
+    const run = await watch(fixture, [], 1, {
+      environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
+      readTemplates: () => ({
+        delegate: readDelegateTemplate(),
+        review: readReviewTemplate().replace("# Prompt", "# Prompt\nPinned watcher review template"),
+      }),
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    const reviews = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review");
+    assert.equal(reviews.length, 2);
+    for (const review of reviews) {
+      assert.equal(review.sent.length, 1);
+      assert.ok(review.sent[0].includes("Pinned watcher review template"));
+      assert.doesNotMatch(review.sent[0], /unknown value/);
+    }
+  });
+});
+
 test("no watcher review for a reviewed commit, another machine's claim, a missing worktree, no label, or a finished merge request", async () => {
   const cases: Array<{ name: string; change: Change; setup(fixture: Fixture): void }> = [
     {
@@ -3988,8 +4114,19 @@ test("inside herdr-core the watcher delegates a queued change with a Git worktre
       if (command === "herdr") return failed("herdr: command not found");
       return undefined;
     };
-    const run = await watch(fixture, [], 1, { environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath } });
+    let templateReads = 0;
+    const run = await watch(fixture, [], 1, {
+      environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
+      readTemplates: () => {
+        templateReads += 1;
+        return {
+          delegate: readDelegateTemplate().replace("# Prompt", "# Prompt\nPinned watcher delegation template"),
+          review: readReviewTemplate(),
+        };
+      },
+    });
     assert.equal(run.code, 0, run.stderr);
+    assert.equal(templateReads, 1);
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     const lines = changeLines(run, "NBR-0006");
     assert.ok(lines.some((line) => line.startsWith("delegated ")), lines.join("\n"));
@@ -3999,6 +4136,7 @@ test("inside herdr-core the watcher delegates a queued change with a Git worktre
     assert.deepEqual(implementation[0].argv, ["claude"]);
     assert.equal(implementation[0].labels["nautilus.change"], "NBR-0006");
     assert.equal(implementation[0].sent.length, 1);
+    assert.ok(implementation[0].sent[0].includes("Pinned watcher delegation template"));
     assert.ok(fixture.runner.commands("git").some((args) => args.includes("worktree") && args.includes("add")));
     assertNoHerdrCall(fixture.runner.calls);
     const shells = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository");

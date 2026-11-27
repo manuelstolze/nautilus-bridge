@@ -14,6 +14,7 @@ import {
   renderReviewPrompt,
   review,
   reviewAxes,
+  reviewForWatcher,
   hcReviewPaneState,
   reviewPaneState,
   runReviewCommand,
@@ -489,6 +490,49 @@ test("an unknown option is a usage error", async () => {
 });
 
 // Watcher reviews (NBR-0073)
+
+test("a watcher review uses its template text when the file is broken", async () => {
+  await withWorld({}, async ({ herdr, repository, root, logbook, dependencies }) => {
+    const templatePath = join(root, "broken-review-template.md");
+    const template = TEMPLATE.replace("# Prompt", "# Prompt\nPinned watcher review template");
+    writeFileSync(templatePath, "{{unknown}}\\n");
+
+    const report = await reviewForWatcher(
+      { changeId: "NBR-0006", repoPath: repository, commit: sh(repository, ["rev-parse", "HEAD"]) },
+      logbook,
+      {
+        runner: dependencies.runner,
+        environment: dependencies.environment,
+        homeDirectory: root,
+        temporaryDirectory: root,
+        templatePath,
+        template,
+        reviewTabs: dependencies.reviewTabs,
+        modules: dependencies.modules,
+      },
+    );
+
+    assert.equal(report.ok, true, report.message);
+    assert.equal(herdr.tabs.length, 2);
+    for (const { pane } of tabPanes(herdr)) {
+      assert.ok(pane.sent.at(-1)!.includes("Pinned watcher review template"));
+      assert.doesNotMatch(pane.sent.at(-1)!, /unknown value/);
+    }
+  });
+});
+
+test("a hand-run review still reads its template file when it runs", async () => {
+  await withWorld({}, async ({ herdr, repository, root, dependencies }) => {
+    const templatePath = join(root, "broken-review-template.md");
+    writeFileSync(templatePath, "{{unknown}}\\n");
+
+    const report = await review(options({ repoPath: repository }), { ...dependencies, templatePath });
+
+    assert.equal(report.ok, false);
+    assert.match(report.message, /review prompt template has no axis/);
+    assert.equal(herdr.tabs.length, 0);
+  });
+});
 
 test("a watcher review of another commit than the worktree's head reviews nothing", async () => {
   await withWorld({}, async ({ herdr, repository, root, dependencies }) => {
