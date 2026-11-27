@@ -14,6 +14,7 @@ import type { Backend } from "../helm/backend.ts";
 import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
 import { harnessCheck } from "../helm/harness-check.ts";
 import { isHarnessType } from "../helm/harness-types.ts";
+import { resumeCommandFor } from "../helm/helm.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -266,7 +267,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     if (!result.ok) {
       const message = result.message.replace(/\.$/, "");
-      const resumeCommand = `bridge delegate ${id} --resume --branch ${branch} --base ${target.base}`;
+      const resumeCommand = resumeCommandFor(id, branch, target.base, harnessType);
       const resumeHint = `Resume with ${resumeCommand}, or release the claim with the Logbook.`;
       context.log(id, `error: delegation failed after the claim, which is kept: ${message}. ${resumeHint}`);
       context.needsOwner(id, `${message}. ${resumeHint}`);

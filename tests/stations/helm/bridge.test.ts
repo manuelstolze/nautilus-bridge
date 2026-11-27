@@ -1286,6 +1286,32 @@ test("refuses an existing worktree before claiming or preparing a new delegation
   });
 });
 
+test("the worktree-exists resume command names the harness type when it is known", async () => {
+  const cases: Array<{ args: string[]; recorded: string | null; suffix: string }> = [
+    { args: ["--harness-type", "claude"], recorded: null, suffix: " --harness-type claude" },
+    { args: [], recorded: "claude", suffix: " --harness-type claude" },
+    { args: ["--harness-type", "pi"], recorded: "claude", suffix: " --harness-type pi" },
+    { args: [], recorded: null, suffix: "" },
+  ];
+  for (const { args, recorded, suffix } of cases) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.change.harness_type = recorded;
+      const pane = paneFor(runner);
+      pane.existingWorktreePath = fixture.worktree;
+
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json",
+      ], runner, environment(fixture), logbookFor(runner), pane));
+
+      assert.equal(code, 3);
+      const report = JSON.parse(output) as { error: { code: string; details: Record<string, unknown> } };
+      assert.equal(report.error.code, "worktree-exists");
+      assert.equal(report.error.details.resume_command, `bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main${suffix}`);
+    });
+  }
+});
+
 test("does not stop with worktree-exists when resuming the same branch", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);

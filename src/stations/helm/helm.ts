@@ -622,7 +622,9 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const existing = await dependencies.agentPane.existingWorktree(repositoryPath, options.branch);
     if (!existing.ok) return stop("external", existing.message, { ...baseDetails, ...existing.details });
     if (existing.path) {
-      const resumeCommand = `bridge delegate ${options.changeId} --resume --branch ${options.branch} --base ${options.base}`;
+      const recorded = recordedChange?.harnessType;
+      const known = options.harnessTypeGiven ? options.harnessType : recorded && isHarnessType(recorded) ? recorded : undefined;
+      const resumeCommand = resumeCommandFor(options.changeId, options.branch, options.base, known);
       return stop(
         "worktree-exists",
         `A worktree for ${options.branch} exists at ${existing.path}. Resume with ${resumeCommand}.`,
@@ -761,6 +763,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     worktree: ready.worktreePath,
     agent_status: sent.status,
   });
+}
+
+// The command that resumes a change, with --harness-type when the harness
+// type is known, so it is explicit and also right on an older Bridge.
+export function resumeCommandFor(changeId: string, branch: string, base: string, harnessType?: string): string {
+  const command = `bridge delegate ${changeId} --resume --branch ${branch} --base ${base}`;
+  return harnessType ? `${command} --harness-type ${harnessType}` : command;
 }
 
 // The harness of a resume without --harness-type: the one the live agent of
