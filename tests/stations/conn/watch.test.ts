@@ -466,6 +466,56 @@ async function assertRefused(fixture: Fixture, message: RegExp, code = 4): Promi
   assert.deepEqual(fixture.runner.commands("herdr", "worktree", "remove"), []);
 }
 
+test("refuses to start when it cannot read a prompt template", async () => {
+  await withFixture([change()], async (fixture) => {
+    const path = join(fixture.root, "missing-prompt.md");
+    const run = await watch(fixture, [], 1, {
+      readTemplates: () => { throw new Error(`cannot read the prompt template ${path}: permission denied`); },
+    });
+
+    assert.equal(run.code, 4);
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, new RegExp(`cannot read the prompt template ${path}: permission denied`));
+    assert.deepEqual(fixture.logbook.calls, []);
+    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.equal(existsSync(fixture.state), false);
+  });
+});
+
+test("--once skips prompt reads while it starts the poll", async () => {
+  await withFixture([], async (fixture) => {
+    let read = false;
+    const run = await watch(fixture, ["--once"], 1, {
+      readTemplates: () => {
+        read = true;
+        throw new Error("must not read templates");
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(read, false);
+    assert.match(run.lines[0], /watch started once/);
+  });
+});
+
+test("refuses to start when it cannot read the Bridge version", async () => {
+  for (const args of [[], ["--once"]]) {
+    await withFixture([change()], async (fixture) => {
+      const run = await watch(fixture, args, 1, {
+        bridgeVersion: () => ({ error: "package.json is unreadable" }),
+        readTemplates: () => assert.fail("template read followed a failed version check"),
+      });
+
+      assert.equal(run.code, 4);
+      assert.equal(run.stdout, "");
+      assert.match(run.stderr, /cannot read the Bridge version: package\.json is unreadable/);
+      assert.deepEqual(fixture.logbook.calls, []);
+      assert.equal(existsSync(lockPath(fixture)), false);
+      assert.equal(existsSync(fixture.state), false);
+    });
+  }
+});
+
 test("refuses to start when neither gh nor glab is available", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.override = (command, args) => {

@@ -8,7 +8,7 @@ import { classifyFailure, type FailureClass } from "../../shared/failure-class.t
 import { createLogbook, type Change, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
-import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
+import { bridgeVersion as readBridgeVersion, checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES, type BridgeVersion } from "../../shared/versions.ts";
 import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts";
 import {
   delegationPausePath,
@@ -28,8 +28,8 @@ import {
   type WatcherState,
 } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
-import { delegateQueued } from "../helm/helm.ts";
-import { paneStateFor, reviewForWatcher } from "../helm/review.ts";
+import { delegateQueued, readDelegateTemplate } from "../helm/helm.ts";
+import { paneStateFor, readReviewTemplate, reviewForWatcher } from "../helm/review.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
 import { hcVersionProblem } from "../helm/hc-agent-pane.ts";
 import type { PaneState } from "../../shared/review-report.ts";
@@ -57,6 +57,10 @@ export type WatchDependencies = {
   renameFile?: (from: string, to: string) => void;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
+  // Reads both prompt templates once before the watcher takes its lock.
+  readTemplates?: () => { delegate: string; review: string };
+  // Reads the Bridge version at startup and before each poll.
+  bridgeVersion?: () => BridgeVersion;
   // The host name for the machine name; the system's by default.
   hostname?: () => string;
   // Delegates a claimed change as `bridge delegate` would; the helm's
@@ -370,6 +374,22 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       modules.charts = { ...modules.charts, available: false, unavailableReason: version.reason };
     }
   }
+  const startingVersion = (dependencies.bridgeVersion ?? readBridgeVersion)();
+  if ("error" in startingVersion) {
+    return refuse("external", `cannot read the Bridge version: ${startingVersion.error}`);
+  }
+  const startVersion = startingVersion.version;
+  let pinnedTemplates: { delegate: string; review: string } | undefined;
+  if (!parsed.once) {
+    try {
+      pinnedTemplates = (dependencies.readTemplates ?? (() => ({
+        delegate: readDelegateTemplate(),
+        review: readReviewTemplate(),
+      })))();
+    } catch (error) {
+      return refuse("external", errorMessage(error));
+    }
+  }
   const missing = new Map<HostTool, string>();
   for (const tool of HOST_TOOLS) {
     const problem = hostCheck(runner, tool);
@@ -543,10 +563,21 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     maxAgents: parsed.maxAgents,
     maxReviews: parsed.maxReviews,
     delegate: dependencies.delegate ??
-      ((request, watchLogbook) => delegateQueued(request, watchLogbook, { runner, environment, homeDirectory })),
+      ((request, watchLogbook) => delegateQueued(request, watchLogbook, {
+        runner,
+        environment,
+        homeDirectory,
+        template: pinnedTemplates?.delegate,
+      })),
     temporaryDirectory,
     review: dependencies.review ??
-      ((request, watchLogbook) => reviewForWatcher(request, watchLogbook, { runner, environment, homeDirectory, temporaryDirectory })),
+      ((request, watchLogbook) => reviewForWatcher(request, watchLogbook, {
+        runner,
+        environment,
+        homeDirectory,
+        temporaryDirectory,
+        template: pinnedTemplates?.review,
+      })),
     paneState: dependencies.paneState ?? ((pane) => paneStateFor(backend, runner, pane)),
     stateDirectory: directory,
     now,
