@@ -737,6 +737,7 @@ test("real watcher phrases get their event labels and tones", () => {
     ["watch cleaned up /tmp/nautilus-bridge/change", "cleaned up", "success"],
     ["watch retrying: failed refresh", "retrying", "warning"],
     ["watch warning: missing command", "warning", "warning"],
+    ["watch warning: the Bridge changed from 2.8.3 to 2.8.4 since this watcher started; restart it to use 2.8.4", "warning", "warning"],
     ["NBR-0023 recovered after 3 attempts", "recovered", "success"],
     ["NBR-0023 error: failed refresh", "error", "danger"],
     ["watch stopped on an error", "stopped", "danger"],

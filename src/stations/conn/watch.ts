@@ -8,7 +8,7 @@ import { classifyFailure, type FailureClass } from "../../shared/failure-class.t
 import { createLogbook, type Change, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
-import { bridgeVersion as readBridgeVersion, checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES, type BridgeVersion } from "../../shared/versions.ts";
+import { bridgeVersion as readBridgeVersion, checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES, parseVersion, type BridgeVersion } from "../../shared/versions.ts";
 import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts";
 import {
   delegationPausePath,
@@ -664,6 +664,11 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     while (!stopping) {
       failures.beginPoll();
       try {
+        noteBridgeVersion(startVersion, dependencies.bridgeVersion ?? readBridgeVersion, note);
+      } catch (error) {
+        return stop(error, classify(error).failure);
+      }
+      try {
         await poll(context, steps);
         polled = !stopping;
         const recovered = polled ? backoff?.succeed("watcher") : undefined;
@@ -704,6 +709,35 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   } finally {
     stopListening();
     if (lock) releaseLock(lock);
+  }
+}
+
+function noteBridgeVersion(
+  startVersion: string,
+  readVersion: () => BridgeVersion,
+  note: (subject: string, text: string, key?: string) => void,
+): void {
+  let current: BridgeVersion;
+  try {
+    current = readVersion();
+  } catch (error) {
+    current = { error: errorMessage(error) };
+  }
+  if ("error" in current) {
+    note(WATCH, `warning: cannot read the Bridge version: ${current.error}`, `${WATCH} bridge version`);
+    return;
+  }
+  const started = parseVersion(startVersion)!;
+  const version = parseVersion(current.version)!;
+  const newer = version.major > started.major ||
+    (version.major === started.major && version.minor > started.minor) ||
+    (version.major === started.major && version.minor === started.minor && version.patch > started.patch);
+  if (newer) {
+    note(
+      WATCH,
+      `warning: the Bridge changed from ${startVersion} to ${current.version} since this watcher started; restart it to use ${current.version}`,
+      `${WATCH} bridge version`,
+    );
   }
 }
 
