@@ -1,6 +1,6 @@
 ---
 name: newspaper-code-structure
-description: Use when writing or substantially changing TypeScript source in a Nautilus repository.
+description: Use when writing or substantially changing TypeScript source code.
 ---
 
 # Newspaper code structure
