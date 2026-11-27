@@ -83,6 +83,7 @@ export type Dependencies = {
   environment: Environment;
   homeDirectory: string;
   templatePath: string;
+  template?: string;
   runtime: Runtime;
   logbook: Logbook;
   agentPane: AgentPane;
@@ -550,7 +551,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   let template: string;
   try {
-    template = readFileSync(templatePath, "utf8");
+    template = dependencies.template ?? readFileSync(templatePath, "utf8");
   } catch (error) {
     return stop("external", `Could not read the delegation prompt template: ${String(error)}`, baseDetails);
   }
@@ -771,6 +772,8 @@ export type QueuedContext = {
   homeDirectory: string;
   runtime?: Runtime;
   templatePath?: string;
+  template?: string;
+  agentPane?: AgentPane;
   hostname?: () => string;
 };
 
@@ -806,10 +809,11 @@ export async function delegateQueued(
     environment: context.environment,
     homeDirectory: context.homeDirectory,
     templatePath: context.templatePath ?? TEMPLATE_PATH,
+    template: context.template,
     runtime,
     temporaryDirectory: tmpdir(),
     logbook,
-    agentPane: agentPaneFor(detectBackend(context.environment), context.runner, runtime),
+    agentPane: context.agentPane ?? agentPaneFor(detectBackend(context.environment), context.runner, runtime),
     hostname: context.hostname,
   });
   return {

@@ -1385,6 +1385,33 @@ test("a watcher delegation with an invalid recorded branch fails with usage befo
   });
 });
 
+test("a watcher delegation uses its template text when the file is broken", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const templatePath = join(fixture.root, "broken-template.md");
+    const template = readFileSync(TEMPLATE, "utf8").replace("# Prompt", "# Prompt\nPinned watcher template");
+    await writeFile(templatePath, "{{unknown}}\n");
+
+    const result = await delegateQueued(
+      { changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "main", harnessType: "pi", repoPath: fixture.repository },
+      logbookFor(runner),
+      {
+        runner,
+        environment: environment(fixture),
+        homeDirectory: fixture.root,
+        runtime: fakeRuntime(),
+        templatePath,
+        template,
+        agentPane: paneFor(runner),
+      },
+    );
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(sentPrompts(runner)[0].includes("Pinned watcher template"));
+    assert.doesNotMatch(result.message, /unknown value/);
+  });
+});
+
 // The `rev-parse --verify` call that checks the base names a commit.
 function baseCheckIndex(runner: FakeRunner, ref: string): number {
   return runner.calls.findIndex(({ command, args }) =>
