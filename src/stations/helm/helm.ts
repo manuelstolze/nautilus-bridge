@@ -54,6 +54,8 @@ export type DelegateOptions = {
   repositorySpaceChecked?: boolean;
   // The watcher ran the harness check before its claim.
   harnessChecked?: boolean;
+  // The absolute path that the watcher's harness check found.
+  harnessProgram?: string;
 };
 type Report = {
   ok: boolean;
@@ -639,12 +641,16 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   // this machine stops here with nothing claimed. A resume checks the harness
   // its existing agent names, which prepare uses unless --harness-type is
   // given.
+  let harnessProgram = options.harnessChecked && options.harnessProgram
+    ? { harness: options.harnessType, path: options.harnessProgram }
+    : undefined;
   if (!options.harnessChecked) {
     const harness = options.resume && !options.harnessTypeGiven
       ? await dependencies.agentPane.existingHarness(repositoryPath, options.branch, options.changeId) ?? options.harnessType
       : options.harnessType;
     const checked = harnessCheck(runner, harness);
     if (!checked.ok) return stop("external", `${checked.problem} Nothing was delegated.`, { ...baseDetails, agent: harness });
+    harnessProgram = { harness, path: checked.program };
   }
 
   // Claim the change for this machine, with where the merge request will come
@@ -721,7 +727,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? { changeId: options.changeId } : {}),
+    ...(backend === "hc" ? { changeId: options.changeId, harnessProgram } : {}),
   });
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
@@ -764,6 +770,7 @@ export type QueuedRequest = {
   repoPath: string;
   repositorySpaceChecked?: boolean;
   harnessChecked?: boolean;
+  harnessProgram?: string;
 };
 export type QueuedContext = {
   runner: Runner;
@@ -796,6 +803,7 @@ export async function delegateQueued(
     repoPath: request.repoPath,
     repositorySpaceChecked: request.repositorySpaceChecked,
     harnessChecked: request.harnessChecked,
+    harnessProgram: request.harnessProgram,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
     resume: false,

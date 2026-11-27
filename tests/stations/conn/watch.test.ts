@@ -3996,7 +3996,7 @@ test("inside herdr-core the watcher delegates a queued change with a Git worktre
     assert.equal(lines.some((line) => /not grouped|retrying:/.test(line)), false, lines.join("\n"));
     const implementation = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation");
     assert.equal(implementation.length, 1);
-    assert.deepEqual(implementation[0].argv, ["claude"]);
+    assert.deepEqual(implementation[0].argv, ["/usr/local/bin/claude"]);
     assert.equal(implementation[0].labels["nautilus.change"], "NBR-0006");
     assert.equal(implementation[0].sent.length, 1);
     assert.ok(fixture.runner.commands("git").some((args) => args.includes("worktree") && args.includes("add")));

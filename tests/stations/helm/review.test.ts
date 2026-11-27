@@ -593,8 +593,8 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     assert.deepEqual(shell.labels, { "herdr.space": "nautilus-repo-demo", "nautilus.role": "repository" });
     assert.equal(shell.keep, true);
     assert.deepEqual(axisTerminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]), [
-      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
-      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
+      [world.worktree, ["/opt/bin/claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
+      [world.worktree, ["/opt/bin/claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
     ]);
     for (const [index, axis] of ["spec", "standards"].entries()) {
       const { sent } = axisTerminals[index];

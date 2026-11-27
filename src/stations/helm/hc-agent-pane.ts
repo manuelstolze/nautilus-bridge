@@ -20,7 +20,7 @@ import type {
 } from "./agent-pane.ts";
 import { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType } from "./harness-types.ts";
 import { createGitWorktree, listGitWorktrees } from "./git-worktree.ts";
-import { blockedDetails } from "./harness-check.ts";
+import { blockedDetails, harnessProgram, notOnPathProblem } from "./harness-check.ts";
 
 // The herdr-core side of a delegation: the agent pane is a plain hc terminal
 // in the change's worktree, labelled with the change ID and its role, that
@@ -220,13 +220,18 @@ export function hcBlocked(runner: Runner, status: AgentStatus, address: string, 
 }
 
 // Starts the agent in a new terminal in the worktree. The terminal has no
-// parent, so it outlives the Bridge process, and types no notes into it.
+// parent, so it outlives the Bridge process, and types no notes into it. hc
+// runs the harness by its absolute path, because the hc holder's PATH may
+// lack the harness (NBR-0099): the path the harness check found, or else
+// the one the Bridge finds now. The harness label keeps the harness type.
 export function startHcAgent(
   runner: Runner,
-  options: { cwd: string; agent: HarnessType; labels: Labels; name?: string },
+  options: { cwd: string; agent: HarnessType; labels: Labels; name?: string; program?: string },
 ): { ok: true; address: string } | { ok: false; error: string } {
   const changeId = options.labels[CHANGE_LABEL];
   if (!changeId) return { ok: false, error: "The hc agent pane needs the change ID to label its terminal." };
+  const program = options.program ?? harnessProgram(runner, options.agent);
+  if (!program) return { ok: false, error: `Could not start '${options.agent}' in an hc terminal: ${notOnPathProblem(options.agent)} No prompt was sent.` };
   const started = runner.run("hc", [
     "run", "--bg", "--no-parent", "--no-notify", "--json", "--cwd", options.cwd,
     ...(options.name ? ["--name", options.name] : []),
@@ -235,7 +240,7 @@ export function startHcAgent(
       [HARNESS_LABEL]: options.agent,
       [HERDR_SPACE_LABEL]: herdrSpaceId(changeId),
     }),
-    options.agent,
+    program,
   ]);
   if (started.code !== 0) {
     return { ok: false, error: `Could not start '${options.agent}' in an hc terminal: ${errorText(started.stdout, started.stderr)}` };
@@ -405,7 +410,8 @@ async function prepare(
 
   // Without a live agent, start one and wait until it is ready.
   if (!address || !ready(status)) {
-    const started = startHcAgent(runner, { cwd: worktreePath, agent, labels, name: options.herdrName });
+    const program = options.harnessProgram?.harness === agent ? options.harnessProgram.path : undefined;
+    const started = startHcAgent(runner, { cwd: worktreePath, agent, labels, name: options.herdrName, program });
     if (!started.ok) return failure(started.error, { ...found, worktree: worktreePath, agent_status: "missing" });
     address = started.address;
     const waited = await waitForHcAgent(runner, address, options.timeoutMs, runtime);

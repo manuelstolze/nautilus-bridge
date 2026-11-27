@@ -3487,6 +3487,9 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
       "nautilus.change": "NBR-0006", "nautilus.role": "implementation", "nautilus.harness": "claude",
       "herdr.space": "nautilus-NBR-0006",
     });
+    // hc runs the path the harness check found, so the holder's PATH does not matter.
+    assert.deepEqual(implementation.argv, ["/opt/bin/claude"]);
+    assert.equal(fake.calls.filter(({ command }) => command === "sh").length, 1);
     assert.equal(implementation.sent.length, 1);
     assert.match(implementation.sent[0], /feat\/NBR-0006-sample/);
   });

@@ -27,6 +27,9 @@ export type PrepareOptions = {
   // The change ID that herdr-core terminals are labelled with; Herdr TUI
   // does not use it.
   changeId?: string;
+  // The absolute path the harness check found for a harness. herdr-core
+  // starts that harness by it; Herdr TUI starts the harness by name.
+  harnessProgram?: { harness: HarnessType; path: string };
 };
 
 // The report fields a failure knows. `agent` is the worktree's agent once a
