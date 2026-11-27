@@ -301,6 +301,9 @@ export type ReviewTabOptions = {
   // Answers the picker with this harness type; without one the picker stays
   // open for the change owner.
   harnessType?: HarnessType;
+  // The absolute path the harness check found for harnessType; herdr-core
+  // starts the review agent by it.
+  harnessProgram?: string;
   timeoutMs: number;
   // A Herdr agent name, used only when the agent must be started in a plain
   // shell.

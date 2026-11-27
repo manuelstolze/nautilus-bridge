@@ -381,6 +381,21 @@ test("on herdr-core a harness that fails the check starts no review terminal", a
   }
 });
 
+test("on herdr-core a harness that is not on PATH starts no review terminal", async () => {
+  const world = hcWorld();
+  try {
+    world.harness.answers.set("lookup claude", { code: 1, stdout: "", stderr: "" });
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "external");
+    assert.equal(report.message, "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was reviewed.");
+    assert.deepEqual(world.harness.calls, []);
+    assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
+  } finally {
+    world.cleanup();
+  }
+});
+
 test("an unrecorded change with --branch opens the same two tabs without a Logbook call", async () => {
   await withWorld({}, async ({ herdr, repository, logbook, root, dependencies }) => {
     const folder = join(root, "nautilus-bridge", "demo", "sample");

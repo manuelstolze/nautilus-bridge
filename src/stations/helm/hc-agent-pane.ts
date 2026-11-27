@@ -465,6 +465,7 @@ function openReviewTerminal(
   const started = startHcAgent(runner, {
     cwd: options.worktreePath,
     agent,
+    program: options.harnessProgram,
     labels: { [CHANGE_LABEL]: options.changeId, [ROLE_LABEL]: "review", [AXIS_LABEL]: options.axis },
   });
   if (!started.ok) return failure(started.error, { ...details, agent_status: "missing" });

@@ -320,9 +320,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   // The harness check, whenever the harness is known. herdr-core always needs
   // one; with the Herdr TUI picker the change owner chooses it later, so
   // there is nothing to check.
+  let harnessProgram: string | undefined;
   if (harnessType) {
     const checked = harnessCheck(runner, harnessType);
     if (!checked.ok) return stop("external", `${checked.problem} Nothing was reviewed.`, details);
+    harnessProgram = checked.program;
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
@@ -442,6 +444,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       worktreePath,
       label: `review ${axis}`,
       harnessType,
+      ...(harnessProgram ? { harnessProgram } : {}),
       timeoutMs,
       herdrName: reviewAgentName(options.changeId, options.unrecorded, axis),
       changeId: options.changeId,

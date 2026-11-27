@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { harnessInstalled, readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
+import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
@@ -1878,7 +1878,7 @@ test("Charts and Herdr are asked once per repository in a poll", async () => {
 
 // Queued delegation
 
-type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string; harnessChecked?: boolean };
+type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string; harnessChecked?: boolean; harnessProgram?: string };
 
 function queued(overrides: Partial<Change> = {}): Change {
   return change({ queued: true, harnessType: "pi", ...overrides });
@@ -2050,25 +2050,6 @@ test("a blocked change does not prevent delegation of a ready change", async () 
   });
 });
 
-test("a harness is installed only when command -v exits 0 with a path", () => {
-  const cases: Array<[CommandResult, boolean]> = [
-    [ok("/usr/local/bin/claude\n"), true],
-    [{ code: 1, stdout: "", stderr: "" }, false],
-    [ok(""), false],
-  ];
-  for (const [result, installed] of cases) {
-    const calls: Array<{ command: string; args: string[] }> = [];
-    const runner: Runner = {
-      run(command, args) {
-        calls.push({ command, args });
-        return result;
-      },
-    };
-    assert.equal(harnessInstalled(runner, "claude"), installed);
-    assert.deepEqual(calls, [{ command: "sh", args: ["-c", 'command -v "$1"', "sh", "claude"] }]);
-  }
-});
-
 test("a pause blocks queued delegation but keeps refresh, done marking, and cleanup active", async () => {
   const waiting = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
   const merged = change({ id: "NBR-0006", branch: BRANCH, mergeRequest: URL_ONE, mergeRequestStatus: "open" });
@@ -2157,7 +2138,7 @@ test("only queued, approved, unclaimed, unblocked changes with a branch and a ha
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     assert.deepEqual(delegated, [{
-      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true,
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true, harnessProgram: "/usr/local/bin/pi",
     }]);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["delegated feat/NBR-0006-sample with harness type pi"]);
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
@@ -2250,7 +2231,7 @@ test("logs a default-branch warning before a successful delegation", async () =>
 
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(delegated, [{
-      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true,
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true, harnessProgram: "/usr/local/bin/pi",
     }]);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
       warning,
@@ -2506,7 +2487,7 @@ test("a ticket key added in Charts applies to a queued change on the next poll",
 
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "ABC-0049"), [
-      "skipped: pi is not installed on this machine",
+      "skipped: Pi is not on this machine's PATH (command -v pi finds nothing). Install it or add it to PATH, then try again.",
       "skipped: ticket XYZ-77 does not match ticket key ABC; expected ABC-<number>",
     ]);
     assert.deepEqual(claims(fixture), []);
@@ -2559,14 +2540,14 @@ test("an unlisted repository does not block a listed change in the same poll", a
   });
 });
 
-test("a change whose harness is not installed is skipped once over two polls without a claim", async () => {
+test("a change whose harness is not on PATH is skipped once over two polls without a claim", async () => {
   await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
     charted(fixture);
     fixture.runner.missingHarnesses.add("claude");
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 2, fakeDelegate(delegated));
     assert.equal(run.code, 0, run.stderr);
-    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: claude is not installed on this machine"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again."]);
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(delegated, []);
     assert.equal(fixture.runner.commands("sh", "-c", 'command -v "$1"', "sh", "claude").length, 2);
@@ -2586,7 +2567,7 @@ test("a missing harness does not block a later change, or count toward --max-age
       const delegated: Delegated[] = [];
       const run = await watch(fixture, args, 1, fakeDelegate(delegated));
       assert.equal(run.code, 0, run.stderr);
-      assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: claude is not installed on this machine"]);
+      assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again."]);
       assert.deepEqual(claims(fixture), ["NBR-0007"]);
       assert.deepEqual(delegated.map(({ changeId, harnessType }) => ({ changeId, harnessType })), [{ changeId: "NBR-0007", harnessType: "pi" }]);
     });
@@ -2602,7 +2583,7 @@ test("a harness installed while the watcher runs is used from the next poll", as
     const run = await watch(fixture, [], 2, fakeDelegate(delegated));
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
-      "skipped: claude is not installed on this machine",
+      "skipped: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again.",
       "delegated feat/NBR-0006-sample with harness type claude",
     ]);
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
