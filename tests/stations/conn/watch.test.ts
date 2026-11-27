@@ -3649,6 +3649,40 @@ test("a labelled held change gets one review per head commit", async () => {
   });
 });
 
+test("the watcher review closure uses the review template it read at start", async () => {
+  await withFixture([heldForReview({ harnessType: "claude" })], async (fixture) => {
+    const repository = charted(fixture);
+    const worktreePath = join(fixture.root, "review-worktree");
+    const hc = new InMemoryHc(() => 0);
+    hostShows(fixture, BRANCH);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+      if (command === "git" && args[2] === "worktree" && args[3] === "list") {
+        return ok(`worktree ${repository}\nHEAD ${SHA}\nbranch refs/heads/main\n\nworktree ${worktreePath}\nHEAD ${SHA}\nbranch refs/heads/${BRANCH}\n`);
+      }
+      if (command === "git" && args[2] === "rev-parse") return ok(`${SHA}\n`);
+      if (command === "git" && args[2] === "merge-base") return ok(`${"c".repeat(40)}\n`);
+      return undefined;
+    };
+    const run = await watch(fixture, [], 1, {
+      environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
+      readTemplates: () => ({
+        delegate: readDelegateTemplate(),
+        review: readReviewTemplate().replace("# Prompt", "# Prompt\nPinned watcher review template"),
+      }),
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    const reviews = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review");
+    assert.equal(reviews.length, 2);
+    for (const review of reviews) {
+      assert.equal(review.sent.length, 1);
+      assert.ok(review.sent[0].includes("Pinned watcher review template"));
+      assert.doesNotMatch(review.sent[0], /unknown value/);
+    }
+  });
+});
+
 test("no watcher review for a reviewed commit, another machine's claim, a missing worktree, no label, or a finished merge request", async () => {
   const cases: Array<{ name: string; change: Change; setup(fixture: Fixture): void }> = [
     {
