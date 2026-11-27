@@ -119,7 +119,12 @@ function harnessFake(): HarnessFake {
   return { answers: new Map(), calls: [] };
 }
 
-function harnessAnswer(fake: HarnessFake, command: string, args: string[]): CommandResult | undefined {
+// Every harness is found in /opt/bin unless a test answers its lookup.
+function harnessAnswer(fake: HarnessFake, program: string, args: string[]): CommandResult | undefined {
+  if (program === "sh" && args[1] === 'command -v "$1"') {
+    return fake.answers.get(`lookup ${args[3]}`) ?? { code: 0, stdout: `/opt/bin/${args[3]}\n`, stderr: "" };
+  }
+  const command = program.startsWith("/opt/bin/") ? program.slice("/opt/bin/".length) : program;
   if (command === "claude" && args.join(" ") === "auth status") {
     fake.calls.push(command);
     return fake.answers.get(command) ?? { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };

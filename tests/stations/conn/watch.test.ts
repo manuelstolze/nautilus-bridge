@@ -76,8 +76,8 @@ class FakeRunner implements Runner {
       const harness = args[3];
       return this.missingHarnesses.has(harness) ? { code: 1, stdout: "", stderr: "" } : ok(`/usr/local/bin/${harness}\n`);
     }
-    if (command === "pi" && joined === "--list-models") return this.harnessStatus.get("pi") ?? ok("provider  model\nopencode  big-pickle\n");
-    if (command === "claude" && joined === "auth status") return this.harnessStatus.get("claude") ?? ok(JSON.stringify({ loggedIn: true }));
+    if (command === "/usr/local/bin/pi" && joined === "--list-models") return this.harnessStatus.get("pi") ?? ok("provider  model\nopencode  big-pickle\n");
+    if (command === "/usr/local/bin/claude" && joined === "auth status") return this.harnessStatus.get("claude") ?? ok(JSON.stringify({ loggedIn: true }));
     if ((command === "gh" && args[0] === "pr") || (command === "glab" && args[0] === "mr")) {
       const output = this.host.get(args[args.indexOf(command === "gh" ? "--head" : "--source-branch") + 1]) ?? [];
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
@@ -2614,7 +2614,7 @@ test("a failed harness check is skipped once over three polls, and the change is
   await withFixture([queued()], async (fixture) => {
     charted(fixture);
     let checks = 0;
-    fixture.runner.override = (command, args) => command === "pi" && args[0] === "--list-models" && ++checks <= 3
+    fixture.runner.override = (command, args) => command === "/usr/local/bin/pi" && args[0] === "--list-models" && ++checks <= 3
       ? ok("No models available\n")
       : undefined;
     const delegated: Delegated[] = [];

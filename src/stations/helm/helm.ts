@@ -32,7 +32,7 @@ import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from 
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
-import { harnessCheckProblem } from "./harness-check.ts";
+import { harnessCheck } from "./harness-check.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -643,8 +643,8 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const harness = options.resume && !options.harnessTypeGiven
       ? await dependencies.agentPane.existingHarness(repositoryPath, options.branch, options.changeId) ?? options.harnessType
       : options.harnessType;
-    const harnessProblem = harnessCheckProblem(runner, harness);
-    if (harnessProblem) return stop("external", `${harnessProblem} Nothing was delegated.`, { ...baseDetails, agent: harness });
+    const checked = harnessCheck(runner, harness);
+    if (!checked.ok) return stop("external", `${checked.problem} Nothing was delegated.`, { ...baseDetails, agent: harness });
   }
 
   // Claim the change for this machine, with where the merge request will come

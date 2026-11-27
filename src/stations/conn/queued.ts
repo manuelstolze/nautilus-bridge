@@ -12,7 +12,7 @@ import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 import type { Backend } from "../helm/backend.ts";
 import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
-import { harnessCheckProblem } from "../helm/harness-check.ts";
+import { harnessCheck } from "../helm/harness-check.ts";
 import { isHarnessType } from "../helm/harness-types.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
@@ -231,9 +231,9 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     // A harness that cannot run a turn is a skip, checked again on the next
     // poll: no claim, no backoff.
-    const harnessProblem = isHarnessType(harnessType) ? harnessCheckProblem(context.runner, harnessType) : undefined;
-    if (harnessProblem) {
-      context.note(id, `skipped: ${harnessProblem}`, key);
+    const checked = isHarnessType(harnessType) ? harnessCheck(context.runner, harnessType) : undefined;
+    if (checked && !checked.ok) {
+      context.note(id, `skipped: ${checked.problem}`, key);
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
