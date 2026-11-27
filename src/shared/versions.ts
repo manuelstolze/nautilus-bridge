@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { moduleTransport } from "./modules.ts";
 import type { CommandResult, ModuleLocation } from "./types.ts";
+import { fileURLToPath } from "node:url";
 
 export const MODULE_VERSION_RANGES = {
   logbook: "^1.1",
@@ -8,7 +10,34 @@ export const MODULE_VERSION_RANGES = {
 
 export type ModuleName = keyof typeof MODULE_VERSION_RANGES;
 export type ModuleVersionCheck = { supported: boolean; version?: string; reason?: string };
+export type BridgeVersion = { version: string } | { error: string };
 type Version = { major: number; minor: number; patch: number };
+
+export function bridgeVersion(
+  packagePath = fileURLToPath(new URL("../../package.json", import.meta.url)),
+): BridgeVersion {
+  let content: string;
+  try {
+    content = readFileSync(packagePath, "utf8");
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  let record: unknown;
+  try {
+    record = JSON.parse(content);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { error: `cannot parse ${packagePath}: ${reason}` };
+  }
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    return { error: `${packagePath} has no valid version` };
+  }
+  const version = (record as Record<string, unknown>).version;
+  if (typeof version !== "string" || !parseVersion(version)) {
+    return { error: `${packagePath} has no valid version` };
+  }
+  return { version };
+}
 
 export function parseVersion(value: unknown): Version | undefined {
   if (typeof value !== "string") return undefined;

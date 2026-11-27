@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { MODULE_VERSION_RANGES, moduleVersion, parseVersion, supportsVersion } from "../../src/shared/versions.ts";
+import { bridgeVersion, MODULE_VERSION_RANGES, moduleVersion, parseVersion, supportsVersion } from "../../src/shared/versions.ts";
 
 test("supports versions in the approved Logbook and Charts ranges", () => {
   assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^1.1", charts: "^3.0" });
@@ -25,6 +28,31 @@ test("refuses versions outside the ranges and malformed inputs", () => {
   assert.equal(parseVersion("1.0.0")?.patch, 0);
   assert.equal(parseVersion("1.4.2")?.minor, 4);
   assert.equal(parseVersion("1.4"), undefined);
+});
+
+test("reads the Bridge version from package.json and reports read or parse errors", () => {
+  const root = mkdtempSync(join(tmpdir(), "bridge-version-test-"));
+  try {
+    const packagePath = join(root, "package.json");
+    writeFileSync(packagePath, JSON.stringify({ version: "2.8.3" }));
+    assert.deepEqual(bridgeVersion(packagePath), { version: "2.8.3" });
+
+    const errorFor = (path: string): string => {
+      const result = bridgeVersion(path);
+      assert.ok("error" in result);
+      return result.error;
+    };
+    const missingPath = join(root, "missing.json");
+    assert.match(errorFor(missingPath), /ENOENT/);
+    writeFileSync(packagePath, "{");
+    assert.match(errorFor(packagePath), /cannot parse/);
+    for (const value of [{ name: "bridge" }, { version: "invalid" }]) {
+      writeFileSync(packagePath, JSON.stringify(value));
+      assert.match(errorFor(packagePath), /no valid version/);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("reads only a well-formed version record for the requested module", () => {

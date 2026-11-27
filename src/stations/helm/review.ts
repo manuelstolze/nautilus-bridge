@@ -139,6 +139,7 @@ export type ReviewDependencies = {
   environment: Environment;
   homeDirectory: string;
   templatePath: string;
+  template?: string;
   temporaryDirectory: string;
   logbook: Logbook;
   reviewTabs: ReviewTabs;
@@ -393,7 +394,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   let template: string;
   let axes: string[];
   try {
-    template = readFileSync(dependencies.templatePath, "utf8");
+    template = dependencies.template ?? readFileSync(dependencies.templatePath, "utf8");
     axes = reviewAxes(template);
     if (axes.length === 0) throw new Error("the review prompt template has no axis");
   } catch (error) {
@@ -481,6 +482,15 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   return { ok: true, message: `Review started in ${tabs.length} tabs.`, ...details };
 }
 
+export function readReviewTemplate(): string {
+  try {
+    return readFileSync(REVIEW_TEMPLATE_PATH, "utf8");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`cannot read the prompt template ${REVIEW_TEMPLATE_PATH}: ${reason}`);
+  }
+}
+
 const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
@@ -503,6 +513,10 @@ export type WatcherReviewContext = {
   environment: Environment;
   homeDirectory: string;
   temporaryDirectory: string;
+  templatePath?: string;
+  template?: string;
+  reviewTabs?: ReviewTabs;
+  modules?: ModuleDiscovery;
 };
 
 // Starts a review of a recorded change for the watcher, as `bridge review`
@@ -523,10 +537,12 @@ export async function reviewForWatcher(
     runner: context.runner,
     environment: context.environment,
     homeDirectory: context.homeDirectory,
-    templatePath: REVIEW_TEMPLATE_PATH,
+    templatePath: context.templatePath ?? REVIEW_TEMPLATE_PATH,
+    template: context.template,
     temporaryDirectory: context.temporaryDirectory,
     logbook,
-    reviewTabs: reviewTabsFor(detectBackend(context.environment), context.runner),
+    modules: context.modules,
+    reviewTabs: context.reviewTabs ?? reviewTabsFor(detectBackend(context.environment), context.runner),
   });
 }
 
