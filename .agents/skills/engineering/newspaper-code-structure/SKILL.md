@@ -1,0 +1,12 @@
+---
+name: newspaper-code-structure
+description: Use when writing or substantially changing TypeScript source in a Nautilus repository.
+---
+
+# Newspaper code structure
+
+Arrange a TypeScript file like a newspaper article. Put imports first. Then put exported types and constants that readers need to understand the entry point. Next put exported functions and classes, with the exported entry point first. Put private helpers below their first caller, in call order. Put private types and constants in the detail section just above their first user. This step-down order lets readers follow the file from its public entry point into its detail.
+
+Write helpers below their callers as `function` declarations. JavaScript hoisting makes these calls safe before the helper's definition. Use `const` arrow functions only for inline callbacks.
+
+Apply this convention to new code and to code that a change adds, moves, or substantially rewrites. Leave untouched existing code in its current order.
