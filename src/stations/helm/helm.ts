@@ -32,7 +32,7 @@ import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from 
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
-import { harnessCheckProblem } from "./harness-check.ts";
+import { harnessCheck } from "./harness-check.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 
 export type DelegateOptions = {
@@ -54,6 +54,8 @@ export type DelegateOptions = {
   repositorySpaceChecked?: boolean;
   // The watcher ran the harness check before its claim.
   harnessChecked?: boolean;
+  // The absolute path that the watcher's harness check found.
+  harnessProgram?: string;
 };
 type Report = {
   ok: boolean;
@@ -479,8 +481,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       return stop("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", baseDetails);
     }
 
+    // A failed read stops here, so a resume never falls back to Pi in place
+    // of the recorded harness type.
     const showResult = await dependencies.logbook.show(options.changeId);
-    if (!showResult.ok) return stop(showResult.failure?.code ?? "external", showResult.error, { ...baseDetails, ...showResult.failure?.details });
+    if (!showResult.ok) return stop(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
     const change = showResult.value;
     repositoryId = change.repository.trim();
     for (const name of ["spec", "plan", "tasks"] as const) {
@@ -619,7 +623,9 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const existing = await dependencies.agentPane.existingWorktree(repositoryPath, options.branch);
     if (!existing.ok) return stop("external", existing.message, { ...baseDetails, ...existing.details });
     if (existing.path) {
-      const resumeCommand = `bridge delegate ${options.changeId} --resume --branch ${options.branch} --base ${options.base}`;
+      const recorded = recordedChange?.harnessType;
+      const known = options.harnessTypeGiven ? options.harnessType : recorded && isHarnessType(recorded) ? recorded : undefined;
+      const resumeCommand = resumeCommandFor(options.changeId, options.branch, options.base, known);
       return stop(
         "worktree-exists",
         `A worktree for ${options.branch} exists at ${existing.path}. Resume with ${resumeCommand}.`,
@@ -636,16 +642,24 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (!space.ok) warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
   }
 
-  // The harness check, before the claim: a harness that cannot run a turn on
-  // this machine stops here with nothing claimed. A resume checks the harness
-  // its existing agent names, which prepare uses unless --harness-type is
-  // given.
+  // A resume without --harness-type uses the harness its live agent names,
+  // else the recorded harness type, else Pi (NBR-0099).
+  let harness = options.harnessType;
+  if (options.resume && !options.harnessTypeGiven) {
+    const resumed = await resumeHarness(dependencies.agentPane, repositoryPath, options, recordedChange);
+    if (!resumed.ok) return stop("usage", resumed.error, baseDetails);
+    harness = resumed.harness;
+  }
+
+  // The harness check, before the claim: a harness that is not on PATH or
+  // cannot run a turn on this machine stops here with nothing claimed.
+  let harnessProgram = options.harnessChecked && options.harnessProgram
+    ? { harness, path: options.harnessProgram }
+    : undefined;
   if (!options.harnessChecked) {
-    const harness = options.resume && !options.harnessTypeGiven
-      ? await dependencies.agentPane.existingHarness(repositoryPath, options.branch, options.changeId) ?? options.harnessType
-      : options.harnessType;
-    const harnessProblem = harnessCheckProblem(runner, harness);
-    if (harnessProblem) return stop("external", `${harnessProblem} Nothing was delegated.`, { ...baseDetails, agent: harness });
+    const checked = harnessCheck(runner, harness);
+    if (!checked.ok) return stop("external", `${checked.problem} Nothing was delegated.`, { ...baseDetails, agent: harness });
+    harnessProgram = { harness, path: checked.program };
   }
 
   // Claim the change for this machine, with where the merge request will come
@@ -716,13 +730,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     repositoryPath,
     branch: options.branch,
     base: resolvedBase.ref,
-    harnessType: options.harnessType,
+    harnessType: harness,
     harnessTypeGiven: options.harnessTypeGiven,
     resume: options.resume,
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? { changeId: options.changeId } : {}),
+    ...(backend === "hc" ? { changeId: options.changeId, harnessProgram } : {}),
   });
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
@@ -752,6 +766,32 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   });
 }
 
+// The command that resumes a change, with --harness-type when the harness
+// type is known, so it is explicit and also right on an older Bridge.
+export function resumeCommandFor(changeId: string, branch: string, base: string, harnessType?: string): string {
+  const command = `bridge delegate ${changeId} --resume --branch ${branch} --base ${base}`;
+  return harnessType ? `${command} --harness-type ${harnessType}` : command;
+}
+
+// The harness of a resume without --harness-type: the one the live agent of
+// the change names, else the recorded change's harness type, else the
+// default. A recorded type that is not a harness type stops the resume.
+async function resumeHarness(
+  agentPane: AgentPane,
+  repositoryPath: string,
+  options: DelegateOptions,
+  recordedChange: Change | undefined,
+): Promise<{ ok: true; harness: HarnessType } | { ok: false; error: string }> {
+  const live = await agentPane.existingHarness(repositoryPath, options.branch, options.changeId);
+  if (live) return { ok: true, harness: live };
+  const recorded = recordedChange?.harnessType;
+  if (!recorded) return { ok: true, harness: options.harnessType };
+  if (!isHarnessType(recorded)) {
+    return { ok: false, error: `The recorded harness type '${recorded}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.` };
+  }
+  return { ok: true, harness: recorded };
+}
+
 export function readDelegateTemplate(): string {
   try {
     return readFileSync(TEMPLATE_PATH, "utf8");
@@ -774,6 +814,7 @@ export type QueuedRequest = {
   repoPath: string;
   repositorySpaceChecked?: boolean;
   harnessChecked?: boolean;
+  harnessProgram?: string;
 };
 export type QueuedContext = {
   runner: Runner;
@@ -808,6 +849,7 @@ export async function delegateQueued(
     repoPath: request.repoPath,
     repositorySpaceChecked: request.repositorySpaceChecked,
     harnessChecked: request.harnessChecked,
+    harnessProgram: request.harnessProgram,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
     resume: false,

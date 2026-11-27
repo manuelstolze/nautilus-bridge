@@ -10,6 +10,13 @@ import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 // The `app` hc reports for an agent it recognizes.
 const APPS: Record<string, string> = { claude: "claude-code", pi: "pi" };
 
+// hc recognizes an agent by its program's name, also when it runs by an
+// absolute path.
+function appOf(program: string): string {
+  const name = program.split("/").at(-1) ?? program;
+  return APPS[name] ?? program;
+}
+
 export type HcTerminal = {
   address: string;
   name?: string;
@@ -173,7 +180,7 @@ export class InMemoryHc implements Runner {
           hidden_finished: matching.length - shown.length,
           terminals: shown.map((terminal) => ({
             address: terminal.address,
-            agent: APPS[terminal.argv[0]] ?? terminal.argv[0],
+            agent: appOf(terminal.argv[0]),
             cwd: terminal.cwd,
             name: terminal.name,
             state: terminal.state,
@@ -195,7 +202,7 @@ export class InMemoryHc implements Runner {
           parent: terminal.parent,
           state: terminal.state,
           status: terminal.state === "live" && terminal.status
-            ? { app: APPS[terminal.argv[0]] ?? terminal.argv[0], state: terminal.status }
+            ? { app: appOf(terminal.argv[0]), state: terminal.status }
             : null,
           turn: terminal.sent.length,
         });

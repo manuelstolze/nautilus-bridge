@@ -78,13 +78,66 @@ export function blockedDetails(
   return ` The agent's screen ends with:\n${lines.map((line) => `    ${line}`).join("\n")}\n${hint}`;
 }
 
-function outputText(result: CommandResult): string {
-  return (result.stderr || result.stdout).trim().replace(/\s*\r?\n\s*/g, " ");
+export type HarnessCheck = { ok: true; program: string } | { ok: false; problem: string };
+
+// Whether the harness can run a turn on this machine. It first finds the
+// harness program on the Bridge's PATH, because an hc holder may start with
+// another PATH and needs the absolute path (NBR-0099), then runs the status
+// command with that path. A program that is not found, a nonzero exit code,
+// or an answer the Bridge cannot read fails the check; the problem names the
+// harness, the cause, the fix, and the harness's own text. A passing check
+// holds the absolute path.
+export function harnessCheck(runner: Runner, harness: HarnessType): HarnessCheck {
+  const program = harnessProgram(runner, harness);
+  if (!program) return { ok: false, problem: notOnPathProblem(harness) };
+  const problem = statusProblem(runner, harness, program);
+  return problem ? { ok: false, problem } : { ok: true, program };
+}
+
+// The absolute path of the harness program on the Bridge's PATH, or
+// undefined when `command -v` finds none.
+export function harnessProgram(runner: Runner, harness: HarnessType): string | undefined {
+  let result: CommandResult;
+  try {
+    result = runner.run("sh", ["-c", 'command -v "$1"', "sh", harnessName(harness)]);
+  } catch {
+    return undefined;
+  }
+  const path = result.code === 0 ? result.stdout.split(/\r?\n/, 1)[0].trim() : "";
+  return path.startsWith("/") ? path : undefined;
+}
+
+export function notOnPathProblem(harness: HarnessType): string {
+  const name = harnessName(harness);
+  return `${HARNESS_HINTS[harness].name} is not on this machine's PATH (command -v ${name} finds nothing). Install it or add it to PATH, then try again.`;
+}
+
+function harnessName(harness: HarnessType): string {
+  return HARNESS_HINTS[harness].command[0];
+}
+
+function statusProblem(runner: Runner, harness: HarnessType, program: string): string | undefined {
+  const [, ...args] = HARNESS_HINTS[harness].command;
+  const command = HARNESS_HINTS[harness].command.join(" ");
+  let result: CommandResult;
+  try {
+    result = runner.run(program, args, { timeoutMs: CHECK_TIMEOUT_MS });
+  } catch (error) {
+    return problem(harness, `${command} could not run: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (result.code !== 0) {
+    return problem(harness, `${command} failed with exit code ${result.code}: ${outputText(result) || "no output"}`);
+  }
+  return harness === "claude" ? claudeProblem(result, command) : piProblem(result, command);
 }
 
 function problem(harness: HarnessType, detail?: string): string {
   const hint = HARNESS_HINTS[harness];
   return `${hint.cause}${detail ? ` (${detail})` : ""}. ${hint.fix}`;
+}
+
+function outputText(result: CommandResult): string {
+  return (result.stderr || result.stdout).trim().replace(/\s*\r?\n\s*/g, " ");
 }
 
 // Claude passes when `claude auth status` reports `loggedIn: true`.
@@ -110,24 +163,4 @@ function piProblem(result: CommandResult, command: string): string | undefined {
   const models = rows.filter((row) => !/^provider\s+model\b/i.test(row));
   if (models.length > 0) return undefined;
   return problem("pi", `${command} listed no model: ${outputText(result) || "no output"}`);
-}
-
-// Why the harness cannot run a turn on this machine, or undefined when it
-// can. A missing command, a nonzero exit code, or an answer the Bridge
-// cannot read fails the check; the message names the harness, the cause,
-// the fix, and the harness's own text.
-export function harnessCheckProblem(runner: Runner, harness: HarnessType): string | undefined {
-  const hint = HARNESS_HINTS[harness];
-  const [program, ...args] = hint.command;
-  const command = hint.command.join(" ");
-  let result: CommandResult;
-  try {
-    result = runner.run(program, args, { timeoutMs: CHECK_TIMEOUT_MS });
-  } catch (error) {
-    return problem(harness, `${command} could not run: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (result.code !== 0) {
-    return problem(harness, `${command} failed with exit code ${result.code}: ${outputText(result) || "no output"}`);
-  }
-  return harness === "claude" ? claudeProblem(result, command) : piProblem(result, command);
 }

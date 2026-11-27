@@ -120,7 +120,12 @@ function harnessFake(): HarnessFake {
   return { answers: new Map(), calls: [] };
 }
 
-function harnessAnswer(fake: HarnessFake, command: string, args: string[]): CommandResult | undefined {
+// Every harness is found in /opt/bin unless a test answers its lookup.
+function harnessAnswer(fake: HarnessFake, program: string, args: string[]): CommandResult | undefined {
+  if (program === "sh" && args[1] === 'command -v "$1"') {
+    return fake.answers.get(`lookup ${args[3]}`) ?? { code: 0, stdout: `/opt/bin/${args[3]}\n`, stderr: "" };
+  }
+  const command = program.startsWith("/opt/bin/") ? program.slice("/opt/bin/".length) : program;
   if (command === "claude" && args.join(" ") === "auth status") {
     fake.calls.push(command);
     return fake.answers.get(command) ?? { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
@@ -371,6 +376,21 @@ test("on herdr-core a harness that fails the check starts no review terminal", a
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
     assert.equal(report.ok, false);
     assert.match(report.message, /^Claude is not logged in .*Not logged in.*claude auth login.* Nothing was reviewed\.$/);
+    assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
+  } finally {
+    world.cleanup();
+  }
+});
+
+test("on herdr-core a harness that is not on PATH starts no review terminal", async () => {
+  const world = hcWorld();
+  try {
+    world.harness.answers.set("lookup claude", { code: 1, stdout: "", stderr: "" });
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, false);
+    assert.equal(report.error?.code, "external");
+    assert.equal(report.message, "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was reviewed.");
+    assert.deepEqual(world.harness.calls, []);
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
   } finally {
     world.cleanup();
@@ -632,8 +652,8 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     assert.deepEqual(shell.labels, { "herdr.space": "nautilus-repo-demo", "nautilus.role": "repository" });
     assert.equal(shell.keep, true);
     assert.deepEqual(axisTerminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]), [
-      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
-      [world.worktree, ["claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
+      [world.worktree, ["/opt/bin/claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
+      [world.worktree, ["/opt/bin/claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
     ]);
     for (const [index, axis] of ["spec", "standards"].entries()) {
       const { sent } = axisTerminals[index];

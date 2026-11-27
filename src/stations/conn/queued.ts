@@ -12,8 +12,9 @@ import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import { WatchStop } from "./cleanup.ts";
 import type { Backend } from "../helm/backend.ts";
 import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
-import { harnessCheckProblem } from "../helm/harness-check.ts";
+import { harnessCheck } from "../helm/harness-check.ts";
 import { isHarnessType } from "../helm/harness-types.ts";
+import { resumeCommandFor } from "../helm/helm.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -27,6 +28,8 @@ export type QueuedDelegation = {
   repositorySpaceChecked?: boolean;
   // The watcher ran the harness check before the claim.
   harnessChecked?: boolean;
+  // The harness's absolute path that the check found.
+  harnessProgram?: string;
 };
 export type WatchDelegateResult = {
   ok: boolean;
@@ -136,14 +139,6 @@ function repository(context: DelegationContext, change: ChangeSummary): Reposito
   return { kind: "found", repository: { path, base, ticketKey } };
 }
 
-// Whether the harness type's command, which scripts/start-agent.sh runs, is
-// found on the watcher's PATH. The type is an argument, never part of the
-// script.
-export function harnessInstalled(runner: Runner, harnessType: string): boolean {
-  const result = runner.run("sh", ["-c", 'command -v "$1"', "sh", harnessType]);
-  return result.code === 0 && result.stdout.trim() !== "";
-}
-
 // The `approved` date of the change's task list, or undefined without one.
 async function tasksApproved(context: DelegationContext, change: ChangeSummary): Promise<string | undefined> {
   const tasks = await context.logbook.document(change.id, "tasks");
@@ -182,7 +177,7 @@ function yieldToEvents(): Promise<void> {
 
 // Delegates ready changes, oldest first, while this machine holds fewer
 // changes than its limit. `delegate` owns the claim. A pinned change for
-// another machine, or one whose harness is not installed or fails the harness
+// another machine, or one whose harness is not on PATH or fails the harness
 // check, is skipped before delegation. Refused claims are noted, other failures before the claim are
 // retried, and failures after the claim need the change owner's attention.
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
@@ -225,15 +220,12 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       context.note(id, `skipped: ${mismatch}`, key);
       continue;
     }
-    if (!harnessInstalled(context.runner, harnessType)) {
-      context.note(id, `skipped: ${harnessType} is not installed on this machine`, key);
-      continue;
-    }
-    // A harness that cannot run a turn is a skip, checked again on the next
-    // poll: no claim, no backoff.
-    const harnessProblem = isHarnessType(harnessType) ? harnessCheckProblem(context.runner, harnessType) : undefined;
-    if (harnessProblem) {
-      context.note(id, `skipped: ${harnessProblem}`, key);
+    // A harness that is not on PATH or cannot run a turn is a skip, checked
+    // again on the next poll: no claim, no backoff. The path it finds is the
+    // one hc starts.
+    const checked = isHarnessType(harnessType) ? harnessCheck(context.runner, harnessType) : undefined;
+    if (checked && !checked.ok) {
+      context.note(id, `skipped: ${checked.problem}`, key);
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
@@ -250,6 +242,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       result = await context.delegate({
         changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
         harnessChecked: true,
+        ...(checked?.ok ? { harnessProgram: checked.program } : {}),
         ...(context.backend === "hc" ? { repositorySpaceChecked: true } : {}),
       }, context.logbook);
     } catch (error) {
@@ -274,7 +267,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     if (!result.ok) {
       const message = result.message.replace(/\.$/, "");
-      const resumeCommand = `bridge delegate ${id} --resume --branch ${branch} --base ${target.base}`;
+      const resumeCommand = resumeCommandFor(id, branch, target.base, harnessType);
       const resumeHint = `Resume with ${resumeCommand}, or release the claim with the Logbook.`;
       context.log(id, `error: delegation failed after the claim, which is kept: ${message}. ${resumeHint}`);
       context.needsOwner(id, `${message}. ${resumeHint}`);

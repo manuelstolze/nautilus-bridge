@@ -71,7 +71,7 @@ herdr-core (`hc`) runs programs in persistent terminals and reports the status o
 On herdr-core:
 
 - Before a direct or watcher-queued implementation claim, a resume, and a review, Bridge makes sure the target repository has a [repository space](../GLOSSARY.md), so herdr-app nests the change's space under it. Any live hc terminal with a `herdr.space` label that started in the repository's main checkout counts, your own too. Otherwise Bridge starts one idle shell there with `hc run --bg --keep`, labelled `herdr.space=nautilus-repo-<repository-id>` and `nautilus.role=repository`, without focusing it. If that fails, Bridge reports a warning, or the watcher logs one, and continues: the space only affects how herdr-app shows things.
-- Bridge creates a plain Git worktree at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">` and starts the given agent, `pi` or `claude`, in a new hc terminal there. Find it with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
+- Bridge creates a plain Git worktree at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">` and starts the given agent, `pi` or `claude`, in a new hc terminal there, by the absolute path that the [harness check](#the-harness-check) found on the Bridge's `PATH`. Find it with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
 - The terminal has no parent (`--no-parent`), so it keeps running after the Bridge command ends.
 - A change belongs to herdr-core when an hc terminal, live or finished, carries its `nautilus.change` label. A worktree for the branch without one is treated as an existing worktree: delegation stops with `worktree-exists`, a resume needs `--resume`, and cleanup keeps it.
 - The watcher ends the change's hc terminals, removes the checkout with `git worktree remove`, then deletes the branch. This includes checkouts that an earlier Bridge opened as Herdr child workspaces; their stale Herdr TUI workspace is left for you to close. Cleanup keeps the repository space. Without a Charts path for the repository, cleanup skips the change with a note.
@@ -80,7 +80,9 @@ On herdr-core:
 
 ## The harness check
 
-Before it claims a change, and before `bridge review` starts a review agent, the Bridge runs a [harness check](../GLOSSARY.md): it asks the harness on this machine, with the harness's own status command, whether it can run a turn. The check costs no tokens.
+Before it claims a change, and before `bridge review` starts a review agent, the Bridge runs a [harness check](../GLOSSARY.md): it finds the harness program on the Bridge's `PATH` with `command -v`, then asks the harness, with the harness's own status command run by that absolute path, whether it can run a turn. The check costs no tokens.
+
+A harness that `command -v` does not find fails the check with `<Harness> is not on this machine's PATH (command -v <name> finds nothing). Install it or add it to PATH, then try again.` On herdr-core, the Bridge starts the harness with `hc run` by the absolute path the check found. The hc holder runs programs with its own `PATH`, which depends on how herdr-core was started: herdr-app on Windows starts it in WSL through a non-login `sh -c`, without `~/.local/bin`, nvm, or linuxbrew. The absolute path makes that `PATH` irrelevant. The `nautilus.harness` label still holds the harness type. The Herdr TUI starts the harness by name, since its pane shell has your `PATH`.
 
 - **Claude** passes when `claude auth status` reports `loggedIn: true`. Otherwise run `claude auth login`.
 - **Pi** passes when `pi --list-models` lists at least one model. Until you log in to a provider or configure a model, Pi prints `No models available`. Start `pi` and use `/login`, or configure a model.

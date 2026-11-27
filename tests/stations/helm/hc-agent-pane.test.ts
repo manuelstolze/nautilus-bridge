@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -24,6 +24,9 @@ const gitRunner: Runner = {
 };
 
 type World = {
+  // A folder on the Bridge's PATH that holds fake `claude` and `pi`
+  // programs; the hc holder's PATH does not matter.
+  bin: string;
   hc: InMemoryHc;
   runner: Runner;
   runnerCalls: Array<{ command: string; args: string[] }>;
@@ -43,6 +46,12 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   let time = 0;
   const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
   const home = join(root, "home");
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  for (const name of ["claude", "pi"]) {
+    writeFileSync(join(bin, name), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(bin, name), 0o755);
+  }
   const hc = new InMemoryHc(() => time, gitRunner);
   const runnerCalls: Array<{ command: string; args: string[] }> = [];
   const runner: Runner = {
@@ -50,11 +59,15 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
       runnerCalls.push({ command, args });
       if (command === "hc") return hc.run(command, args);
       if (command === "herdr") return { code: 127, stdout: "", stderr: "herdr: command not found" };
+      if (command === "sh") {
+        const result = spawnSync(command, args, { encoding: "utf8", env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } });
+        return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+      }
       return gitRunner.run(command, args);
     },
   };
   return body({
-    hc, runner, runnerCalls, runtime, repository, home,
+    bin, hc, runner, runnerCalls, runtime, repository, home,
     herdrCalls: () => runnerCalls.filter(({ command }) => command === "herdr").map(({ args }) => args),
     worktree: join(home, ".herdr", "worktrees", "demo", "feat-nbr-0006-sample"),
     tick: (milliseconds) => { time += milliseconds; },
@@ -160,7 +173,7 @@ test("a new delegation creates a plain Git worktree at the established path, wit
 
     assert.equal(world.hc.terminals.length, 1);
     const [terminal] = world.hc.terminals;
-    assert.deepEqual(terminal.argv, ["claude"]);
+    assert.deepEqual(terminal.argv, [join(world.bin, "claude")]);
     assert.equal(terminal.cwd, world.worktree);
     assert.equal(terminal.name, "nbr-0006");
     assert.equal(terminal.parent, null);
@@ -178,6 +191,29 @@ test("a new delegation creates a plain Git worktree at the established path, wit
     assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
     assert.ok(run.includes("--bg") && run.includes("--no-parent"));
+  });
+});
+
+test("the harness starts by the path the harness check found, and its label keeps the harness type", async () => {
+  await withWorld(async (world) => {
+    const prepared = await pane(world).prepare(options(world, { harnessProgram: { harness: "claude", path: "/checked/bin/claude" } }));
+    assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
+    const [terminal] = world.hc.terminals;
+    assert.deepEqual(terminal.argv, ["/checked/bin/claude"]);
+    assert.equal(terminal.labels["nautilus.harness"], "claude");
+    assert.equal(world.runnerCalls.some(({ command }) => command === "sh"), false);
+  });
+});
+
+test("a harness that is not on the Bridge's PATH is not started", async () => {
+  await withWorld(async (world) => {
+    rmSync(join(world.bin, "claude"));
+    const prepared = await pane(world).prepare(options(world, { harnessProgram: { harness: "pi", path: "/checked/bin/pi" } }));
+    assert.equal(prepared.ok, false);
+    if (!prepared.ok) {
+      assert.equal(prepared.message, "Could not start 'claude' in an hc terminal: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. No prompt was sent.");
+    }
+    assert.equal(world.hc.hcCalls().some((args) => args[0] === "run"), false);
   });
 });
 
@@ -381,7 +417,7 @@ test("Pi is started in an hc terminal like Claude, and its reported status leads
     if (!prepared.ok) return;
     assert.equal(prepared.ready.harnessType, "pi");
     const [terminal] = world.hc.terminals;
-    assert.deepEqual(terminal.argv, ["pi"]);
+    assert.deepEqual(terminal.argv, [join(world.bin, "pi")]);
     assert.equal(terminal.labels["nautilus.harness"], "pi");
     assert.deepEqual(await prepared.ready.send("the prompt"), { ok: true, status: "working" });
     assert.deepEqual(terminal.sent, ["the prompt"]);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blockedDetails, harnessCheckProblem } from "../../../src/stations/helm/harness-check.ts";
+import { blockedDetails, harnessCheck, harnessProgram } from "../../../src/stations/helm/harness-check.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 
 const PI_MODELS = [
@@ -10,18 +10,28 @@ const PI_MODELS = [
   "",
 ].join("\n");
 
-// A runner that answers one command and records every call.
+// A runner that finds each harness in /opt/bin, answers its status command,
+// and records every call.
 function runnerFor(answer: CommandResult | Error): Runner & { calls: Array<{ command: string; args: string[] }> } {
   const calls: Array<{ command: string; args: string[] }> = [];
   return {
     calls,
     run(command, args) {
       calls.push({ command, args });
+      if (command === "sh") return { code: 0, stdout: `/opt/bin/${args[3]}\n`, stderr: "" };
       if (answer instanceof Error) throw answer;
       return answer;
     },
   };
 }
+
+// The problem of a failed check, or undefined when it passes.
+function harnessCheckProblem(runner: Runner, harness: "claude" | "pi"): string | undefined {
+  const checked = harnessCheck(runner, harness);
+  return checked.ok ? undefined : checked.problem;
+}
+
+const LOOKUP = (name: string) => ({ command: "sh", args: ["-c", 'command -v "$1"', "sh", name] });
 
 function answer(code: number, stdout: string, stderr = ""): CommandResult {
   return { code, stdout, stderr };
@@ -30,7 +40,7 @@ function answer(code: number, stdout: string, stderr = ""): CommandResult {
 test("Pi passes when pi --list-models lists a model", () => {
   const runner = runnerFor(answer(0, PI_MODELS));
   assert.equal(harnessCheckProblem(runner, "pi"), undefined);
-  assert.deepEqual(runner.calls, [{ command: "pi", args: ["--list-models"] }]);
+  assert.deepEqual(runner.calls, [LOOKUP("pi"), { command: "/opt/bin/pi", args: ["--list-models"] }]);
 });
 
 test("Pi fails when it prints No models available, even with exit code 0", () => {
@@ -51,7 +61,7 @@ test("Pi fails when it lists only the header or nothing", () => {
 test("Claude passes when claude auth status reports loggedIn: true", () => {
   const runner = runnerFor(answer(0, JSON.stringify({ loggedIn: true, authMethod: "claude.ai" })));
   assert.equal(harnessCheckProblem(runner, "claude"), undefined);
-  assert.deepEqual(runner.calls, [{ command: "claude", args: ["auth", "status"] }]);
+  assert.deepEqual(runner.calls, [LOOKUP("claude"), { command: "/opt/bin/claude", args: ["auth", "status"] }]);
 });
 
 test("Claude fails when claude auth status reports loggedIn: false", () => {
@@ -81,6 +91,31 @@ test("an answer the Bridge cannot read fails the check", () => {
   assert.match(claude ?? "", /Claude .*cannot read: not json.*claude auth login/);
   const noField = harnessCheckProblem(runnerFor(answer(0, JSON.stringify({ authMethod: "none" }))), "claude");
   assert.match(noField ?? "", /cannot read/);
+});
+
+test("a passing check holds the harness's absolute path", () => {
+  const checked = harnessCheck(runnerFor(answer(0, JSON.stringify({ loggedIn: true }))), "claude");
+  assert.deepEqual(checked, { ok: true, program: "/opt/bin/claude" });
+});
+
+test("a harness that is not on PATH fails the check without its status command", () => {
+  const answers = [answer(1, ""), answer(0, ""), answer(0, "claude\n")];
+  for (const lookup of answers) {
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const runner: Runner = { run(command, args) { calls.push({ command, args }); return lookup; } };
+    assert.deepEqual(harnessCheck(runner, "claude"), {
+      ok: false,
+      problem: "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again.",
+    });
+    assert.deepEqual(calls, [LOOKUP("claude")]);
+  }
+  const thrown: Runner = { run() { throw new Error("spawn sh ENOENT"); } };
+  assert.match(harnessCheckProblem(thrown, "pi") ?? "", /^Pi is not on this machine's PATH \(command -v pi finds nothing\)/);
+});
+
+test("the lookup takes the first line of command -v as the absolute path", () => {
+  const runner: Runner = { run: () => answer(0, "/home/me/.local/bin/claude\n") };
+  assert.equal(harnessProgram(runner, "claude"), "/home/me/.local/bin/claude");
 });
 
 const SCREEN = { ok: true as const, text: "one\n\ntwo\nthree   \n\nfour\nfive\nNo API key found for the selected model\n\n" };

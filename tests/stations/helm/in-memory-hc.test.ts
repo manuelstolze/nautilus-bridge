@@ -79,3 +79,17 @@ test("the fake refuses a command it is told to refuse, and passes other commands
   assert.equal(hc.run("git", ["status"]).stdout, "ran git");
   assert.deepEqual(hc.calls.map((call) => call.command), ["hc", "hc", "git"]);
 });
+
+test("the fake recognizes an agent started by its absolute path", () => {
+  const hc = new InMemoryHc(() => 0);
+  hc.newTerminal = { status: "idle" };
+  const started = hc.run("hc", [
+    "run", "--bg", "--no-parent", "--json", "--cwd", "/worktrees/x",
+    "--label", "nautilus.change=NBR-0006", "--label", "nautilus.harness=claude", "/home/me/.local/bin/claude",
+  ]);
+  const address = parsed(started.stdout).address as string;
+  const terminal = parsed(hc.run("hc", ["get", address, "--json"]).stdout);
+  assert.deepEqual(terminal.argv, ["/home/me/.local/bin/claude"]);
+  assert.deepEqual(terminal.status, { app: "claude-code", state: "idle" });
+  assert.deepEqual(terminal.labels, { "nautilus.change": "NBR-0006", "nautilus.harness": "claude" });
+});

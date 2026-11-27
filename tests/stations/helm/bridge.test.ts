@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { main, watcherLaunch } from "../../../scripts/bridge.ts";
@@ -114,6 +114,8 @@ class FakeRunner implements Runner {
   // The answers of the harness check's status commands; both pass by default.
   piModels: CommandResult = { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
   claudeStatus: CommandResult = { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
+  // Harnesses that `command -v` does not find; the others are in /opt/bin.
+  missingHarnesses = new Set<string>();
 
   constructor(fixture: Fixture) {
     this.worktreePath = fixture.worktree;
@@ -175,8 +177,11 @@ class FakeRunner implements Runner {
       }
       return this.result(2, "unexpected git command");
     }
-    if (command === "pi" && args[0] === "--list-models") return this.piModels;
-    if (command === "claude" && args[0] === "auth" && args[1] === "status") return this.claudeStatus;
+    if (command === "sh" && args[1] === 'command -v "$1"') {
+      return this.missingHarnesses.has(args[3]) ? this.result(1, "") : this.result(0, `/opt/bin/${args[3]}\n`);
+    }
+    if (command === "/opt/bin/pi" && args[0] === "--list-models") return this.piModels;
+    if (command === "/opt/bin/claude" && args[0] === "auth" && args[1] === "status") return this.claudeStatus;
 
     return this.result(2, "unexpected command");
   }
@@ -814,7 +819,7 @@ test("stops when the Logbook record has no repository", async () => {
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "external");
-    assert.equal(result.message, "Logbook show returned no repository");
+    assert.equal(result.message, "Logbook show returned no repository. Nothing was delegated.");
     assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")), false);
     assert.equal(preparedPane(runner), false);
   });
@@ -836,8 +841,33 @@ test("recorded delegation ignores Logbook paths and claims before Herdr", async 
 });
 
 function harnessCheckCalls(runner: FakeRunner): FakeRunner["calls"] {
-  return runner.calls.filter(({ command }) => command === "pi" || command === "claude");
+  return runner.calls
+    .filter(({ command }) => command === "/opt/bin/pi" || command === "/opt/bin/claude")
+    .map(({ command, args }) => ({ command: basename(command), args }));
 }
+
+test("a harness that is not on PATH stops a delegation before the claim", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.missingHarnesses.add("claude");
+
+    const { code, output } = await captureStdout(() => main([
+      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
+    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+
+    assert.equal(code, 4);
+    const error = JSON.parse(output).error;
+    assert.equal(error.code, "external");
+    assert.equal(error.details.claimed, false);
+    assert.equal(error.message, "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was delegated.");
+    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
+    assert.equal(result.claimed, false);
+    assert.equal(result.message, "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was delegated.");
+    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+    assert.equal(preparedPane(runner), false);
+    assert.deepEqual(harnessCheckCalls(runner), []);
+  });
+});
 
 test("a Pi without a model stops a delegation and a resume before the claim", async () => {
   for (const resume of [false, true]) {
@@ -905,6 +935,104 @@ test("a resume checks the harness its existing agent names, unless --harness-typ
     assert.equal(result.ok, true, result.message);
     assert.deepEqual(paneFor(runner).harnessLookups, []);
     assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+  });
+});
+
+test("a resume without --harness-type and without a live agent uses the recorded harness type", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "claude";
+    runner.piModels = { code: 0, stdout: "No models available\n", stderr: "" };
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.agent, "claude");
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["claude"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "claude");
+    assert.equal(paneFor(runner).prepared[0].harnessTypeGiven, false);
+  });
+});
+
+test("a live agent wins over the recorded harness type, and Pi stays the default without either", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "claude";
+    resumeExisting(runner, "pi");
+    paneFor(runner).existingAgent = "pi";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.agent, "pi");
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = null;
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+  await withFixture(async (fixture) => {
+    await seedUnrecorded(fixture);
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.change.harness_type = "claude";
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(unrecordedOptions({ resume: true }), deps);
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+});
+
+test("--harness-type wins over the recorded harness type on a resume", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "claude";
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(options({ resume: true, harnessType: "pi", harnessTypeGiven: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(paneFor(runner).harnessLookups, []);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+});
+
+test("a resume stops before the claim when the Logbook cannot be read or records an unknown harness type", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    logbookFor(runner).failures.show = "Logbook show failed: volume unreachable";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, false);
+    assert.equal(result.claimed, false);
+    assert.equal(result.message, "Logbook show failed: volume unreachable. Nothing was delegated.");
+    assert.deepEqual(harnessCheckCalls(runner), []);
+    assert.equal(preparedPane(runner), false);
+  });
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "codex";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, "The recorded harness type 'codex' is not one of: pi, claude. Pass --harness-type. Nothing was delegated.");
+    assert.deepEqual(harnessCheckCalls(runner), []);
+    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
   });
 });
 
@@ -1156,6 +1284,32 @@ test("refuses an existing worktree before claiming or preparing a new delegation
     assert.equal(preparedPane(runner), false);
     assert.deepEqual(sentPrompts(runner), []);
   });
+});
+
+test("the worktree-exists resume command names the harness type when it is known", async () => {
+  const cases: Array<{ args: string[]; recorded: string | null; suffix: string }> = [
+    { args: ["--harness-type", "claude"], recorded: null, suffix: " --harness-type claude" },
+    { args: [], recorded: "claude", suffix: " --harness-type claude" },
+    { args: ["--harness-type", "pi"], recorded: "claude", suffix: " --harness-type pi" },
+    { args: [], recorded: null, suffix: "" },
+  ];
+  for (const { args, recorded, suffix } of cases) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.change.harness_type = recorded;
+      const pane = paneFor(runner);
+      pane.existingWorktreePath = fixture.worktree;
+
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json",
+      ], runner, environment(fixture), logbookFor(runner), pane));
+
+      assert.equal(code, 3);
+      const report = JSON.parse(output) as { error: { code: string; details: Record<string, unknown> } };
+      assert.equal(report.error.code, "worktree-exists");
+      assert.equal(report.error.details.resume_command, `bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main${suffix}`);
+    });
+  }
 });
 
 test("does not stop with worktree-exists when resuming the same branch", async () => {
@@ -3484,6 +3638,9 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
       "nautilus.change": "NBR-0006", "nautilus.role": "implementation", "nautilus.harness": "claude",
       "herdr.space": "nautilus-NBR-0006",
     });
+    // hc runs the path the harness check found, so the holder's PATH does not matter.
+    assert.deepEqual(implementation.argv, ["/opt/bin/claude"]);
+    assert.equal(fake.calls.filter(({ command }) => command === "sh").length, 1);
     assert.equal(implementation.sent.length, 1);
     assert.match(implementation.sent[0], /feat\/NBR-0006-sample/);
   });

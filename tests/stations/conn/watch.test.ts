@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
-import { harnessInstalled, readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
+import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
 import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
@@ -78,8 +78,8 @@ class FakeRunner implements Runner {
       const harness = args[3];
       return this.missingHarnesses.has(harness) ? { code: 1, stdout: "", stderr: "" } : ok(`/usr/local/bin/${harness}\n`);
     }
-    if (command === "pi" && joined === "--list-models") return this.harnessStatus.get("pi") ?? ok("provider  model\nopencode  big-pickle\n");
-    if (command === "claude" && joined === "auth status") return this.harnessStatus.get("claude") ?? ok(JSON.stringify({ loggedIn: true }));
+    if (command === "/usr/local/bin/pi" && joined === "--list-models") return this.harnessStatus.get("pi") ?? ok("provider  model\nopencode  big-pickle\n");
+    if (command === "/usr/local/bin/claude" && joined === "auth status") return this.harnessStatus.get("claude") ?? ok(JSON.stringify({ loggedIn: true }));
     if ((command === "gh" && args[0] === "pr") || (command === "glab" && args[0] === "mr")) {
       const output = this.host.get(args[args.indexOf(command === "gh" ? "--head" : "--source-branch") + 1]) ?? [];
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
@@ -1970,7 +1970,7 @@ test("Charts and Herdr are asked once per repository in a poll", async () => {
 
 // Queued delegation
 
-type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string; harnessChecked?: boolean };
+type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string; harnessChecked?: boolean; harnessProgram?: string };
 
 function queued(overrides: Partial<Change> = {}): Change {
   return change({ queued: true, harnessType: "pi", ...overrides });
@@ -2142,25 +2142,6 @@ test("a blocked change does not prevent delegation of a ready change", async () 
   });
 });
 
-test("a harness is installed only when command -v exits 0 with a path", () => {
-  const cases: Array<[CommandResult, boolean]> = [
-    [ok("/usr/local/bin/claude\n"), true],
-    [{ code: 1, stdout: "", stderr: "" }, false],
-    [ok(""), false],
-  ];
-  for (const [result, installed] of cases) {
-    const calls: Array<{ command: string; args: string[] }> = [];
-    const runner: Runner = {
-      run(command, args) {
-        calls.push({ command, args });
-        return result;
-      },
-    };
-    assert.equal(harnessInstalled(runner, "claude"), installed);
-    assert.deepEqual(calls, [{ command: "sh", args: ["-c", 'command -v "$1"', "sh", "claude"] }]);
-  }
-});
-
 test("a pause blocks queued delegation but keeps refresh, done marking, and cleanup active", async () => {
   const waiting = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
   const merged = change({ id: "NBR-0006", branch: BRANCH, mergeRequest: URL_ONE, mergeRequestStatus: "open" });
@@ -2249,7 +2230,7 @@ test("only queued, approved, unclaimed, unblocked changes with a branch and a ha
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     assert.deepEqual(delegated, [{
-      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true,
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true, harnessProgram: "/usr/local/bin/pi",
     }]);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["delegated feat/NBR-0006-sample with harness type pi"]);
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
@@ -2342,7 +2323,7 @@ test("logs a default-branch warning before a successful delegation", async () =>
 
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(delegated, [{
-      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true,
+      changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "develop", harnessType: "pi", repoPath: path, harnessChecked: true, harnessProgram: "/usr/local/bin/pi",
     }]);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
       warning,
@@ -2598,7 +2579,7 @@ test("a ticket key added in Charts applies to a queued change on the next poll",
 
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "ABC-0049"), [
-      "skipped: pi is not installed on this machine",
+      "skipped: Pi is not on this machine's PATH (command -v pi finds nothing). Install it or add it to PATH, then try again.",
       "skipped: ticket XYZ-77 does not match ticket key ABC; expected ABC-<number>",
     ]);
     assert.deepEqual(claims(fixture), []);
@@ -2651,14 +2632,14 @@ test("an unlisted repository does not block a listed change in the same poll", a
   });
 });
 
-test("a change whose harness is not installed is skipped once over two polls without a claim", async () => {
+test("a change whose harness is not on PATH is skipped once over two polls without a claim", async () => {
   await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
     charted(fixture);
     fixture.runner.missingHarnesses.add("claude");
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 2, fakeDelegate(delegated));
     assert.equal(run.code, 0, run.stderr);
-    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: claude is not installed on this machine"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again."]);
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(delegated, []);
     assert.equal(fixture.runner.commands("sh", "-c", 'command -v "$1"', "sh", "claude").length, 2);
@@ -2678,7 +2659,7 @@ test("a missing harness does not block a later change, or count toward --max-age
       const delegated: Delegated[] = [];
       const run = await watch(fixture, args, 1, fakeDelegate(delegated));
       assert.equal(run.code, 0, run.stderr);
-      assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: claude is not installed on this machine"]);
+      assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again."]);
       assert.deepEqual(claims(fixture), ["NBR-0007"]);
       assert.deepEqual(delegated.map(({ changeId, harnessType }) => ({ changeId, harnessType })), [{ changeId: "NBR-0007", harnessType: "pi" }]);
     });
@@ -2694,7 +2675,7 @@ test("a harness installed while the watcher runs is used from the next poll", as
     const run = await watch(fixture, [], 2, fakeDelegate(delegated));
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(changeLines(run, "NBR-0006"), [
-      "skipped: claude is not installed on this machine",
+      "skipped: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again.",
       "delegated feat/NBR-0006-sample with harness type claude",
     ]);
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
@@ -2706,7 +2687,7 @@ test("a failed harness check is skipped once over three polls, and the change is
   await withFixture([queued()], async (fixture) => {
     charted(fixture);
     let checks = 0;
-    fixture.runner.override = (command, args) => command === "pi" && args[0] === "--list-models" && ++checks <= 3
+    fixture.runner.override = (command, args) => command === "/usr/local/bin/pi" && args[0] === "--list-models" && ++checks <= 3
       ? ok("No models available\n")
       : undefined;
     const delegated: Delegated[] = [];
@@ -2789,7 +2770,7 @@ test("delegate claims after its checks and before creating a Herdr worktree", as
     assert.deepEqual(claims(fixture), ["NBR-0006"]);
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: cannot create the worktree\. Resume with bridge delegate NBR-0006 --resume --branch feat\/NBR-0006-sample --base main/);
+    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: cannot create the worktree\. Resume with bridge delegate NBR-0006 --resume --branch feat\/NBR-0006-sample --base main --harness-type pi, or release/);
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     assert.equal(fixture.logbook.calls.some(({ operation }) => (operation as string) === "release"), false);
     assert.equal(existsSync(lockPath(fixture)), false);
@@ -2901,7 +2882,7 @@ test("a recorded remote mismatch is retried before the claim", async () => {
 test("a released claim with an existing worktree is skipped once over later polls", async () => {
   await withFixture([queued()], async (fixture) => {
     charted(fixture);
-    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main";
+    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main --harness-type pi";
     let calls = 0;
     const run = await watch(fixture, [], 3, {
       delegate: async (request, logbook) => {
@@ -2941,7 +2922,7 @@ test("a worktree-exists skip does not take a --max-agents slot", async () => {
   const second = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
   await withFixture([first, second], async (fixture) => {
     charted(fixture);
-    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main";
+    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main --harness-type pi";
     const delegated: string[] = [];
     const run = await watch(fixture, ["--max-agents", "1"], 1, {
       delegate: async (request, logbook) => {
@@ -2993,16 +2974,36 @@ test("a delegation that fails after its claim is not tried again, keeps the clai
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     const lines = changeLines(run, "NBR-0006");
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: no space left\. Resume with bridge delegate NBR-0006 --resume --branch feat\/NBR-0006-sample --base main/);
+    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: Could not create the Herdr worktree: no space left\. Resume with bridge delegate NBR-0006 --resume --branch feat\/NBR-0006-sample --base main --harness-type pi, or release/);
     assert.deepEqual(changeLines(run, "NBR-0007"), ["delegated feat/NBR-0007 with harness type pi"]);
     for (const snapshot of snapshots) {
       assert.deepEqual(snapshot?.needsOwner, {
         "NBR-0006": {
-          reason: "Could not create the Herdr worktree: no space left. Resume with bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main, or release the claim with the Logbook.",
+          reason: "Could not create the Herdr worktree: no space left. Resume with bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main --harness-type pi, or release the claim with the Logbook.",
           since: "2026-11-17T10:00:00.000Z",
         },
       });
     }
+  });
+});
+
+test("the logged and stored resume command names the recorded harness type", async () => {
+  await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
+    charted(fixture);
+    const snapshots: Array<WatcherState | undefined> = [];
+    const run = await watch(fixture, [], 1, {
+      delegate: async (request, logbook) => {
+        const claim = await logbook.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+        assert.equal(claim.ok, true);
+        return { ok: false, message: "Could not send the prompt.", claimed: true };
+      },
+    }, clock("2026-11-17T10:00:00Z", () => snapshots.push(readState(fixture))));
+    assert.equal(run.code, 0, run.stderr);
+    const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main --harness-type claude";
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `error: delegation failed after the claim, which is kept: Could not send the prompt. Resume with ${resumeCommand}, or release the claim with the Logbook.`,
+    ]);
+    assert.equal(snapshots.at(-1)?.needsOwner["NBR-0006"]?.reason, `Could not send the prompt. Resume with ${resumeCommand}, or release the claim with the Logbook.`);
   });
 });
 
@@ -4133,7 +4134,7 @@ test("inside herdr-core the watcher delegates a queued change with a Git worktre
     assert.equal(lines.some((line) => /not grouped|retrying:/.test(line)), false, lines.join("\n"));
     const implementation = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation");
     assert.equal(implementation.length, 1);
-    assert.deepEqual(implementation[0].argv, ["claude"]);
+    assert.deepEqual(implementation[0].argv, ["/usr/local/bin/claude"]);
     assert.equal(implementation[0].labels["nautilus.change"], "NBR-0006");
     assert.equal(implementation[0].sent.length, 1);
     assert.ok(implementation[0].sent[0].includes("Pinned watcher delegation template"));
