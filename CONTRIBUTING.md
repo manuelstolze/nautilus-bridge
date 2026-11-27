@@ -9,6 +9,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 - Update documentation when a change affects how the module is used.
 - Check changes with commands or examples suited to the files changed.
 - Do not commit credentials, secrets, personal settings, or machine-specific paths.
+- Changes to TypeScript code follow the [newspaper code structure convention](./.agents/skills/engineering/newspaper-code-structure/SKILL.md).
 
 ## Versions
 
@@ -89,7 +90,7 @@ Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [do
 
 ## Skills
 
-`.agents/skills/engineering/` in the Bridge is the source of the engineering skills that Charts, the Library, and the Logbook copy. Change them in the Bridge first, then copy the folder unchanged into each module, in a change to that module:
+`.agents/skills/engineering/` in the Bridge is the source of the engineering skills that Charts, the Library, the Logbook, and Sonar copy. Change them in the Bridge first. Each module adopts `newspaper-code-structure` in its own change by copying the folder unchanged and linking the skill from its `CONTRIBUTING.md`:
 
 ```bash
 rsync -a --delete .agents/skills/engineering/ "$HOME/work/nautilus/nautilus-<module>/.agents/skills/engineering/"
