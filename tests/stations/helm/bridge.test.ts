@@ -819,7 +819,7 @@ test("stops when the Logbook record has no repository", async () => {
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "external");
-    assert.equal(result.message, "Logbook show returned no repository");
+    assert.equal(result.message, "Logbook show returned no repository. Nothing was delegated.");
     assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")), false);
     assert.equal(preparedPane(runner), false);
   });
@@ -935,6 +935,104 @@ test("a resume checks the harness its existing agent names, unless --harness-typ
     assert.equal(result.ok, true, result.message);
     assert.deepEqual(paneFor(runner).harnessLookups, []);
     assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+  });
+});
+
+test("a resume without --harness-type and without a live agent uses the recorded harness type", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "claude";
+    runner.piModels = { code: 0, stdout: "No models available\n", stderr: "" };
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.agent, "claude");
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["claude"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "claude");
+    assert.equal(paneFor(runner).prepared[0].harnessTypeGiven, false);
+  });
+});
+
+test("a live agent wins over the recorded harness type, and Pi stays the default without either", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "claude";
+    resumeExisting(runner, "pi");
+    paneFor(runner).existingAgent = "pi";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.agent, "pi");
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = null;
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+  await withFixture(async (fixture) => {
+    await seedUnrecorded(fixture);
+    const { runner, deps } = unrecordedSetup(fixture);
+    runner.change.harness_type = "claude";
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(unrecordedOptions({ resume: true }), deps);
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+});
+
+test("--harness-type wins over the recorded harness type on a resume", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "claude";
+    paneFor(runner).mode = "resumed";
+
+    const result = await delegate(options({ resume: true, harnessType: "pi", harnessTypeGiven: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(paneFor(runner).harnessLookups, []);
+    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
+  });
+});
+
+test("a resume stops before the claim when the Logbook cannot be read or records an unknown harness type", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    logbookFor(runner).failures.show = "Logbook show failed: volume unreachable";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, false);
+    assert.equal(result.claimed, false);
+    assert.equal(result.message, "Logbook show failed: volume unreachable. Nothing was delegated.");
+    assert.deepEqual(harnessCheckCalls(runner), []);
+    assert.equal(preparedPane(runner), false);
+  });
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "codex";
+
+    const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, "The recorded harness type 'codex' is not one of: pi, claude. Pass --harness-type. Nothing was delegated.");
+    assert.deepEqual(harnessCheckCalls(runner), []);
+    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
   });
 });
 

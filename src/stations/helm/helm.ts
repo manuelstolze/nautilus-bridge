@@ -480,8 +480,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       return stop("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", baseDetails);
     }
 
+    // A failed read stops here, so a resume never falls back to Pi in place
+    // of the recorded harness type.
     const showResult = await dependencies.logbook.show(options.changeId);
-    if (!showResult.ok) return stop(showResult.failure?.code ?? "external", showResult.error, { ...baseDetails, ...showResult.failure?.details });
+    if (!showResult.ok) return stop(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
     const change = showResult.value;
     repositoryId = change.repository.trim();
     for (const name of ["spec", "plan", "tasks"] as const) {
@@ -637,17 +639,21 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (!space.ok) warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
   }
 
-  // The harness check, before the claim: a harness that cannot run a turn on
-  // this machine stops here with nothing claimed. A resume checks the harness
-  // its existing agent names, which prepare uses unless --harness-type is
-  // given.
+  // A resume without --harness-type uses the harness its live agent names,
+  // else the recorded harness type, else Pi (NBR-0099).
+  let harness = options.harnessType;
+  if (options.resume && !options.harnessTypeGiven) {
+    const resumed = await resumeHarness(dependencies.agentPane, repositoryPath, options, recordedChange);
+    if (!resumed.ok) return stop("usage", resumed.error, baseDetails);
+    harness = resumed.harness;
+  }
+
+  // The harness check, before the claim: a harness that is not on PATH or
+  // cannot run a turn on this machine stops here with nothing claimed.
   let harnessProgram = options.harnessChecked && options.harnessProgram
-    ? { harness: options.harnessType, path: options.harnessProgram }
+    ? { harness, path: options.harnessProgram }
     : undefined;
   if (!options.harnessChecked) {
-    const harness = options.resume && !options.harnessTypeGiven
-      ? await dependencies.agentPane.existingHarness(repositoryPath, options.branch, options.changeId) ?? options.harnessType
-      : options.harnessType;
     const checked = harnessCheck(runner, harness);
     if (!checked.ok) return stop("external", `${checked.problem} Nothing was delegated.`, { ...baseDetails, agent: harness });
     harnessProgram = { harness, path: checked.program };
@@ -721,7 +727,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     repositoryPath,
     branch: options.branch,
     base: resolvedBase.ref,
-    harnessType: options.harnessType,
+    harnessType: harness,
     harnessTypeGiven: options.harnessTypeGiven,
     resume: options.resume,
     timeoutMs: options.timeoutMs,
@@ -755,6 +761,25 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     worktree: ready.worktreePath,
     agent_status: sent.status,
   });
+}
+
+// The harness of a resume without --harness-type: the one the live agent of
+// the change names, else the recorded change's harness type, else the
+// default. A recorded type that is not a harness type stops the resume.
+async function resumeHarness(
+  agentPane: AgentPane,
+  repositoryPath: string,
+  options: DelegateOptions,
+  recordedChange: Change | undefined,
+): Promise<{ ok: true; harness: HarnessType } | { ok: false; error: string }> {
+  const live = await agentPane.existingHarness(repositoryPath, options.branch, options.changeId);
+  if (live) return { ok: true, harness: live };
+  const recorded = recordedChange?.harnessType;
+  if (!recorded) return { ok: true, harness: options.harnessType };
+  if (!isHarnessType(recorded)) {
+    return { ok: false, error: `The recorded harness type '${recorded}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.` };
+  }
+  return { ok: true, harness: recorded };
 }
 
 // The agent pane of the backend: a Herdr pane, or an hc terminal.
