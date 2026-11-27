@@ -10,3 +10,22 @@ Arrange a TypeScript file like a newspaper article. Put imports first. Then put 
 Write helpers below their callers as `function` declarations. JavaScript hoisting makes these calls safe before the helper's definition. Use `const` arrow functions only for inline callbacks.
 
 Apply this convention to new code and to code that a change adds, moves, or substantially rewrites. Leave untouched existing code in its current order.
+
+## Example
+
+The exported entry point comes first. Its helpers follow below it in call order.
+
+```ts
+export function publishEdition(raw: string): string {
+  const title = extractTitle(raw);
+  return formatEdition(title);
+}
+
+function extractTitle(raw: string): string {
+  return raw.split("\n", 1)[0] ?? "";
+}
+
+function formatEdition(title: string): string {
+  return `Edition: ${title}`;
+}
+```
