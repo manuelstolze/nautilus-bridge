@@ -16,10 +16,12 @@ import {
   legacyLogDate,
   logFileName,
   pauseDelegation,
+  processIsAlive,
   readDelegationPause,
   readWatcherState,
   resumeDelegation,
   stateDirectory,
+  watcherLockOwner,
   watcherLockPath,
   watcherStatePath,
   writeWatcherState,
@@ -53,6 +55,8 @@ export type WatchDependencies = {
   stateDirectory?: string;
   processId?: number;
   isAlive?: (processId: number) => boolean;
+  // Sends a signal to a process, as process.kill does; used by --stop.
+  kill?: (processId: number, signal: NodeJS.Signals) => void;
   deleteFile?: (path: string) => void;
   renameFile?: (from: string, to: string) => void;
   stdout?: (text: string) => void;
@@ -82,7 +86,7 @@ const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
 const DEFAULT_MAX_REVIEWS = 1;
-export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--help", "-h"] as const;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--status", "--json", "--stop", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
@@ -97,7 +101,8 @@ function usage(): string {
   return [
     "Usage: bridge watch [--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]",
     "       bridge watch --once",
-    "       bridge watch --pause | --resume",
+    "       bridge watch --pause | --resume | --stop",
+    "       bridge watch --status [--json]",
     "",
     "Runs in the foreground, in a Herdr TUI pane or a herdr-core terminal, until it is",
     "interrupted. On every poll it",
@@ -129,6 +134,11 @@ function usage(): string {
     "running watcher it refreshes and leaves the cleanup to that watcher. It does not",
     "retry: it finishes the other changes and exits with code 4 when any change failed.",
     "",
+    "--status, --stop, --pause, and --resume need no Herdr, Logbook, Charts, gh, or glab.",
+    "--status prints watcher on or off, then delegation on or paused. --stop sends SIGTERM",
+    "to this machine's running watcher, wherever it was started, and waits up to 10",
+    "seconds until it has exited; with no watcher running it succeeds.",
+    "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
     `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
@@ -137,19 +147,28 @@ function usage(): string {
     "  --once                Run one poll without delegation, then stop.",
     "  --pause               Pause this machine's queued delegation.",
     "  --resume              Resume this machine's queued delegation.",
+    "  --status              Show whether this machine's watcher runs and delegation is paused.",
+    "  --json                With --status, print one JSON object.",
+    "  --stop                Stop this machine's running watcher and wait until it has exited.",
     "  -h, --help            Show this help.",
   ].join("\n");
 }
 
 type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean; backend?: Backend };
-type WatchToggle = { toggle: "pause" | "resume" };
+type WatchToggle = { toggle: "pause" | "resume" | "status" | "stop"; json: boolean };
+const TOGGLES = { "--pause": "pause", "--resume": "resume", "--status": "status", "--stop": "stop" } as const;
+const JSON_ONLY_WITH_STATUS = "--json can only be used with --status";
 
 function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: true } | { error: string } {
-  const toggle = args.find((argument) => argument === "--pause" || argument === "--resume");
+  const toggle = args.find((argument): argument is keyof typeof TOGGLES => Object.hasOwn(TOGGLES, argument));
+  const json = args.includes("--json");
   if (toggle) {
+    if (toggle === "--status" && json && args.length === 2) return { toggle: "status", json };
+    if (toggle !== "--status" && json && args.length === 2) return { error: JSON_ONLY_WITH_STATUS };
     if (args.length !== 1) return { error: `${toggle} cannot be combined with any other option` };
-    return { toggle: toggle === "--pause" ? "pause" : "resume" };
+    return { toggle: TOGGLES[toggle], json: false };
   }
+  if (json) return { error: JSON_ONLY_WITH_STATUS };
   let interval = DEFAULT_INTERVAL_SECONDS;
   let maxAgents = DEFAULT_MAX_AGENTS;
   let maxReviews = DEFAULT_MAX_REVIEWS;
@@ -194,15 +213,6 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
   }
   if (once && polling) return { error: "--once cannot be combined with --interval, --max-agents, or --max-reviews" };
   return { interval, maxAgents, maxReviews, once, backend };
-}
-
-function processIsAlive(processId: number): boolean {
-  try {
-    process.kill(processId, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
@@ -326,6 +336,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   if ("toggle" in parsed) {
     const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
+    if (parsed.toggle === "status") return reportStatus(directory, parsed.json, dependencies, stdout, stderr);
+    if (parsed.toggle === "stop") return await stopWatcher(directory, dependencies, stdout, stderr, refuse);
     const date = (dependencies.now ?? (() => new Date()))();
     let before: ReturnType<typeof readDelegationPause>;
     let changed: boolean;
@@ -354,9 +366,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     }
 
     if (parsed.toggle === "pause" && before.paused && "since" in before) {
-      const since = new Date(before.since);
-      const clock = `${String(since.getHours()).padStart(2, "0")}:${String(since.getMinutes()).padStart(2, "0")}`;
-      stdout(`delegation already paused since ${clock}\n`);
+      stdout(`delegation already paused since ${clockTime(before.since)}\n`);
     } else {
       stdout(parsed.toggle === "pause" ? "delegation already paused\n" : "delegation is not paused\n");
     }
@@ -726,6 +736,93 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     stopListening();
     if (lock) releaseLock(lock);
   }
+}
+
+// Prints this machine's watcher and delegation state. An unreadable or
+// invalid pause file counts as paused, as it does for the watcher, and its
+// reason is a warning.
+function reportStatus(
+  directory: string,
+  json: boolean,
+  dependencies: WatchDependencies,
+  stdout: (text: string) => void,
+  stderr: (text: string) => void,
+): number {
+  const running = watcherLockOwner(directory, dependencies.isAlive ?? processIsAlive) !== undefined;
+  const pause = readDelegationPause(directory);
+  const since = pause.paused && "since" in pause ? pause.since : null;
+  const warnings = pause.paused && "warning" in pause ? [pause.warning] : [];
+  if (json) {
+    stdout(`${JSON.stringify({
+      watcher_running: running,
+      delegation_paused: pause.paused,
+      delegation_paused_since: since,
+      warnings,
+    })}\n`);
+    return 0;
+  }
+  for (const warning of warnings) stderr(`bridge watch: warning: ${warning}\n`);
+  const delegation = !pause.paused ? "delegation on" : since ? `delegation paused since ${clockTime(since)}` : "delegation paused";
+  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n`);
+  return 0;
+}
+
+const STOP_TIMEOUT_MS = 10_000;
+const STOP_POLL_MS = 200;
+
+// Stops the watcher that holds this machine's live lock, wherever it was
+// started (ADR 0034): logs the request, sends SIGTERM once, and waits until
+// the process is gone or the time limit has passed.
+async function stopWatcher(
+  directory: string,
+  dependencies: WatchDependencies,
+  stdout: (text: string) => void,
+  stderr: (text: string) => void,
+  refuse: (code: string, message: string, details?: object) => number,
+): Promise<number> {
+  const isAlive = dependencies.isAlive ?? processIsAlive;
+  const owner = watcherLockOwner(directory, isAlive);
+  if (owner === undefined) {
+    stdout("no watcher running\n");
+    return 0;
+  }
+  const now = dependencies.now ?? (() => new Date());
+  const sleep = dependencies.sleep ?? defaultSleep;
+  const kill = dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
+  const date = now();
+  const path = join(directory, logFileName(date));
+  try {
+    appendFileSync(path, `${date.toISOString().replace(/\.\d{3}Z$/, "Z")} watch stop requested (pid ${owner})\n`);
+  } catch (error) {
+    stderr(`bridge watch: warning: cannot write the log ${path}: ${errorMessage(error)}\n`);
+  }
+  try {
+    kill(owner, "SIGTERM");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+      return refuse("external", `cannot stop the watcher with process ID ${owner}: ${errorMessage(error)}`, { process_id: owner });
+    }
+  }
+  const started = now().getTime();
+  const never = new AbortController().signal;
+  while (isAlive(owner)) {
+    if (now().getTime() - started >= STOP_TIMEOUT_MS) {
+      return refuse(
+        "external",
+        `the watcher with process ID ${owner} still runs ${STOP_TIMEOUT_MS / 1000} seconds after SIGTERM`,
+        { process_id: owner },
+      );
+    }
+    await sleep(STOP_POLL_MS, never);
+  }
+  stdout("watcher stopped\n");
+  return 0;
+}
+
+// The local hour and minute of an ISO time, as HH:MM.
+function clockTime(iso: string): string {
+  const time = new Date(iso);
+  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
 }
 
 function noteBridgeVersion(

@@ -473,6 +473,303 @@ test("--help prints the usage with the interval", async () => {
   });
 });
 
+test("--help lists --status, --json, and --stop", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture, ["--help"]);
+    assert.equal(run.code, 0);
+    assert.match(run.stdout, /bridge watch --status \[--json\]/);
+    assert.match(run.stdout, /^  --status +Show whether this machine's watcher runs/m);
+    assert.match(run.stdout, /^  --json +With --status, print one JSON object\./m);
+    assert.match(run.stdout, /^  --stop +Stop this machine's running watcher/m);
+  });
+});
+
+test("--status, --stop, and --json reject every other combination", async () => {
+  await withFixture([], async (fixture) => {
+    for (const args of [
+      ["--status", "--pause"],
+      ["--status", "--resume"],
+      ["--status", "--stop"],
+      ["--stop", "--pause"],
+      ["--stop", "--json"],
+      ["--json", "--stop"],
+      ["--json"],
+      ["--json", "--pause"],
+      ["--json", "--resume"],
+      ["--json", "--once"],
+      ["--json", "--interval", "60"],
+      ["--status", "--json", "--json"],
+      ["--status", "--json", "--once"],
+      ["--status", "--repo-path", "x"],
+      ["--status", "--once"],
+      ["--status", "--backend", "hc"],
+      ["--status", "--help"],
+      ["--stop", "--machine", "x"],
+      ["--stop", "--interval", "60"],
+      ["--stop", "--max-agents", "2"],
+      ["--stop", "--max-reviews", "2"],
+    ]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 1, args.join(" "));
+      assert.match(run.stderr, /Usage: bridge watch/, args.join(" "));
+      assert.equal(run.stdout, "", args.join(" "));
+    }
+    const jsonRun = await watch(fixture, ["--stop", "--json"]);
+    assert.match(jsonRun.stderr, /--json can only be used with --status/);
+    assert.equal(existsSync(fixture.state), false);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+function localClock(iso: string): string {
+  const time = new Date(iso);
+  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
+}
+
+test("--status reports the watcher and delegation in text and JSON in every state", async () => {
+  await withFixture([], async (fixture) => {
+    const since = "2026-11-17T09:30:00.000Z";
+    for (const live of [false, true]) {
+      for (const paused of [false, true]) {
+        mkdirSync(fixture.state, { recursive: true });
+        writeFileSync(lockPath(fixture), "4242\n");
+        if (live) fixture.alive.add(4242);
+        else fixture.alive.delete(4242);
+        const pausePath = join(fixture.state, "delegation-paused");
+        if (paused) writeFileSync(pausePath, `${since}\n`);
+        else rmSync(pausePath, { force: true });
+        const label = `live ${live}, paused ${paused}`;
+
+        const text = await watch(fixture, ["--status"]);
+        assert.equal(text.code, 0, `${label}: ${text.stderr}`);
+        assert.equal(
+          text.stdout,
+          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\n`,
+          label,
+        );
+        assert.equal(text.stderr, "", label);
+
+        const json = await watch(fixture, ["--status", "--json"]);
+        assert.equal(json.code, 0, `${label}: ${json.stderr}`);
+        assert.equal(json.stdout.split("\n").filter(Boolean).length, 1, label);
+        assert.deepEqual(JSON.parse(json.stdout), {
+          watcher_running: live,
+          delegation_paused: paused,
+          delegation_paused_since: paused ? since : null,
+          warnings: [],
+        }, label);
+        const reversed = await watch(fixture, ["--json", "--status"]);
+        assert.equal(reversed.stdout, json.stdout, label);
+      }
+    }
+    assert.equal(readFileSync(lockPath(fixture), "utf8"), "4242\n");
+    assert.equal(existsSync(dailyLogPath(fixture)), false);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("--status counts an invalid pause file as paused with one warning", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(join(fixture.state, "delegation-paused"), "yesterday\n");
+    const json = await watch(fixture, ["--status", "--json"]);
+    assert.equal(json.code, 0, json.stderr);
+    const status = JSON.parse(json.stdout) as Record<string, unknown>;
+    assert.equal(status.watcher_running, false);
+    assert.equal(status.delegation_paused, true);
+    assert.equal(status.delegation_paused_since, null);
+    assert.equal((status.warnings as string[]).length, 1);
+    assert.match((status.warnings as string[])[0], /does not contain a valid ISO time/);
+
+    const text = await watch(fixture, ["--status"]);
+    assert.equal(text.code, 0);
+    assert.equal(text.stdout, "watcher off\ndelegation paused\n");
+    assert.match(text.stderr, /warning: delegation pause state .* does not contain a valid ISO time/);
+  });
+});
+
+test("--status counts an unreadable pause file as paused with one warning", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(join(fixture.state, "delegation-paused"), { recursive: true });
+    const json = await watch(fixture, ["--status", "--json"]);
+    assert.equal(json.code, 0, json.stderr);
+    const status = JSON.parse(json.stdout) as Record<string, unknown>;
+    assert.equal(status.delegation_paused, true);
+    assert.equal(status.delegation_paused_since, null);
+    assert.equal((status.warnings as string[]).length, 1);
+    assert.match((status.warnings as string[])[0], /cannot read delegation pause state/);
+  });
+});
+
+test("--status reports the watcher off for a dead, non-numeric, or missing lock", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    for (const content of ["4242\n", "watcher\n", "", undefined]) {
+      if (content === undefined) rmSync(lockPath(fixture), { force: true });
+      else writeFileSync(lockPath(fixture), content);
+      const json = await watch(fixture, ["--status", "--json"]);
+      assert.equal((JSON.parse(json.stdout) as Record<string, unknown>).watcher_running, false, String(content));
+      const text = await watch(fixture, ["--status"]);
+      assert.equal(text.stdout.split("\n")[0], "watcher off", String(content));
+    }
+  });
+});
+
+// A fake kill that records each signal; `fail` makes it throw that errno code.
+function killer(fail?: string): { calls: [number, string][]; kill: NonNullable<WatchDependencies["kill"]> } {
+  const calls: [number, string][] = [];
+  return {
+    calls,
+    kill: (processId, signal) => {
+      calls.push([processId, signal]);
+      if (fail) throw Object.assign(new Error(`kill ${fail}`), { code: fail });
+    },
+  };
+}
+
+function liveWatcher(fixture: Fixture, processId = 4242): void {
+  mkdirSync(fixture.state, { recursive: true });
+  writeFileSync(lockPath(fixture), `${processId}\n`);
+  fixture.alive.add(processId);
+}
+
+test("--stop logs the request, sends SIGTERM once, and waits until the watcher is gone", async () => {
+  await withFixture([], async (fixture) => {
+    liveWatcher(fixture);
+    const signals = killer();
+    let polls = 0;
+    let loggedBeforeSignal = false;
+    const run = await watch(fixture, ["--stop"], Number.POSITIVE_INFINITY, {
+      kill: (processId, signal) => {
+        loggedBeforeSignal = readFileSync(dailyLogPath(fixture), "utf8").includes("watch stop requested (pid 4242)");
+        signals.kill(processId, signal);
+      },
+      isAlive: (processId) => {
+        if (processId !== 4242 || signals.calls.length === 0) return fixture.alive.has(processId);
+        polls += 1;
+        return polls <= 2;
+      },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(run.stdout, "watcher stopped\n");
+    assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
+    assert.equal(loggedBeforeSignal, true);
+    assert.deepEqual(readFileSync(dailyLogPath(fixture), "utf8").split("\n").filter(Boolean), [
+      "2026-11-17T10:05:00Z watch stop requested (pid 4242)",
+    ]);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("--stop fails after 10 seconds of polling every 200 ms and sends no further signal", async () => {
+  await withFixture([], async (fixture) => {
+    liveWatcher(fixture);
+    const signals = killer();
+    const fakeClock = clock("2026-11-17T10:05:00Z");
+    const run = await watch(fixture, ["--stop"], Number.POSITIVE_INFINITY, { kill: signals.kill }, fakeClock);
+    assert.equal(run.code, 4);
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, /process ID 4242 still runs 10 seconds after SIGTERM/);
+    assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
+    assert.equal(fakeClock.waits.length, 50);
+    assert.ok(fakeClock.waits.every((wait) => wait === 200));
+  });
+});
+
+test("--stop without a live watcher succeeds and writes no log event", async () => {
+  await withFixture([], async (fixture) => {
+    const signals = killer();
+    const missing = await watch(fixture, ["--stop"], 1, { kill: signals.kill });
+    assert.equal(missing.code, 0, missing.stderr);
+    assert.equal(missing.stdout, "no watcher running\n");
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    const dead = await watch(fixture, ["--stop"], 1, { kill: signals.kill });
+    assert.equal(dead.code, 0, dead.stderr);
+    assert.equal(dead.stdout, "no watcher running\n");
+    assert.deepEqual(signals.calls, []);
+    assert.equal(existsSync(dailyLogPath(fixture)), false);
+  });
+});
+
+test("--stop warns on a failed log append and still stops the watcher", async () => {
+  await withFixture([], async (fixture) => {
+    liveWatcher(fixture);
+    mkdirSync(dailyLogPath(fixture));
+    const signals = killer();
+    const run = await watch(fixture, ["--stop"], 1, {
+      kill: (processId, signal) => {
+        signals.kill(processId, signal);
+        fixture.alive.delete(processId);
+      },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(run.stdout, "watcher stopped\n");
+    assert.match(run.stderr, /warning: cannot write the log/);
+    assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
+  });
+});
+
+test("--stop treats a kill that finds no process as stopped and another kill failure as external", async () => {
+  await withFixture([], async (fixture) => {
+    liveWatcher(fixture);
+    const gone = killer("ESRCH");
+    const stopped = await watch(fixture, ["--stop"], 1, {
+      kill: (processId, signal) => {
+        fixture.alive.delete(processId);
+        gone.kill(processId, signal);
+      },
+    });
+    assert.equal(stopped.code, 0, stopped.stderr);
+    assert.equal(stopped.stdout, "watcher stopped\n");
+
+    liveWatcher(fixture);
+    const denied = killer("EPERM");
+    const failed = await watch(fixture, ["--stop"], 1, { kill: denied.kill });
+    assert.equal(failed.code, 4);
+    assert.equal(failed.stdout, "");
+    assert.match(failed.stderr, /cannot stop the watcher with process ID 4242: kill EPERM/);
+    assert.deepEqual(denied.calls, [[4242, "SIGTERM"]]);
+  });
+});
+
+test("--status and --stop run outside Herdr and herdr-core without any module or host tool", async () => {
+  await withFixture([], async (fixture) => {
+    const bare = {
+      HERDR_ENV: undefined,
+      HC_TERMINAL_ID: undefined,
+      NAUTILUS_LOGBOOK: undefined,
+      NAUTILUS_CHARTS: undefined,
+      NAUTILUS_MACHINE: undefined,
+      PATH: "",
+    };
+    const status = await watch(fixture, ["--status"], 1, { environment: bare });
+    assert.equal(status.code, 0, status.stderr);
+    assert.equal(status.stdout, "watcher off\ndelegation on\n");
+    const json = await watch(fixture, ["--status", "--json"], 1, { environment: bare });
+    assert.equal(json.code, 0, json.stderr);
+    assert.equal((JSON.parse(json.stdout) as Record<string, unknown>).watcher_running, false);
+
+    const missing = await watch(fixture, ["--stop"], 1, { environment: bare });
+    assert.equal(missing.code, 0, missing.stderr);
+    assert.equal(missing.stdout, "no watcher running\n");
+    liveWatcher(fixture);
+    const signals = killer();
+    const stopped = await watch(fixture, ["--stop"], 1, {
+      environment: bare,
+      kill: (processId, signal) => {
+        signals.kill(processId, signal);
+        fixture.alive.delete(processId);
+      },
+    });
+    assert.equal(stopped.code, 0, stopped.stderr);
+    assert.equal(stopped.stdout, "watcher stopped\n");
+    assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
+    assert.deepEqual(fixture.runner.calls, []);
+    assert.deepEqual(fixture.logbook.calls, []);
+  });
+});
+
 // Start checks
 
 async function assertRefused(fixture: Fixture, message: RegExp, code = 4): Promise<void> {
