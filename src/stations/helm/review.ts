@@ -143,6 +143,7 @@ export type ReviewDependencies = {
   temporaryDirectory: string;
   logbook: Logbook;
   reviewTabs: ReviewTabs;
+  backend?: Backend;
   modules?: ModuleDiscovery;
   now?: () => Date;
   timeoutMs?: number;
@@ -255,7 +256,7 @@ function reviewAgentName(changeId: string, unrecorded: boolean, axis: string): s
 export async function review(options: ReviewOptions, dependencies: ReviewDependencies): Promise<ReviewReport> {
   const { runner, environment } = dependencies;
   const details: Partial<ReviewReport> = { change: options.changeId };
-  const backend = detectBackend(environment);
+  const backend = dependencies.backend ?? detectBackend(environment);
   if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, details);
   const hcProblem = backend === "hc" ? hcVersionProblem(runner) : undefined;
   if (hcProblem) return stop("external", `${hcProblem} Nothing was reviewed.`, details);
@@ -516,6 +517,7 @@ export type WatcherReviewContext = {
   templatePath?: string;
   template?: string;
   reviewTabs?: ReviewTabs;
+  backend?: Backend;
   modules?: ModuleDiscovery;
 };
 
@@ -542,7 +544,8 @@ export async function reviewForWatcher(
     temporaryDirectory: context.temporaryDirectory,
     logbook,
     modules: context.modules,
-    reviewTabs: context.reviewTabs ?? reviewTabsFor(detectBackend(context.environment), context.runner),
+    backend: context.backend,
+    reviewTabs: context.reviewTabs ?? reviewTabsFor(context.backend ?? detectBackend(context.environment), context.runner),
   });
 }
 

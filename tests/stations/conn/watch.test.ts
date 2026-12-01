@@ -2740,6 +2740,81 @@ test("other Charts failures before a claim are retried for the change", async ()
   }
 });
 
+test("the watcher passes a detected backend to delegation after its environment changes", async () => {
+  await withFixture([queued({ branch: "bad..name" })], async (fixture) => {
+    const repository = charted(fixture);
+    const environment = {
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      XDG_STATE_HOME: join(fixture.root, "state"),
+      NAUTILUS_MACHINE: "laptop-1",
+    };
+    fixture.runner.override = (command, args) => {
+      if (command === "herdr" && args[0] === "workspace" && args[1] === "list") {
+        delete environment.HERDR_ENV;
+        return ok(JSON.stringify({ result: { workspaces: [] } }));
+      }
+      if (command === "git" && args[0] === "check-ref-format") return failed("invalid branch");
+      if (command === "git" && args[2] === "rev-parse") return ok(`${repository}\n`);
+      return undefined;
+    };
+    let handler: ((signal: string) => void) | undefined;
+    let stdout = "";
+    let stderr = "";
+    const code = await runWatch([], {
+      runner: fixture.runner,
+      environment,
+      homeDirectory: fixture.root,
+      logbook: fixture.logbook,
+      now: () => new Date("2026-11-17T10:05:00.123Z"),
+      sleep: async () => handler?.("SIGINT"),
+      onSignal: (listener) => {
+        handler = listener;
+        return () => undefined;
+      },
+      processId: 1000,
+      isAlive: () => false,
+      temporaryDirectory: fixture.root,
+      stdout: (text) => { stdout += text; },
+      stderr: (text) => { stderr += text; },
+    });
+    assert.equal(code, 1, stdout);
+    assert.equal(environment.HERDR_ENV, undefined);
+    assert.deepEqual(claims(fixture), []);
+    assert.match(stdout, /'bad\.\.name' is not a valid Git branch name/);
+    assert.doesNotMatch(stdout, /not-in-herdr/);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree", "create"), []);
+  });
+});
+
+test("the watcher claims and delegates a queued change through hc outside both terminals", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const repository = charted(fixture);
+    const hc = new InMemoryHc(() => 0);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") {
+        if (args[0] === "--version") return ok("hc 0.1.22\n");
+        if (args[0] === "server" && args[1] === "status") return ok(JSON.stringify({ version: "0.1.22" }));
+        return hc.run(command, args);
+      }
+      if (command === "git" && args[2] === "rev-parse") return ok(`${repository}\n`);
+      return undefined;
+    };
+    const run = await watch(fixture, ["--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["delegated feat/NBR-0006-sample with harness type pi"]);
+    const agents = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.equal(agents.length, 1);
+    assert.equal(agents[0].sent.length, 1);
+    assertNoHerdrCall(fixture.runner.calls);
+  });
+});
+
 test("delegate claims after its checks and before creating a Herdr worktree", async () => {
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   await withFixture([queued()], async (fixture) => {
@@ -3671,8 +3746,25 @@ test("the watcher review closure uses the review template it read at start", asy
     const worktreePath = join(fixture.root, "review-worktree");
     const hc = new InMemoryHc(() => 0);
     hostShows(fixture, BRANCH);
+    const environment = {
+      HC_TERMINAL_ID: "t0",
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      XDG_STATE_HOME: join(fixture.root, "state"),
+      NAUTILUS_MACHINE: "laptop-1",
+    };
     fixture.runner.override = (command, args) => {
-      if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+      if (command === "hc") {
+        if (args[0] === "--version") return ok("hc 0.1.22\n");
+        if (args[0] === "server" && args[1] === "status") {
+          delete environment.HC_TERMINAL_ID;
+          delete environment.HERDR_ENV;
+          return ok(JSON.stringify({ version: "0.1.22" }));
+        }
+        return hc.run(command, args);
+      }
       if (command === "git" && args[2] === "worktree" && args[3] === "list") {
         return ok(`worktree ${repository}\nHEAD ${SHA}\nbranch refs/heads/main\n\nworktree ${worktreePath}\nHEAD ${SHA}\nbranch refs/heads/${BRANCH}\n`);
       }
@@ -3680,17 +3772,35 @@ test("the watcher review closure uses the review template it read at start", asy
       if (command === "git" && args[2] === "merge-base") return ok(`${"c".repeat(40)}\n`);
       return undefined;
     };
-    const run = await watch(fixture, [], 1, {
-      environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
+    let handler: ((signal: string) => void) | undefined;
+    let stderr = "";
+    const code = await runWatch([], {
+      runner: fixture.runner,
+      environment,
+      homeDirectory: fixture.root,
+      logbook: fixture.logbook,
+      now: () => new Date("2026-11-17T10:05:00.123Z"),
+      sleep: async () => handler?.("SIGINT"),
+      onSignal: (listener) => {
+        handler = listener;
+        return () => undefined;
+      },
+      processId: 1000,
+      isAlive: () => false,
+      temporaryDirectory: fixture.root,
       readTemplates: () => ({
         delegate: readDelegateTemplate(),
         review: readReviewTemplate().replace("# Prompt", "# Prompt\nPinned watcher review template"),
       }),
+      stdout: () => undefined,
+      stderr: (text) => { stderr += text; },
     });
 
-    assert.equal(run.code, 0, run.stderr);
+    assert.equal(code, 0, stderr);
+    assert.equal(environment.HC_TERMINAL_ID, undefined);
     const reviews = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review");
     assert.equal(reviews.length, 2);
+    assertNoHerdrCall(fixture.runner.calls);
     for (const review of reviews) {
       assert.equal(review.sent.length, 1);
       assert.ok(review.sent[0].includes("Pinned watcher review template"));

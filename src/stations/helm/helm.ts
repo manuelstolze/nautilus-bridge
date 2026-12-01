@@ -90,6 +90,7 @@ export type Dependencies = {
   logbook: Logbook;
   agentPane: AgentPane;
   temporaryDirectory?: string;
+  backend?: Backend;
   modules?: ModuleDiscovery;
   // The host name for the machine name; the system's by default.
   hostname?: () => string;
@@ -436,7 +437,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     agent: options.harnessType,
   };
 
-  const backend = detectBackend(environment);
+  const backend = dependencies.backend ?? detectBackend(environment);
   if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, baseDetails);
   const hcProblem = backend === "hc" ? hcVersionProblem(runner) : undefined;
   if (hcProblem) return stop("external", `${hcProblem} Nothing was delegated.`, baseDetails);
@@ -824,6 +825,7 @@ export type QueuedContext = {
   templatePath?: string;
   template?: string;
   agentPane?: AgentPane;
+  backend?: Backend;
   hostname?: () => string;
 };
 
@@ -864,7 +866,8 @@ export async function delegateQueued(
     runtime,
     temporaryDirectory: tmpdir(),
     logbook,
-    agentPane: context.agentPane ?? agentPaneFor(detectBackend(context.environment), context.runner, runtime),
+    backend: context.backend,
+    agentPane: context.agentPane ?? agentPaneFor(context.backend ?? detectBackend(context.environment), context.runner, runtime),
     hostname: context.hostname,
   });
   return {
