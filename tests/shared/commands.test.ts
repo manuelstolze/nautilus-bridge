@@ -11,7 +11,6 @@ import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
 import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
 import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
 import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
-import { READINESS_OPTIONS } from "../../src/stations/lookout/readiness.ts";
 import { PREPARE_OPTIONS } from "../../src/stations/chart-table/prepare.ts";
 import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
 import type { Runner } from "../../src/shared/types.ts";
@@ -109,7 +108,6 @@ test("the watch entry lists --status, --json, and --stop and the status output f
 test("command option schemas match the options accepted by each station parser", () => {
   const parserOptions: Record<string, readonly string[]> = {
     view: VIEW_OPTIONS,
-    readiness: READINESS_OPTIONS,
     watch: WATCH_OPTIONS,
     delegate: DELEGATE_OPTIONS,
     review: REVIEW_OPTIONS,
@@ -162,4 +160,16 @@ test("describe requires JSON output and rejects unknown options", async () => {
   assert.equal(unknownOption.code, 1);
   assert.equal(unknownOption.stdout, "");
   assert.equal(unknownOption.stderr, "unknown option: --bogus\n");
+});
+
+test("readiness is not a Bridge command", async () => {
+  const result = await capture(() => main(["readiness"], noCommands, {}));
+  assert.equal(result.code, 1);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr, "unknown command: readiness\n");
+
+  const described = await capture(() => main(["describe", "--json"], noCommands, {}));
+  const description = JSON.parse(described.stdout) as ReturnType<typeof describeBridge>;
+  assert.equal(description.commands.some((command) => command.name === "readiness"), false);
+  assert.doesNotMatch(described.stdout, /readiness/i);
 });

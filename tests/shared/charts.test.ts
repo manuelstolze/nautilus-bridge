@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ChartCommandError, findCharts, listCatalogs, listCharts, showChart } from "../../src/shared/charts.ts";
+import { ChartCommandError, findCharts, listCatalogs, showChart } from "../../src/shared/charts.ts";
 import type { CommandResult, Runner } from "../../src/shared/types.ts";
 
 function lookup(result: CommandResult): { answer: ReturnType<typeof showChart>; calls: Array<{ command: string; args: string[] }> } {
@@ -196,37 +196,4 @@ test("rejects malformed catalog list output", () => {
   };
 
   assert.throws(() => listCatalogs(runner, charts), ChartCommandError);
-});
-
-test("lists repositories from every catalog and reads each local path", () => {
-  const { runner, calls } = fakeCharts({
-    alpha: [
-      { type: "repository", id: "alpha", remote: "git@example.test:alpha.git" },
-      { type: "system", id: "platform" },
-    ],
-    beta: [
-      { type: "repository", id: "beta", "default-branch": "main" },
-      { type: "repository", id: "gamma" },
-    ],
-  }, {
-    alpha: { id: "alpha", local_path: "/work/alpha", local_path_status: "ok" },
-    beta: { id: "beta", local_path: "/work/beta", local_path_status: "ok" },
-    gamma: { id: "gamma", local_path: "/work/gamma", local_path_status: "ok" },
-  });
-
-  const result = listCharts(runner, charts);
-
-  assert.deepEqual(result.map((entry) => [entry.id, entry.local_path]), [
-    ["alpha", "/work/alpha"],
-    ["beta", "/work/beta"],
-    ["gamma", "/work/gamma"],
-  ]);
-  assert.deepEqual(calls.map(({ args }) => args), [
-    ["catalog", "list", "--json"],
-    ["find", "--catalog", "alpha", "--json"],
-    ["find", "--catalog", "beta", "--json"],
-    ["show", "alpha", "--json"],
-    ["show", "beta", "--json"],
-    ["show", "gamma", "--json"],
-  ]);
 });
