@@ -1,11 +1,11 @@
 ---
 name: bridge-charts
-description: Add or update one repository entry in Nautilus Charts. Use when the change owner asks to register or update a repository, or bridge-specify hands off an agreed missing key or local path.
+description: Update one repository entry in Nautilus Charts, or add one handed off with confirmed values. Use when the change owner asks to update an existing repository entry, or when bridge-specify or bridge-charts-onboard hands off a repository. For a new entry the change owner asks for, use bridge-charts-onboard.
 ---
 
 # Add or update a repository entry
 
-Use this skill only for repository entries. If the change owner asks for a system or external service, stop and tell them to use Charts' own `charts` skill in the Charts repository. Make no changes or writes. For a direct repository request or an agreed handoff from `bridge-specify`, the request is approval to add or update the entry. Do not ask for a second general confirmation. Ask only for missing details, a possible name match, confirmation of a repository remote, or which repository to handle first when several are named.
+Use this skill only for repository entries: to update an existing entry, or to add one that `bridge-specify` or [`bridge-charts-onboard`](../bridge-charts-onboard/SKILL.md) hands off. When the change owner asks directly for a new entry, use `bridge-charts-onboard` instead. If the change owner asks for a system or external service, stop and tell them to use Charts' own `charts` skill in the Charts repository. Make no changes or writes. For a direct update request or an agreed handoff from `bridge-specify` or `bridge-charts-onboard`, the request is approval to add or update the entry. Do not ask for a second general confirmation. Ask only for missing details, a possible name match, confirmation of a repository remote, or which repository to handle first when several are named.
 
 ## Find Charts
 
@@ -27,7 +27,7 @@ Use this skill only for repository entries. If the change owner asks for a syste
 
 ## Gather and check details
 
-1. Get an explicit lowercase kebab-case repository ID and a description from the change owner. Ask for either value when it is missing. Do not make up an ID or repository key, or derive either from a name or path. For a `bridge-specify` handoff, reuse the values that the change owner confirmed there. An ID suggested from the last path folder counts as explicit after the change owner confirms it.
+1. Get an explicit lowercase kebab-case repository ID and a description from the change owner. Ask for either value when it is missing. Do not make up an ID or repository key, or derive either from a name or path. For a handoff from `bridge-specify` or `bridge-charts-onboard`, reuse the values that the change owner confirmed there. An ID suggested from the last path folder counts as explicit after the change owner confirms it.
 2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `key`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, `depends-on` (each dependency has an `id` and optional `via`), and `ticket-key`. Include `ticket-key` only when the change owner provides or confirms it. A local path is optional and is passed as `--local-path`, not in the JSON data.
 3. If a repository key is included, check it against every Charts catalog and the Logbook before adding. Run the `find` command once for each name from `charts catalog list --json`:
 
@@ -60,7 +60,7 @@ Use this skill only for repository entries. If the change owner asks for a syste
 
 ## Add and report
 
-1. For a handoff from `bridge-specify`, use the already confirmed repository ID, key, and local path. Do not ask for the same general approval again. For a direct request, once the required details and any needed remote confirmation are complete, add the entry without another general confirmation.
+1. For a handoff from `bridge-specify` or `bridge-charts-onboard`, use the already confirmed repository ID, key, local path, and other values. Do not ask for the same general approval again.
 2. Build the JSON object only from supported fields and values the change owner provides or confirms. Pass the selected `--catalog` name. Pass a repository's local path with `--local-path` only when the change owner provides or confirms it. Example:
 
    ```sh
