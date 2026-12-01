@@ -22,10 +22,6 @@
     <source media="(prefers-color-scheme: dark)" srcset="../brand/logo-dark.svg">
     <img src="../brand/logo.svg" alt="Nautilus bridge" height="64">
   </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../brand/modules/sonar/logo-dark.svg">
-    <img src="../brand/modules/sonar/logo.svg" alt="Nautilus sonar" height="64">
-  </picture>
 </p>
 
 Nautilus is a personal workspace for preparing, delegating, and remembering AI-assisted work. It helps the change owner decide what to change in a repository, writes that down as approved documents, delegates the change to a coding agent, and keeps what was learned along the way.
@@ -38,13 +34,17 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 
 | Module | Ship part | Responsible for | State |
 | --- | --- | --- | --- |
-| `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Version 1 on `main` |
-| `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals, kept in volumes such as `work` and `private`. | Version 1 on `main` |
-| `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Version 1 on `main` |
-| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, checks repository agent readiness, and shows changes and the last readiness result in a viewer. See [the Bridge structure](structure.md). | Version 2.11.0 on `main`, including the workflow and engineering skills |
-| `nautilus-sonar` | Sonar | **Research workspace.** Runs spikes and hands finished results to the Library. | README and CONTRIBUTING only, not committed |
+| `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Latest tagged release `v3.0.0` |
+| `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals, kept in volumes such as `work` and `private`. | Latest tagged release `v1.2.0` |
+| `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Latest tagged release `v1.0.1` |
+| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.0.0` |
+| `nautilus-lookout` | Lookout | **Agent readiness.** Checks repositories listed by Charts and saves the latest readiness report. | Latest tagged release `v1.2.0` |
 
-Each module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design. The modules stay in separate repositories so that Nautilus meets the same multi-repository work it supports. See [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md). At Nautilus's first public release, the modules move into one monorepo, and modules then call each other's public package API in process; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
+Each released module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design. The modules stay in separate repositories so that Nautilus meets the same multi-repository work it supports. See [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md). At Nautilus's first public release, the modules move into one monorepo, and modules then call each other's public package API in process; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
+
+## Planned module
+
+Sonar is planned for research spikes and sending results to the Library. It has no published release. The released module map and dependency list below do not include it.
 
 ## How the modules connect
 
@@ -55,7 +55,9 @@ flowchart LR
     Logbook[Logbook<br/>specs, plans, tasks]
     Charts[Charts<br/>system catalog]
     Library[Library<br/>knowledge]
-    Sonar[Sonar<br/>research]
+    Lookout[Lookout<br/>agent readiness]
+    Repositories[(Target repositories)]
+    Readers[Other modules and tools]
     Agent[Implementation agent<br/>Herdr TUI or herdr-core worktree]
     Temp[Unrecorded change<br/>temporary folder]
 
@@ -65,16 +67,17 @@ flowchart LR
     Bridge -.->|writes unrecorded documents| Temp
     Bridge -.->|finds and adds catalog entries| Charts
     Bridge -.->|looks up knowledge| Library
+    Lookout -->|lists repositories| Charts
+    Lookout -.->|reads, never writes| Repositories
+    Readers -.->|lookout show --json| Lookout
     Bridge -->|delegates approved changes| Agent
     Agent -.->|reads approved documents| Logbook
     Agent -.->|reads approved documents| Temp
     Agent -.->|pushes and opens a draft merge request<br/>assigned to the change owner| Host[Code host<br/>GitHub or GitLab]
     Bridge -.->|finds merge requests,<br/>marks merged changes done| Host
-    Sonar -.->|stores spike results| Library
-    Sonar -.->|looks up repositories| Charts
 ```
 
-Solid lines are required. Dashed lines are optional: the module works without the other one, with less checking or context. A change is recorded in the Logbook, or, without it or on request, kept as an [unrecorded change](structure.md#unrecorded-changes) in a temporary folder.
+Solid lines are required. Dashed lines are optional: a module works without the other one, with less checking or context. Lookout checks agent readiness and saves the report. It reads target repositories without changing them. Other modules and tools read the report with `lookout show --json`. Sonar is not shown because it has no published release. A change is recorded in the Logbook, or, without it or on request, kept as an [unrecorded change](structure.md#unrecorded-changes) in a temporary folder.
 
 ### Dependencies
 
@@ -83,10 +86,10 @@ Solid lines are required. Dashed lines are optional: the module works without th
 | Charts | nothing | – |
 | Logbook | nothing | – |
 | Library | nothing | – |
-| Bridge | Herdr TUI or herdr-core for delegation | Logbook for recorded changes, Charts for repository paths, registration, and agent readiness checks, Library for knowledge |
-| Sonar | not designed yet | Library, Charts |
+| Bridge | Herdr TUI or herdr-core for delegation | Logbook for recorded changes, Charts for repository paths and registration, Library for knowledge |
+| Lookout | Charts and Git for repository checks | – |
 
-Only workflow modules (Bridge, Sonar) call other modules. Record modules (Charts, Logbook, Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
+Only workflow modules (Bridge and Lookout) call other modules. Record modules (Charts, Logbook, and Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
 
 The Logbook is only storage: it gives other modules its data through `list`, `show`, `next`, and `check`, and has no viewer. The `bridge view` command lives in the Bridge and shows recorded and unrecorded changes. See [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
@@ -94,7 +97,7 @@ Independence is a design rule: a module must keep working when another one is mi
 
 ### Finding modules
 
-Workflow modules find module commands on `PATH`: `charts`, `logbook`, `library`, and `bridge`. `NAUTILUS_LOGBOOK` and `NAUTILUS_CHARTS` can name a checkout instead. The Bridge then runs that checkout's `bin/logbook.js` or `bin/charts.js` with Node. A missing command or override file means the module is not available.
+Workflow modules find module commands on `PATH`: `charts`, `logbook`, `library`, `bridge`, and `lookout`. The Bridge can use `NAUTILUS_LOGBOOK` and `NAUTILUS_CHARTS` to name checkouts instead. The Bridge runs those checkouts' `bin/logbook.js` or `bin/charts.js` with Node. Lookout can use `NAUTILUS_CHARTS` to name a Charts checkout. A missing command or override file means the module is not available.
 
 ### Calling modules
 
@@ -104,6 +107,7 @@ Workflow modules call other modules through their commands. Use `--json` when a 
 charts show pi-config --json
 logbook list --status draft --json
 library find beads --type how-to --json
+lookout show --json
 ```
 
 A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules. The boundary has three reasons: each module alone defines and writes its format; a person can install some modules without the others, and the Bridge keeps working without the Logbook, Charts, and the Library; and the commands save tokens with `--json`, `--section`, compact output, and `describe --json`. See [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md). npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
@@ -179,14 +183,14 @@ Every Nautilus module with a `package.json` declares these versions. Change the 
 2. Install each module's dependencies. This example uses `$HOME/work/nautilus` as the checkout folder:
 
    ```bash
-   for m in charts logbook library bridge; do (cd "$HOME/work/nautilus/nautilus-$m" && npm ci); done
+   for m in charts logbook library bridge lookout; do (cd "$HOME/work/nautilus/nautilus-$m" && npm ci); done
    ```
 
 3. Link the module commands into `~/.local/bin`:
 
    ```bash
    mkdir -p "$HOME/.local/bin"
-   for m in charts logbook library bridge; do
+   for m in charts logbook library bridge lookout; do
      ln -sfn "$HOME/work/nautilus/nautilus-$m/bin/$m.js" "$HOME/.local/bin/$m"
    done
    ```
@@ -205,7 +209,7 @@ Every Nautilus module with a `package.json` declares these versions. Change the 
 8. Check each module:
 
    ```bash
-   for m in charts logbook library bridge; do (cd "$HOME/work/nautilus/nautilus-$m" && npm run -s check); done
+   for m in charts logbook library bridge lookout; do (cd "$HOME/work/nautilus/nautilus-$m" && npm run -s check); done
    ```
 
 9. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
@@ -243,4 +247,3 @@ Still open: who approves documents if the change owner ever stops doing it, who 
 - **The change owner still starts each change.** The watcher delegates only changes the change owner has queued, and the change owner still approves every document and merges every change, as rules I and II of the [Bridge constitution](../CONSTITUTION.md) require. See [Workflow](#workflow).
 - **Machines share no checkouts.** The watcher delegates from each machine's local checkout as it is, and claims never expire; see [Watch](watch.md#watch).
 - **The watcher stops on errors that need the change owner.** It retries temporary failures, such as a host outage or a failed Logbook push, with backoff from the poll interval up to 15 minutes, and isolates them per change and per host ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). A lost login, a usage error, or an unsupported module version still stops `bridge watch`, and nothing is refreshed until the change owner starts it again. A delegation that fails after its claim waits for the change owner. See [Errors](watch.md#errors).
-- **Sonar is not designed.** Spike results are not yet moved to the Library automatically.
