@@ -413,14 +413,18 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   // first, so a herdr-core machine never runs herdr (ADR 0032), and Herdr
   // only when hc does not answer.
   const detected = detectBackend(environment);
-  if (!detected && !parsed.once) return refuse("not-in-herdr", NOT_IN_HERDR_MESSAGE);
-  let backend: Backend = detected ?? "hc";
+  if (!parsed.backend && !detected && !parsed.once) {
+    return refuse("not-in-herdr", `${NOT_IN_HERDR_MESSAGE} Outside both, start it with --backend hc or --backend herdr.`);
+  }
+  let backend: Backend = parsed.backend ?? detected ?? "hc";
   let herdrProblem = backendProblem(runner, backend);
-  if (!detected && herdrProblem !== undefined) {
+  if (!parsed.backend && !detected && herdrProblem !== undefined) {
     backend = "herdr";
     herdrProblem = backendProblem(runner, backend);
   }
-  if (herdrProblem !== undefined && !parsed.once) return refuse("not-in-herdr", herdrProblem);
+  if (herdrProblem !== undefined && (parsed.backend !== undefined || !parsed.once)) {
+    return refuse("not-in-herdr", herdrProblem);
+  }
 
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);

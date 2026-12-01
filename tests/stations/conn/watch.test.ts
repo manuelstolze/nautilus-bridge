@@ -371,6 +371,7 @@ test("a bad interval or an unknown option is a usage error before any check", as
 test("--backend accepts hc and herdr with --once", async () => {
   await withFixture([], async (fixture) => {
     for (const backend of ["hc", "herdr"]) {
+      if (backend === "hc") hcAnswers(fixture);
       const run = await watch(fixture, ["--backend", backend, "--once"]);
       assert.equal(run.code, 0, `${backend}: ${run.stderr}`);
       assert.match(run.lines[0], /watch started once/);
@@ -3932,6 +3933,66 @@ test("with HC_TERMINAL_ID and HERDR_ENV both set, the watcher checks hc before i
   });
 });
 
+test("--backend hc starts outside both when hc answers and holds the watcher lock", async () => {
+  await withFixture([], async (fixture) => {
+    hcAnswers(fixture);
+    let stop: ((signal: string) => void) | undefined;
+    const run = await watch(fixture, ["--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+      onSignal: (listener) => {
+        stop = listener;
+        return () => undefined;
+      },
+      sleep: async () => {
+        assert.equal(existsSync(lockPath(fixture)), true);
+        stop?.("SIGINT");
+      },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
+    assertNoHerdrCall(fixture.runner.calls);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--backend hc refuses a failed check before it takes a lock or calls the Logbook", async () => {
+  await withFixture([change()], async (fixture) => {
+    hcAnswers(fixture, (args) => (args[0] === "server" ? failed("cannot connect to the core") : undefined));
+    const run = await watch(fixture, ["--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /hc does not answer: cannot connect to the core/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.equal(existsSync(fixture.state), false);
+    assert.deepEqual(fixture.logbook.calls, []);
+    assertNoHerdrCall(fixture.runner.calls);
+  });
+});
+
+test("--backend herdr checks Herdr outside both and never calls hc", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture, ["--backend", "herdr", "--once"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(fixture.runner.commands("herdr", "workspace", "list"), [["workspace", "list"]]);
+    assert.deepEqual(fixture.runner.commands("hc"), []);
+  });
+});
+
+test("--once --backend hc uses hc without the Herdr fallback", async () => {
+  await withFixture([], async (fixture) => {
+    hcAnswers(fixture);
+    const run = await watch(fixture, ["--once", "--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
+    assertNoHerdrCall(fixture.runner.calls);
+  });
+});
+
 test("inside herdr-core the watcher refuses to start when hc does not answer", async () => {
   await withFixture([change()], async (fixture) => {
     hcAnswers(fixture, (args) => (args[0] === "server" ? failed("cannot connect to the core") : undefined));
@@ -3942,11 +4003,12 @@ test("inside herdr-core the watcher refuses to start when hc does not answer", a
   });
 });
 
-test("outside both backends the watcher refuses with not-in-herdr naming both, and --once still runs", async () => {
+test("outside both backends the watcher refuses with --backend guidance, and --once still runs", async () => {
   await withFixture([change()], async (fixture) => {
     const run = await watch(fixture, [], 1, { environment: { HERDR_ENV: undefined } });
     assert.equal(run.code, 4);
     assert.match(run.stderr, /Herdr TUI.*herdr-core/);
+    assert.match(run.stderr, /Outside both, start it with --backend hc or --backend herdr\./);
     assert.deepEqual([...fixture.runner.commands("herdr"), ...fixture.runner.commands("hc")], []);
     assert.deepEqual(fixture.logbook.calls, []);
   });
