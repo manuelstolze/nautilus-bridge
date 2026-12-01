@@ -126,6 +126,7 @@ class FakeRunner implements Runner {
 
   run(command: string, args: string[]) {
     this.calls.push({ command, args });
+    if (command === "hc" && args[0] === "--version") return this.result(0, "hc 0.1.22\n");
     const scriptModule = command === process.execPath && args[0]?.endsWith("/logbook.js")
       ? "logbook"
       : command === process.execPath && args[0]?.endsWith("/charts.js") ? "charts" : undefined;
@@ -931,6 +932,24 @@ test("delegate accepts the default model on Herdr TUI", async () => {
     assert.equal(result.report.ok, true);
     assert.equal(preparedPane(runner), true);
   });
+});
+
+test("recorded model and --model override reach the herdr-core pane", async () => {
+  for (const [given, expected] of [[undefined, "opus"], ["sonnet", "sonnet"]] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      runner.change.harness_type = "claude";
+      runner.change.harness_model = "opus";
+      const deps = dependencies(fixture, runner);
+      deps.backend = "hc";
+
+      const result = await delegate(options({ model: given }), deps);
+
+      assert.equal(result.ok, true, result.message);
+      assert.equal(result.agent, "claude");
+      assert.equal((paneFor(runner).prepared[0] as PrepareOptions & { model?: string }).model, expected);
+    });
+  }
 });
 
 test("a Pi without a model stops a delegation and a resume before the claim", async () => {

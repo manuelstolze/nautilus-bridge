@@ -753,7 +753,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
   if (warnings.length) baseDetails.warnings = warnings;
 
-  const prepared = await dependencies.agentPane.prepare({
+  const paneOptions: PrepareOptions & { model?: string } = {
     repositoryPath,
     branch: options.branch,
     base: resolvedBase.ref,
@@ -763,8 +763,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? { changeId: options.changeId, harnessProgram } : {}),
-  });
+    ...(backend === "hc" ? {
+      changeId: options.changeId,
+      harnessProgram,
+      ...(harnessModel !== "default" ? { model: harnessModel } : {}),
+    } : {}),
+  };
+  const prepared = await dependencies.agentPane.prepare(paneOptions);
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
   warnings.push(...(ready.warnings ?? []));
