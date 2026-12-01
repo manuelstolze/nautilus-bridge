@@ -113,6 +113,9 @@ class FakeRunner implements Runner {
   // resolve to a commit. Both are empty by default.
   invalidBranches = new Set<string>();
   missingRefs = new Set<string>();
+  // Whether `rev-list --all` lists a commit, and its exit code.
+  hasCommits = true;
+  revListCode = 0;
   // The answers of the harness check's status commands; both pass by default.
   piModels: CommandResult = { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
   claudeStatus: CommandResult = { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
@@ -156,6 +159,10 @@ class FakeRunner implements Runner {
         return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? `abc123\t${ref}\n` : "", this.remoteBranchError);
       }
       if (args[2] === "fetch") return this.fetchResult ?? this.result(0, "");
+      if (args[2] === "rev-list") {
+        if (this.revListCode !== 0) return this.result(this.revListCode, "", "fatal: rev-list failed");
+        return this.result(0, this.hasCommits ? "abc123\n" : "");
+      }
       if (args[2] === "cat-file") return this.result(1, "", "missing");
       if (args[2] === "symbolic-ref") return this.result(1, "", "no origin/HEAD");
       if (args[2] === "merge-base") return this.result(this.mergeBaseCode, "", this.mergeBaseCode > 1 ? "merge-base failed" : "");
@@ -1685,6 +1692,38 @@ test("refuses a base that does not resolve, with and without --resume, before th
       assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
       assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])), false);
       assert.equal(preparedPane(runner), false);
+    });
+  }
+});
+
+// The message for a base that names no commit because the repository has none.
+function emptyRepositoryMessage(fixture: Fixture, withOrigin: boolean): string {
+  const push = withOrigin ? ", push it to origin," : "";
+  return `${resolve(fixture.repository)} has no commits yet, so base main names no commit. Make a first commit on main${push} and delegate again. Nothing was delegated.`;
+}
+
+test("explains an empty repository, with and without origin, before the claim", async () => {
+  for (const withOrigin of [true, false]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      if (withOrigin) runner.origin = "https://github.com/example/demo.git";
+      runner.remoteBranchCode = 2;
+      runner.missingRefs.add("main");
+      runner.hasCommits = false;
+
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
+      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+
+      assert.equal(code, 1, `origin: ${withOrigin}`);
+      const report = JSON.parse(output) as { error: { code: string; message: string } };
+      assert.equal(report.error.code, "usage");
+      assert.equal(report.error.message, emptyRepositoryMessage(fixture, withOrigin));
+      assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
+      assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])), false);
+      assert.equal(preparedPane(runner), false);
+      assert.equal(calledHerdr(runner), false);
+      assert.equal(runner.calls.some(({ command, args }) => command === "hc" && args[0] !== "--version"), false);
     });
   }
 });
