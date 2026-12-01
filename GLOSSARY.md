@@ -13,7 +13,7 @@ The repository key followed by a number that the Logbook counts per repository, 
 _Avoid_: Change number, ticket number
 
 **Change viewer**:
-The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, and shows the watcher log. It can turn the delegation pause on and off. It shows the last agent readiness result and can start a readiness check, but writes nothing itself.
+The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, stops no watcher it did not start, and shows the watcher log. It can turn the delegation pause on and off. It shows the last agent readiness result and can start a readiness check, but writes nothing itself.
 _Avoid_: Logbook viewer, dashboard, TUI
 
 **Agent readiness**:
@@ -61,7 +61,7 @@ The machine whose watcher alone may delegate a queued change. The change owner n
 _Avoid_: pinned machine, assigned machine
 
 **Watcher**:
-The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
+The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. `bridge watch --stop` stops it on its machine, wherever it was started. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
 
 **Delegation pause**:

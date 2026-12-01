@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0033
 ---
 
 # The change owner turns the watcher on and off

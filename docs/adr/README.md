@@ -34,7 +34,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0012: The viewer starts and stops the watcher](0012-the-viewer-starts-and-stops-the-watcher.md) (partly superseded by ADR 0015 and ADR 0021)
 - [ADR 0013: The radio owns the watcher](0013-the-radio-owns-the-watcher.md) (superseded by ADR 0020)
 - [ADR 0014: The Bridge applies the shared style at its boundaries](0014-the-bridge-applies-the-shared-style-at-its-boundaries.md) (accepted)
-- [ADR 0015: The change owner turns the watcher on and off](0015-the-change-owner-turns-the-watcher-on-and-off.md) (accepted)
+- [ADR 0015: The change owner turns the watcher on and off](0015-the-change-owner-turns-the-watcher-on-and-off.md) (partly superseded by ADR 0033)
 - [ADR 0016: Commits and branches use the ticket as their scope](0016-commits-and-branches-use-the-ticket-as-their-scope.md) (accepted)
 - [ADR 0017: Module commands are versioned commands on PATH](0017-module-commands-are-versioned-commands-on-path.md) (partly superseded by ADR 0023)
 - [ADR 0018: Merge requests link the approved documents](0018-merge-requests-link-the-approved-documents.md) (accepted)
@@ -52,6 +52,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0030: On herdr-core each change gets its own herdr-app space](0030-on-herdr-core-each-change-gets-its-own-herdr-app-space.md) (accepted)
 - [ADR 0031: Herdr is optional for herdr-core implementation](0031-herdr-is-optional-for-herdr-core-implementation.md) (partly superseded by ADR 0032)
 - [ADR 0032: On herdr-core the Bridge opens a herdr-app repository space and never calls Herdr](0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md) (accepted)
+- [ADR 0033: A stop command stops this machine's watcher](0033-a-stop-command-stops-this-machines-watcher.md) (accepted)
 
 ## Follow-up tasks
 
