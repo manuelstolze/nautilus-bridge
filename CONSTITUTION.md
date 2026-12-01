@@ -1,24 +1,24 @@
 <!--
 Sync Impact Report
 
-8.1.0 (2026-12-01)
-- Version: 8.0.0 → 8.1.0
-- Changed rules: IV. The Bridge may clone a target repository to a local
-  path that the change owner confirmed while onboarding it into Charts, and
-  keep that clone. Readiness checks still use only temporary shallow clones
-  (ADR 0019, ADR 0033).
+9.0.0 (2026-12-01)
+- Version: 8.1.0 → 9.0.0
+- Changed rules: IV. Checking the agent readiness of repositories in Charts
+  leaves the Bridge's responsibilities and joins the list of things it is
+  not responsible for: the Lookout does this (ADR 0035). The viewer no longer
+  shows the last readiness result or starts a readiness check, and ADR 0019
+  leaves its references.
 - Affected guidance: docs/constitution-history.md, docs/adr/README.md,
-  docs/adr/0033-the-onboard-skill-owns-cloning.md,
-  .agents/skills/bridge-charts-onboard/SKILL.md,
-  .agents/skills/bridge-charts/SKILL.md,
-  .agents/skills/bridge-specify/rare-paths.md, docs/structure.md,
-  docs/overview.md, README.md, CONTRIBUTING.md, AGENTS.md, and package.json.
+  docs/adr/0019-agent-readiness-lives-in-the-bridge.md,
+  docs/adr/0035-agent-readiness-moves-to-the-lookout.md, GLOSSARY.md,
+  README.md, AGENTS.md, docs/view.md, docs/structure.md, docs/readiness.md
+  (deleted), and package.json.
 - Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 8.1.0
+Version 9.0.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -58,9 +58,8 @@ The Bridge is responsible for:
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
-- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, pause and resume the watcher's delegation on its machine, and show the last readiness result and start a readiness check, but writes nothing itself (ADR 0012, ADR 0019, ADR 0026).
+- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, and pause and resume the watcher's delegation on its machine, but writes nothing itself (ADR 0012, ADR 0026).
 - Cloning a target repository to a local path that the change owner confirmed, while onboarding it into Charts, and keeping that clone (ADR 0033).
-- Checking the agent readiness of every repository in Charts on its default branch, through a temporary shallow clone or a usable local checkout, without writing to it (ADR 0019).
 - Starting an advisory, local review of a delegated change when the change owner asks for it, with read-only review agents. The review never approves, marks ready, or merges a merge request, and the change owner still checks every merge request (ADR 0022, ADR 0027).
 - Keeping the overview of all Nautilus modules.
 
@@ -70,6 +69,7 @@ The Bridge is not responsible for:
 - The system catalog, which is Charts, or storing knowledge, which is the Library.
 - Contacting a ticket tracker. A ticket is only an optional reference on a change (ADR 0003).
 - Merging, approving, or marking a merge request ready. The change owner does this on the host.
+- Checking repositories' agent readiness. The Lookout does this (ADR 0035).
 
 Work that belongs to another module goes to that module.
 
