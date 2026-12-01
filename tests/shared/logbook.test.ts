@@ -60,6 +60,8 @@ test("the module transport covers every operation and the prompt command", async
   assert.equal(shown.id, "NBR-0001");
   assert.equal(shown.remote, record.remote);
   assert.equal(shown.targetMachine, "laptop-1");
+  assert.equal(shown.harnessModel, null);
+  assert.equal(shown.reviewRequest, false);
   assert.deepEqual(shown.documents, { spec: "approved", plan: "draft", tasks: "approved" });
   assert.deepEqual(shown.prerequisites, [{ id: "NBR-0002", status: "done" }]);
 
@@ -80,6 +82,8 @@ test("the module transport covers every operation and the prompt command", async
     queued: true,
     claimedBy: "laptop-1",
     harnessType: "claude",
+    harnessModel: null,
+    reviewRequest: false,
     targetMachine: "laptop-1",
   });
   assert.equal(listed[0].remote, record.remote);
@@ -100,6 +104,8 @@ test("the module transport covers every operation and the prompt command", async
     branch: record.branch,
     mergeRequest: record.merge_request,
     mergeRequestStatus: record.merge_request_status,
+    harnessModel: "opus",
+    reviewRequest: "yes",
   });
   assert.deepEqual(recorded, {
     ok: true,
@@ -116,7 +122,8 @@ test("the module transport covers every operation and the prompt command", async
     { command: "logbook", args: ["show", "NBR-0001", "--document", "spec", "--json"] },
     { command: "logbook", args: [
       "record", "NBR-0001", "--remote", record.remote, "--branch", record.branch,
-      "--merge-request", record.merge_request, "--merge-request-status", record.merge_request_status, "--json",
+      "--merge-request", record.merge_request, "--merge-request-status", record.merge_request_status,
+      "--harness-model", "opus", "--review-request", "yes", "--json",
     ] },
     { command: "logbook", args: ["done", "NBR-0001", "--json"] },
   ]);
@@ -160,6 +167,28 @@ test("the client reads the volume from list and show, and null without it", asyn
   const shownWithoutTarget = ok(await logbook.show("NBR-0001"));
   assert.equal(shownWithoutTarget.volume, null);
   assert.equal(shownWithoutTarget.targetMachine, null);
+});
+
+test("summary parses harness model and review request, with defaults for old Logbook rows", async () => {
+  const withFields = { ...record, harness_model: "opus", review_request: "yes" };
+  const logbook = createLogbook(logbookPath, async () => ({
+    code: 0,
+    stdout: JSON.stringify([withFields]),
+    stderr: "",
+  }));
+
+  const listed = ok(await logbook.list());
+  assert.equal(listed[0].harnessModel, "opus");
+  assert.equal(listed[0].reviewRequest, true);
+
+  const oldLogbook = createLogbook(logbookPath, async () => ({
+    code: 0,
+    stdout: JSON.stringify([record]),
+    stderr: "",
+  }));
+  const oldListed = ok(await oldLogbook.list());
+  assert.equal(oldListed[0].harnessModel, null);
+  assert.equal(oldListed[0].reviewRequest, false);
 });
 
 test("show reads remote_location, keeps null, and treats an absent or malformed one as absent", async () => {

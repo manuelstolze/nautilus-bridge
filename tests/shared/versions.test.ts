@@ -3,11 +3,19 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { bridgeVersion, MODULE_VERSION_RANGES, moduleVersion, parseVersion, supportsVersion } from "../../src/shared/versions.ts";
+import {
+  bridgeVersion,
+  checkModuleVersion,
+  logbookVersionMessage,
+  MODULE_VERSION_RANGES,
+  moduleVersion,
+  parseVersion,
+  supportsVersion,
+} from "../../src/shared/versions.ts";
 
 test("supports versions in the approved Logbook and Charts ranges", () => {
-  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^1.1", charts: "^3.0" });
-  for (const version of ["1.1.0", "1.4.2"]) {
+  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^1.2", charts: "^3.0" });
+  for (const version of ["1.2.0", "1.2.9"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), true, version);
   }
   for (const version of ["3.0.0", "3.4.2"]) {
@@ -16,7 +24,7 @@ test("supports versions in the approved Logbook and Charts ranges", () => {
 });
 
 test("refuses versions outside the ranges and malformed inputs", () => {
-  for (const version of ["0.9.0", "1.0.0", "2.0.0", "1.4", "v1.0.0", "1.0.0-beta", "01.0.0", undefined]) {
+  for (const version of ["0.9.0", "1.0.0", "1.1.9", "2.0.0", "1.4", "v1.0.0", "1.0.0-beta", "01.0.0", undefined]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), false, String(version));
   }
   for (const version of ["0.9.0", "1.0.0", "1.7.3", "2.0.0", "2.1.0", "4.0.0", "1.4", "v1.0.0", "1.0.0-beta", "01.0.0", undefined]) {
@@ -53,6 +61,21 @@ test("reads the Bridge version from package.json and reports read or parse error
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("rejects Logbook 1.1.x with the version message and accepts 1.2.0", async () => {
+  const location = { command: "logbook", args: [], available: true, overridden: false };
+  const check = (version: string) => checkModuleVersion(location, "logbook", () => ({
+    code: 0,
+    stdout: JSON.stringify({ module: "logbook", version }),
+    stderr: "",
+  }));
+
+  const oldVersion = await check("1.1.9");
+  assert.equal(oldVersion.supported, false);
+  assert.equal(logbookVersionMessage(oldVersion),
+    "Logbook version 1.1.9 is not supported. Supported range is ^1.2. Update in the Logbook module with `git pull && npm ci`.");
+  assert.deepEqual(await check("1.2.0"), { supported: true, version: "1.2.0" });
 });
 
 test("reads only a well-formed version record for the requested module", () => {

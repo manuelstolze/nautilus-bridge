@@ -59,11 +59,11 @@ function copy<T>(value: T): T {
 function summary(change: Change): ChangeSummary {
   const {
     id, volume, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
-    queued, claimedBy, harnessType, targetMachine,
+    queued, claimedBy, harnessType, harnessModel, reviewRequest, targetMachine,
   } = change;
   return copy({
     id, volume, repository, slug, ticket, remote, branch, documents, mergeRequest, mergeRequestStatus, prerequisites,
-    queued, claimedBy, harnessType, targetMachine,
+    queued, claimedBy, harnessType, harnessModel, reviewRequest, targetMachine,
   });
 }
 
@@ -132,6 +132,8 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       if (fields.mergeRequest !== undefined) change.mergeRequest = fields.mergeRequest;
       if (fields.mergeRequestStatus !== undefined) change.mergeRequestStatus = fields.mergeRequestStatus;
       if (fields.harnessType !== undefined) change.harnessType = fields.harnessType;
+      if (fields.harnessModel !== undefined) change.harnessModel = fields.harnessModel === "none" ? null : fields.harnessModel;
+      if (fields.reviewRequest !== undefined) change.reviewRequest = fields.reviewRequest === "yes";
       return result<LogbookWriteResult>({ id: changeId }, copy(state.syncWarnings.record ?? []));
     },
     async done(changeId) {
