@@ -1702,20 +1702,22 @@ function emptyRepositoryMessage(fixture: Fixture, withOrigin: boolean): string {
   return `${resolve(fixture.repository)} has no commits yet, so base main names no commit. Make a first commit on main${push} and delegate again. Nothing was delegated.`;
 }
 
-test("explains an empty repository, with and without origin, before the claim", async () => {
-  for (const withOrigin of [true, false]) {
+test("explains an empty repository, with and without origin and --resume, before the claim", async () => {
+  for (const [withOrigin, resume] of [[true, false], [false, false], [true, true], [false, true]]) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       if (withOrigin) runner.origin = "https://github.com/example/demo.git";
       runner.remoteBranchCode = 2;
       runner.missingRefs.add("main");
       runner.hasCommits = false;
+      if (resume) resumeExisting(runner);
 
       const { code, output } = await captureStdout(() => main([
         "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
+        ...(resume ? ["--resume"] : []),
       ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
 
-      assert.equal(code, 1, `origin: ${withOrigin}`);
+      assert.equal(code, 1, `origin: ${withOrigin}, resume: ${resume}`);
       const report = JSON.parse(output) as { error: { code: string; message: string } };
       assert.equal(report.error.code, "usage");
       assert.equal(report.error.message, emptyRepositoryMessage(fixture, withOrigin));
