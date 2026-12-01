@@ -355,13 +355,26 @@ function changeLines(run: Run, id: string): string[] {
 
 test("a bad interval or an unknown option is a usage error before any check", async () => {
   await withFixture([], async (fixture) => {
-    for (const args of [["--interval", "59"], ["--interval", "x"], ["--interval"], ["--interval", "90.5"], ["--every", "60"]]) {
+    for (const args of [
+      ["--interval", "59"], ["--interval", "x"], ["--interval"], ["--interval", "90.5"], ["--every", "60"],
+      ["--backend", "pi"], ["--backend"], ["--pause", "--backend", "hc"], ["--resume", "--backend", "herdr"],
+    ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/);
     }
     assert.equal(fixture.runner.calls.length, 0);
     assert.equal(existsSync(fixture.state), false);
+  });
+});
+
+test("--backend accepts hc and herdr with --once", async () => {
+  await withFixture([], async (fixture) => {
+    for (const backend of ["hc", "herdr"]) {
+      const run = await watch(fixture, ["--backend", backend, "--once"]);
+      assert.equal(run.code, 0, `${backend}: ${run.stderr}`);
+      assert.match(run.lines[0], /watch started once/);
+    }
   });
 });
 

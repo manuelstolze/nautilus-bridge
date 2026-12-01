@@ -82,7 +82,7 @@ const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
 const DEFAULT_MAX_REVIEWS = 1;
-export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--once", "--pause", "--resume", "--help", "-h"] as const;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
@@ -95,7 +95,7 @@ function backendProblem(runner: Runner, backend: Backend): string | undefined {
 
 function usage(): string {
   return [
-    "Usage: bridge watch [--interval <seconds>] [--max-agents <n>] [--max-reviews <n>]",
+    "Usage: bridge watch [--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]",
     "       bridge watch --once",
     "       bridge watch --pause | --resume",
     "",
@@ -133,6 +133,7 @@ function usage(): string {
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
     `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
     `  --max-reviews <n>     Watcher reviews running at once on this machine (default: ${DEFAULT_MAX_REVIEWS}, minimum: 1).`,
+    "  --backend <hc|herdr>   Run the watcher with this backend.",
     "  --once                Run one poll without delegation, then stop.",
     "  --pause               Pause this machine's queued delegation.",
     "  --resume              Resume this machine's queued delegation.",
@@ -140,7 +141,7 @@ function usage(): string {
   ].join("\n");
 }
 
-type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean };
+type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean; backend?: Backend };
 type WatchToggle = { toggle: "pause" | "resume" };
 
 function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: true } | { error: string } {
@@ -153,6 +154,7 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
   let maxAgents = DEFAULT_MAX_AGENTS;
   let maxReviews = DEFAULT_MAX_REVIEWS;
   let once = false;
+  let backend: Backend | undefined;
   let polling = false;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -162,6 +164,13 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
     }
     if (argument === "--once") {
       once = true;
+      continue;
+    }
+    if (argument === "--backend") {
+      const value = args[index + 1];
+      if (value !== "hc" && value !== "herdr") return { error: "--backend needs hc or herdr" };
+      backend = value;
+      index += 1;
       continue;
     }
     if (argument !== "--interval" && argument !== "--max-agents" && argument !== "--max-reviews") {
@@ -184,7 +193,7 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
     interval = Number(value);
   }
   if (once && polling) return { error: "--once cannot be combined with --interval, --max-agents, or --max-reviews" };
-  return { interval, maxAgents, maxReviews, once };
+  return { interval, maxAgents, maxReviews, once, backend };
 }
 
 function processIsAlive(processId: number): boolean {
