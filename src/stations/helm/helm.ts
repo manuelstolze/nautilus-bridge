@@ -29,7 +29,7 @@ import {
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
-import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from "./agent-pane.ts";
+import { createAgentPane, type AgentPane, type AgentStatus, type PrepareOptions, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
@@ -638,7 +638,6 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   const warnings = [...(baseDetails.warnings ?? [])];
-  let liveResumeAgent = false;
 
   // A resume stays on the backend that started the change, and stops before
   // the claim when that is the other one (D3).
@@ -676,7 +675,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   if (options.resume) {
     const resumed = await resumeHarness(dependencies.agentPane, repositoryPath, options, recordedChange);
     if (!resumed.ok) return stop("usage", resumed.error, baseDetails);
-    liveResumeAgent = resumed.live;
+    const liveResumeAgent = resumed.live;
     if (!options.harnessTypeGiven) harness = resumed.harness;
     if (liveResumeAgent && harnessModel !== "default") {
       warnings.push("the harness model applies only when a new agent starts");
