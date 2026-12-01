@@ -488,7 +488,7 @@ export function readReviewTemplate(): string {
     return readFileSync(REVIEW_TEMPLATE_PATH, "utf8");
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`cannot read the prompt template ${REVIEW_TEMPLATE_PATH}: ${reason}`);
+    throw new Error(`cannot read the prompt template ${REVIEW_TEMPLATE_PATH}: ${reason}`, { cause: error });
   }
 }
 

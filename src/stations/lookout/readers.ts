@@ -120,7 +120,7 @@ export async function readRepository(entry: JsonRecord, dependencies: ReaderDepe
     const deadline = Date.now() + TIMEOUT_MS;
     const boundedGit = withinDeadline(git, deadline);
     let temporaryRoot: string | undefined;
-    let result: RepositoryReadResult = checkFailed("Could not read repository");
+    let result: RepositoryReadResult;
     try {
       temporaryRoot = await mkdtemp(join(dependencies.temporaryDirectory ?? tmpdir(), "bridge-readiness-"));
       const clonePath = join(temporaryRoot, "repository");

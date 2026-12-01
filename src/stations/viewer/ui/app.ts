@@ -261,9 +261,9 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       stopping = true;
       if (interval) clearInterval(interval);
       commands.abort();
-      let watcherPending: Promise<void> = Promise.resolve();
-      let readinessPending: Promise<void> = Promise.resolve();
-      let delegationPausePending: Promise<void> = Promise.resolve();
+      let watcherPending: Promise<void>;
+      let readinessPending: Promise<void>;
+      let delegationPausePending: Promise<void>;
       try {
         watcherPending = watcher?.stop() ?? Promise.resolve();
       } catch (stopError) {

@@ -11,13 +11,19 @@
   },
   "scripts": {
     "bridge": "node scripts/bridge.ts",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/**/*.test.ts\"",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {
+    "@babel/eslint-parser": "^8.1.2",
+    "@babel/preset-typescript": "^8.0.7",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.6",
     "@types/react": "19.3.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {

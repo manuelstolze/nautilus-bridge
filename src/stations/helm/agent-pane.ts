@@ -125,7 +125,7 @@ async function prepare(
   let workspace: string | undefined;
   let worktreePath = "";
   let status: AgentStatus = "missing";
-  let mode: "delegated" | "resumed" = "delegated";
+  let mode: "delegated" | "resumed";
   let needsReadyWait = false;
   let sendDeadline: number | undefined;
   let agent: string = options.harnessType;

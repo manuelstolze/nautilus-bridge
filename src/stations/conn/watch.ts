@@ -429,7 +429,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
   const startLogPath = join(directory, logFileName(now()));
-  let startLogExisted = false;
+  let startLogExisted: boolean;
   try {
     mkdirSync(directory, { recursive: true });
     startLogExisted = existsSync(startLogPath);
