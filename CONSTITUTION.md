@@ -11,8 +11,8 @@ Sync Impact Report
 - Affected guidance: docs/constitution-history.md, docs/adr/README.md,
   docs/adr/0019-agent-readiness-lives-in-the-bridge.md,
   docs/adr/0035-agent-readiness-moves-to-the-lookout.md, GLOSSARY.md,
-  README.md, AGENTS.md, docs/view.md, docs/structure.md, docs/readiness.md
-  (deleted), and package.json.
+  README.md, AGENTS.md, docs/view.md, docs/structure.md, the deleted agent
+  readiness guide, and package.json.
 - Open follow-up: none.
 -->
 
