@@ -22,6 +22,7 @@ nautilus-bridge/
 │   └── bridge.js               # PATH command and Node version check
 ├── .agents/skills/
 │   ├── bridge-charts/SKILL.md
+│   ├── bridge-charts-onboard/SKILL.md
 │   ├── bridge-delegate/SKILL.md
 │   ├── bridge-specify/
 │   │   ├── SKILL.md
@@ -40,6 +41,7 @@ nautilus-bridge/
 │       └── update-constitution/
 ├── .claude/skills/             # tracked relative symlinks for Claude Code
 │   ├── bridge-charts -> ../../.agents/skills/bridge-charts
+│   ├── bridge-charts-onboard -> ../../.agents/skills/bridge-charts-onboard
 │   ├── bridge-delegate -> ../../.agents/skills/bridge-delegate
 │   ├── bridge-specify -> ../../.agents/skills/bridge-specify
 │   ├── bridge-tasks -> ../../.agents/skills/bridge-tasks
@@ -251,7 +253,7 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 
 | Station | Code folder | Commands | Skills |
 | --- | --- | --- | --- |
-| Chart table | `src/stations/chart-table/` | `prepare` | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repositories only) |
+| Chart table | `src/stations/chart-table/` | `prepare` | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repository updates and hand-offs), `bridge-charts-onboard` (new entries) |
 | Helm | `src/stations/helm/` | `delegate`, `review`, `queue`, `unqueue` | `bridge-delegate` |
 | Conn | `src/stations/conn/` | `watch` (refresh, cleanup, queued delegation, and reviews), `watch --once` | None |
 | Radio | `src/stations/radio/` | None; finds merge requests for the Conn | None |
@@ -269,7 +271,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the change owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) adds and updates repository entries through `charts add --catalog <name>` and `charts set --catalog <name>`, but never replaces a key. Use Charts' own `charts` skill for systems and external services. | Without Charts, `bridge-charts` cannot add or update a repository entry. `bridge-specify` asks the change owner for the repository ID, local path, and key, and continues without registration. |
+| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md) guides the change owner through a new entry and hands it off. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) updates repository entries and adds handed-off ones through `charts add --catalog <name>` and `charts set --catalog <name>`, but never replaces a key. Systems and externals go to Charts' own `charts` skill. | Without Charts, neither skill can add or update a repository entry. `bridge-specify` asks the change owner for the repository ID, local path, and key, and continues without registration. |
 | `nautilus-library` | The Bridge looks up related knowledge on all shelves and offers to draft knowledge found while specifying. | The Bridge skips the knowledge lookup and the offer, and says so once. |
 
 ### Calling them
@@ -282,7 +284,7 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `unauthenticated`, an external failure with exit code 4, means a tool's login is missing or was rejected, such as `gh` exiting with code 4 or a known login message from `glab` or `git`; the watcher stops on it ([Errors](watch.md#errors)). `bridge describe --json` lists the commands and error codes.
 
-The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never replaces a key. Use Charts' own `charts` skill for systems and external services. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, key, or local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
+The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never replaces a key. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([Article IV](../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, key, or local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
 
 ## Unrecorded changes
 
@@ -320,7 +322,7 @@ The `bridge-specify` skill:
 
 It keeps the main session's context small, and the approved documents are the implementation agent's complete handoff ([ADR 0028](adr/0028-specifying-keeps-its-main-context-small.md)). Its `SKILL.md` holds the common steps; `rare-paths.md`, `library-offer.md`, and `after-approval.md` in its folder hold the rest and are read only when needed.
 
-1. Runs `bridge prepare` for the target repository's ID, key, local path, ticket key, volume, instruction files, and Logbook warnings. It asks the change owner about all `needs_owner` items in one batch, acts on each code as `rare-paths.md` says, and runs `prepare` again after a `bridge-charts` handoff.
+1. Runs `bridge prepare` for the target repository's ID, key, local path, ticket key, volume, instruction files, and Logbook warnings. It asks the change owner about all `needs_owner` items in one batch, acts on each code as `rare-paths.md` says, and runs `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff.
 2. Reads only the instruction files that `prepare` reports, such as `AGENTS.md` and `CONSTITUTION.md`, and the files needed to understand the change. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It keeps only entry IDs and the needed excerpts, and shows the change owner one info alert about what it searched and read, or that the Library or its shelves are missing.
 4. Clarifies the change with the change owner with the `grilling` and `domain-modeling` skills, loaded by path, until scope, requirements, acceptance criteria, and non-goals are clear. It writes no repository files while specifying: glossary term changes become acceptance criteria, ADRs become tasks, and decisions become `D<n>` entries in the plan's `Decisions` section. It asks once whether the change has a ticket; see [Ticket scope](delegate.md#ticket-scope).
