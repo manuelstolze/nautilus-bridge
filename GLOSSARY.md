@@ -53,7 +53,7 @@ Giving an approved change to one implementation agent in its own worktree of the
 _Avoid_: Handoff, dispatch
 
 **Queued change**:
-A recorded change with an approved task list that the change owner has flagged for the watcher. The change may name a target machine; without one, any watcher may delegate it. The change owner can remove the flag until the change is delegated.
+A recorded change with an approved task list that the change owner has flagged for the watcher. The change may name a target machine; without one, any watcher may delegate it. The change owner can remove the flag until the change is delegated. A queued change also records its harness model and review request.
 _Avoid_: Auto change, scheduled change
 
 **Target machine**:
@@ -145,6 +145,9 @@ _Avoid_: Code review (for this step), self-review
 **Review label**:
 The label `nautilus-review` on a merge request, which asks the watcher on the machine that holds the change for a review of each new head commit. The implementation agent adds it when the change is delegated with `--review`; the change owner can add or remove it on the host.
 _Avoid_: Review tag, auto-review flag
+
+**Review request**:
+The change owner's recorded choice that a queued change's delegation adds the review label.
 
 **Review axis**:
 One independent perspective of a review: Spec, against the specification, plan, and task list, or Standards, against the target repository's documented coding standards.
@@ -281,8 +284,11 @@ _Avoid_: Worker, coder, sub-agent
 An agent that reviews one review axis in a fresh session, in its own Herdr tab or hc terminal in the change's worktree. It is read-only and writes only its own axis file.
 _Avoid_: Reviewer (for the agent), sub-agent
 
+**Harness model**:
+The model the harness runs for a delegated change, chosen per harness type from the Bridge's list on the machine. `default` means the harness's own default.
+
 **Harness type**:
-The program that runs the implementation agent, Pi or Claude. The change owner chooses it per delegation, or when queuing a change, which records it in the Logbook.
+The program that runs the implementation agent, Pi or Claude. The change owner chooses it per delegation, or when queuing a change, which records it in the Logbook. A queued change also records its harness model and review request.
 _Avoid_: Agent (for this choice), agent kind
 
 **Harness picker**:

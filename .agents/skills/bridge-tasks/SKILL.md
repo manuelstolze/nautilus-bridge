@@ -77,15 +77,15 @@ This step is only for a recorded change. After the task list is approved, propos
 
    When `local_path_status` is `ok`, read the target repository's instructions for its branch rules. If Charts has no usable path but the change owner gave a path for this change, read the rules there. If neither gives a usable path, use the default branch pattern below; do not ask for a path.
 2. Choose the type from the approved specification: `docs` for a documentation-only change, `fix` for a defect, or `feat` for new behaviour. If the specification does not make the type clear, ask the change owner for the type before showing the confirm line. Read the target repository's branch rules first. If the Logbook already records a branch, keep it for the first proposal. Otherwise, follow those rules; if there are no rules or they cannot be read, use `<type>/<scope>_<slug>`. Use the Logbook ticket and Charts `resolved_ticket_key`, when present, to get the scope from [Ticket scope](../../../docs/delegate.md#ticket-scope). For example, use `feat/ABC-1234_<slug>` when the scope is `ABC-1234`.
-3. Use the `harness_type` in the opening Logbook result when it is set. Otherwise preselect Pi.
-4. Show one line: `Queue <change-id> on <branch> with <harness-type>? (yes / change / no)`. On `change`, let the change owner provide an edited branch and/or harness type, then show the line again. On `no` or no answer, queue nothing. Do not split this into separate confirmation questions.
+3. Use the `harness_type` in the opening Logbook result when it is set. Otherwise preselect Pi. Use its recorded `harness_model`, or `default` when none is set. Use its `review_request`, or `no` when none is set.
+4. Show one line: `Queue <change-id> on <branch> with <harness-type>, model <model>, review <yes|no>? (yes / change / no)`. On `change`, let the change owner edit the branch, harness type, model, or review request, then show the line again. On `no` or no answer, queue nothing. Do not split this into separate confirmation questions.
 5. Only after the change owner answers `yes`, run the queue step from the Bridge repository root:
 
    ```sh
-   bridge queue <change-id> --branch <branch> --harness-type <pi|claude> [--repo-path <path>] --json
+   bridge queue <change-id> --branch <branch> --harness-type <pi|claude> --model <model> [--review|--no-review] [--repo-path <path>] --json
    ```
 
-   Use `bridge queue --machine <name>` to pin the change to that machine's watcher. Omit it to allow any machine to delegate the change.
+   Pass `--review` when the review request is `yes`; pass `--no-review` when it is `no`. Use `bridge queue --machine <name>` to pin the change to that machine's watcher. Omit it to allow any machine to delegate the change.
 
    If a selected branch or harness differs from the values already in the opening Logbook result, first update those values through `logbook record <change-id> [--branch <branch>] [--harness-type <pi|claude>] --json`. Do this only after `yes`, then run `bridge queue`. Pass `--repo-path` only when Charts has no usable local path for the target repository and the change owner gave one.
 6. Report the result. For a failed JSON command, read `error.message` and branch on `error.code`. When `error.code` is `not-approved`, read `error.details.documents`; when it is `claim-held`, tell the change owner that the claim is held. In either case, stop and do not retry unless the change owner asks. To take a queued change out of the queue later, the change owner runs `bridge unqueue <change-id>`.

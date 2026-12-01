@@ -32,6 +32,7 @@ import { blockedDetails, harnessProgram, notOnPathProblem } from "./harness-chec
 export const CHANGE_LABEL = "nautilus.change";
 export const ROLE_LABEL = "nautilus.role";
 export const HARNESS_LABEL = "nautilus.harness";
+export const HARNESS_MODEL_LABEL = "nautilus.model";
 export const AXIS_LABEL = "nautilus.axis";
 export const HERDR_SPACE_LABEL = "herdr.space";
 
@@ -226,7 +227,7 @@ export function hcBlocked(runner: Runner, status: AgentStatus, address: string, 
 // the one the Bridge finds now. The harness label keeps the harness type.
 export function startHcAgent(
   runner: Runner,
-  options: { cwd: string; agent: HarnessType; labels: Labels; name?: string; program?: string },
+  options: { cwd: string; agent: HarnessType; labels: Labels; name?: string; program?: string; model?: string },
 ): { ok: true; address: string } | { ok: false; error: string } {
   const changeId = options.labels[CHANGE_LABEL];
   if (!changeId) return { ok: false, error: "The hc agent pane needs the change ID to label its terminal." };
@@ -239,8 +240,10 @@ export function startHcAgent(
       ...options.labels,
       [HARNESS_LABEL]: options.agent,
       [HERDR_SPACE_LABEL]: herdrSpaceId(changeId),
+      ...(options.model && options.model !== "default" ? { [HARNESS_MODEL_LABEL]: options.model } : {}),
     }),
     program,
+    ...(options.model && options.model !== "default" ? ["--model", options.model] : []),
   ]);
   if (started.code !== 0) {
     return { ok: false, error: `Could not start '${options.agent}' in an hc terminal: ${errorText(started.stdout, started.stderr)}` };
@@ -331,6 +334,7 @@ async function prepare(
 ): Promise<{ ok: true; ready: ReadyPane } | PaneFailure> {
   if (!options.changeId) return failure("The hc agent pane needs the change ID to label its terminal.");
   const labels = { [CHANGE_LABEL]: options.changeId, [ROLE_LABEL]: "implementation" };
+  const model = (options as PrepareOptions & { model?: string }).model;
   const warnings: string[] = [];
 
   let existing;
@@ -411,7 +415,7 @@ async function prepare(
   // Without a live agent, start one and wait until it is ready.
   if (!address || !ready(status)) {
     const program = options.harnessProgram?.harness === agent ? options.harnessProgram.path : undefined;
-    const started = startHcAgent(runner, { cwd: worktreePath, agent, labels, name: options.herdrName, program });
+    const started = startHcAgent(runner, { cwd: worktreePath, agent, labels, name: options.herdrName, program, model });
     if (!started.ok) return failure(started.error, { ...found, worktree: worktreePath, agent_status: "missing" });
     address = started.address;
     const waited = await waitForHcAgent(runner, address, options.timeoutMs, runtime);

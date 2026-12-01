@@ -56,9 +56,19 @@ function normalizeOption(option: string): string {
 }
 
 test("describes each command with summary, schemas, output fields, and error codes", () => {
-  const description = describeBridge("2.0.0");
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
   assert.equal(description.module, "bridge");
   assert.equal(description.version, "2.0.0");
+  assert.deepEqual(description.harness_models, {
+    claude: ["default", "opus", "sonnet", "haiku"],
+    pi: ["default"],
+  });
+  assert.deepEqual(description.warnings, []);
+  for (const name of ["delegate", "queue"]) {
+    const command = description.commands.find((item) => item.name === name);
+    assert.ok(command);
+    assert.ok("model" in (command.options.properties as Record<string, unknown>));
+  }
   assert.deepEqual(description.errors.map((error) => error.code), Object.keys(ERROR_CODES));
   assert.deepEqual(description.errors.map(({ code, category, exit_code, meaning }) => ({
     code,
@@ -115,6 +125,8 @@ test("describe JSON and top-level help list the same commands", async () => {
   }))];
 
   assert.equal(description.version, version);
+  assert.deepEqual(Object.keys(description.harness_models).sort(), ["claude", "pi"]);
+  assert.ok(Array.isArray(description.warnings));
   assert.deepEqual(description.commands.map((command) => command.name), helpNames);
   assert.deepEqual(helpNames, BRIDGE_COMMANDS.map((command) => command.name));
 });

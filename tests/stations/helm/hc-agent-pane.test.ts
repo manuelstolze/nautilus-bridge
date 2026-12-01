@@ -74,7 +74,9 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   }).finally(() => rmSync(root, { recursive: true, force: true }));
 }
 
-function options(world: World, overrides: Partial<PrepareOptions> = {}): PrepareOptions {
+type ModelPrepareOptions = PrepareOptions & { model?: string };
+
+function options(world: World, overrides: Partial<ModelPrepareOptions> = {}): ModelPrepareOptions {
   return {
     repositoryPath: world.repository,
     branch: BRANCH,
@@ -191,6 +193,20 @@ test("a new delegation creates a plain Git worktree at the established path, wit
     assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
     const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
     assert.ok(run.includes("--bg") && run.includes("--no-parent"));
+  });
+});
+
+test("starts a non-default model with a model argument and terminal label", async () => {
+  await withWorld(async (world) => {
+    const prepared = await pane(world).prepare(options(world, { model: "opus" }));
+    assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
+    if (!prepared.ok) return;
+
+    const [terminal] = world.hc.terminals;
+    assert.deepEqual(terminal.argv, [join(world.bin, "claude"), "--model", "opus"]);
+    assert.equal(terminal.labels["nautilus.model"], "opus");
+    const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
+    assert.deepEqual(run.slice(-3), [join(world.bin, "claude"), "--model", "opus"]);
   });
 });
 

@@ -15,7 +15,7 @@ class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
   origin?: string = ORIGIN;
   ticketKey: string | null = null;
-  logbookVersion = "1.1.0";
+  logbookVersion = "1.2.0";
   chartsVersion = "3.0.0";
   private readonly repository: string;
   constructor(repository: string) {
@@ -71,6 +71,8 @@ function change(overrides: Partial<Change> = {}): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    harnessModel: null,
+    reviewRequest: false,
     targetMachine: null,
     ...overrides,
   };
@@ -123,7 +125,101 @@ test("queue records the branch, harness type, and remote of an approved change, 
     { operation: "record", changeId: "NBR-0006", fields: { branch: BRANCH, harnessType: "pi", remote: ORIGIN } },
     { operation: "queue", changeId: "NBR-0006" },
   ]);
-  assert.match(result.stdout, /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi\./);
+  assert.match(result.stdout, /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi, model default, review no\./);
+});
+
+test("queue records an allowed model and review request", async () => {
+  const result = await run("queue", [
+    "NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--model", "opus", "--review", "--json",
+  ], [change()]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    {
+      operation: "record",
+      changeId: "NBR-0006",
+      fields: { branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: "yes", remote: ORIGIN },
+    },
+    { operation: "queue", changeId: "NBR-0006" },
+  ]);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.harness_model, "opus");
+  assert.equal(output.review_request, true);
+  assert.match(String(output.message), /model opus, review yes/);
+});
+
+test("queue clears the model and review request when default and no-review are selected", async () => {
+  const queued = change({
+    queued: true, branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: true, remote: ORIGIN,
+  });
+  const result = await run("queue", [
+    "NBR-0006", "--branch", BRANCH, "--model", "default", "--no-review", "--json",
+  ], [queued]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [{
+    operation: "record",
+    changeId: "NBR-0006",
+    fields: { harnessModel: "none", reviewRequest: "no" },
+  }]);
+  assert.equal(result.logbook.changes[0].harnessModel, null);
+  assert.equal(result.logbook.changes[0].reviewRequest, false);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.harness_model, "default");
+  assert.equal(output.review_request, false);
+});
+
+test("queue keeps the recorded model and review request when options are omitted", async () => {
+  const queued = change({
+    queued: true, branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: true, remote: ORIGIN,
+  });
+  const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--json"], [queued]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), []);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.harness_model, "opus");
+  assert.equal(output.review_request, true);
+});
+
+test("queue does not resend model and review values that already match", async () => {
+  const queued = change({
+    queued: true, branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: true, remote: ORIGIN,
+  });
+  const result = await run("queue", [
+    "NBR-0006", "--branch", BRANCH, "--model", "opus", "--review", "--json",
+  ], [queued]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), []);
+});
+
+test("queue rejects an unknown model before recording anything", async () => {
+  const result = await run("queue", [
+    "NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--model", "gpt", "--json",
+  ], [change()]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stdout, /unknown harness model gpt for claude/);
+  assert.match(result.stdout, /default, opus, sonnet, haiku/);
+  assert.match(result.stdout, /Nothing was queued/);
+  assert.deepEqual(writes(result.logbook), []);
+});
+
+test("queue rejects a model when no harness type is given or recorded", async () => {
+  const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--model", "opus"], [change()]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /requires --harness-type.*or a recorded harness type/);
+  assert.deepEqual(writes(result.logbook), []);
+});
+
+test("queue rejects --review with --no-review as a usage error", async () => {
+  const result = await run("queue", queueArgs(["--review", "--no-review"]), [change()]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--review and --no-review cannot be used together/);
+  assert.deepEqual(result.logbook.calls, []);
 });
 
 test("queue records a target machine and returns it in JSON", async () => {
@@ -192,7 +288,7 @@ test("queue checks the Logbook version before its first Logbook call", async () 
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.1/);
+  assert.match(result.stderr, /\^1\.2/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -201,12 +297,12 @@ test("queue checks the Logbook version before its first Logbook call", async () 
   assert.deepEqual(result.logbook.calls, []);
 });
 
-test("queue refuses a Logbook below version 1.1", async () => {
-  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.logbookVersion = "1.0.0"; }, false);
+test("queue refuses Logbook 1.1.x", async () => {
+  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.logbookVersion = "1.1.9"; }, false);
 
   assert.equal(result.code, 4);
-  assert.match(result.stderr, /version 1\.0\.0 is not supported/);
-  assert.match(result.stderr, /Supported range is \^1\.1/);
+  assert.match(result.stderr, /version 1\.1\.9 is not supported/);
+  assert.match(result.stderr, /Supported range is \^1\.2/);
   assert.deepEqual(result.logbook.calls, []);
 });
 
@@ -215,7 +311,7 @@ test("unqueue checks the Logbook version before its first Logbook call", async (
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.1/);
+  assert.match(result.stderr, /\^1\.2/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -333,7 +429,7 @@ test("queue JSON failures include typed codes and details", async () => {
       configure: (runner) => { runner.logbookVersion = "2.0.0"; },
       code: 4,
       category: "external",
-      details: { module: "logbook", version: "2.0.0", supported_range: "^1.1" },
+      details: { module: "logbook", version: "2.0.0", supported_range: "^1.2" },
     },
   ];
   for (const item of cases) {

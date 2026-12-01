@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import { harnessModels, isKnownModel } from "../../shared/harness-models.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
@@ -28,7 +29,7 @@ import {
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
 import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
-import { createAgentPane, type AgentPane, type AgentStatus, type Runtime } from "./agent-pane.ts";
+import { createAgentPane, type AgentPane, type AgentStatus, type PrepareOptions, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
@@ -42,6 +43,7 @@ export type DelegateOptions = {
   repoPath?: string;
   harnessType: HarnessType;
   harnessTypeGiven: boolean;
+  model?: string;
   resume: boolean;
   timeoutMs: number;
   json: boolean;
@@ -101,9 +103,9 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 
 export const DELEGATE_OPTIONS = [
   "--branch", "--base", "--repo-path", "--harness-type", "--timeout",
-  "--resume", "--review", "--with-review", "--json", "--unrecorded", "--help", "-h",
+  "--resume", "--model", "--review", "--with-review", "--json", "--unrecorded", "--help", "-h",
 ] as const;
-const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout"] as const;
+const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout", "--model"] as const;
 
 const realRuntime: Runtime = {
   now: () => Date.now(),
@@ -190,6 +192,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
     repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
     harnessType,
     harnessTypeGiven: values["--harness-type"] !== undefined,
+    model: values["--model"],
     resume,
     timeoutMs: timeoutSeconds * 1000,
     json,
@@ -487,6 +490,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const showResult = await dependencies.logbook.show(options.changeId);
     if (!showResult.ok) return stop(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
     const change = showResult.value;
+    if (!options.harnessTypeGiven && change.harnessType !== null) {
+      if (!isHarnessType(change.harnessType)) {
+        return stop("usage", `The recorded harness type '${change.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.`, baseDetails);
+      }
+      options.harnessType = change.harnessType;
+      baseDetails.agent = change.harnessType;
+    }
     repositoryId = change.repository.trim();
     for (const name of ["spec", "plan", "tasks"] as const) {
       if (change.documents[name] !== "approved") {
@@ -509,10 +519,26 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     recordedChange = change;
   }
 
+  const harnessModel = options.model ?? (recordedChange?.harnessModel && recordedChange.harnessModel !== "none"
+    ? recordedChange.harnessModel
+    : "default");
+  const modelList = harnessModels(environment, homeDirectory);
+  if (modelList.warnings.length > 0) baseDetails.warnings = modelList.warnings;
+  if (!isKnownModel(options.harnessType, harnessModel, modelList.models)) {
+    return stop(
+      "usage",
+      `unknown harness model ${harnessModel} for ${options.harnessType}. Valid models: ${modelList.models[options.harnessType].join(", ")}. Nothing was delegated.`,
+      baseDetails,
+    );
+  }
+  if (backend === "herdr" && harnessModel !== "default") {
+    return stop("refused", "Harness models need herdr-core. Nothing was delegated.", baseDetails);
+  }
+
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
   if (!repository.ok) return stop(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
   const repositoryPath = repository.path;
-  if (repository.warning) baseDetails.warnings = [repository.warning];
+  if (repository.warning) baseDetails.warnings = [...(baseDetails.warnings ?? []), repository.warning];
   if (recordedChange) {
     const mismatch = ticketMismatch({ ticket: recordedChange.ticket, ticketKey: repository.ticketKey });
     if (mismatch) return stop("ticket-mismatch", mismatch, baseDetails);
@@ -643,13 +669,17 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (!space.ok) warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
   }
 
-  // A resume without --harness-type uses the harness its live agent names,
-  // else the recorded harness type, else Pi (NBR-0099).
+  // A resume uses a live agent's harness when no type was given, else the
+  // recorded harness type, else Pi (NBR-0099).
   let harness = options.harnessType;
-  if (options.resume && !options.harnessTypeGiven) {
+  if (options.resume) {
     const resumed = await resumeHarness(dependencies.agentPane, repositoryPath, options, recordedChange);
     if (!resumed.ok) return stop("usage", resumed.error, baseDetails);
-    harness = resumed.harness;
+    const liveResumeAgent = resumed.live;
+    if (!options.harnessTypeGiven) harness = resumed.harness;
+    if (liveResumeAgent && harnessModel !== "default") {
+      warnings.push("the harness model applies only when a new agent starts");
+    }
   }
 
   // The harness check, before the claim: a harness that is not on PATH or
@@ -727,7 +757,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
   if (warnings.length) baseDetails.warnings = warnings;
 
-  const prepared = await dependencies.agentPane.prepare({
+  const paneOptions: PrepareOptions & { model?: string } = {
     repositoryPath,
     branch: options.branch,
     base: resolvedBase.ref,
@@ -737,8 +767,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? { changeId: options.changeId, harnessProgram } : {}),
-  });
+    ...(backend === "hc" ? {
+      changeId: options.changeId,
+      harnessProgram,
+      ...(harnessModel !== "default" ? { model: harnessModel } : {}),
+    } : {}),
+  };
+  const prepared = await dependencies.agentPane.prepare(paneOptions);
   if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
   const { ready } = prepared;
   warnings.push(...(ready.warnings ?? []));
@@ -782,15 +817,15 @@ async function resumeHarness(
   repositoryPath: string,
   options: DelegateOptions,
   recordedChange: Change | undefined,
-): Promise<{ ok: true; harness: HarnessType } | { ok: false; error: string }> {
+): Promise<{ ok: true; harness: HarnessType; live: boolean } | { ok: false; error: string }> {
   const live = await agentPane.existingHarness(repositoryPath, options.branch, options.changeId);
-  if (live) return { ok: true, harness: live };
+  if (live) return { ok: true, harness: options.harnessTypeGiven ? options.harnessType : live, live: true };
   const recorded = recordedChange?.harnessType;
-  if (!recorded) return { ok: true, harness: options.harnessType };
+  if (!recorded) return { ok: true, harness: options.harnessType, live: false };
   if (!isHarnessType(recorded)) {
     return { ok: false, error: `The recorded harness type '${recorded}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.` };
   }
-  return { ok: true, harness: recorded };
+  return { ok: true, harness: options.harnessTypeGiven ? options.harnessType : recorded, live: false };
 }
 
 export function readDelegateTemplate(): string {
@@ -813,6 +848,8 @@ export type QueuedRequest = {
   base: string;
   harnessType: string;
   repoPath: string;
+  model?: string;
+  review?: boolean;
   repositorySpaceChecked?: boolean;
   harnessChecked?: boolean;
   harnessProgram?: string;
@@ -854,6 +891,8 @@ export async function delegateQueued(
     harnessProgram: request.harnessProgram,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
+    model: request.model,
+    review: request.review,
     resume: false,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     json: false,

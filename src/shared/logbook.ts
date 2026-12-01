@@ -21,6 +21,8 @@ export type RecordedFields = {
   mergeRequest?: string;
   mergeRequestStatus?: string;
   harnessType?: string;
+  harnessModel?: string;
+  reviewRequest?: "yes" | "no";
 };
 
 export type LogbookDocumentName = "spec" | "plan" | "tasks";
@@ -42,6 +44,8 @@ export type ChangeSummary = {
   queued: boolean;
   claimedBy: string | null;
   harnessType: string | null;
+  harnessModel: string | null;
+  reviewRequest: boolean;
   targetMachine: string | null;
 };
 // Where the change's documents live on its volume's remote, at the volume
@@ -149,6 +153,8 @@ function parseSummary(value: unknown): ChangeSummary | undefined {
     queued: item.queued === true,
     claimedBy: stringValue(item.claimed_by),
     harnessType: stringValue(item.harness_type),
+    harnessModel: stringValue(item.harness_model),
+    reviewRequest: item.review_request === "yes",
     targetMachine: stringValue(item.target_machine),
   };
 }
@@ -312,6 +318,8 @@ export function createLogbook(module: ModuleLocation, transport: LogbookTranspor
       if (fields.mergeRequest !== undefined) args.push("--merge-request", fields.mergeRequest);
       if (fields.mergeRequestStatus !== undefined) args.push("--merge-request-status", fields.mergeRequestStatus);
       if (fields.harnessType !== undefined) args.push("--harness-type", fields.harnessType);
+      if (fields.harnessModel !== undefined) args.push("--harness-model", fields.harnessModel);
+      if (fields.reviewRequest !== undefined) args.push("--review-request", fields.reviewRequest);
       return write(args, "Logbook record");
     },
     done: (changeId) => write(["done", changeId], "Logbook done"),

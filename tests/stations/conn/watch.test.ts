@@ -85,7 +85,7 @@ class FakeRunner implements Runner {
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
     }
     if (command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version") {
-      return ok(JSON.stringify({ module: "logbook", version: "1.1.0" }));
+      return ok(JSON.stringify({ module: "logbook", version: "1.2.0" }));
     }
     if (command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version") {
       return ok(JSON.stringify({ module: "charts", version: "3.0.0" }));
@@ -214,6 +214,8 @@ function change(overrides: Partial<Change> = {}): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    harnessModel: null,
+    reviewRequest: false,
     targetMachine: null,
     ...overrides,
   };
@@ -656,7 +658,7 @@ test("watch checks the Logbook version before its first Logbook call", async () 
 
     assert.equal(run.code, 4);
     assert.match(run.stderr, /2\.0\.0/);
-    assert.match(run.stderr, /\^1\.1/);
+    assert.match(run.stderr, /\^1\.2/);
     assert.match(run.stderr, /git pull && npm ci/);
     const calls = fixture.runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
     assert.equal(calls.length, 1);
@@ -665,17 +667,17 @@ test("watch checks the Logbook version before its first Logbook call", async () 
   });
 });
 
-test("watch refuses a Logbook below version 1.1", async () => {
+test("watch refuses Logbook 1.1.x", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.override = (command, args) =>
       command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version"
-        ? ok(JSON.stringify({ module: "logbook", version: "1.0.0" }))
+        ? ok(JSON.stringify({ module: "logbook", version: "1.1.9" }))
         : undefined;
     const run = await watch(fixture, [], 1, { logbook: undefined });
 
     assert.equal(run.code, 4);
-    assert.match(run.stderr, /version 1\.0\.0 is not supported/);
-    assert.match(run.stderr, /Supported range is \^1\.1/);
+    assert.match(run.stderr, /version 1\.1\.9 is not supported/);
+    assert.match(run.stderr, /Supported range is \^1\.2/);
     assert.deepEqual(fixture.logbook.calls, []);
   });
 });
@@ -1984,10 +1986,21 @@ test("Charts and Herdr are asked once per repository in a poll", async () => {
 
 // Queued delegation
 
-type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string; harnessChecked?: boolean; harnessProgram?: string };
+type Delegated = { changeId: string; branch: string; base: string; harnessType: string; repoPath: string; model?: string; review?: boolean; harnessChecked?: boolean; harnessProgram?: string };
 
 function queued(overrides: Partial<Change> = {}): Change {
   return change({ queued: true, harnessType: "pi", ...overrides });
+}
+
+async function withPiDefaultOnly<T>(home: string, run: () => Promise<T>): Promise<T> {
+  const previous = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = join(home, "no-harness-model-config");
+  try {
+    return await run();
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previous;
+  }
 }
 
 function approvedTasks(fixture: Fixture, id: string, approved: string): void {
@@ -2250,6 +2263,66 @@ test("only queued, approved, unclaimed, unblocked changes with a branch and a ha
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
     const claim = fixture.logbook.calls.find(({ operation }) => operation === "claim");
     assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: GITHUB, branch: "feat/NBR-0006-sample" });
+  });
+});
+
+test("the watcher passes a recorded model and review request to delegate", async () => {
+  const requested = queued({ harnessType: "claude", harnessModel: "sonnet", reviewRequest: true });
+  await withFixture([requested], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(delegated, [{
+      changeId: requested.id,
+      branch: requested.branch!,
+      base: "main",
+      harnessType: "claude",
+      repoPath: join(fixture.root, "demo"),
+      model: "sonnet",
+      review: true,
+      harnessChecked: true,
+      harnessProgram: "/usr/local/bin/claude",
+    }]);
+    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
+  });
+});
+
+test("an unknown model is skipped without using an agent slot", async () => {
+  const unknown = queued({ id: "NBR-0006", harnessModel: "x/y" });
+  const ready = queued({ id: "NBR-0007", branch: "feat/NBR-0007-ready" });
+  await withFixture([unknown, ready], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await withPiDefaultOnly(fixture.root, () => watch(
+      fixture, ["--max-agents", "1"], 1, fakeDelegate(delegated),
+    ));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, unknown.id), ["skipped: unknown harness model x/y for pi"]);
+    assert.deepEqual(delegated.map(({ changeId }) => changeId), [ready.id]);
+    assert.deepEqual(claims(fixture), [ready.id]);
+    assert.equal(fixture.logbook.changes.find(({ id }) => id === unknown.id)?.queued, true);
+    assert.equal(fixture.logbook.changes.find(({ id }) => id === unknown.id)?.claimedBy, null);
+  });
+});
+
+test("the watcher logs one unknown-model skip over repeated polls", async () => {
+  const unknown = queued({ id: "NBR-0006", harnessModel: "x/y" });
+  await withFixture([unknown], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await withPiDefaultOnly(fixture.root, () => watch(
+      fixture, ["--max-agents", "1"], 3, fakeDelegate(delegated),
+    ));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, unknown.id), ["skipped: unknown harness model x/y for pi"]);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(claims(fixture), []);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
   });
 });
 
@@ -4298,8 +4371,8 @@ test("inside Herdr TUI a merged change that hc holds is cleaned up through hc an
   });
 });
 
-test("inside herdr-core the watcher delegates a queued change with a Git worktree and no Herdr call", async () => {
-  await withFixture([queued({ harnessType: "claude" })], async (fixture) => {
+test("inside herdr-core the watcher passes the recorded model and review request to the agent", async () => {
+  await withFixture([queued({ harnessType: "claude", harnessModel: "sonnet", reviewRequest: true })], async (fixture) => {
     const path = charted(fixture);
     const hc = new InMemoryHc(() => 0);
     fixture.runner.override = (command, args) => {
@@ -4328,10 +4401,12 @@ test("inside herdr-core the watcher delegates a queued change with a Git worktre
     assert.equal(lines.some((line) => /not grouped|retrying:/.test(line)), false, lines.join("\n"));
     const implementation = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation");
     assert.equal(implementation.length, 1);
-    assert.deepEqual(implementation[0].argv, ["/usr/local/bin/claude"]);
+    assert.deepEqual(implementation[0].argv, ["/usr/local/bin/claude", "--model", "sonnet"]);
     assert.equal(implementation[0].labels["nautilus.change"], "NBR-0006");
+    assert.equal(implementation[0].labels["nautilus.model"], "sonnet");
     assert.equal(implementation[0].sent.length, 1);
     assert.ok(implementation[0].sent[0].includes("Pinned watcher delegation template"));
+    assert.match(implementation[0].sent[0], /nautilus-review/);
     assert.ok(fixture.runner.commands("git").some((args) => args.includes("worktree") && args.includes("add")));
     assertNoHerdrCall(fixture.runner.calls);
     const shells = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository");

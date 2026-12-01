@@ -338,7 +338,7 @@ The `bridge-tasks` skill can start alone, inline, or `bridge-specify` can start 
 
 For an unrecorded change, `bridge-tasks` follows the named sections in its `rare-paths.md`. It stops when the temporary folder is missing or when `spec.md` and `plan.md` are not both `approved`. It writes `tasks.md` there and, on approval, sets its frontmatter without a commit.
 
-After the task list is approved, `bridge-tasks` proposes queuing in one confirmation line with the change ID, branch, and harness type. `yes` queues the change; `change` lets the change owner edit the branch or harness and asks again; `no` or no answer queues nothing. The change owner can ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never offered the queue.
+After the task list is approved, `bridge-tasks` proposes queuing in one line: `Queue <change-id> on <branch> with <harness-type>, model <model>, review <yes|no>? (yes / change / no)`. `yes` queues the change; `change` lets the change owner edit the branch, harness type, model, or review request and asks again; `no` or no answer queues nothing. The change owner can ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never offered the queue.
 
 ## Delegation prompt
 

@@ -27,6 +27,8 @@ function change(overrides: Partial<Change> = {}): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    harnessModel: null,
+    reviewRequest: false,
     targetMachine: null,
     ...overrides,
   };
@@ -84,7 +86,7 @@ class FakeRunner implements Runner {
     }));
     this.failures = new Set(options.failCharts ?? []);
     this.chartsVersion = options.chartsVersion ?? "3.0.0";
-    this.logbookVersion = options.logbookVersion ?? "1.1.0";
+    this.logbookVersion = options.logbookVersion ?? "1.2.0";
     this.failGit = options.failGit ?? false;
     this.logbookChanges = options.logbookChanges ?? [];
     this.logbookVolumes = options.logbookVolumes ?? [{ name: "private" }];

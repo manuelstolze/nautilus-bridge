@@ -20,6 +20,8 @@ const change: Change = {
   queued: false,
   claimedBy: null,
   harnessType: null,
+  harnessModel: null,
+  reviewRequest: false,
   targetMachine: null,
 };
 const document = {
@@ -107,6 +109,24 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
     error: "configured failure",
     warnings: [],
   });
+});
+
+test("the in-memory Logbook stores and clears harness model and review request", async () => {
+  const logbook = createInMemoryLogbook({ changes: [change] });
+
+  await logbook.record(change.id, { harnessModel: "opus", reviewRequest: "yes" });
+  assert.equal(logbook.changes[0].harnessModel, "opus");
+  assert.equal(logbook.changes[0].reviewRequest, true);
+  const listed = await logbook.list();
+  assert.ok(listed.ok);
+  if (listed.ok) {
+    assert.equal(listed.value[0].harnessModel, "opus");
+    assert.equal(listed.value[0].reviewRequest, true);
+  }
+
+  await logbook.record(change.id, { harnessModel: "none", reviewRequest: "no" });
+  assert.equal(logbook.changes[0].harnessModel, null);
+  assert.equal(logbook.changes[0].reviewRequest, false);
 });
 
 test("a claim in the in-memory Logbook moves the volume commit that show returns", async () => {
