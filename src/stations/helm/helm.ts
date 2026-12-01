@@ -849,6 +849,8 @@ export type QueuedRequest = {
   base: string;
   harnessType: string;
   repoPath: string;
+  model?: string;
+  review?: boolean;
   repositorySpaceChecked?: boolean;
   harnessChecked?: boolean;
   harnessProgram?: string;
@@ -890,6 +892,8 @@ export async function delegateQueued(
     harnessProgram: request.harnessProgram,
     harnessType: request.harnessType,
     harnessTypeGiven: true,
+    model: request.model,
+    review: request.review,
     resume: false,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     json: false,

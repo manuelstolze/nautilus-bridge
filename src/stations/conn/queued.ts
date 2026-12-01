@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bridgeError } from "../../shared/errors.ts";
+import { harnessModels, isKnownModel, type HarnessType } from "../../shared/harness-models.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { ChartCommandError, showChart, type ChartLookup } from "../../shared/charts.ts";
 import { record } from "../../shared/json.ts";
@@ -23,6 +24,8 @@ export type QueuedDelegation = {
   branch: string;
   base: string;
   harnessType: string;
+  model?: string;
+  review?: boolean;
   repoPath: string;
   // The watcher made sure of the repository space before the claim.
   repositorySpaceChecked?: boolean;
@@ -194,9 +197,14 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     const { id } = change;
     const branch = change.branch!;
     const harnessType = change.harnessType!;
+    const model = change.harnessModel && change.harnessModel !== "none" ? change.harnessModel : undefined;
     const key = `${id} delegation`;
     if (change.targetMachine !== null && change.targetMachine !== context.machine) {
       context.note(id, `skipped: queued for ${change.targetMachine}`, key);
+      continue;
+    }
+    if (model && isHarnessType(harnessType) && !isKnownModel(harnessType as HarnessType, model, harnessModels().models)) {
+      context.note(id, `skipped: unknown harness model ${model} for ${harnessType}`, key);
       continue;
     }
     let target: Repository;
@@ -241,6 +249,8 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     try {
       result = await context.delegate({
         changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
+        ...(model ? { model } : {}),
+        ...(change.reviewRequest ? { review: true } : {}),
         harnessChecked: true,
         ...(checked?.ok ? { harnessProgram: checked.program } : {}),
         ...(context.backend === "hc" ? { repositorySpaceChecked: true } : {}),
