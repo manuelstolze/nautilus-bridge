@@ -52,6 +52,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0030: On herdr-core each change gets its own herdr-app space](0030-on-herdr-core-each-change-gets-its-own-herdr-app-space.md) (accepted)
 - [ADR 0031: Herdr is optional for herdr-core implementation](0031-herdr-is-optional-for-herdr-core-implementation.md) (partly superseded by ADR 0032)
 - [ADR 0032: On herdr-core the Bridge opens a herdr-app repository space and never calls Herdr](0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md) (accepted)
+- [ADR 0033: The onboard skill owns cloning a repository it brings into Charts](0033-the-onboard-skill-owns-cloning.md) (accepted)
 
 ## Follow-up tasks
 

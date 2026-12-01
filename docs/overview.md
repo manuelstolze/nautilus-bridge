@@ -110,7 +110,7 @@ A module's commands are the only way to reach its data. Input and output are tex
 
 Before `watch`, `view`, `delegate`, `review`, `queue`, and `unqueue` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.2` for Logbook and `^3.0` for Charts. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
 
-The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts` skill adds repository entries only; use Charts' own `charts` skill for systems and external services.
+The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts-onboard` skill guides a new Charts entry and hands it off; `bridge-charts` updates repository entries and adds handed-off ones. Systems and externals go to Charts' own `charts` skill.
 
 ## The life of a change
 

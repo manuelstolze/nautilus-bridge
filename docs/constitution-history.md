@@ -5,6 +5,19 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+8.0.0 (2026-11-25)
+- Version: 7.1.0 → 8.0.0
+- Changed rules: IV. "Reviewing code" leaves the list of things the Bridge is
+  not responsible for. The Bridge starts an advisory, local review of a
+  delegated change when the change owner asks for it, with read-only review
+  agents, and never approves, marks ready, or merges a merge request
+  (ADR 0027). The change owner still checks every merge request (ADR 0022).
+- Affected guidance: docs/constitution-history.md, docs/adr/README.md,
+  docs/adr/0027-the-bridge-opens-one-review-agent-per-axis.md, GLOSSARY.md,
+  docs/review.md, docs/structure.md, docs/overview.md, docs/view.md,
+  CONTRIBUTING.md, and package.json.
+- Open follow-up: none.
+
 7.1.0 (2026-11-24)
 - Version: 7.0.0 → 7.1.0
 - Changed rules: IV. The viewer may pause and resume the watcher's delegation
