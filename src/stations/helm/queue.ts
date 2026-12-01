@@ -28,9 +28,9 @@ type QueueReport = {
   message: string;
   change?: string;
   branch?: string;
-  harness_type: string;
-  harness_model: string;
-  review_request: boolean;
+  harness_type?: string;
+  harness_model?: string;
+  review_request?: boolean;
   remote?: string | null;
   queued?: boolean;
   target_machine?: string | null;
