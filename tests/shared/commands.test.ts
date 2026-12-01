@@ -92,6 +92,20 @@ test("describes each command with summary, schemas, output fields, and error cod
   }
 });
 
+test("the watch entry lists --status, --json, and --stop and the status output fields", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const watch = description.commands.find((command) => command.name === "watch");
+  assert.ok(watch);
+  const options = watch.options.properties as Record<string, unknown>;
+  for (const option of ["status", "json", "stop"]) assert.ok(option in options, option);
+  assert.deepEqual(Object.keys(watch.output?.fields ?? {}), [
+    "watcher_running",
+    "delegation_paused",
+    "delegation_paused_since",
+    "warnings",
+  ]);
+});
+
 test("command option schemas match the options accepted by each station parser", () => {
   const parserOptions: Record<string, readonly string[]> = {
     view: VIEW_OPTIONS,

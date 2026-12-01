@@ -73,7 +73,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "watch",
-    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once", "--pause", "--resume"],
+    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once", "--pause", "--resume", "--status [--json]", "--stop"],
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
@@ -84,7 +84,19 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       once: { type: "boolean", description: "run one poll without delegation" },
       pause: { type: "boolean", description: "pause this machine's queued delegation" },
       resume: { type: "boolean", description: "resume this machine's queued delegation" },
+      status: { type: "boolean", description: "show whether this machine's watcher runs and its delegation is paused" },
+      json: { type: "boolean", description: "with --status, print the status as JSON" },
+      stop: { type: "boolean", description: "stop this machine's running watcher, wherever it was started, and wait until it has exited" },
     }),
+    output: {
+      type: "object",
+      fields: {
+        watcher_running: "with --status --json: whether a live watcher holds this machine's lock",
+        delegation_paused: "with --status --json: whether this machine's queued delegation is paused; an unreadable or invalid pause file counts as paused",
+        delegation_paused_since: "with --status --json: the ISO time the pause began, or null when not paused or unknown",
+        warnings: "with --status --json: why the pause state could not be read, if it could not",
+      },
+    },
     errors: ["usage", "refused", "external", "not-in-herdr", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
   },
   {
