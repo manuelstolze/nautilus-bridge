@@ -7,14 +7,12 @@ import { layoutFor, type ViewState } from "../../view.ts";
 import { ListScreen } from "./list.ts";
 import { LogScreen } from "./log.ts";
 import { ReaderScreen } from "./reader.ts";
-import { ReadinessScreen } from "./readiness.ts";
 import { SplitScreen } from "./split.ts";
 
-// Picks the screen for the viewer's state: the log, the readiness screen, the
-// split layout from 100 columns, or the single layout's list or reader.
+// Picks the screen for the viewer's state: the log, the split layout from
+// 100 columns, or the single layout's list or reader.
 export function ViewerScreen({ state }: { state: ViewState }): React.ReactElement {
   if (state.screen === "log") return h(LogScreen, { state });
-  if (state.screen === "readiness") return h(ReadinessScreen, { state });
   if (layoutFor(state.width) === "split") return h(SplitScreen, { state });
   return h(state.screen === "list" ? ListScreen : ReaderScreen, { state });
 }

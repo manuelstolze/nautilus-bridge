@@ -15,17 +15,14 @@ import type { Instance } from "ink";
 import { bridgeError, errorExitCode, type BridgeError } from "../../../shared/errors.ts";
 import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
-import { readReadiness as readStoredReadiness } from "../../../shared/readiness-file.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
 import { listLogDays, logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
 import { createDelegationPauseController } from "../delegation-pause.ts";
-import { createReadinessCheckController } from "../readiness-check.ts";
 import {
   addViewerNotice,
   applyDocumentLoad,
   applyLoad,
   applyLog,
-  applyReadinessRefresh,
   applySyncRefresh,
   commandRunner,
   errorMessage,
@@ -90,12 +87,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   const watcher = options.startWatcher
     ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
     : undefined;
-  const readinessCheck = createReadinessCheckController(options.readinessCheck);
   const delegationPause = createDelegationPauseController(options.delegationPause);
   const bridgeStateDirectory = stateDirectory(process.env, homedir());
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
   const readDelegationPaused = options.readDelegationPaused ?? (() => readDelegationPause(logDirectory).paused);
-  const readReadiness = options.readReadiness ?? (() => readStoredReadiness(bridgeStateDirectory));
   const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
   const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
     try {
@@ -141,12 +136,6 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     logExists: false,
     logReturn: "list",
     logScroll: 0,
-    readiness: readReadiness(),
-    readinessSelected: null,
-    readinessDetail: false,
-    readinessDetailScroll: 0,
-    readinessReturn: "list",
-    readinessCheck: readinessCheck.state(),
   };
   viewState = applyLoad(viewState, loaded);
   viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes);
@@ -231,7 +220,6 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       viewState = {
         ...viewState,
         watcher: watcher?.state() ?? { status: "off" },
-        readinessCheck: readinessCheck.state(),
         delegationPauseRunning: delegationPause.state().status === "running",
       };
       const app = h(ViewerApp, { state: viewState, onError: onDrawError });
@@ -262,7 +250,6 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       if (interval) clearInterval(interval);
       commands.abort();
       let watcherPending: Promise<void>;
-      let readinessPending: Promise<void>;
       let delegationPausePending: Promise<void>;
       try {
         watcherPending = watcher?.stop() ?? Promise.resolve();
@@ -270,16 +257,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         watcherPending = Promise.reject(stopError);
       }
       try {
-        readinessPending = readinessCheck.stop();
-      } catch (stopError) {
-        readinessPending = Promise.reject(stopError);
-      }
-      try {
         delegationPausePending = delegationPause.stop();
       } catch (stopError) {
         delegationPausePending = Promise.reject(stopError);
       }
-      const pending = Promise.all([watcherPending, readinessPending, delegationPausePending]).then(() => undefined);
+      const pending = Promise.all([watcherPending, delegationPausePending]).then(() => undefined);
       draw();
       let exitCode = code;
       try {
@@ -371,7 +353,6 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         }
         viewState = applySyncRefresh(viewState, loaded.warnings, loadedVolumes, documentWarnings);
         if (viewState.screen === "log" && (viewState.logDay ?? "today") === "today") await refreshWatcherLog();
-        if (viewState.screen === "readiness") viewState = applyReadinessRefresh(viewState, readReadiness());
       } catch (error) {
         viewState = { ...viewState, error: errorMessage(error) };
       } finally {
@@ -431,35 +412,6 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           draw();
         }).catch((error) => {
           failNotice(errorMessage(error));
-          draw();
-        });
-        return;
-      }
-      if (result.effect?.type === "load-readiness") {
-        viewState = applyReadinessRefresh(viewState, readReadiness());
-        draw();
-        return;
-      }
-      if (result.effect?.type === "start-readiness") {
-        let completion: Promise<void> | undefined;
-        try {
-          completion = readinessCheck.start();
-        } catch (error) {
-          failNotice(`Readiness check failed: ${errorMessage(error)}`);
-          draw();
-          return;
-        }
-        viewState = { ...viewState, readinessCheck: readinessCheck.state() };
-        draw();
-        if (completion) void completion.then(() => {
-          if (finished) return;
-          const check = readinessCheck.state();
-          viewState = { ...viewState, readinessCheck: check };
-          if (check.status === "error") addNotice(check.reason, "danger");
-          viewState = applyReadinessRefresh(viewState, readReadiness());
-          draw();
-        }).catch((error) => {
-          failNotice(`Readiness check failed: ${errorMessage(error)}`);
           draw();
         });
         return;
