@@ -538,7 +538,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
   if (!repository.ok) return stop(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
   const repositoryPath = repository.path;
-  if (repository.warning) baseDetails.warnings = [repository.warning];
+  if (repository.warning) baseDetails.warnings = [...(baseDetails.warnings ?? []), repository.warning];
   if (recordedChange) {
     const mismatch = ticketMismatch({ ticket: recordedChange.ticket, ticketKey: repository.ticketKey });
     if (mismatch) return stop("ticket-mismatch", mismatch, baseDetails);
@@ -638,6 +638,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   const warnings = [...(baseDetails.warnings ?? [])];
+  let liveResumeAgent = false;
 
   // A resume stays on the backend that started the change, and stops before
   // the claim when that is the other one (D3).
@@ -669,13 +670,17 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (!space.ok) warnings.push(`herdr-app may not nest this change under its repository: ${space.error}`);
   }
 
-  // A resume without --harness-type uses the harness its live agent names,
-  // else the recorded harness type, else Pi (NBR-0099).
+  // A resume uses a live agent's harness when no type was given, else the
+  // recorded harness type, else Pi (NBR-0099).
   let harness = options.harnessType;
-  if (options.resume && !options.harnessTypeGiven) {
+  if (options.resume) {
     const resumed = await resumeHarness(dependencies.agentPane, repositoryPath, options, recordedChange);
     if (!resumed.ok) return stop("usage", resumed.error, baseDetails);
-    harness = resumed.harness;
+    liveResumeAgent = resumed.live;
+    if (!options.harnessTypeGiven) harness = resumed.harness;
+    if (liveResumeAgent && harnessModel !== "default") {
+      warnings.push("the harness model applies only when a new agent starts");
+    }
   }
 
   // The harness check, before the claim: a harness that is not on PATH or
@@ -813,15 +818,15 @@ async function resumeHarness(
   repositoryPath: string,
   options: DelegateOptions,
   recordedChange: Change | undefined,
-): Promise<{ ok: true; harness: HarnessType } | { ok: false; error: string }> {
+): Promise<{ ok: true; harness: HarnessType; live: boolean } | { ok: false; error: string }> {
   const live = await agentPane.existingHarness(repositoryPath, options.branch, options.changeId);
-  if (live) return { ok: true, harness: live };
+  if (live) return { ok: true, harness: options.harnessTypeGiven ? options.harnessType : live, live: true };
   const recorded = recordedChange?.harnessType;
-  if (!recorded) return { ok: true, harness: options.harnessType };
+  if (!recorded) return { ok: true, harness: options.harnessType, live: false };
   if (!isHarnessType(recorded)) {
     return { ok: false, error: `The recorded harness type '${recorded}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.` };
   }
-  return { ok: true, harness: recorded };
+  return { ok: true, harness: options.harnessTypeGiven ? options.harnessType : recorded, live: false };
 }
 
 export function readDelegateTemplate(): string {

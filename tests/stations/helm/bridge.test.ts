@@ -1016,7 +1016,11 @@ test("a resume checks the harness its existing agent names, unless --harness-typ
     const result = await delegate(options({ resume: true, harnessTypeGiven: true }), dependencies(fixture, runner));
 
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(paneFor(runner).harnessLookups, []);
+    assert.deepEqual(paneFor(runner).harnessLookups, [{
+      repositoryPath: resolve(fixture.repository),
+      branch: "feat/NBR-0006-sample",
+      changeId: "NBR-0006",
+    }]);
     assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
   });
 });
@@ -1086,7 +1090,11 @@ test("--harness-type wins over the recorded harness type on a resume", async () 
     const result = await delegate(options({ resume: true, harnessType: "pi", harnessTypeGiven: true }), dependencies(fixture, runner));
 
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(paneFor(runner).harnessLookups, []);
+    assert.deepEqual(paneFor(runner).harnessLookups, [{
+      repositoryPath: resolve(fixture.repository),
+      branch: "feat/NBR-0006-sample",
+      changeId: "NBR-0006",
+    }]);
     assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
     assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
   });
@@ -3738,6 +3746,84 @@ async function hcDelegate(fixture: Fixture, runner: Runner, fake: FakeRunner, ex
     "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json", ...extra,
   ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
 }
+
+function existingHcWorktree(fake: FakeRunner, fixture: Fixture): void {
+  fake.worktreeListResult = {
+    code: 0,
+    stdout: `worktree ${fixture.repository}\nHEAD main\nbranch refs/heads/main\n\n` +
+      `worktree ${fixture.worktree}\nHEAD change\nbranch refs/heads/feat/NBR-0006-sample\n`,
+    stderr: "",
+  };
+}
+
+test("herdr-core resume starts a new agent with the given, recorded, or default model", async () => {
+  const cases = [
+    { recorded: "opus", given: undefined, expected: "opus" },
+    { recorded: "opus", given: "sonnet", expected: "sonnet" },
+    { recorded: null, given: undefined, expected: "default" },
+  ];
+  for (const item of cases) {
+    await withFixture(async (fixture) => {
+      const fake = new FakeRunner(fixture);
+      fake.change.harness_type = "claude";
+      fake.change.harness_model = item.recorded;
+      existingHcWorktree(fake, fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const runner = routedRunner(fake, { hc });
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
+        ...(item.given ? ["--model", item.given] : []),
+      ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+
+      assert.equal(code, 0, output);
+      const report = JSON.parse(output) as { warnings?: string[] };
+      assert.equal((report.warnings ?? []).includes("the harness model applies only when a new agent starts"), false);
+      const agent = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation")!;
+      assert.equal(agent.labels["nautilus.model"], item.expected === "default" ? undefined : item.expected);
+      assert.deepEqual(agent.argv, item.expected === "default"
+        ? ["/opt/bin/claude"]
+        : ["/opt/bin/claude", "--model", item.expected]);
+    });
+  }
+});
+
+test("herdr-core resume keeps a live agent and warns only for a non-default model", async () => {
+  const cases = [
+    { recorded: "opus", given: undefined, warning: true },
+    { recorded: "opus", given: "default", warning: false },
+  ];
+  for (const item of cases) {
+    await withFixture(async (fixture) => {
+      const fake = new FakeRunner(fixture);
+      fake.change.harness_type = "claude";
+      fake.change.harness_model = item.recorded;
+      existingHcWorktree(fake, fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const live = hc.addTerminal({
+        cwd: fixture.worktree,
+        argv: ["/opt/bin/claude"],
+        status: "idle",
+        labels: {
+          "nautilus.change": "NBR-0006",
+          "nautilus.role": "implementation",
+          "nautilus.harness": "claude",
+          "herdr.space": "nautilus-NBR-0006",
+        },
+      });
+      const runner = routedRunner(fake, { hc });
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
+        ...(item.given ? ["--model", item.given] : []),
+      ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+
+      assert.equal(code, 0, output);
+      const report = JSON.parse(output) as { warnings?: string[] };
+      assert.equal((report.warnings ?? []).includes("the harness model applies only when a new agent starts"), item.warning);
+      assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation").length, 1);
+      assert.deepEqual(live.argv, ["/opt/bin/claude"]);
+    });
+  }
+});
 
 test("herdr-core delegation starts one kept repository shell in the main checkout before the claim and the agent", async () => {
   await withFixture(async (fixture) => {
