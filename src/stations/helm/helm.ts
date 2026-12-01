@@ -24,6 +24,7 @@ import {
   invalidBranchName,
   originRemote,
   recordableRemote,
+  repositoryHasCommits,
   resolveBase,
 } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
@@ -555,7 +556,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   // Before the claim and the fast-forward: resolveBase keeps a base origin
   // does not have as given, so a misspelled base must stop here.
   if (!baseCommitExists(runner, repositoryPath, resolvedBase.ref)) {
-    return stop("usage", `Base ${options.base} does not name a commit in ${repositoryPath}. Nothing was delegated.`, baseDetails);
+    return stop("usage", missingBaseMessage(runner, repositoryPath, options.base, origin !== undefined), baseDetails);
   }
   const trackable = !options.unrecorded && origin !== undefined && recordableRemote(origin);
   // With --with-review, the latest review report of the change, read before
@@ -800,6 +801,17 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     worktree: ready.worktreePath,
     agent_status: sent.status,
   });
+}
+
+// Why the base names no commit: an empty repository gets the steps to fix
+// it, which the Bridge leaves to the change owner; any other repository a
+// misspelled base.
+function missingBaseMessage(runner: Runner, repositoryPath: string, base: string, hasOrigin: boolean): string {
+  if (repositoryHasCommits(runner, repositoryPath)) {
+    return `Base ${base} does not name a commit in ${repositoryPath}. Nothing was delegated.`;
+  }
+  const push = hasOrigin ? ", push it to origin," : "";
+  return `${repositoryPath} has no commits yet, so base ${base} names no commit. Make a first commit on ${base}${push} and delegate again. Nothing was delegated.`;
 }
 
 // The command that resumes a change, with --harness-type when the harness

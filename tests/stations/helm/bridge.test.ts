@@ -113,6 +113,9 @@ class FakeRunner implements Runner {
   // resolve to a commit. Both are empty by default.
   invalidBranches = new Set<string>();
   missingRefs = new Set<string>();
+  // Whether `rev-list --all` lists a commit, and its exit code.
+  hasCommits = true;
+  revListCode = 0;
   // The answers of the harness check's status commands; both pass by default.
   piModels: CommandResult = { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
   claudeStatus: CommandResult = { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
@@ -156,6 +159,10 @@ class FakeRunner implements Runner {
         return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? `abc123\t${ref}\n` : "", this.remoteBranchError);
       }
       if (args[2] === "fetch") return this.fetchResult ?? this.result(0, "");
+      if (args[2] === "rev-list") {
+        if (this.revListCode !== 0) return this.result(this.revListCode, "", "fatal: rev-list failed");
+        return this.result(0, this.hasCommits ? "abc123\n" : "");
+      }
       if (args[2] === "cat-file") return this.result(1, "", "missing");
       if (args[2] === "symbolic-ref") return this.result(1, "", "no origin/HEAD");
       if (args[2] === "merge-base") return this.result(this.mergeBaseCode, "", this.mergeBaseCode > 1 ? "merge-base failed" : "");
@@ -1689,6 +1696,56 @@ test("refuses a base that does not resolve, with and without --resume, before th
   }
 });
 
+// The message for a base that names no commit because the repository has none.
+function emptyRepositoryMessage(fixture: Fixture, withOrigin: boolean): string {
+  const push = withOrigin ? ", push it to origin," : "";
+  return `${resolve(fixture.repository)} has no commits yet, so base main names no commit. Make a first commit on main${push} and delegate again. Nothing was delegated.`;
+}
+
+test("explains an empty repository, with and without origin and --resume, before the claim", async () => {
+  for (const [withOrigin, resume] of [[true, false], [false, false], [true, true], [false, true]]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      if (withOrigin) runner.origin = "https://github.com/example/demo.git";
+      runner.remoteBranchCode = 2;
+      runner.missingRefs.add("main");
+      runner.hasCommits = false;
+      if (resume) resumeExisting(runner);
+
+      const { code, output } = await captureStdout(() => main([
+        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
+        ...(resume ? ["--resume"] : []),
+      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+
+      assert.equal(code, 1, `origin: ${withOrigin}, resume: ${resume}`);
+      const report = JSON.parse(output) as { error: { code: string; message: string } };
+      assert.equal(report.error.code, "usage");
+      assert.equal(report.error.message, emptyRepositoryMessage(fixture, withOrigin));
+      assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
+      assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])), false);
+      assert.equal(preparedPane(runner), false);
+      assert.equal(calledHerdr(runner), false);
+      assert.equal(runner.calls.some(({ command, args }) => command === "hc" && args[0] !== "--version"), false);
+    });
+  }
+});
+
+test("keeps the misspelled-base message when rev-list fails", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 2;
+    runner.missingRefs.add("mian");
+    runner.revListCode = 128;
+
+    const result = await delegate(options({ base: "mian" }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
+  });
+});
+
 test("checks origin/<base> after the fetch and continues when the base resolves", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
@@ -1729,6 +1786,29 @@ test("a watcher delegation with a base that does not resolve fails with usage be
     assert.equal(result.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
     assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim"), false);
     assert.equal(calledHerdr(runner), false);
+  });
+});
+
+test("a watcher delegation in an empty repository fails with usage and the steps before Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 2;
+    runner.missingRefs.add("main");
+    runner.hasCommits = false;
+
+    const result = await delegateQueued(
+      { changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "main", harnessType: "pi", repoPath: fixture.repository },
+      logbookFor(runner),
+      { runner, environment: environment(fixture), homeDirectory: fixture.root, runtime: fakeRuntime() },
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, emptyRepositoryMessage(fixture, true));
+    assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim"), false);
+    assert.equal(calledHerdr(runner), false);
+    assert.equal(preparedPane(runner), false);
   });
 });
 
