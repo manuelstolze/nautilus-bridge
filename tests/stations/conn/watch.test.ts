@@ -733,6 +733,43 @@ test("--stop treats a kill that finds no process as stopped and another kill fai
   });
 });
 
+test("--status and --stop run outside Herdr and herdr-core without any module or host tool", async () => {
+  await withFixture([], async (fixture) => {
+    const bare = {
+      HERDR_ENV: undefined,
+      HC_TERMINAL_ID: undefined,
+      NAUTILUS_LOGBOOK: undefined,
+      NAUTILUS_CHARTS: undefined,
+      NAUTILUS_MACHINE: undefined,
+      PATH: "",
+    };
+    const status = await watch(fixture, ["--status"], 1, { environment: bare });
+    assert.equal(status.code, 0, status.stderr);
+    assert.equal(status.stdout, "watcher off\ndelegation on\n");
+    const json = await watch(fixture, ["--status", "--json"], 1, { environment: bare });
+    assert.equal(json.code, 0, json.stderr);
+    assert.equal((JSON.parse(json.stdout) as Record<string, unknown>).watcher_running, false);
+
+    const missing = await watch(fixture, ["--stop"], 1, { environment: bare });
+    assert.equal(missing.code, 0, missing.stderr);
+    assert.equal(missing.stdout, "no watcher running\n");
+    liveWatcher(fixture);
+    const signals = killer();
+    const stopped = await watch(fixture, ["--stop"], 1, {
+      environment: bare,
+      kill: (processId, signal) => {
+        signals.kill(processId, signal);
+        fixture.alive.delete(processId);
+      },
+    });
+    assert.equal(stopped.code, 0, stopped.stderr);
+    assert.equal(stopped.stdout, "watcher stopped\n");
+    assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
+    assert.deepEqual(fixture.runner.calls, []);
+    assert.deepEqual(fixture.logbook.calls, []);
+  });
+});
+
 // Start checks
 
 async function assertRefused(fixture: Fixture, message: RegExp, code = 4): Promise<void> {
