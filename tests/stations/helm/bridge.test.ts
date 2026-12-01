@@ -1789,6 +1789,29 @@ test("a watcher delegation with a base that does not resolve fails with usage be
   });
 });
 
+test("a watcher delegation in an empty repository fails with usage and the steps before Herdr", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 2;
+    runner.missingRefs.add("main");
+    runner.hasCommits = false;
+
+    const result = await delegateQueued(
+      { changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "main", harnessType: "pi", repoPath: fixture.repository },
+      logbookFor(runner),
+      { runner, environment: environment(fixture), homeDirectory: fixture.root, runtime: fakeRuntime() },
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, emptyRepositoryMessage(fixture, true));
+    assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim"), false);
+    assert.equal(calledHerdr(runner), false);
+    assert.equal(preparedPane(runner), false);
+  });
+});
+
 test("stops before delegation when not inside Herdr", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
