@@ -38,7 +38,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0016: Commits and branches use the ticket as their scope](0016-commits-and-branches-use-the-ticket-as-their-scope.md) (accepted)
 - [ADR 0017: Module commands are versioned commands on PATH](0017-module-commands-are-versioned-commands-on-path.md) (partly superseded by ADR 0023)
 - [ADR 0018: Merge requests link the approved documents](0018-merge-requests-link-the-approved-documents.md) (accepted)
-- [ADR 0019: Agent readiness lives in the Bridge and reads repositories through shallow clones](0019-agent-readiness-lives-in-the-bridge.md) (accepted)
+- [ADR 0019: Agent readiness lives in the Bridge and reads repositories through shallow clones](0019-agent-readiness-lives-in-the-bridge.md) (superseded by ADR 0035)
 - [ADR 0020: The Conn owns the watcher](0020-the-conn-owns-the-watcher.md) (accepted)
 - [ADR 0021: The watcher retries temporary errors](0021-the-watcher-retries-temporary-errors.md) (accepted)
 - [ADR 0022: Review is a separate step, not the implementation agent's](0022-review-is-a-separate-step.md) (accepted)
@@ -54,6 +54,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0032: On herdr-core the Bridge opens a herdr-app repository space and never calls Herdr](0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md) (accepted)
 - [ADR 0033: The onboard skill owns cloning a repository it brings into Charts](0033-the-onboard-skill-owns-cloning.md) (accepted)
 - [ADR 0034: A stop command stops this machine's watcher](0034-a-stop-command-stops-this-machines-watcher.md) (accepted)
+- [ADR 0035: Agent readiness moves to the Lookout](0035-agent-readiness-moves-to-the-lookout.md) (accepted)
 
 ## Follow-up tasks
 
