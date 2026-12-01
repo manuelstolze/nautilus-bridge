@@ -1730,6 +1730,22 @@ test("explains an empty repository, with and without origin and --resume, before
   }
 });
 
+test("keeps the misspelled-base message when rev-list fails", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    runner.remoteBranchCode = 2;
+    runner.missingRefs.add("mian");
+    runner.revListCode = 128;
+
+    const result = await delegate(options({ base: "mian" }), dependencies(fixture, runner));
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, "usage");
+    assert.equal(result.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
+  });
+});
+
 test("checks origin/<base> after the fetch and continues when the base resolves", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
