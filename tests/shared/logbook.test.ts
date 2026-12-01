@@ -514,6 +514,8 @@ test("the in-memory queue sets, replaces, and clears the target machine", async 
     queued: false,
     claimedBy: null,
     harnessType: null,
+    harnessModel: null,
+    reviewRequest: false,
     targetMachine: null,
   };
   const logbook = createInMemoryLogbook({ changes: [change] });

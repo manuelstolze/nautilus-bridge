@@ -49,6 +49,8 @@ function listed(id: string, slug: string): Change {
     queued: false,
     claimedBy: null,
     harnessType: null,
+    harnessModel: null,
+    reviewRequest: false,
     targetMachine: null,
   };
 }
