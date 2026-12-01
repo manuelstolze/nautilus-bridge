@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
-import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import type { CommandResult, Environment, Runner } from "../../../src/shared/types.ts";
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
@@ -355,13 +355,27 @@ function changeLines(run: Run, id: string): string[] {
 
 test("a bad interval or an unknown option is a usage error before any check", async () => {
   await withFixture([], async (fixture) => {
-    for (const args of [["--interval", "59"], ["--interval", "x"], ["--interval"], ["--interval", "90.5"], ["--every", "60"]]) {
+    for (const args of [
+      ["--interval", "59"], ["--interval", "x"], ["--interval"], ["--interval", "90.5"], ["--every", "60"],
+      ["--backend", "pi"], ["--backend"], ["--pause", "--backend", "hc"], ["--resume", "--backend", "herdr"],
+    ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/);
     }
     assert.equal(fixture.runner.calls.length, 0);
     assert.equal(existsSync(fixture.state), false);
+  });
+});
+
+test("--backend accepts hc and herdr with --once", async () => {
+  await withFixture([], async (fixture) => {
+    for (const backend of ["hc", "herdr"]) {
+      if (backend === "hc") hcAnswers(fixture);
+      const run = await watch(fixture, ["--backend", backend, "--once"]);
+      assert.equal(run.code, 0, `${backend}: ${run.stderr}`);
+      assert.match(run.lines[0], /watch started once/);
+    }
   });
 });
 
@@ -2435,9 +2449,9 @@ test("--max-agents must be a whole number of at least 1", async () => {
 test("the start line names the machine and the agent limit", async () => {
   await withFixture([], async (fixture) => {
     const run = await watch(fixture, ["--max-agents", "2"]);
-    assert.match(run.lines[0], / watch started, interval 300 seconds, machine laptop-1, max agents 2, max reviews 1, process ID 1000$/);
+    assert.match(run.lines[0], / watch started, interval 300 seconds, machine laptop-1, max agents 2, max reviews 1, process ID 1000, backend Herdr TUI$/);
     const standard = await watch(fixture);
-    assert.match(standard.lines[0], /, max agents 3, max reviews 1, /);
+    assert.match(standard.lines[0], /, max agents 3, max reviews 1, .*backend Herdr TUI$/);
   });
 });
 
@@ -2472,13 +2486,14 @@ test("a paused watcher adds the pause to its start line and --once stays unchang
 
     const paused = await watch(fixture, [], 1, fakeDelegate(delegated));
     assert.equal(paused.code, 0, paused.stderr);
-    assert.match(paused.lines[0], /, delegation paused$/);
+    assert.match(paused.lines[0], /, delegation paused, backend Herdr TUI$/);
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(delegated, []);
 
     const once = await watch(fixture, ["--once"]);
     assert.equal(once.code, 0, once.stderr);
     assert.match(once.lines[0], / watch started once,/);
+    assert.match(once.lines[0], /backend Herdr TUI$/);
     assert.doesNotMatch(once.lines[0], /delegation paused/);
     assert.deepEqual(claims(fixture), []);
 
@@ -2723,6 +2738,81 @@ test("other Charts failures before a claim are retried for the change", async ()
       assert.deepEqual(delegated, []);
     });
   }
+});
+
+test("the watcher passes a detected backend to delegation after its environment changes", async () => {
+  await withFixture([queued({ branch: "bad..name" })], async (fixture) => {
+    const repository = charted(fixture);
+    const environment: Environment = {
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      XDG_STATE_HOME: join(fixture.root, "state"),
+      NAUTILUS_MACHINE: "laptop-1",
+    };
+    fixture.runner.override = (command, args) => {
+      if (command === "herdr" && args[0] === "workspace" && args[1] === "list") {
+        delete environment.HERDR_ENV;
+        return ok(JSON.stringify({ result: { workspaces: [] } }));
+      }
+      if (command === "git" && args[0] === "check-ref-format") return failed("invalid branch");
+      if (command === "git" && args[2] === "rev-parse") return ok(`${repository}\n`);
+      return undefined;
+    };
+    let handler: ((signal: string) => void) | undefined;
+    let stdout = "";
+    let stderr = "";
+    const code = await runWatch([], {
+      runner: fixture.runner,
+      environment,
+      homeDirectory: fixture.root,
+      logbook: fixture.logbook,
+      now: () => new Date("2026-11-17T10:05:00.123Z"),
+      sleep: async () => handler?.("SIGINT"),
+      onSignal: (listener) => {
+        handler = listener;
+        return () => undefined;
+      },
+      processId: 1000,
+      isAlive: () => false,
+      temporaryDirectory: fixture.root,
+      stdout: (text) => { stdout += text; },
+      stderr: (text) => { stderr += text; },
+    });
+    assert.equal(code, 1, stdout);
+    assert.equal(environment.HERDR_ENV, undefined);
+    assert.deepEqual(claims(fixture), []);
+    assert.match(stdout, /'bad\.\.name' is not a valid Git branch name/);
+    assert.doesNotMatch(stdout, /not-in-herdr/);
+    assert.deepEqual(fixture.runner.commands("herdr", "worktree", "create"), []);
+  });
+});
+
+test("the watcher claims and delegates a queued change through hc outside both terminals", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const repository = charted(fixture);
+    const hc = new InMemoryHc(() => 0);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") {
+        if (args[0] === "--version") return ok("hc 0.1.22\n");
+        if (args[0] === "server" && args[1] === "status") return ok(JSON.stringify({ version: "0.1.22" }));
+        return hc.run(command, args);
+      }
+      if (command === "git" && args[2] === "rev-parse") return ok(`${repository}\n`);
+      return undefined;
+    };
+    const run = await watch(fixture, ["--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), ["NBR-0006"]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["delegated feat/NBR-0006-sample with harness type pi"]);
+    const agents = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.equal(agents.length, 1);
+    assert.equal(agents[0].sent.length, 1);
+    assertNoHerdrCall(fixture.runner.calls);
+  });
 });
 
 test("delegate claims after its checks and before creating a Herdr worktree", async () => {
@@ -3153,7 +3243,7 @@ test("--once marks a merged change done in one poll and delegates nothing", asyn
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(writes(fixture), ["record", "done"]);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
-    assert.equal(run.lines[0].split(" ").slice(1).join(" "), "watch started once, machine laptop-1, process ID 1000");
+    assert.equal(run.lines[0].split(" ").slice(1).join(" "), "watch started once, machine laptop-1, process ID 1000, backend Herdr TUI");
     assert.match(run.lines.at(-1)!, / watch stopped$/);
     assert.equal(run.lines.length, 3);
     assert.deepEqual(delegated, []);
@@ -3338,6 +3428,7 @@ test("--help describes --once", async () => {
     assert.equal(run.code, 0);
     assert.match(run.stdout, /bridge watch --once\n/);
     assert.match(run.stdout, /--once {16}Run one poll without delegation, then stop\./);
+    assert.match(run.stdout, /--backend <hc\|herdr> {3}Run the watcher with this backend\./);
   });
 });
 
@@ -3656,8 +3747,25 @@ test("the watcher review closure uses the review template it read at start", asy
     const worktreePath = join(fixture.root, "review-worktree");
     const hc = new InMemoryHc(() => 0);
     hostShows(fixture, BRANCH);
+    const environment: Environment = {
+      HC_TERMINAL_ID: "t0",
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      XDG_STATE_HOME: join(fixture.root, "state"),
+      NAUTILUS_MACHINE: "laptop-1",
+    };
     fixture.runner.override = (command, args) => {
-      if (command === "hc") return args[0] === "--version" ? ok("hc 0.1.22\n") : hc.run(command, args);
+      if (command === "hc") {
+        if (args[0] === "--version") return ok("hc 0.1.22\n");
+        if (args[0] === "server" && args[1] === "status") {
+          delete environment.HC_TERMINAL_ID;
+          delete environment.HERDR_ENV;
+          return ok(JSON.stringify({ version: "0.1.22" }));
+        }
+        return hc.run(command, args);
+      }
       if (command === "git" && args[2] === "worktree" && args[3] === "list") {
         return ok(`worktree ${repository}\nHEAD ${SHA}\nbranch refs/heads/main\n\nworktree ${worktreePath}\nHEAD ${SHA}\nbranch refs/heads/${BRANCH}\n`);
       }
@@ -3665,17 +3773,35 @@ test("the watcher review closure uses the review template it read at start", asy
       if (command === "git" && args[2] === "merge-base") return ok(`${"c".repeat(40)}\n`);
       return undefined;
     };
-    const run = await watch(fixture, [], 1, {
-      environment: { ...HC_ENVIRONMENT, NAUTILUS_CHARTS: fixture.chartsPath },
+    let handler: ((signal: string) => void) | undefined;
+    let stderr = "";
+    const code = await runWatch([], {
+      runner: fixture.runner,
+      environment,
+      homeDirectory: fixture.root,
+      logbook: fixture.logbook,
+      now: () => new Date("2026-11-17T10:05:00.123Z"),
+      sleep: async () => handler?.("SIGINT"),
+      onSignal: (listener) => {
+        handler = listener;
+        return () => undefined;
+      },
+      processId: 1000,
+      isAlive: () => false,
+      temporaryDirectory: fixture.root,
       readTemplates: () => ({
         delegate: readDelegateTemplate(),
         review: readReviewTemplate().replace("# Prompt", "# Prompt\nPinned watcher review template"),
       }),
+      stdout: () => undefined,
+      stderr: (text) => { stderr += text; },
     });
 
-    assert.equal(run.code, 0, run.stderr);
+    assert.equal(code, 0, stderr);
+    assert.equal(environment.HC_TERMINAL_ID, undefined);
     const reviews = hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review");
     assert.equal(reviews.length, 2);
+    assertNoHerdrCall(fixture.runner.calls);
     for (const review of reviews) {
       assert.equal(review.sent.length, 1);
       assert.ok(review.sent[0].includes("Pinned watcher review template"));
@@ -3915,6 +4041,73 @@ test("with HC_TERMINAL_ID and HERDR_ENV both set, the watcher checks hc before i
     const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
+    assert.match(run.lines[0], /backend herdr-core$/);
+    assertNoHerdrCall(fixture.runner.calls);
+    const onceRun = await watch(fixture, ["--once"], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(onceRun.code, 0, onceRun.stderr);
+    assert.match(onceRun.lines[0], /backend herdr-core$/);
+  });
+});
+
+test("--backend hc starts outside both when hc answers and holds the watcher lock", async () => {
+  await withFixture([], async (fixture) => {
+    hcAnswers(fixture);
+    let stop: ((signal: string) => void) | undefined;
+    const run = await watch(fixture, ["--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+      onSignal: (listener) => {
+        stop = listener;
+        return () => undefined;
+      },
+      sleep: async () => {
+        assert.equal(existsSync(lockPath(fixture)), true);
+        stop?.("SIGINT");
+      },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], /backend herdr-core \(from --backend\)$/);
+    assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
+    assertNoHerdrCall(fixture.runner.calls);
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
+test("--backend hc refuses a failed check before it takes a lock or calls the Logbook", async () => {
+  await withFixture([change()], async (fixture) => {
+    hcAnswers(fixture, (args) => (args[0] === "server" ? failed("cannot connect to the core") : undefined));
+    const run = await watch(fixture, ["--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /hc does not answer: cannot connect to the core/);
+    assert.equal(existsSync(lockPath(fixture)), false);
+    assert.equal(existsSync(fixture.state), false);
+    assert.deepEqual(fixture.logbook.calls, []);
+    assertNoHerdrCall(fixture.runner.calls);
+  });
+});
+
+test("--backend herdr checks Herdr outside both and never calls hc", async () => {
+  await withFixture([], async (fixture) => {
+    const run = await watch(fixture, ["--backend", "herdr", "--once"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], /backend Herdr TUI \(from --backend\)$/);
+    assert.deepEqual(fixture.runner.commands("herdr", "workspace", "list"), [["workspace", "list"]]);
+    assert.deepEqual(fixture.runner.commands("hc"), []);
+  });
+});
+
+test("--once --backend hc uses hc without the Herdr fallback", async () => {
+  await withFixture([], async (fixture) => {
+    hcAnswers(fixture);
+    const run = await watch(fixture, ["--once", "--backend", "hc"], 1, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], /backend herdr-core \(from --backend\)$/);
+    assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
     assertNoHerdrCall(fixture.runner.calls);
   });
 });
@@ -3929,11 +4122,12 @@ test("inside herdr-core the watcher refuses to start when hc does not answer", a
   });
 });
 
-test("outside both backends the watcher refuses with not-in-herdr naming both, and --once still runs", async () => {
+test("outside both backends the watcher refuses with --backend guidance, and --once still runs", async () => {
   await withFixture([change()], async (fixture) => {
     const run = await watch(fixture, [], 1, { environment: { HERDR_ENV: undefined } });
     assert.equal(run.code, 4);
     assert.match(run.stderr, /Herdr TUI.*herdr-core/);
+    assert.match(run.stderr, /Outside both, start it with --backend hc or --backend herdr\./);
     assert.deepEqual([...fixture.runner.commands("herdr"), ...fixture.runner.commands("hc")], []);
     assert.deepEqual(fixture.logbook.calls, []);
   });

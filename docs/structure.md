@@ -365,7 +365,6 @@ The command references live in their own documents:
 - GitHub Enterprise and hosts other than GitHub and GitLab.
 - Setting a change to `abandoned` when its merge request is closed.
 - Refreshing merge requests from the viewer.
-- Running the watcher outside Herdr TUI and herdr-core.
 - Moving a change from Herdr TUI to herdr-core, or back.
 - Tracking the merge request of an unrecorded change. Its agent still opens one and reports its link.
 
