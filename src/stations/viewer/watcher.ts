@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   emptyWatcherState,
   logFileName,
+  processIsAlive,
   readWatcherState,
   watcherRunning as lockHasLiveWatcher,
   type WatcherState as WatcherFailures,
@@ -56,15 +57,6 @@ const MAX_ERROR_OUTPUT = 64 * 1024;
 
 function defaultSpawn(command: string, args: string[], options: WatcherSpawnOptions): WatcherChild {
   return nodeSpawn(command, args, options) as WatcherChild;
-}
-
-function processIsAlive(processId: number): boolean {
-  try {
-    process.kill(processId, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 // The failures of the watcher on this machine, read from its state file only

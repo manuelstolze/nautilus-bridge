@@ -16,6 +16,7 @@ import {
   legacyLogDate,
   logFileName,
   pauseDelegation,
+  processIsAlive,
   readDelegationPause,
   readWatcherState,
   resumeDelegation,
@@ -194,15 +195,6 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
   }
   if (once && polling) return { error: "--once cannot be combined with --interval, --max-agents, or --max-reviews" };
   return { interval, maxAgents, maxReviews, once, backend };
-}
-
-function processIsAlive(processId: number): boolean {
-  try {
-    process.kill(processId, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {

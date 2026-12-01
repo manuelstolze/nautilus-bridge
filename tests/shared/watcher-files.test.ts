@@ -12,10 +12,12 @@ import {
   listLogDays,
   logFileName,
   pauseDelegation,
+  processIsAlive,
   readDelegationPause,
   readWatcherState,
   resumeDelegation,
   stateDirectory,
+  watcherLockOwner,
   watcherLockPath,
   watcherRunning,
   watcherStatePath,
@@ -86,6 +88,27 @@ test("watcherRunning checks the process ID in the machine lock", async () => {
     await rm(path);
     assert.equal(watcherRunning(directory, () => assert.fail("missing lock has no process ID")), false);
   });
+});
+
+test("watcherLockOwner returns the live process ID in the lock, and no owner otherwise", async () => {
+  await withDirectory(async (directory) => {
+    await mkdir(directory, { recursive: true });
+    const path = watcherLockPath(directory);
+    await writeFile(path, "4242\n");
+    assert.equal(watcherLockOwner(directory, (processId) => processId === 4242), 4242);
+    assert.equal(watcherLockOwner(directory, () => false), undefined);
+    await writeFile(path, "watcher\n");
+    assert.equal(watcherLockOwner(directory, () => assert.fail("non-numeric lock has no process ID")), undefined);
+    await writeFile(path, "");
+    assert.equal(watcherLockOwner(directory, () => assert.fail("empty lock has no process ID")), undefined);
+    await rm(path);
+    assert.equal(watcherLockOwner(directory, () => assert.fail("missing lock has no process ID")), undefined);
+  });
+});
+
+test("processIsAlive finds this process and not a process that has exited", () => {
+  assert.equal(processIsAlive(process.pid), true);
+  assert.equal(processIsAlive(2 ** 22 + 1), false);
 });
 
 test("logFileName uses the UTC date on both sides of midnight", () => {

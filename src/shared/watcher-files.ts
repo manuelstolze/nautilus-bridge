@@ -76,16 +76,34 @@ export function watcherLockPath(directory: string): string {
   return join(directory, "watch.lock");
 }
 
-export function watcherRunning(directory: string, isAlive: (processId: number) => boolean): boolean {
+// The process ID of the live watcher that holds this machine's lock, or
+// undefined when the lock is missing, unreadable, holds no valid process ID,
+// or names a process that is gone.
+export function watcherLockOwner(directory: string, isAlive: (processId: number) => boolean): number | undefined {
   let owner: number;
   try {
     const text = readFileSync(watcherLockPath(directory), "utf8").trim();
-    if (!/^\d+$/.test(text)) return false;
+    if (!/^\d+$/.test(text)) return undefined;
     owner = Number(text);
   } catch {
-    return false;
+    return undefined;
   }
-  return isAlive(owner);
+  return isAlive(owner) ? owner : undefined;
+}
+
+export function watcherRunning(directory: string, isAlive: (processId: number) => boolean): boolean {
+  return watcherLockOwner(directory, isAlive) !== undefined;
+}
+
+// Signal 0 checks the process without touching it; EPERM means it exists but
+// belongs to another user.
+export function processIsAlive(processId: number): boolean {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 export function logFileName(date: Date): string {
