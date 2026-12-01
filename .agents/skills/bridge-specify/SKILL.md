@@ -16,7 +16,7 @@ An unrecorded change is `<repository-id>/<slug>` in `${TMPDIR:-/tmp}/nautilus-br
 ## Prepare
 
 1. Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] --json`; `--unrecorded` on that path. On an error, show `error.message` and stop.
-2. Ask about all `needs_owner` items in one batch, act on each `code` as "Needs owner" in `rare-paths.md` says, and run `prepare` again after a `bridge-charts` handoff.
+2. Ask about all `needs_owner` items in one batch, act on each `code` as "Needs owner" in `rare-paths.md` says, and run `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff.
 3. Keep `repository`, `volume`, and `logbook_check.warnings`; show the warnings. Read only the files in `instructions` and files the request needs.
 
 ## Look up knowledge

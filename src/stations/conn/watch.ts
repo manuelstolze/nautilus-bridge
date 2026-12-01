@@ -771,7 +771,7 @@ const STOP_TIMEOUT_MS = 10_000;
 const STOP_POLL_MS = 200;
 
 // Stops the watcher that holds this machine's live lock, wherever it was
-// started (ADR 0033): logs the request, sends SIGTERM once, and waits until
+// started (ADR 0034): logs the request, sends SIGTERM once, and waits until
 // the process is gone or the time limit has passed.
 async function stopWatcher(
   directory: string,

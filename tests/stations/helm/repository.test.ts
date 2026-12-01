@@ -9,6 +9,7 @@ import { findRepository } from "../../../src/shared/repository.ts";
 import {
   baseCommitExists,
   invalidBranchName,
+  repositoryHasCommits,
   resolveBase,
 } from "../../../src/stations/helm/repository.ts";
 
@@ -296,4 +297,31 @@ test("baseCommitExists accepts each form of an existing base and refuses an unkn
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("repositoryHasCommits is false for a new repository and true after its first commit", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-has-commits-"));
+  try {
+    const init = spawnSync("git", ["init", "--initial-branch=main", root], { encoding: "utf8" });
+    assert.equal(init.status, 0, init.stderr);
+    const runner = new GitRunner();
+
+    assert.equal(repositoryHasCommits(runner, root), false);
+    assert.deepEqual(runner.calls.at(-1), {
+      command: "git",
+      args: ["-C", root, "rev-list", "-n", "1", "--all"],
+    });
+
+    git(root, "-c", "user.name=Bridge test", "-c", "user.email=bridge-test@example.invalid",
+      "commit", "--allow-empty", "-m", "initial");
+    assert.equal(repositoryHasCommits(runner, root), true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("repositoryHasCommits counts a failed rev-list as having commits", () => {
+  const runner = new FakeRunner([{ code: 128, stdout: "", stderr: "fatal: not a git repository" }]);
+
+  assert.equal(repositoryHasCommits(runner, REPOSITORY), true);
 });

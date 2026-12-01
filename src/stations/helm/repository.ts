@@ -31,6 +31,13 @@ export function baseCommitExists(runner: Runner, repositoryPath: string, ref: st
   return runner.run("git", ["-C", repositoryPath, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).code === 0;
 }
 
+// False only when Git lists no commit on any ref, as in a repository made by
+// `git init` that has no commits yet. A failed check counts as having commits.
+export function repositoryHasCommits(runner: Runner, repositoryPath: string): boolean {
+  const result = runner.run("git", ["-C", repositoryPath, "rev-list", "-n", "1", "--all"]);
+  return result.code !== 0 || result.stdout.trim() !== "";
+}
+
 // The repository's `origin` remote without credentials, or undefined when it
 // has none.
 export function originRemote(runner: Runner, repositoryPath: string): string | undefined {
