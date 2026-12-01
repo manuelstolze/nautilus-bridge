@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import { harnessModels, isKnownModel } from "../../shared/harness-models.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
@@ -42,6 +43,7 @@ export type DelegateOptions = {
   repoPath?: string;
   harnessType: HarnessType;
   harnessTypeGiven: boolean;
+  model?: string;
   resume: boolean;
   timeoutMs: number;
   json: boolean;
@@ -101,9 +103,9 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 
 export const DELEGATE_OPTIONS = [
   "--branch", "--base", "--repo-path", "--harness-type", "--timeout",
-  "--resume", "--review", "--with-review", "--json", "--unrecorded", "--help", "-h",
+  "--resume", "--model", "--review", "--with-review", "--json", "--unrecorded", "--help", "-h",
 ] as const;
-const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout"] as const;
+const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout", "--model"] as const;
 
 const realRuntime: Runtime = {
   now: () => Date.now(),
@@ -190,6 +192,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
     repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
     harnessType,
     harnessTypeGiven: values["--harness-type"] !== undefined,
+    model: values["--model"],
     resume,
     timeoutMs: timeoutSeconds * 1000,
     json,
@@ -487,6 +490,13 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const showResult = await dependencies.logbook.show(options.changeId);
     if (!showResult.ok) return stop(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
     const change = showResult.value;
+    if (!options.harnessTypeGiven && change.harnessType !== null) {
+      if (!isHarnessType(change.harnessType)) {
+        return stop("usage", `The recorded harness type '${change.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.`, baseDetails);
+      }
+      options.harnessType = change.harnessType;
+      baseDetails.agent = change.harnessType;
+    }
     repositoryId = change.repository.trim();
     for (const name of ["spec", "plan", "tasks"] as const) {
       if (change.documents[name] !== "approved") {
@@ -507,6 +517,22 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     }
     recordedSpecBody = specification.value.body;
     recordedChange = change;
+  }
+
+  const harnessModel = options.model ?? (recordedChange?.harnessModel && recordedChange.harnessModel !== "none"
+    ? recordedChange.harnessModel
+    : "default");
+  const modelList = harnessModels(environment, homeDirectory);
+  if (modelList.warnings.length > 0) baseDetails.warnings = modelList.warnings;
+  if (!isKnownModel(options.harnessType, harnessModel, modelList.models)) {
+    return stop(
+      "usage",
+      `unknown harness model ${harnessModel} for ${options.harnessType}. Valid models: ${modelList.models[options.harnessType].join(", ")}. Nothing was delegated.`,
+      baseDetails,
+    );
+  }
+  if (backend === "herdr" && harnessModel !== "default") {
+    return stop("refused", "Harness models need herdr-core. Nothing was delegated.", baseDetails);
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);

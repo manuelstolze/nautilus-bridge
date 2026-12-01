@@ -69,6 +69,8 @@ const APPROVED: {
   claimed_by?: string | null;
   target_machine?: string | null;
   harness_type?: string | null;
+  harness_model?: string | null;
+  review_request?: "yes" | "no";
   documents: Record<"spec" | "plan" | "tasks", { status: string }>;
 } = {
   path: "../deprecated-path-must-not-be-read",
@@ -91,7 +93,7 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   change = structuredClone(APPROVED);
   chartStatus = "ok";
-  logbookVersion = "1.1.0";
+  logbookVersion = "1.2.0";
   chartsVersion = "3.0.0";
   resolvedTicketKey: string | null = null;
   gitRootError = false;
@@ -336,6 +338,8 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
     queued: source.queued === true,
     claimedBy: source.claimed_by ?? null,
     harnessType: source.harness_type ?? null,
+    harnessModel: source.harness_model ?? null,
+    reviewRequest: source.review_request === "yes",
     targetMachine: source.target_machine ?? null,
   };
   const specStatus = status("spec") ?? "approved";
@@ -526,10 +530,10 @@ test("delegate checks the Logbook version before its first Logbook call", async 
       claimed: false,
       module: "logbook",
       version: "2.0.0",
-      supported_range: "^1.1",
+      supported_range: "^1.2",
     });
     assert.match(result.report.message, /2\.0\.0/);
-    assert.match(result.report.message, /\^1\.1/);
+    assert.match(result.report.message, /\^1\.2/);
     assert.match(result.report.message, /git pull && npm ci/);
     const calls = runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
     assert.equal(calls.length, 1);
@@ -621,7 +625,7 @@ test("delegate errors keep their specific codes, details, and category exit code
       code: 4,
       errorCode: "module-version-unsupported",
       configure: (runner) => { runner.logbookVersion = "2.0.0"; },
-      details: { module: "logbook", version: "2.0.0", supported_range: "^1.1" },
+      details: { module: "logbook", version: "2.0.0", supported_range: "^1.2" },
     },
     {
       name: "repository-unavailable",
@@ -866,6 +870,66 @@ test("a harness that is not on PATH stops a delegation before the claim", async 
     assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
     assert.equal(preparedPane(runner), false);
     assert.deepEqual(harnessCheckCalls(runner), []);
+  });
+});
+
+test("delegate rejects unknown recorded models and refuses models on Herdr TUI before claim", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.harness_type = "pi";
+    runner.change.harness_model = "x/y";
+    const result = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.code, 1);
+    assert.equal(result.report.error?.code, "usage");
+    assert.match(result.report.message, /unknown harness model x\/y for pi.*Valid models: default/);
+    assert.equal(result.report.claimed, false);
+    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+  });
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const result = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--model", "opus"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.code, 3);
+    assert.equal(result.report.error?.code, "refused");
+    assert.match(result.report.message, /Harness models need herdr-core/);
+    assert.equal(result.report.claimed, false);
+    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+  });
+});
+
+test("delegate accepts the default model on Herdr TUI", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const result = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--model", "default"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+
+    assert.equal(result.kind, "report");
+    if (result.kind !== "report") return;
+    assert.equal(result.code, 0, result.report.message);
+    assert.equal(result.report.ok, true);
+    assert.equal(preparedPane(runner), true);
   });
 });
 
