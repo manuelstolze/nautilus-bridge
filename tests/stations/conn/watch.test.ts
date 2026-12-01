@@ -2449,9 +2449,9 @@ test("--max-agents must be a whole number of at least 1", async () => {
 test("the start line names the machine and the agent limit", async () => {
   await withFixture([], async (fixture) => {
     const run = await watch(fixture, ["--max-agents", "2"]);
-    assert.match(run.lines[0], / watch started, interval 300 seconds, machine laptop-1, max agents 2, max reviews 1, process ID 1000$/);
+    assert.match(run.lines[0], / watch started, interval 300 seconds, machine laptop-1, max agents 2, max reviews 1, process ID 1000, backend Herdr TUI$/);
     const standard = await watch(fixture);
-    assert.match(standard.lines[0], /, max agents 3, max reviews 1, /);
+    assert.match(standard.lines[0], /, max agents 3, max reviews 1, .*backend Herdr TUI$/);
   });
 });
 
@@ -2486,13 +2486,14 @@ test("a paused watcher adds the pause to its start line and --once stays unchang
 
     const paused = await watch(fixture, [], 1, fakeDelegate(delegated));
     assert.equal(paused.code, 0, paused.stderr);
-    assert.match(paused.lines[0], /, delegation paused$/);
+    assert.match(paused.lines[0], /, delegation paused, backend Herdr TUI$/);
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(delegated, []);
 
     const once = await watch(fixture, ["--once"]);
     assert.equal(once.code, 0, once.stderr);
     assert.match(once.lines[0], / watch started once,/);
+    assert.match(once.lines[0], /backend Herdr TUI$/);
     assert.doesNotMatch(once.lines[0], /delegation paused/);
     assert.deepEqual(claims(fixture), []);
 
@@ -3167,7 +3168,7 @@ test("--once marks a merged change done in one poll and delegates nothing", asyn
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(writes(fixture), ["record", "done"]);
     assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`]);
-    assert.equal(run.lines[0].split(" ").slice(1).join(" "), "watch started once, machine laptop-1, process ID 1000");
+    assert.equal(run.lines[0].split(" ").slice(1).join(" "), "watch started once, machine laptop-1, process ID 1000, backend Herdr TUI");
     assert.match(run.lines.at(-1)!, / watch stopped$/);
     assert.equal(run.lines.length, 3);
     assert.deepEqual(delegated, []);
@@ -3929,7 +3930,11 @@ test("with HC_TERMINAL_ID and HERDR_ENV both set, the watcher checks hc before i
     const run = await watch(fixture, [], 1, { environment: HC_ENVIRONMENT });
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
+    assert.match(run.lines[0], /backend herdr-core$/);
     assertNoHerdrCall(fixture.runner.calls);
+    const onceRun = await watch(fixture, ["--once"], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(onceRun.code, 0, onceRun.stderr);
+    assert.match(onceRun.lines[0], /backend herdr-core$/);
   });
 });
 
@@ -3949,6 +3954,7 @@ test("--backend hc starts outside both when hc answers and holds the watcher loc
       },
     });
     assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], /backend herdr-core \(from --backend\)$/);
     assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
     assertNoHerdrCall(fixture.runner.calls);
     assert.equal(existsSync(lockPath(fixture)), false);
@@ -3976,6 +3982,7 @@ test("--backend herdr checks Herdr outside both and never calls hc", async () =>
       environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
     });
     assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], /backend Herdr TUI \(from --backend\)$/);
     assert.deepEqual(fixture.runner.commands("herdr", "workspace", "list"), [["workspace", "list"]]);
     assert.deepEqual(fixture.runner.commands("hc"), []);
   });
@@ -3988,6 +3995,7 @@ test("--once --backend hc uses hc without the Herdr fallback", async () => {
       environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
     });
     assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0], /backend herdr-core \(from --backend\)$/);
     assert.deepEqual(fixture.runner.commands("hc", "server", "status"), [["server", "status", "--json"]]);
     assertNoHerdrCall(fixture.runner.calls);
   });

@@ -30,7 +30,7 @@ import {
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { delegateQueued, readDelegateTemplate } from "../helm/helm.ts";
 import { paneStateFor, readReviewTemplate, reviewForWatcher } from "../helm/review.ts";
-import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
+import { BACKEND_NAMES, detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
 import { hcVersionProblem } from "../helm/hc-agent-pane.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
@@ -645,11 +645,12 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     : { delegate: true, review: true, cleanup: true, ownClaimsOnly: true };
   try {
     try {
+      const backendLogSuffix = `, backend ${BACKEND_NAMES[backend]}${parsed.backend ? " (from --backend)" : ""}`;
       log(WATCH, parsed.once
-        ? `started once, machine ${machine.name}, process ID ${processId}`
+        ? `started once, machine ${machine.name}, process ID ${processId}${backendLogSuffix}`
         : `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
           `max agents ${parsed.maxAgents}, max reviews ${parsed.maxReviews}, process ID ${processId}` +
-          (delegationPausedAtStart ? ", delegation paused" : ""));
+          (delegationPausedAtStart ? ", delegation paused" : "") + backendLogSuffix);
       for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
       if (lock) tookOver(lock);
       for (const [tool, detail] of missing) {
