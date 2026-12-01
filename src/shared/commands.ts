@@ -71,7 +71,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "watch",
-    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once [--backend <hc|herdr>]", "--pause", "--resume"],
+    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once", "--pause", "--resume"],
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
