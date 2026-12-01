@@ -76,6 +76,8 @@ function record(options: {
   plan?: string;
   tasks?: string;
   blockedBy?: Array<{ id: string; reason: string }>;
+  harnessModel?: string | null;
+  reviewRequest?: boolean;
 }): ChangeRow {
   return {
     id: options.id,
@@ -88,6 +90,8 @@ function record(options: {
       tasks: options.tasks ?? "draft",
     },
     blockedBy: options.blockedBy ?? [],
+    ...(options.harnessModel !== undefined ? { harnessModel: options.harnessModel } : {}),
+    ...(options.reviewRequest !== undefined ? { reviewRequest: options.reviewRequest } : {}),
     source: { type: "recorded" },
   };
 }
@@ -1902,6 +1906,8 @@ function listed(id: string, repository: string, slug: string): Change {
     targetMachine: null,
     claimedBy: null,
     harnessType: null,
+    harnessModel: null,
+    reviewRequest: false,
   };
 }
 
@@ -2145,6 +2151,38 @@ test("queued workflow lines and pills show the target machine", () => {
   assert.ok(!unpinnedCard.includes("Queued for laptop-1"));
   assert.ok(unpinnedCard.includes("Queued"));
   assert.ok(unpinnedRow.includes("[pi]"));
+});
+
+test("queued harness and review pills show the recorded model and request", async () => {
+  const queued = {
+    ...record({
+      id: "NBR-0025", repository: "demo", slug: "queued", harnessModel: "opus", reviewRequest: true,
+    }),
+    queued: true,
+    harnessType: "claude",
+  };
+  const row = changeRowLines(queued, undefined, 120, false)[0];
+  const card = cardLines(queued, 120);
+  assert.match(row, /\[claude · opus\] \[review\]/);
+  assert.match(card[1], /\[claude · opus\] \[review\]/);
+  assert.ok(card.some((line) => /Harness\s+claude, model opus/.test(line)));
+  assert.ok(card.some((line) => /Review\s+requested/.test(line)));
+
+  const colored = changeRowLines(queued, undefined, 120, true)[0];
+  assert.ok(stylesAt(colored, " claude · opus ")?.has(bg("info")), colored);
+  assert.ok(stylesAt(colored, " review ")?.has(bg("info")), colored);
+
+  const old = { ...queued, harnessModel: null, reviewRequest: false };
+  assert.equal(changeRowLines(old, undefined, 120, false)[0].includes("claude ·"), false);
+  assert.equal(changeRowLines(old, undefined, 120, false)[0].includes("[review]"), false);
+  assert.ok(cardLines(old, 120).some((line) => /Harness\s+claude$/.test(line)));
+  assert.equal(cardLines(old, 120).some((line) => /Review\s+requested/.test(line)), false);
+
+  const loaded = await loadRecorded(createInMemoryLogbook({ changes: [{
+    ...listed("NBR-0026", "demo", "loaded"), harnessType: "claude", harnessModel: "opus", reviewRequest: true,
+  }] }));
+  assert.equal(loaded[0].harnessModel, "opus");
+  assert.equal(loaded[0].reviewRequest, true);
 });
 
 test("queued harness pills show known and unknown values on rows and cards", () => {
@@ -3307,7 +3345,7 @@ test("view reports an unsupported Logbook version with the external exit code", 
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.1/);
+  assert.match(result.stderr, /\^1\.2/);
   assert.match(result.stderr, /git pull && npm ci/);
   assert.deepEqual(calls, [{ command: "logbook", args: ["--version", "--json"] }]);
   assert.equal(result.stdout, "");

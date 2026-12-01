@@ -75,11 +75,14 @@ export type ChangeRow = {
   branch?: string | null;
   remote?: string | null;
   blockedBy: BlockingPrerequisite[];
-  // A recorded change's queue flag, target machine, claim, and harness type.
+  // A recorded change's queue flag, target machine, claim, harness type,
+  // harness model, and review request.
   queued?: boolean;
   targetMachine?: string | null;
   claimedBy?: string | null;
   harnessType?: string | null;
+  harnessModel?: string | null;
+  reviewRequest?: boolean;
   // The change's latest review, when it has one.
   review?: ReviewSummary;
   source: RowSource;
@@ -739,7 +742,13 @@ function harnessPill(record: ChangeRow, color: boolean): string | undefined {
   const harnessType = record.harnessType;
   if (!harnessType) return pillText("no harness", "warning", color);
   const tone = (VIEWER_HARNESS_TYPES as readonly string[]).includes(harnessType) ? "info" : "neutral";
-  return pillText(harnessType, tone, color);
+  const model = record.harnessModel && record.harnessModel !== "none" ? ` · ${record.harnessModel}` : "";
+  return pillText(`${harnessType}${model}`, tone, color);
+}
+
+function reviewRequestPill(record: ChangeRow, color: boolean): string | undefined {
+  if (!isOpenRecorded(record) || record.claimedBy || !record.queued || !record.reviewRequest) return undefined;
+  return pillText("review", "info", color);
 }
 
 const MERGE_REQUEST_TONES: Record<string, Tone> = { merged: "success", open: "info", draft: "warning", closed: "neutral" };
@@ -764,6 +773,7 @@ function changePills(record: ChangeRow, color: boolean): string[] {
     isBlocked(record) ? pillText("blocked", "danger", color) : undefined,
     workflowPill(record, color),
     harnessPill(record, color),
+    reviewRequestPill(record, color),
     mergeRequestPill(record, color),
     reviewPill(record, color),
   ].filter((pill): pill is string => pill !== undefined);
@@ -792,9 +802,14 @@ export function cardLines(record: ChangeRow | undefined, width: number, color = 
       ["Branch", record.branch],
       ["Remote", record.remote],
       ["MR", record.mergeRequest],
-      ["Harness", record.harnessType],
+      ["Harness", record.harnessType
+        ? record.harnessModel && record.harnessModel !== "none"
+          ? `${record.harnessType}, model ${record.harnessModel}`
+          : record.harnessType
+        : null],
     );
   }
+  if (record.reviewRequest) facts.push(["Review", "requested"]);
   if (record.review) facts.push(["Review", `${record.review.verdict} at ${record.review.commit.slice(0, 7)}`]);
   const notes = isBlocked(record) ? record.blockedBy.map(({ id, reason }) => `Blocked by ${id} (${reason})`) : [];
   const workflow = workflowLine(record);
@@ -1621,6 +1636,8 @@ function recordedRow(item: ChangeSummary): ChangeRow | undefined {
     targetMachine: item.targetMachine,
     claimedBy: item.claimedBy,
     harnessType: item.harnessType,
+    ...(item.harnessModel && item.harnessModel !== "none" ? { harnessModel: item.harnessModel } : {}),
+    ...(item.reviewRequest ? { reviewRequest: true } : {}),
     source: { type: "recorded" },
   };
 }
