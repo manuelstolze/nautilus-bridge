@@ -1,4 +1,6 @@
+import { homedir } from "node:os";
 import { ERROR_CODES } from "./errors.ts";
+import { harnessModels } from "./harness-models.ts";
 
 export type BridgeCommand = {
   name: string;
@@ -110,6 +112,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "repo-path": { type: "string", description: "local path to the target repository" },
       "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
       resume: { type: "boolean", description: "resume an existing worktree" },
+      model: { type: "string", description: "harness model from this machine's published list" },
       review: { type: "boolean", description: "have the agent add the nautilus-review label to the merge request" },
       "with-review": { type: "boolean", description: "with resume, give the agent the change's latest review report" },
       timeout: { type: "integer", minimum: 1, description: "seconds to wait for an agent" },
@@ -227,13 +230,14 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "queue",
-    usage: ["<change-id> --branch <name> --harness-type <type> [--machine <name>] [--repo-path <path>] [--json]"],
+    usage: ["<change-id> --branch <name> --harness-type <type> [--model <name>] [--machine <name>] [--repo-path <path>] [--json]"],
     summary: "Queues an approved change for the watcher.",
     arguments: changeIdArguments,
     options: jsonObject({
       branch: { type: "string", description: "the implementation branch" },
       "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
       machine: { type: "string", description: "machine whose watcher may delegate the change" },
+      model: { type: "string", description: "harness model from this machine's published list" },
       "repo-path": { type: "string", description: "local path to the target repository" },
       json: { type: "boolean", description: "print the result as JSON" },
     }, ["branch", "harness-type"]),
@@ -245,6 +249,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         change: "the change ID",
         branch: "the implementation branch",
         harness_type: "the agent harness",
+        harness_model: "the selected model, or default",
+        review_request: "whether the delegation requests an advisory review",
         remote: "the target repository's origin remote, or null",
         queued: "whether the change is queued",
         target_machine: "the target machine, or null",
@@ -291,18 +297,27 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         version: "the module version",
         errors: "every error code with its category, exit code, and meaning",
         commands: "each command with its summary, schemas, output fields, and error codes",
+        harness_models: "the models available for each harness on this machine",
+        warnings: "configuration warnings for the harness model list",
       },
     },
     errors: ["usage"],
   },
 ];
 
-export function describeBridge(version: string): {
+export function describeBridge(
+  version: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  home = homedir(),
+): {
   module: string;
   version: string;
   errors: Array<{ code: string; category: string; exit_code: number; meaning: string }>;
   commands: Array<Omit<BridgeCommand, "usage">>;
+  harness_models: ReturnType<typeof harnessModels>["models"];
+  warnings: string[];
 } {
+  const modelList = harnessModels(environment, home);
   return {
     module: "bridge",
     version,
@@ -313,5 +328,7 @@ export function describeBridge(version: string): {
       meaning: value.meaning,
     })),
     commands: BRIDGE_COMMANDS.map(({ usage: _usage, ...command }) => command),
+    harness_models: modelList.models,
+    warnings: modelList.warnings,
   };
 }
