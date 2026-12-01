@@ -1,7 +1,7 @@
 // The viewer's shared Ink parts: a surface, a strip, a pill, document cells,
-// a card, a tab bar, a selected row, a stacked bar, and the status and
-// warning lines. Each takes only props and a colour flag, has a form without
-// colour for NO_COLOR, and knows nothing about changes or readiness. Their
+// a card, a tab bar, a selected row, and the status and warning lines. Each
+// takes only props and a colour flag, has a form without colour for
+// NO_COLOR, and knows nothing about changes. Their
 // text comes from ui/style.ts with the palette's SGR codes in it, so Ink
 // measures and clips them but adds none.
 //
@@ -17,12 +17,10 @@ import {
   fillLine,
   pillText,
   selectedRowText,
-  stackedBarText,
   statusBarText,
   stripText,
   tabBarText,
   warningText,
-  type BarPart,
   type CardProps,
   type StatusBarProps,
   type Tab,
@@ -92,10 +90,6 @@ export function TabBar({ tabs, active, width, color }: { tabs: Tab[]; active: nu
 
 export function SelectedRow({ text, width, selected, color }: { text: string; width: number; selected: boolean; color: boolean }): React.ReactElement {
   return h(Row, { text: selectedRowText(text, width, selected, color) });
-}
-
-export function StackedBar({ parts, width, color }: { parts: BarPart[]; width: number; color: boolean }): React.ReactElement {
-  return h(Row, { text: stackedBarText(parts, width, color) });
 }
 
 // One row that a screen built already, such as the status bar's text.

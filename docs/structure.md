@@ -73,7 +73,7 @@ nautilus-bridge/
 │   │   ├── 0016-commits-and-branches-use-the-ticket-as-their-scope.md
 │   │   ├── 0017-module-commands-are-versioned-commands-on-path.md
 │   │   ├── 0018-merge-requests-link-the-approved-documents.md
-│   │   ├── 0019-agent-readiness-lives-in-the-bridge.md
+│   │   ├── 0019-agent-readiness-lives-in-the-bridge.md # superseded: the Lookout (ADR 0035)
 │   │   ├── 0020-the-conn-owns-the-watcher.md
 │   │   ├── 0021-the-watcher-retries-temporary-errors.md
 │   │   ├── 0022-review-is-a-separate-step.md
@@ -87,7 +87,6 @@ nautilus-bridge/
 │   ├── herdr-setup.md           # Herdr TUI, herdr-core, and harness picker setup
 │   ├── overview.md              # all Nautilus modules
 │   ├── structure.md             # this document
-│   ├── readiness.md             # repository readiness checks
 │   ├── review.md                # review, the review axes, and the review report
 │   ├── view.md                  # the viewer
 │   └── watch.md                 # watch and watch --once
@@ -109,7 +108,6 @@ nautilus-bridge/
 │   │   ├── prerequisites.ts
 │   │   ├── remote.ts            # remote parsing and document links
 │   │   ├── repository.ts        # target repository lookup and constitution detection
-│   │   ├── readiness-file.ts    # saved agent readiness report
 │   │   ├── review-report.ts     # review report folder, axis files, and verdict
 │   │   ├── scope.ts
 │   │   ├── types.ts
@@ -125,10 +123,6 @@ nautilus-bridge/
 │       │   ├── refresh.ts       # record merge requests and mark changes done
 │       │   ├── reviews.ts       # start and end watcher reviews
 │       │   └── watch.ts
-│       ├── lookout/             # repository agent readiness
-│       │   ├── checks.ts
-│       │   ├── readers.ts
-│       │   └── readiness.ts
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr TUI side of a delegation
 │       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
@@ -148,7 +142,6 @@ nautilus-bridge/
 │           ├── delegation-pause.ts # runs bridge watch --pause or --resume
 │           ├── diagram.ts
 │           ├── markdown.ts
-│           ├── readiness-check.ts # starts and stops a readiness check child
 │           ├── sync-status.ts   # the status bar's sync pills
 │           ├── ui/              # drawing with Ink (ADR 0024, ADR 0025)
 │           │   ├── app.ts       # the terminal session: keys, refresh, restore
@@ -160,7 +153,6 @@ nautilus-bridge/
 │           │   │   ├── list.ts
 │           │   │   ├── log.ts
 │           │   │   ├── reader.ts
-│           │   │   ├── readiness.ts
 │           │   │   ├── split.ts
 │           │   │   └── viewer.ts # picks the screen; the error boundary
 │           │   ├── style.ts     # the parts' text, without Ink
@@ -188,7 +180,6 @@ nautilus-bridge/
 │   │   ├── machine.test.ts
 │   │   ├── prerequisites.test.ts
 │   │   ├── remote.test.ts
-│   │   ├── readiness-file.test.ts
 │   │   ├── review-report.test.ts
 │   │   ├── scope.test.ts
 │   │   ├── versions.test.ts
@@ -216,18 +207,12 @@ nautilus-bridge/
 │       │   ├── review.test.ts
 │       │   ├── start-agent.test.ts
 │       │   └── worktree.test.ts
-│       ├── lookout/
-│       │   ├── checks.test.ts
-│       │   ├── readers.test.ts
-│       │   └── readiness.test.ts
 │       ├── radio/
 │       │   └── refresh.test.ts
 │       └── viewer/
 │           ├── delegation-pause.test.ts
 │           ├── diagram.test.ts
 │           ├── markdown.test.ts
-│           ├── readiness-check.test.ts
-│           ├── readiness-viewer.test.ts
 │           ├── review.test.ts
 │           ├── sync-status.test.ts
 │           ├── ui/
@@ -257,10 +242,11 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 | Helm | `src/stations/helm/` | `delegate`, `review`, `queue`, `unqueue` | `bridge-delegate` |
 | Conn | `src/stations/conn/` | `watch` (refresh, cleanup, queued delegation, and reviews), `watch --once` | None |
 | Radio | `src/stations/radio/` | None; finds merge requests for the Conn | None |
-| Lookout | `src/stations/lookout/` | `readiness [--json]` | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, daily-log, and watcher state file rules used by the Conn and viewer stations. `src/shared/failure-class.ts` sorts a failure into retry, stop, or skip for the Conn and tells a login failure of `gh`, `glab`, or `git` for the radio and helm ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). `src/shared/readiness-file.ts` holds the saved report format and file operations used by the lookout and viewer stations. `src/shared/review-report.ts` holds the review report's folder, format, and verdict, which the helm writes and the viewer reads. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge readiness` lives in the lookout station and checks repositories listed by Charts. It reads remote entries through temporary shallow Git clones and entries without remotes from a usable local checkout's default branch. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
+Agent readiness is not a Bridge station: the Lookout module checks and shows it ([ADR 0035](adr/0035-agent-readiness-moves-to-the-lookout.md)).
+
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, daily-log, and watcher state file rules used by the Conn and viewer stations. `src/shared/failure-class.ts` sorts a failure into retry, stop, or skip for the Conn and tells a login failure of `gh`, `glab`, or `git` for the radio and helm ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). `src/shared/review-report.ts` holds the review report's folder, format, and verdict, which the helm writes and the viewer reads. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
 ## Other modules
 

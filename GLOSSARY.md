@@ -13,19 +13,19 @@ The repository key followed by a number that the Logbook counts per repository, 
 _Avoid_: Change number, ticket number
 
 **Change viewer**:
-The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, stops no watcher it did not start, and shows the watcher log. It can turn the delegation pause on and off. It shows the last agent readiness result and can start a readiness check, but writes nothing itself.
+The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, stops no watcher it did not start, and shows the watcher log. It can turn the delegation pause on and off, but writes nothing itself.
 _Avoid_: Logbook viewer, dashboard, TUI
 
 **Agent readiness**:
-A status that shows whether a repository has the agreed files and guidance an agent needs to work there.
+A status that shows whether a repository has the agreed files and guidance an agent needs to work there. The Lookout checks it.
 _Avoid_: AI readiness, AI ready, repository health
 
-**Readiness check**:
-A check of one part of a repository's agent readiness. Unlike a prerequisite, it does not block a change.
-_Avoid_: prerequisite, requirement, rule
+**Lookout**:
+The Nautilus module that checks and shows the agent readiness of repositories in Charts.
+_Avoid_: readiness tool
 
 **Harness check**:
-A check, before a claim or a review, that the harness on this machine can run a turn because it is installed, found on the Bridge's PATH, and logged in to a model. Unlike a readiness check, it concerns the change owner's machine, not a repository.
+A check, before a claim or a review, that the harness on this machine can run a turn because it is installed, found on the Bridge's PATH, and logged in to a model.
 _Avoid_: harness readiness, agent preflight
 
 **Prerequisite**:

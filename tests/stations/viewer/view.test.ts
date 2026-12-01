@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -9,7 +13,6 @@ import {
   addViewerNotice,
   applyDocumentLoad,
   applyLog,
-  applyReadinessRefresh,
   applySyncRefresh,
   cachedDocumentLines,
   parseViewArguments,
@@ -27,9 +30,9 @@ import {
   loadUnrecorded,
   startupProblem,
   splitSizes,
-  readinessAge,
   terminalKey,
   visibleRows,
+  withLayout,
   viewSource,
   viewUsage,
   type ChangeRow,
@@ -38,7 +41,6 @@ import {
   type ViewState,
 } from "../../../src/stations/viewer/view.ts";
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
-import { READINESS_CHECK_NAMES, type ReadinessReport, type ReadinessStatus } from "../../../src/shared/readiness-file.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { readDelegationPause, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import type { WatcherChild } from "../../../src/stations/viewer/watcher.ts";
@@ -49,7 +51,6 @@ import { SplitScreen } from "../../../src/stations/viewer/ui/screens/split.ts";
 import { ListScreen } from "../../../src/stations/viewer/ui/screens/list.ts";
 import { ReaderScreen } from "../../../src/stations/viewer/ui/screens/reader.ts";
 import { LogScreen } from "../../../src/stations/viewer/ui/screens/log.ts";
-import { ReadinessScreen } from "../../../src/stations/viewer/ui/screens/readiness.ts";
 import { ViewerScreen } from "../../../src/stations/viewer/ui/screens/viewer.ts";
 import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
@@ -135,12 +136,6 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     logExists: false,
     logReturn: "list",
     logScroll: 0,
-    readiness: undefined,
-    readinessSelected: null,
-    readinessDetail: false,
-    readinessDetailScroll: 0,
-    readinessReturn: "list",
-    readinessCheck: { status: "idle" },
     records,
     showAll: false,
     filter: "",
@@ -160,40 +155,6 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
   };
 }
 
-function readinessReport(rows: Array<{ id: string; status: ReadinessStatus; passed?: number; reason?: string }>): ReadinessReport {
-  const totals: ReadinessReport["totals"] = {
-    ready: 0,
-    partly_ready: 0,
-    not_ready: 0,
-    check_failed: 0,
-    not_checked: 0,
-  };
-  const statusKey: Record<ReadinessStatus, keyof ReadinessReport["totals"]> = {
-    ready: "ready",
-    "partly ready": "partly_ready",
-    "not ready": "not_ready",
-    "check failed": "check_failed",
-    "not checked": "not_checked",
-  };
-  const repositories = rows.map((row) => {
-    totals[statusKey[row.status]] += 1;
-    const passed = row.passed ?? (row.status === "ready" ? 3 : row.status === "partly ready" ? 2 : 0);
-    return {
-      id: row.id,
-      status: row.status,
-      passed,
-      total: 6 as const,
-      checks: READINESS_CHECK_NAMES.map((name, index) => ({
-        name,
-        kind: index < 3 ? "required" as const : "recommended" as const,
-        passed: index < passed,
-      })),
-      ...(row.reason ? { reason: row.reason } : {}),
-    };
-  });
-  return { checked_at: new Date().toISOString(), totals, repositories };
-}
-
 // Draws a viewer screen as the terminal shows it, one line per row.
 function screen(component: (props: { state: ViewState }) => React.ReactElement): (current: ViewState) => string[] {
   return (current) => renderLines(h(component, { state: current }), current.width, Math.max(1, current.height));
@@ -203,7 +164,6 @@ const renderSplit = screen(SplitScreen);
 const renderList = screen(ListScreen);
 const renderReader = screen(ReaderScreen);
 const renderLog = screen(LogScreen);
-const renderReadiness = screen(ReadinessScreen);
 
 const BORDER = "╭╮╰╯│─";
 
@@ -212,7 +172,7 @@ function isFocus(styles: ReadonlySet<number | string> | undefined): boolean {
   return Boolean(styles?.has(1) && styles.has("32"));
 }
 
-// Draws the screen for the state: the log, readiness, split, list, or reader.
+// Draws the screen for the state: the log, split, list, or reader.
 const render = screen(ViewerScreen);
 
 function plain(text: string): string {
@@ -382,13 +342,14 @@ test("reader keys switch documents, scroll, and return to the same selection", (
   }
 });
 
-test("r opens readiness from list and reader, and r or Esc returns to the origin", () => {
-  for (const screen of ["list", "reader"] as const) {
-    const opened = handleKey(state({ screen }), "r");
-    assert.equal(opened.state.screen, "readiness");
-    assert.equal(opened.state.readinessReturn, screen);
-    assert.deepEqual(opened.effect, { type: "load-readiness" });
-    for (const key of ["escape", "r"]) assert.equal(handleKey(opened.state, key).state.screen, screen);
+test("r does nothing on the list, the reader, and the log, and still types in the filter", () => {
+  for (const width of [80, 120]) {
+    for (const screen of ["list", "reader", "log"] as const) {
+      const current = state({ screen, width });
+      const result = handleKey(current, "r");
+      assert.deepEqual(result.state, withLayout(current), `${screen} at ${width}`);
+      assert.equal(result.effect, undefined, `${screen} at ${width}`);
+    }
   }
   const editing = handleKey(state({ filterEditing: true }), "r");
   assert.equal(editing.state.filter, "r");
@@ -396,21 +357,7 @@ test("r opens readiness from list and reader, and r or Esc returns to the origin
   assert.equal(editing.effect, undefined);
 });
 
-test("s starts a readiness check once and keeps its existing meaning elsewhere", () => {
-  const readiness = handleKey(state({ screen: "readiness" }), "s");
-  assert.deepEqual(readiness.effect, { type: "start-readiness" });
-  assert.deepEqual(readiness.state.readinessCheck, { status: "checking" });
-  assert.match(renderReadiness(readiness.state).map(plain).join("\n"), /checking…/);
-  assert.equal(handleKey(readiness.state, "s").effect, undefined);
-
-  const completed = {
-    ...readiness.state,
-    readinessCheck: { status: "idle" } as const,
-    readiness: readinessReport([{ id: "new-repository", status: "ready" }]),
-  };
-  assert.match(renderReadiness(completed).map(plain).join("\n"), /● new-repository/);
-  const failed = { ...readiness.state, readinessCheck: { status: "error", reason: "last error line" } as const };
-  assert.match(renderReadiness(failed).map(plain).join("\n"), /Readiness check failed: last error line/);
+test("s forces a sync from the list and the reader", () => {
   assert.deepEqual(handleKey(state({ screen: "list" }), "s").effect, { type: "force-sync" });
   assert.deepEqual(handleKey(state({ screen: "reader" }), "s").effect, { type: "force-sync" });
 });
@@ -432,35 +379,6 @@ test("l opens the log from list and reader, and Esc or l returns to the origin",
   const editing = handleKey(state({ filterEditing: true }), "l").state;
   assert.equal(editing.filter, "l");
   assert.equal(editing.screen, "list");
-});
-
-test("l and r switch between the log and readiness tabs and Esc returns to the opening screen", () => {
-  for (const screen of ["list", "reader"] as const) {
-    let current = state({ screen });
-    const steps: Array<[string, ViewState["screen"], string | undefined]> = [
-      ["r", "readiness", "load-readiness"],
-      ["l", "log", "load-log"],
-      ["r", "readiness", "load-readiness"],
-      ["escape", screen, undefined],
-    ];
-    for (const [key, expected, effect] of steps) {
-      const result = handleKey(current, key);
-      assert.equal(result.state.screen, expected, `${screen}: ${key}`);
-      assert.equal(result.effect?.type, effect, `${screen}: ${key}`);
-      current = result.state;
-    }
-    // From the log first, the return stays the opening screen too.
-    let fromLog = handleKey(state({ screen }), "l").state;
-    fromLog = handleKey(fromLog, "r").state;
-    assert.equal(fromLog.readinessReturn, screen);
-    fromLog = handleKey(fromLog, "l").state;
-    assert.equal(fromLog.logReturn, screen);
-    assert.equal(handleKey(fromLog, "escape").state.screen, screen);
-  }
-  const detail = state({ screen: "log", readinessDetail: true, readinessDetailScroll: 4 });
-  const opened = handleKey(detail, "r").state;
-  assert.equal(opened.readinessDetail, false, "readiness opens at the list");
-  assert.equal(opened.readinessDetailScroll, 0);
 });
 
 test("w toggles the watcher only on the log screen", () => {
@@ -497,7 +415,7 @@ test("d toggles delegation only on the log screen and ignores a running child", 
       assert.equal(whileRunning.state.delegationPauseRunning, true);
     }
   }
-  for (const screen of ["list", "reader", "readiness"] as const) {
+  for (const screen of ["list", "reader"] as const) {
     const result = handleKey(state({ screen }), "d");
     assert.equal(result.effect, undefined, screen);
   }
@@ -667,26 +585,16 @@ test("log rendering shows the day, wrapped lines, a missing-file message, and wa
   assert.match(failed, /Watcher stopped on error: no login/);
 });
 
-test("at 160 and 80 columns the log and readiness screens sit one row below the tab bar", () => {
+test("at 160 and 80 columns the log screen sits one row below the tab bar", () => {
   for (const width of [160, 80]) {
     const log = renderLog(state({
       screen: "log", width, height: 24, logDate: "2026-11-17", logExists: true, logLines: ["first entry", "second entry"],
     })).map(plain);
-    assert.match(log[0], /^ Changes +\[l Log\] +r Readiness/);
+    assert.match(log[0], /^ Changes +\[l Log\] *$/);
     assert.match(log[1], /^ Watcher log 2026-11-17 +\[watcher off\]$/);
     assert.deepEqual(log.slice(2, 4).map(inside), [" first entry", " second entry"]);
     assert.doesNotMatch(log.join("\n"), /[╭╮╰╯│─]/);
     assert.match(log[23], /Esc\/l back +\[watcher off\]/);
-
-    const readiness = renderReadiness(state({
-      screen: "readiness", width, height: 24, readiness: readinessReport([{ id: "alpha", status: "ready" }]),
-    })).map(plain);
-    assert.match(readiness[0], /^ Changes +l Log +\[r Readiness\]/);
-    assert.equal(readiness[1].trimEnd(), " Agent readiness");
-    assert.match(inside(readiness[2]), /^ \[ready 1\]/);
-    assert.ok(readiness.some((line) => /^> ● alpha/.test(inside(line))), readiness.join("\n"));
-    assert.doesNotMatch(readiness.join("\n"), /[╭╮╰╯│─]/);
-    assert.match(readiness[23], /r\/Esc back +\[watcher off\]/);
   }
 });
 
@@ -1534,11 +1442,11 @@ test("below 100 columns the list and the reader are full-width screens", () => {
 test("at 80 by 24 the list and the reader sit one row below the tab bar", () => {
   const list = render(splitState({ width: 80, height: 24 })).map(plain);
   assert.equal(list.length, 24);
-  assert.match(list[0], /^\[Changes\] +l Log +r Readiness/);
+  assert.match(list[0], /^\[Changes\] +l Log *$/);
   assert.equal(inside(list[1]), " Changes (open, 3)");
   assert.equal(inside(list[2]), " nautilus-bridge");
   assert.equal(inside(list[3]), "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]");
-  assert.match(list[23], /^j\/k Enter open a q s sync r ready · l log +\[watcher off\]/);
+  assert.match(list[23], /^j\/k Enter open a q s sync · l log +\[watcher off\]/);
 
   const reader = render(splitState({ width: 80, height: 24, screen: "reader" })).map(plain);
   assert.match(reader[0], /^\[Changes\]/);
@@ -1547,8 +1455,7 @@ test("at 80 by 24 the list and the reader sit one row below the tab bar", () => 
 });
 
 // Every screen of the viewer at 160 and 80 columns, with the tab that is
-// active on it: the list, the reader, the split layout, the log, and the
-// readiness screen.
+// active on it: the list, the reader, the split layout, and the log.
 function everyScreen(color: boolean, documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"): Array<{ name: string; lines: string[]; tab: string }> {
   const records = splitState().records.map((row) => row.id === "NBR-0030" ? { ...row, queued: true, harnessType: "claude" } : row);
   const shared = {
@@ -1558,7 +1465,6 @@ function everyScreen(color: boolean, documentText = "---\nstatus: approved\n---\
     warning: "a sync warning",
     syncVolumes: [{ name: "private", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } }],
     failures: FAILING,
-    readiness: readinessReport([{ id: "alpha", status: "ready" }, { id: "beta", status: "not ready" }]),
     logExists: true,
     logLines: ["2026-11-24T20:27:36Z NBR-0029 merged https://example.test/pull/7, marked done", "first entry"],
   };
@@ -1566,7 +1472,6 @@ function everyScreen(color: boolean, documentText = "---\nstatus: approved\n---\
     { name: `${width < 100 ? "list" : "split list"} ${width}`, lines: render(splitState({ ...shared, width, height: 24 })), tab: "Changes" },
     { name: `${width < 100 ? "reader" : "split reader"} ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "reader" })), tab: "Changes" },
     { name: `log ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "log" })), tab: "l Log" },
-    { name: `readiness ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "readiness" })), tab: "r Readiness" },
   ]);
 }
 
@@ -1591,8 +1496,8 @@ test("with COLORTERM=truecolor every screen fills with palette colours and draws
     assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5)/, name);
     assert.doesNotMatch(lines.map(plain).join("\n"), /[╭╮╰╯│─]/, name);
     const row = plain(lines[0]);
-    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
-    for (const label of ["Changes", "l Log", "r Readiness"]) {
+    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && !row.includes("Readiness"), `${name}: ${row}`);
+    for (const label of ["Changes", "l Log"]) {
       assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(bg("accent"))), label === tab, `${name}: ${label}`);
     }
     assert.ok(styledChars(lines.at(-1) ?? "").every(({ styles }) => [...styles].some((value) => typeof value === "string" && value.startsWith("48;2;"))), `${name}: the status bar is filled`);
@@ -1624,7 +1529,7 @@ test("with NO_COLOR no screen writes an escape sequence and every part has its p
   for (const { name, lines, tab } of screens) {
     assert.doesNotMatch(lines.join("\n"), /\u001b/, name);
     const row = lines[0];
-    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && row.indexOf("l Log") < row.indexOf("r Readiness"), `${name}: ${row}`);
+    assert.ok(row.indexOf("Changes") < row.indexOf("l Log") && !row.includes("Readiness"), `${name}: ${row}`);
     assert.ok(row.includes(`[${tab}]`), `${name}: ${row}`);
     assert.equal((row.match(/\[/g) ?? []).length, 1, `${name}: ${row}`);
     assert.match(lines.at(-1) ?? "", /\[watcher off\]/, name);
@@ -1641,8 +1546,6 @@ test("with NO_COLOR no screen writes an escape sequence and every part has its p
   assert.match(byName("reader 80"), /\[spec approved\] \[plan draft\] \[tasks missing\]/);
   assert.match(byName("reader 80"), /\[spec\] plan tasks/);
   assert.match(byName("log 80"), /20:27:36 \[merged\] NBR-0029/);
-  assert.match(byName("readiness 80"), /^> ○ beta/m);
-  assert.match(byName("readiness 160"), /\[ready 1\]/);
 });
 
 test("with NO_COLOR no styles or borders are written, and markers, pills, and the focus star stay", () => {
@@ -3012,58 +2915,69 @@ test("the viewer keeps a watcher start failure in its log", async () => {
   }
 });
 
-test("a failed readiness check becomes a viewer error line", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "bridge-view-readiness-failure-"));
-  const beforeNames = await readdir(directory);
-  let sequenceFailure: unknown;
-  const waitForOutput = async (text: string) => {
-    const deadline = Date.now() + 2_000;
-    while (!writtenSoFar().includes(text)) {
-      if (Date.now() >= deadline) throw new Error(`viewer did not show ${text}`);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+test("the viewer neither reads a stored readiness.json nor starts a readiness check", async () => {
+  const stateHome = await mkdtemp(join(tmpdir(), "bridge-view-no-readiness-"));
+  const directory = join(stateHome, "nautilus-bridge");
+  await mkdir(directory, { recursive: true });
+  const stored = join(directory, "readiness.json");
+  await writeFile(stored, JSON.stringify({ checked_at: "2026-11-24T09:00:00.000Z", totals: {}, repositories: [] }));
+  const previousStateHome = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = stateHome;
+  const reads: string[] = [];
+  const spawns: string[] = [];
+  const original = {
+    readFileSync: fs.readFileSync,
+    openSync: fs.openSync,
+    readFile: fsPromises.readFile,
+    spawn: childProcess.spawn,
+    execFile: childProcess.execFile,
   };
+  fs.readFileSync = ((path: Parameters<typeof fs.readFileSync>[0], ...rest: unknown[]) => {
+    reads.push(String(path));
+    return (original.readFileSync as (...args: unknown[]) => unknown)(path, ...rest);
+  }) as typeof fs.readFileSync;
+  fs.openSync = ((path: Parameters<typeof fs.openSync>[0], ...rest: unknown[]) => {
+    reads.push(String(path));
+    return (original.openSync as (...args: unknown[]) => number)(path, ...rest);
+  }) as typeof fs.openSync;
+  fsPromises.readFile = ((path: Parameters<typeof fsPromises.readFile>[0], ...rest: unknown[]) => {
+    reads.push(String(path));
+    return (original.readFile as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fsPromises.readFile;
+  childProcess.spawn = ((command: string, args?: readonly string[]) => {
+    spawns.push([command, ...(args ?? [])].join(" "));
+    throw new Error("the viewer must not spawn a child here");
+  }) as unknown as typeof childProcess.spawn;
+  childProcess.execFile = ((command: string, args?: readonly string[]) => {
+    spawns.push([command, ...(args ?? [])].join(" "));
+    throw new Error("the viewer must not spawn a child here");
+  }) as unknown as typeof childProcess.execFile;
+  syncBuiltinESMExports();
   try {
-    const resultPromise = runInTerminal({
+    const result = await runInTerminal({
       logbook: { command: "logbook", args: [], available: true, overridden: false },
       temporaryDirectory: "/nowhere/tmp",
       logbookApi: createInMemoryLogbook(),
       now: () => new Date("2026-11-24T10:00:00.000Z"),
       readWatcherLog: async () => undefined,
-      startWatcher: {
-        command: "node",
-        args: ["bridge.ts", "watch"],
-        directory,
-        enabled: false,
-        watcherRunning: () => false,
-      },
-      readinessCheck: {
-        spawn: () => { throw new Error("last readiness failure"); },
-      } as unknown as NonNullable<ViewerOptions["readinessCheck"]>,
-    }, () => {
-      void (async () => {
-        try {
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          process.stdin.emit("keypress", "r", { name: "r" });
-          process.stdin.emit("keypress", "s", { name: "s" });
-          process.stdin.emit("keypress", "l", { name: "l" });
-          await waitForOutput("viewer last readiness failure");
-          process.stdin.emit("keypress", "q", { name: "q" });
-        } catch (error) {
-          sequenceFailure = error;
-          process.stdin.emit("keypress", "q", { name: "q" });
-        }
-      })();
-    });
-
-    const result = await resultPromise;
+    }, () => setTimeout(() => {
+      for (const key of ["r", "s", "l", "r", "s"]) process.stdin.emit("keypress", key, { name: key });
+      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+    }, 0));
 
     assert.equal(result.code, 0);
-    assert.equal(sequenceFailure, undefined, String(sequenceFailure));
-    assert.match(plain(result.stdout), /error\s+viewer last readiness failure/);
-    assert.deepEqual(await readdir(directory), beforeNames);
+    assert.ok(reads.some((path) => path.startsWith(directory)), "the spy sees the viewer's state folder reads");
+    assert.deepEqual(reads.filter((path) => path.endsWith("readiness.json")), []);
+    assert.deepEqual(spawns, []);
+    assert.doesNotMatch(plain(result.stdout), /readiness/i);
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    Object.assign(fs, { readFileSync: original.readFileSync, openSync: original.openSync });
+    fsPromises.readFile = original.readFile;
+    Object.assign(childProcess, { spawn: original.spawn, execFile: original.execFile });
+    syncBuiltinESMExports();
+    if (previousStateHome === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = previousStateHome;
+    await rm(stateHome, { recursive: true, force: true });
   }
 });
 

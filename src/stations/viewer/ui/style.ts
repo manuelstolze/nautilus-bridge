@@ -1,8 +1,8 @@
 // The text of the viewer's shared parts: fills, strips, pills, document
-// cells, headings, cards, the tab bar, the selected row, the stacked bar, and
-// the status and warning lines. Each is a pure function of its props and a
-// colour flag, with a form without colour for NO_COLOR. view.ts measures and
-// builds screens with them without loading Ink; ui/parts.ts draws them.
+// cells, headings, cards, the tab bar, the selected row, and the status and
+// warning lines. Each is a pure function of its props and a colour flag,
+// with a form without colour for NO_COLOR. view.ts measures and builds
+// screens with them without loading Ink; ui/parts.ts draws them.
 
 import { paint, sgr, type Token, type Tone } from "./palette.ts";
 import { fitText, RESET, visibleWidth } from "./text.ts";
@@ -110,52 +110,6 @@ export function selectedRowText(text: string, width: number, selected: boolean, 
   if (!color) return fitText(`${selected ? "> " : "  "}${text}`, width);
   if (!selected) return fitText(`  ${text}`, width);
   return fillLine(`${paint("▌", ["accent"], true)} ${text}`, width, "surface2", true);
-}
-
-export type BarPart = { count: number; tone: Tone };
-
-// The shades that tell the parts apart without colour, in part order.
-export const BAR_SHADES = ["█", "▓", "░"] as const;
-
-// Splits the width between the parts by their counts. Every part above zero
-// gets at least one cell while the width allows; when it does not, the
-// largest parts get the cells.
-export function barCells(counts: number[], width: number): number[] {
-  const cells = counts.map(() => 0);
-  const total = counts.reduce((sum, count) => sum + Math.max(0, count), 0);
-  const room = Math.max(0, Math.floor(width));
-  const shown = counts.map((count, index) => ({ count: Math.max(0, count), index })).filter(({ count }) => count > 0);
-  if (total === 0 || room === 0) return cells;
-  if (room < shown.length) {
-    const largest = [...shown].sort((left, right) => right.count - left.count || left.index - right.index).slice(0, room);
-    for (const { index } of largest) cells[index] = 1;
-    return cells;
-  }
-  for (const { index } of shown) cells[index] = 1;
-  const rest = room - shown.length;
-  const shares = shown.map(({ count, index }) => ({ index, exact: (count / total) * rest }));
-  for (const share of shares) cells[share.index] += Math.floor(share.exact);
-  let left = rest - shares.reduce((sum, share) => sum + Math.floor(share.exact), 0);
-  const byRemainder = [...shares].sort((a, b) => (b.exact % 1) - (a.exact % 1) || a.index - b.index);
-  for (const share of byRemainder) {
-    if (left <= 0) break;
-    cells[share.index] += 1;
-    left -= 1;
-  }
-  return cells;
-}
-
-// A bar of the given width with one run of cells per part. With colour each
-// run is a block in its tone; without colour the runs use different shades.
-export function stackedBarText(parts: BarPart[], width: number, color: boolean): string {
-  const cells = barCells(parts.map(({ count }) => count), width);
-  const used = cells.reduce((sum, count) => sum + count, 0);
-  const runs = parts.map((part, index) => {
-    if (cells[index] === 0) return "";
-    if (!color) return BAR_SHADES[index % BAR_SHADES.length].repeat(cells[index]);
-    return paint("█".repeat(cells[index]), [part.tone], true);
-  });
-  return `${runs.join("")}${" ".repeat(Math.max(0, Math.floor(width) - used))}`;
 }
 
 // Puts items on lines of at most width columns, separated by separator.

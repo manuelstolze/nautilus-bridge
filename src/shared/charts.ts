@@ -69,12 +69,11 @@ export function listCatalogs(runner: Runner, charts: ModuleLocation): string[] {
 function findChartsInCatalog(
   runner: Runner,
   charts: ModuleLocation,
-  text: string | undefined,
+  text: string,
   catalogName: string,
 ): JsonRecord[] {
   const label = "charts find";
-  const args = text === undefined ? ["find", "--catalog", catalogName] : ["find", text, "--catalog", catalogName];
-  const result = moduleTransport((command, commandArgs) => runner.run(command, commandArgs))(charts, args);
+  const result = moduleTransport((command, commandArgs) => runner.run(command, commandArgs))(charts, ["find", text, "--catalog", catalogName]);
   if (result.code !== 0) throw new ChartCommandError(moduleFailure(result, label), label);
   const catalog = record(parseJson(successful(result, label), label));
   if (!catalog || !Array.isArray(catalog.entries)) throw new Error(`${label} returned an invalid entry list`);
@@ -83,16 +82,4 @@ function findChartsInCatalog(
 
 export function findCharts(runner: Runner, charts: ModuleLocation, text: string): JsonRecord[] {
   return listCatalogs(runner, charts).flatMap((name) => findChartsInCatalog(runner, charts, text, name));
-}
-
-export function listCharts(runner: Runner, charts: ModuleLocation): JsonRecord[] {
-  const entries = listCatalogs(runner, charts).flatMap((name) => findChartsInCatalog(runner, charts, undefined, name));
-  const repositories: JsonRecord[] = [];
-  for (const entry of entries) {
-    if (entry.type !== "repository") continue;
-    if (typeof entry.id !== "string" || !entry.id) throw new Error("charts find returned a repository without an ID");
-    const details = showChart(runner, charts, entry.id);
-    repositories.push(details.listed ? { ...entry, ...details.entry } : entry);
-  }
-  return repositories;
 }

@@ -156,10 +156,6 @@ export async function main(
       renderError: (error) => renderError(error, false),
     });
   }
-  if (command === "readiness") {
-    const { runReadiness } = await import("../src/stations/lookout/readiness.ts");
-    return runReadiness(args, { runner, environment, homeDirectory: homedir(), renderError });
-  }
   if (command === "review") {
     const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review.ts");
     const result = await runReviewCommand(args, runner, environment, { ...(logbook ? { logbook } : {}), ...(reviewTabs ? { reviewTabs } : {}) });

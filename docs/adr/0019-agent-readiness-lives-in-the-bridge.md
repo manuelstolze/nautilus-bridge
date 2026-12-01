@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0035
 ---
 
 # Agent readiness lives in the Bridge and reads repositories through shallow clones

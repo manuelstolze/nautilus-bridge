@@ -5,6 +5,20 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+8.1.0 (2026-12-01)
+- Version: 8.0.0 → 8.1.0
+- Changed rules: IV. The Bridge may clone a target repository to a local
+  path that the change owner confirmed while onboarding it into Charts, and
+  keep that clone. Readiness checks still use only temporary shallow clones
+  (ADR 0019, ADR 0033).
+- Affected guidance: docs/constitution-history.md, docs/adr/README.md,
+  docs/adr/0033-the-onboard-skill-owns-cloning.md,
+  .agents/skills/bridge-charts-onboard/SKILL.md,
+  .agents/skills/bridge-charts/SKILL.md,
+  .agents/skills/bridge-specify/rare-paths.md, docs/structure.md,
+  docs/overview.md, README.md, CONTRIBUTING.md, AGENTS.md, and package.json.
+- Open follow-up: none.
+
 8.0.0 (2026-11-25)
 - Version: 7.1.0 → 8.0.0
 - Changed rules: IV. "Reviewing code" leaves the list of things the Bridge is

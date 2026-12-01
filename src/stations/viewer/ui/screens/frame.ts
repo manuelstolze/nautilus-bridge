@@ -10,7 +10,6 @@ import { screenTab, warningMessage, type ViewState } from "../../view.ts";
 export const VIEWER_TABS: Tab[] = [
   { label: "Changes" },
   { key: "l", label: "Log" },
-  { key: "r", label: "Readiness" },
 ];
 
 // help is the status bar's text, which view.ts builds with statusBarText.

@@ -2,13 +2,11 @@ import assert from "node:assert/strict";
 import { after, before } from "node:test";
 import test from "node:test";
 import {
-  barCells,
   Card,
   DocCells,
   h,
   Pill,
   SelectedRow,
-  StackedBar,
   StatusBar,
   Strip,
   Surface,
@@ -20,7 +18,7 @@ import { visibleWidth } from "../../../../src/stations/viewer/ui/text.ts";
 import { renderLines, styledChars, stylesAt } from "./render-lines.ts";
 
 const ANY_ESCAPE = /\u001b/;
-const TABS = [{ label: "Changes" }, { key: "l", label: "Log" }, { key: "r", label: "Readiness" }];
+const TABS = [{ label: "Changes" }, { key: "l", label: "Log" }];
 
 let previousDepth: ReturnType<typeof setColorDepth>;
 before(() => {
@@ -47,7 +45,6 @@ function everyPart(color: boolean): string[] {
     ...renderLines(h(DocCells, { statuses: ["approved", "draft", "done"], color }), 20, 1),
     ...renderLines(h(Card, { title: "NBR-0001 slug", pills: ["p"], facts: [["Branch", "feat/x"]], width: 30, height: 4, focus: "only", color }), 30, 4),
     ...renderLines(h(TabBar, { tabs: TABS, active: 1, width: 40, color }), 40, 1),
-    ...renderLines(h(StackedBar, { parts: [{ count: 3, tone: "success" }, { count: 0, tone: "warning" }, { count: 1, tone: "danger" }], width: 12, color }), 12, 1),
     ...renderLines(h(SelectedRow, { text: "a row", width: 12, selected: true, color }), 12, 1),
     ...renderLines(h(StatusBar, statusBar), 40, 1),
     ...renderLines(h(WarningLine, { message: "careful", width: 20, color }), 20, 1),
@@ -122,12 +119,13 @@ test("a card shows its title, pills, and facts with dim labels on a surface", ()
 });
 
 test("the tab bar is a filled strip with the active tab in the accent colour", () => {
-  for (const [active, name] of [[0, "Changes"], [1, "l Log"], [2, "r Readiness"]] as const) {
+  for (const [active, name] of [[0, "Changes"], [1, "l Log"]] as const) {
     const [colored] = renderLines(h(TabBar, { tabs: TABS, active, width: 60, color: true }), 60, 1);
     const text = plain(colored);
-    assert.ok(text.indexOf("Changes") < text.indexOf("l Log") && text.indexOf("l Log") < text.indexOf("r Readiness"), text);
+    assert.ok(text.indexOf("Changes") < text.indexOf("l Log"), text);
+    assert.doesNotMatch(text, /Readiness/);
     assert.ok(stylesAt(colored, ` ${name} `)?.has(bg("accent")), colored);
-    for (const other of ["Changes", "l Log", "r Readiness"].filter((label) => label !== name)) {
+    for (const other of ["Changes", "l Log"].filter((label) => label !== name)) {
       assert.ok(stylesAt(colored, other)?.has(fg("subtext")), other);
     }
     assert.ok(styledChars(colored).every(({ styles }) => styles.has(bg("base")) || styles.has(bg("accent"))));
@@ -139,29 +137,6 @@ test("the tab bar is a filled strip with the active tab in the accent colour", (
   const [narrow] = renderLines(h(TabBar, { tabs: TABS, active: 0, width: 12, color: false }), 12, 1);
   assert.equal(visibleWidth(narrow), 12);
   assert.ok(narrow.trimEnd().endsWith("…"), narrow);
-});
-
-test("a stacked bar gives every non-zero part a cell and leaves zero parts out", () => {
-  assert.deepEqual(barCells([3, 0, 1], 12), [9, 0, 3]);
-  assert.deepEqual(barCells([100, 1], 10), [9, 1], "a small part still gets one cell");
-  assert.deepEqual(barCells([0, 0], 5), [0, 0]);
-  assert.deepEqual(barCells([2, 5, 1], 1), [0, 1, 0], "one column goes to the largest part");
-  assert.deepEqual(barCells([1, 1, 1], 2), [1, 1, 0]);
-  for (const counts of [[3, 0, 1], [7, 2, 9, 1], [1, 1, 1, 1]]) {
-    assert.equal(barCells(counts, 17).reduce((sum, cells) => sum + cells, 0), 17, counts.join(","));
-  }
-
-  const parts = [{ count: 3, tone: "success" as const }, { count: 0, tone: "warning" as const }, { count: 1, tone: "danger" as const }];
-  const [noColor] = renderLines(h(StackedBar, { parts, width: 12, color: false }), 12, 1);
-  assert.equal(noColor, `${"█".repeat(9)}${"░".repeat(3)}`);
-  const [colored] = renderLines(h(StackedBar, { parts, width: 12, color: true }), 12, 1);
-  assert.equal(plain(colored), "█".repeat(12));
-  const tones = styledChars(colored).map(({ styles }) => [...styles][0]);
-  assert.deepEqual(tones, [...Array(9).fill(fg("success")), ...Array(3).fill(fg("danger"))]);
-  const [one] = renderLines(h(StackedBar, { parts, width: 1, color: false }), 1, 1);
-  assert.equal(one, "█");
-  const [none] = renderLines(h(StackedBar, { parts: [{ count: 0, tone: "success" }], width: 4, color: false }), 4, 1);
-  assert.equal(none, "    ");
 });
 
 test("a selected row is filled with an accent bar with colour and has a pointer without", () => {
