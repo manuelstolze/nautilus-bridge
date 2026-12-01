@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
-import type { CommandResult, Runner } from "../../../src/shared/types.ts";
+import type { CommandResult, Environment, Runner } from "../../../src/shared/types.ts";
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
@@ -2743,7 +2743,7 @@ test("other Charts failures before a claim are retried for the change", async ()
 test("the watcher passes a detected backend to delegation after its environment changes", async () => {
   await withFixture([queued({ branch: "bad..name" })], async (fixture) => {
     const repository = charted(fixture);
-    const environment = {
+    const environment: Environment = {
       HERDR_ENV: "1",
       NAUTILUS_HOME: fixture.root,
       NAUTILUS_LOGBOOK: fixture.logbookPath,
@@ -3747,7 +3747,7 @@ test("the watcher review closure uses the review template it read at start", asy
     const worktreePath = join(fixture.root, "review-worktree");
     const hc = new InMemoryHc(() => 0);
     hostShows(fixture, BRANCH);
-    const environment = {
+    const environment: Environment = {
       HC_TERMINAL_ID: "t0",
       HERDR_ENV: "1",
       NAUTILUS_HOME: fixture.root,
