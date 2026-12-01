@@ -3428,6 +3428,7 @@ test("--help describes --once", async () => {
     assert.equal(run.code, 0);
     assert.match(run.stdout, /bridge watch --once\n/);
     assert.match(run.stdout, /--once {16}Run one poll without delegation, then stop\./);
+    assert.match(run.stdout, /--backend <hc\|herdr> {3}Run the watcher with this backend\./);
   });
 });
 

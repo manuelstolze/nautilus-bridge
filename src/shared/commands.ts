@@ -71,13 +71,14 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "watch",
-    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>]", "--once", "--pause", "--resume"],
+    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once [--backend <hc|herdr>]", "--pause", "--resume"],
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
       interval: { type: "integer", minimum: 60, description: "seconds between polls" },
       "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
       "max-reviews": { type: "integer", minimum: 1, description: "maximum watcher reviews running at once on this machine" },
+      backend: { type: "string", enum: ["hc", "herdr"], description: "backend for the watcher" },
       once: { type: "boolean", description: "run one poll without delegation" },
       pause: { type: "boolean", description: "pause this machine's queued delegation" },
       resume: { type: "boolean", description: "resume this machine's queued delegation" },
