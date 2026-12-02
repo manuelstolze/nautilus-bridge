@@ -13,7 +13,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 
 ## Versions
 
-The Bridge version describes its commands and their contract. Check it with `bridge --version`; use the `major.minor.patch` format. The executable checks Node against `engines.node`, and the Bridge checks Logbook and Charts against `^1.0` before use.
+The Bridge version describes its commands and their contract. Check it with `bridge --version`; use the `major.minor.patch` format. The executable checks Node against `engines.node`, and the Bridge checks the versions of the modules it calls before use; see [Calling modules](./docs/overview.md#calling-modules) for the supported ranges.
 
 - **Major:** a command, option, output field, or error code is removed or changes its meaning.
 - **Minor:** a command, option, output field, or error code is added.
