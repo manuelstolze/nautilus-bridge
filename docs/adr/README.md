@@ -55,6 +55,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0033: The onboard skill owns cloning a repository it brings into Charts](0033-the-onboard-skill-owns-cloning.md) (accepted)
 - [ADR 0034: A stop command stops this machine's watcher](0034-a-stop-command-stops-this-machines-watcher.md) (accepted)
 - [ADR 0035: Agent readiness moves to the Lookout](0035-agent-readiness-moves-to-the-lookout.md) (accepted)
+- [ADR 0036: The Bridge and the Lookout call each other through their commands](0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md) (accepted)
 
 ## Follow-up tasks
 
