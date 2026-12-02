@@ -3,16 +3,16 @@ Sync Impact Report
 
 9.1.1 (2026-12-02)
 - Version: 9.1.0 → 9.1.1
-- Changed rules: none. Governance now says that rule changes need the
-  module owner's explicit approval, instead of the repository owner's,
-  because the glossary defines the repository owner as a Charts field.
-  The person who approves stays the same (NBR-0109).
+- Changed rules: none. Governance now names the module owner as the
+  person whose explicit approval a rule change needs. The glossary keeps
+  the former term for the Charts field, and the person who approves stays
+  the same (NBR-0109).
 - Affected guidance: docs/constitution-history.md, GLOSSARY.md,
   .agents/skills/engineering/update-constitution/SKILL.md, and
   package.json.
 - Open follow-up: the other modules' copies of the update-constitution
-  skill say "repository owner" until each module's audit change copies
-  the skill again (NLO-0028, NCH-0022, NLI-0014, NLK-0006, NSO-0001).
+  skill keep the former term until each module's audit change copies the
+  skill again (NLO-0028, NCH-0022, NLI-0014, NLK-0006, NSO-0001).
 -->
 
 # nautilus-bridge Constitution
