@@ -220,17 +220,21 @@ export function hcBlocked(runner: Runner, status: AgentStatus, address: string, 
   });
 }
 
-// Starts the agent in a new terminal in the worktree. The terminal has no
+// Starts the agent in a new terminal in the given folder. The terminal has no
 // parent, so it outlives the Bridge process, and types no notes into it. hc
 // runs the harness by its absolute path, because the hc holder's PATH may
 // lack the harness (NBR-0099): the path the harness check found, or else
-// the one the Bridge finds now. The harness label keeps the harness type.
+// the one the Bridge finds now. The harness label keeps the harness type. A
+// terminal with a change label goes into the change's space; one without, such
+// as a specify session, which has no change yet, goes into the given
+// repository space.
 export function startHcAgent(
   runner: Runner,
-  options: { cwd: string; agent: HarnessType; labels: Labels; name?: string; program?: string; model?: string },
+  options: { cwd: string; agent: HarnessType; labels: Labels; space?: string; name?: string; program?: string; model?: string },
 ): { ok: true; address: string } | { ok: false; error: string } {
   const changeId = options.labels[CHANGE_LABEL];
-  if (!changeId) return { ok: false, error: "The hc agent pane needs the change ID to label its terminal." };
+  const space = changeId ? herdrSpaceId(changeId) : options.space;
+  if (!space) return { ok: false, error: "The hc agent pane needs the change ID or a repository space to label its terminal." };
   const program = options.program ?? harnessProgram(runner, options.agent);
   if (!program) return { ok: false, error: `Could not start '${options.agent}' in an hc terminal: ${notOnPathProblem(options.agent)} No prompt was sent.` };
   const started = runner.run("hc", [
@@ -239,7 +243,7 @@ export function startHcAgent(
     ...labelArguments({
       ...options.labels,
       [HARNESS_LABEL]: options.agent,
-      [HERDR_SPACE_LABEL]: herdrSpaceId(changeId),
+      [HERDR_SPACE_LABEL]: space,
       ...(options.model && options.model !== "default" ? { [HARNESS_MODEL_LABEL]: options.model } : {}),
     }),
     program,
