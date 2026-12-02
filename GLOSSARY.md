@@ -276,6 +276,10 @@ _Avoid_: Owner (unqualified), maintainer
 The team or person responsible for a repository, recorded in Charts.
 _Avoid_: Owner (unqualified), maintainer
 
+**Module owner**:
+The person who approves changes to a module's mandatory rules.
+_Avoid_: repository owner (for this meaning), owner (unqualified)
+
 **Bridge agent**:
 The coding agent, for example Pi or Claude, that runs the Bridge skills with the change owner and drafts the documents.
 _Avoid_: Assistant, drafting agent
