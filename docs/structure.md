@@ -57,6 +57,7 @@ nautilus-bridge/
 │   └── watch.md                 # watch and watch --once
 ├── scripts/
 │   ├── bridge.ts                # command entry
+│   ├── check-links.mjs          # relative Markdown link and anchor check
 │   ├── start-agent.sh           # harness picker
 │   └── tag-version.mjs          # the tag-version workflow's tag step
 ├── src/
@@ -150,7 +151,7 @@ nautilus-bridge/
 └── tsconfig.json
 ```
 
-The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (ESLint), the type check, and the tests, in that order.
+The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (ESLint), the relative Markdown link and anchor check, the type check, and the tests, in that order.
 
 ## Stations
 

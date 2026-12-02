@@ -141,7 +141,7 @@ Some steps are copied between skills on purpose, so each skill works when loaded
 
 ## Validation
 
-Install dependencies with `npm ci`. Run lint, the TypeScript check, and tests with:
+Install dependencies with `npm ci`. Run lint, the link check, the TypeScript check, and tests with:
 
 ```bash
 npm run check
