@@ -72,13 +72,13 @@ A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, othe
 | Needs | Without it |
 | --- | --- |
 | [Node 26 or later](docs/overview.md#toolchain) | The Bridge does not run. |
-| [Herdr](https://herdr.dev): Herdr TUI or herdr-core (`hc` 0.1.22 or a later 0.1 release) | Delegation is not possible. The other stages work. |
+| [Herdr](https://herdr.dev): Herdr TUI (`herdr` 0.9.5 or a later 0.9 release) or herdr-core (`hc` 0.1.22 or a later 0.1 release) | Delegation is not possible. The other stages work. |
 | [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and the watcher cannot find one, on GitHub or GitLab. `bridge watch` needs at least one, logged in, refuses to start without either, and skips changes on the host of a missing one. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts-onboard` guides new entries and hands them off. `bridge-charts` updates repository entries and adds handed-off ones through `charts add` and `charts set`, but never replaces a key. Use Charts' own `charts` skill for systems and external services. Without Charts, `bridge-specify` asks the change owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup and drafting. |
 
-The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes.
+The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes, and calls them through the [module command contract](docs/overview.md#calling-modules).
 
 ## Setup
 

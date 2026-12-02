@@ -1,6 +1,6 @@
 # Herdr setup
 
-`bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core; Herdr TUI support is removed in a later change. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started).
+`bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core. Herdr TUI support is to be removed later, but no change plans it yet. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started).
 
 This guide explains how to set up Herdr TUI so the change owner can choose the harness type, Pi or Claude, that runs the implementation agent, for each delegation and for worktrees opened by hand, and how to set up [herdr-core](#herdr-core).
 
@@ -8,7 +8,7 @@ A change stays on the backend that started it. `bridge delegate --resume` and `b
 
 ## Install Herdr TUI
 
-1. Install Herdr as described on [herdr.dev](https://herdr.dev).
+1. Install Herdr as described on [herdr.dev](https://herdr.dev). The Bridge needs `herdr` 0.9.5 or a later 0.9 release; with another version, a command that opens a Herdr workspace stops with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
 3. Open the Bridge repository in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
 
