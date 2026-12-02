@@ -1,6 +1,6 @@
 # Nautilus Bridge
 
-The Bridge is the Nautilus module that takes a change from the first idea to a delegated implementation. This glossary covers the Nautilus terms the Bridge uses, including terms owned by other modules, until those modules have their own glossaries.
+The Bridge is the Nautilus module that takes a change from the first idea to a delegated implementation. This glossary covers the terms of the Bridge and of Nautilus as a whole. Other modules' terms live in their own glossaries and are only linked here.
 
 ## Language
 
@@ -17,15 +17,13 @@ The Bridge's read-only terminal view that lists the changes in the Logbook, toge
 _Avoid_: Logbook viewer, dashboard, TUI
 
 **Agent readiness**:
-A status that shows whether a repository has the agreed files and guidance an agent needs to work there. The Lookout checks it.
-_Avoid_: AI readiness, AI ready, repository health
+Defined in the [Lookout glossary](https://github.com/manuelstolze/nautilus-lookout/blob/main/GLOSSARY.md).
 
 **Lookout**:
-The Nautilus module that checks and shows the agent readiness of repositories in Charts. The Bridge reads its suggestions for a readiness request.
-_Avoid_: readiness tool
+Defined in the [Lookout glossary](https://github.com/manuelstolze/nautilus-lookout/blob/main/GLOSSARY.md).
 
 **Harness check**:
-A check, before a claim or a review, that the harness on this machine can run a turn because it is installed, found on the Bridge's PATH, and logged in to a model.
+A check, before a claim or a review, that the harness on this machine can run a turn: it is installed, can be found, and is logged in to a model.
 _Avoid_: harness readiness, agent preflight
 
 **Prerequisite**:
@@ -53,11 +51,11 @@ Giving an approved change to one implementation agent in its own worktree of the
 _Avoid_: Handoff, dispatch
 
 **Specify session**:
-An agent session that the Bridge opens for the change owner to clarify and draft one change with `bridge-specify`.
+An agent session that the Bridge opens for the change owner to clarify and draft one change.
 _Avoid_: delegation, implementation agent
 
 **Queued change**:
-A recorded change with an approved task list that the change owner has flagged for the watcher. The change may name a target machine; without one, any watcher may delegate it. The change owner can remove the flag until the change is delegated. A queued change also records its harness model and review request.
+A recorded change with an approved task list that the change owner has flagged for the watcher. The change may name a target machine; without one, any watcher may delegate it. The change owner can remove the flag until the change is claimed. A queued change also records its harness model and review request.
 _Avoid_: Auto change, scheduled change
 
 **Target machine**:
@@ -65,7 +63,7 @@ The machine whose watcher alone may delegate a queued change. The change owner n
 _Avoid_: pinned machine, assigned machine
 
 **Watcher**:
-The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. `bridge watch --stop` stops it on its machine, wherever it was started. It is the only watcher in Nautilus; record modules have none.
+The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
 
 **Delegation pause**:
@@ -82,6 +80,14 @@ A short message from the viewer about one of its own actions, such as a failed c
 **Conn**:
 The Bridge station that keeps the watch: it runs the watcher, decides which merged changes are done and which worktrees to remove, and gives the helm its orders.
 _Avoid_: Watch station, orchestrator
+
+**Machine name**:
+The name of one of the change owner's machines in claims and target machines. It is the lowercased host name unless the change owner sets another.
+_Avoid_: Host name, machine ID
+
+**State directory**:
+The folder on one machine where the Bridge keeps the watcher's lock, log, and state, and the delegation pause.
+_Avoid_: Cache, data folder
 
 **Claim**:
 The record that one machine has taken a change for delegation. A change has at most one claim, which counts only once every other machine can see it. Claims never expire; only the change owner releases one.
@@ -106,6 +112,10 @@ _Avoid_: Prefix, project key
 One of the Bridge's three stages for a change: specify and plan, tasks, and delegate. Each ends with an approval or, for delegation, a running implementation agent.
 _Avoid_: Step, phase
 
+**Delegation prompt**:
+The instructions that a delegation or resume sends to the implementation agent: how to read the documents, commit, deviate from the plan, report, and open the merge request.
+_Avoid_: Task prompt, agent instructions
+
 **Base**:
 The branch a change's branch starts from and its merge request targets. A new delegation starts from the base as the target repository's remote last showed it.
 _Avoid_: Base ref, parent branch, target branch
@@ -113,6 +123,26 @@ _Avoid_: Base ref, parent branch, target branch
 **Default branch**:
 The branch a repository's Charts entry names as its default, else the one `origin` points to, else `main`. The watcher's delegations use it as their base.
 _Avoid_: main branch, trunk
+
+**Backend**:
+The terminal host in which the Bridge opens worktrees and starts agents: Herdr TUI or herdr-core. A change stays on the backend that started it.
+_Avoid_: Runtime, host
+
+**Herdr TUI**:
+The Herdr terminal application with workspaces, tabs, and panes, run as `herdr`. It is one of the two backends, and the Bridge supports it until the change owner has moved to herdr-core.
+_Avoid_: Herdr (unqualified, for this backend), Herdr Plus
+
+**herdr-core**:
+The Herdr terminal core that runs programs in persistent, labelled terminals, run as `hc`. It is the other backend.
+_Avoid_: hc (in prose), Herdr core
+
+**herdr-app**:
+The optional interface over herdr-core that shows its terminals grouped into spaces. The Bridge never starts or calls it.
+_Avoid_: Herdr app, herdr-core UI
+
+**hc terminal**:
+One persistent terminal in herdr-core, where an implementation agent, a review agent, or a repository space's shell runs.
+_Avoid_: Pane (on herdr-core), hc session
 
 **Herdr workspace**:
 An open context in Herdr with one or more tabs and panes. It can be rooted at a repository's main checkout or at a Git worktree.
@@ -123,7 +153,7 @@ The herdr-app space for a target repository's main checkout, under which herdr-a
 _Avoid_: Repository workspace, for herdr-core
 
 **Repository workspace**:
-The Herdr workspace rooted at a target repository's main checkout. It groups worktree workspaces in Herdr TUI only.
+The Herdr workspace rooted at a target repository's main checkout. It groups worktree workspaces in Herdr TUI only. Whether ADR 0030 should say so is an open follow-up in the ADR index.
 _Avoid_: Main checkout, Git worktree
 
 **Worktree**:
@@ -143,11 +173,11 @@ A request on the target repository's host to merge a change's branch into its ba
 _Avoid_: Pull request, PR, MR (in prose)
 
 **Review**:
-The advisory check of one commit of a change's branch by review agents, separate from the implementation agent. The change owner starts it with `bridge review`, or the watcher starts it for each new head commit of a merge request with the review label; it never approves, marks ready, or merges a merge request.
+The advisory check of one commit of a change's branch by review agents, separate from the implementation agent. The change owner starts it, or the watcher starts it for each new head commit of a merge request with the review label; it never approves, marks ready, or merges a merge request.
 _Avoid_: Code review (for this step), self-review
 
 **Review label**:
-The label `nautilus-review` on a merge request, which asks the watcher on the machine that holds the change for a review of each new head commit. The implementation agent adds it when the change is delegated with `--review`; the change owner can add or remove it on the host.
+The label `nautilus-review` on a merge request, which asks the watcher on the machine that holds the change for a review of each new head commit. The implementation agent adds it when its delegation asks for a review; the change owner can add or remove it on the host.
 _Avoid_: Review tag, auto-review flag
 
 **Review request**:
@@ -226,12 +256,24 @@ One part of Nautilus with its own repository, named after a part of a ship, for 
 _Avoid_: Component, service, package
 
 **Workflow module**:
-A module that drives work across other modules, for example the Bridge or Sonar. Only workflow modules call other modules.
+A module that drives work across other modules: the Bridge, the Lookout, and Sonar. Only workflow modules call other modules.
 _Avoid_: Orchestrator, hub
 
 **Station**:
 One part of a workflow module with its own job, named after a station on a ship, for example the helm or the Conn in the Bridge. Record modules have no stations. A station is a part of a module; a stage is a step in a change.
 _Avoid_: Submodule, component, stage
+
+**Helm**:
+The Bridge station that delegates and resumes changes, queues them, starts reviews, and opens specify sessions.
+_Avoid_: Delegation station, executor
+
+**Radio**:
+The Bridge station that talks to target repositories' hosts and finds merge requests for the Conn.
+_Avoid_: Host client, merge request station
+
+**Chart table**:
+The Bridge station that resolves repository facts before a change is specified.
+_Avoid_: Prepare station, lookup
 
 **Record module**:
 A module that keeps only its own data and knows no other module: Charts, the Logbook, and the Library.
@@ -252,9 +294,21 @@ _Avoid_: Shelf, store, space
 The module that catalogs systems, repositories, externals, and their dependencies, and resolves local paths.
 _Avoid_: Catalog (unqualified)
 
+**Named catalog**:
+One independent catalog in Charts with its own name and history, for example one per organization. Every Charts entry belongs to one.
+_Avoid_: Catalog (unqualified), root catalog
+
 **Library**:
-The module that holds short knowledge entries on shelves; the owner approves each before it counts as knowledge.
+The module that holds short knowledge entries on shelves; the change owner approves each before it counts as knowledge.
 _Avoid_: Knowledge base, wiki
+
+**Shelf**:
+An independent set of Library entries with its own history, named by the change owner. One shelf is the default for new drafts.
+_Avoid_: Volume, catalog, folder
+
+**Sonar**:
+The planned workflow module for research spikes, which sends their results to the Library. It has no release yet.
+_Avoid_: Research tool, spike runner
 
 **System**:
 A named bundle of repositories in Charts that together form one product or platform.
@@ -268,13 +322,13 @@ One record in a module's catalog, such as a repository in Charts or a piece of k
 The one person who drives a change: they clarify it, approve its documents, confirm its delegation, and close it.
 _Avoid_: Owner (unqualified), user, requester, approver
 
-**System owner**:
-The team or person responsible for a system, recorded in Charts.
-_Avoid_: Owner (unqualified), maintainer
-
 **Repository owner**:
 The team or person responsible for a repository, recorded in Charts.
 _Avoid_: Owner (unqualified), maintainer
+
+**Module owner**:
+The person who approves changes to a module's mandatory rules.
+_Avoid_: repository owner (for this meaning), owner (unqualified)
 
 **Bridge agent**:
 The coding agent, for example Pi or Claude, that runs the Bridge skills with the change owner and drafts the documents.
@@ -296,5 +350,5 @@ The program that runs the implementation agent, Pi or Claude. The change owner c
 _Avoid_: Agent (for this choice), agent kind
 
 **Harness picker**:
-The prompt in a new worktree's first pane where the harness type is chosen, Pi or Claude. `bridge delegate --harness-type` answers it.
+The prompt in a new Herdr TUI worktree's first pane where the harness type is chosen, Pi or Claude. A delegation answers it for the change owner.
 _Avoid_: Agent picker, agent menu, launcher

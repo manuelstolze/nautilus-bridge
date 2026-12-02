@@ -5,6 +5,19 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+9.1.0 (2026-12-02)
+- Version: 9.0.0 → 9.1.0
+- Changed rules: III. The Lookout joins the modules the Bridge works without.
+  IV. The Bridge may open an agent session that specifies a change, when the
+  change owner asks for it directly or through the Lookout view; the session
+  only clarifies and drafts, and approval stays with the change owner
+  (ADR 0036).
+- Affected guidance: docs/constitution-history.md, docs/adr/README.md,
+  docs/adr/0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md,
+  .agents/skills/bridge-specify/SKILL.md, GLOSSARY.md, README.md,
+  docs/overview.md, docs/structure.md, and package.json.
+- Open follow-up: none.
+
 9.0.0 (2026-12-01)
 - Version: 8.1.0 → 9.0.0
 - Changed rules: IV. Checking the agent readiness of repositories in Charts
@@ -145,7 +158,7 @@ Each open follow-up ends with `(open)`, or with `(closed: <change or document>)`
   src/stations/helm/delegate-prompt.md, docs/overview.md, and docs/structure.md.
 - Open follow-up: NBR-0022 updates the skills, prompt, and documentation to use the
   Logbook commands. (closed: NBR-0022) A later Logbook change may report uncommitted edits through
-  `logbook show --json`. (open)
+  `logbook show --json`. (open: no Logbook change tracks it yet; the Logbook owns it)
 
 3.1.0 (2026-11-12)
 - Version: 3.0.0 → 3.1.0
@@ -166,7 +179,7 @@ Each open follow-up ends with `(open)`, or with `(closed: <change or document>)`
 - Affected guidance: docs/overview.md, docs/structure.md.
 - Open follow-up: a Logbook change that adds the commands and `logbook sync` (closed: NLO-0007); a Bridge
   change that uses them and copies the approved documents into the worktree (closed: NBR-0022); Charts and
-  Library changes that remove any store path from their output (open). NBR-0014 restructures
+  Library changes that remove any store path from their output (closed: NCH-0013, NLI-0011). NBR-0014 restructures
   docs/overview.md and docs/structure.md and must keep these edits. (closed: NBR-0014)
 
 2.1.0 (2026-11-12)

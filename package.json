@@ -1,6 +1,6 @@
 {
   "name": "nautilus-bridge",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "private": true,
   "type": "module",
   "bin": {
@@ -12,9 +12,10 @@
   "scripts": {
     "bridge": "node scripts/bridge.ts",
     "lint": "eslint .",
+    "lint:links": "node scripts/check-links.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/**/*.test.ts\"",
-    "check": "npm run lint && npm run typecheck && npm test"
+    "check": "npm run lint && npm run lint:links && npm run typecheck && npm test"
   },
   "devDependencies": {
     "@babel/eslint-parser": "^8.1.2",

@@ -2089,7 +2089,7 @@ test("queued harness and review pills show the recorded model and request", asyn
 });
 
 test("queued harness pills show known and unknown values on rows and cards", () => {
-  for (const [harnessType, tone] of [["claude", "info"], ["pi", "info"], ["copilot", "info"], ["codex", "neutral"]] as const) {
+  for (const [harnessType, tone] of [["claude", "info"], ["pi", "info"], ["copilot", "neutral"], ["codex", "neutral"]] as const) {
     const queued = { ...record({ id: "NBR-0025", repository: "demo", slug: "queued" }), queued: true, harnessType };
     const row = changeRowLines(queued, undefined, 120, false)[0];
     const card = cardLines(queued, 100);

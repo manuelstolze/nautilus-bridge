@@ -1,23 +1,23 @@
 <!--
 Sync Impact Report
 
-9.1.0 (2026-12-02)
-- Version: 9.0.0 → 9.1.0
-- Changed rules: III. The Lookout joins the modules the Bridge works without.
-  IV. The Bridge may open an agent session that specifies a change, when the
-  change owner asks for it directly or through the Lookout view; the session
-  only clarifies and drafts, and approval stays with the change owner
-  (ADR 0036).
-- Affected guidance: docs/constitution-history.md, docs/adr/README.md,
-  docs/adr/0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md,
-  .agents/skills/bridge-specify/SKILL.md, GLOSSARY.md, README.md,
-  docs/overview.md, docs/structure.md, and package.json.
-- Open follow-up: none.
+9.1.1 (2026-12-02)
+- Version: 9.1.0 → 9.1.1
+- Changed rules: none. Governance now names the module owner as the
+  person whose explicit approval a rule change needs. The glossary keeps
+  the former term for the Charts field, and the person who approves stays
+  the same (NBR-0109).
+- Affected guidance: docs/constitution-history.md, GLOSSARY.md,
+  .agents/skills/engineering/update-constitution/SKILL.md, and
+  package.json.
+- Open follow-up: the other modules' copies of the update-constitution
+  skill keep the former term until each module's audit change copies the
+  skill again (NLO-0028, NCH-0022, NLI-0014, NLK-0006, NSO-0001).
 -->
 
 # nautilus-bridge Constitution
 
-Version 9.1.0
+Version 9.1.1
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -81,4 +81,4 @@ When the target repository has a `CONSTITUTION.md`, the Bridge checks the specif
 
 - This file is the only source of the Bridge's mandatory rules. Other documents and skills link to a rule instead of copying it.
 - A rule that comes from an architecture decision names its ADR. The ADR keeps the reasons and the rejected options.
-- Change these rules only through the `update-constitution` skill and with the repository owner's explicit approval. That skill sets the version and adds a Sync Impact Report at the top of this file.
+- Change these rules only through the `update-constitution` skill and with the module owner's explicit approval. That skill sets the version and adds a Sync Impact Report at the top of this file.

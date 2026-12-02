@@ -136,7 +136,7 @@ The first retry comes after one poll interval; each next wait is twice the last,
 
 ### State file
 
-The watcher keeps `watcher-state.json` in the state directory for the viewer: the whole-watcher failure, each failing host and change with its class, reason, first failure time, attempt count, and next try, and the changes that need the change owner. It writes the file after each poll, with a temporary file and a rename, and removes entries on recovery. On a clean stop, it keeps only the changes that need the change owner, and removes the file when there are none; after a stop on an error, it keeps the whole file. A new watcher keeps the changes that need the change owner. A failed write is logged as a warning once. A missing or unreadable file means no failures. The [viewer](view.md#watcher-failures) shows the markers only while the lock names a live watcher.
+[Operations](operations.md#state-directory) lists every file in the state directory. The watcher keeps `watcher-state.json` in the state directory for the viewer: the whole-watcher failure, each failing host and change with its class, reason, first failure time, attempt count, and next try, and the changes that need the change owner. It writes the file after each poll, with a temporary file and a rename, and removes entries on recovery. On a clean stop, it keeps only the changes that need the change owner, and removes the file when there are none; after a stop on an error, it keeps the whole file. A new watcher keeps the changes that need the change owner. A failed write is logged as a warning once. A missing or unreadable file means no failures. The [viewer](view.md#watcher-failures) shows the markers only while the lock names a live watcher.
 
 ### Log
 

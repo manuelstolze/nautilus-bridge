@@ -59,7 +59,7 @@ Run `bridge specify <repository-id> --readiness [--harness-type pi|claude] [--js
 
 Run `bridge review <change-id>` inside Herdr TUI or herdr-core to start an advisory review of a delegated change. It opens one review agent per review axis, Spec and Standards, each in its own tab or hc terminal in the change's worktree, and the viewer shows the verdict. A merge request with the label `nautilus-review`, which `bridge delegate --review` has the agent add, gets this review for each new head commit from the watcher, up to `--max-reviews` at once, 1 by default; `bridge delegate --resume --with-review` gives a resumed agent the latest review report. The change owner still checks every merge request. See [Review](docs/review.md).
 
-Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` to resolve repository facts before specifying; `bridge-specify` runs it as its first step. It only reads Charts, the Logbook, and the target repository. Its `needs_owner` list names decisions for the change owner: `choose-repository`, `not-in-charts`, `charts-unavailable`, `local-path-unusable`, `key-missing`, `key-conflict`, `key-drift`, `choose-volume`, `no-volume`, and `logbook-unavailable`. With `--unrecorded`, it skips repository-key and Logbook checks.
+Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` to resolve repository facts before specifying; `bridge-specify` runs it as its first step. It only reads Charts, the Logbook, and the target repository. Its `needs_owner` list names decisions for the change owner; see [Prepare](docs/structure.md#prepare) for its output fields and codes.
 
 After task approval, `bridge-tasks` proposes this line: `Queue <change-id> on <branch> with <harness-type>, model <model>, review <yes|no>? (yes / change / no)`. Only `yes` queues the change. `change` lets the change owner edit the branch, harness type, model, or review request and confirm again; `no` or no answer queues nothing. The queue command is `bridge queue <change-id> --branch <branch> --harness-type <pi|claude> --model <model> [--review|--no-review]`. Use `--review` for a yes review request or `--no-review` for no. `bridge unqueue <change-id>` removes it until it is claimed; see [Queue](docs/delegate.md#queue). `bridge describe --json` lists the models available on this machine: Claude aliases are built in, and Pi IDs come from `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`. `default` starts the harness without `--model`. Non-default models work only in herdr-core; Herdr TUI refuses them.
 
@@ -72,13 +72,13 @@ A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, othe
 | Needs | Without it |
 | --- | --- |
 | [Node 26 or later](docs/overview.md#toolchain) | The Bridge does not run. |
-| [Herdr](https://herdr.dev): Herdr TUI or herdr-core (`hc` 0.1.22 or a later 0.1 release) | Delegation is not possible. The other stages work. |
+| [Herdr](https://herdr.dev): Herdr TUI (`herdr` 0.9.5 or a later 0.9 release) or herdr-core (`hc` 0.1.22 or a later 0.1 release) | Delegation is not possible. The other stages work. |
 | [`gh`](https://cli.github.com) or [`glab`](https://gitlab.com/gitlab-org/cli), logged in | The implementation agent cannot open a merge request, and the watcher cannot find one, on GitHub or GitLab. `bridge watch` needs at least one, logged in, refuses to start without either, and skips changes on the host of a missing one. |
 | [`nautilus-logbook`](https://github.com/manuelstolze/nautilus-logbook) | The Bridge offers an unrecorded change, kept in the temporary folder until a restart. |
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts-onboard` guides new entries and hands them off. `bridge-charts` updates repository entries and adds handed-off ones through `charts add` and `charts set`, but never replaces a key. Use Charts' own `charts` skill for systems and external services. Without Charts, `bridge-specify` asks the change owner for the repository ID, local path, and key; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup and drafting. |
 
-The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes.
+The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes, and calls them through the [module command contract](docs/overview.md#calling-modules).
 
 ## Setup
 

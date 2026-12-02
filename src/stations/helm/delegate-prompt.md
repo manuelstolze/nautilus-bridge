@@ -38,7 +38,7 @@ The repository has a `CONSTITUTION.md`; follow it, adapting the change within th
 
 Add this warning:
 
-> ⚠️ **Code review is not automated yet.** Check the result against the approved specification {{spec_reference}}{{finish}}
+> ⚠️ **Code review runs only on request.** Start an advisory review with `{{review_command}}`, then check the review report and the result against the approved specification {{spec_reference}}{{finish}}
 
 # Review: label
 

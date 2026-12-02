@@ -19,6 +19,10 @@
     <img src="../brand/modules/library/logo.svg" alt="Nautilus library" height="64">
   </picture>
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/modules/lookout/logo-dark.svg">
+    <img src="../brand/modules/lookout/logo.svg" alt="Nautilus lookout" height="64">
+  </picture>
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../brand/logo-dark.svg">
     <img src="../brand/logo.svg" alt="Nautilus bridge" height="64">
   </picture>
@@ -37,7 +41,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Latest tagged release `v3.0.0` |
 | `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals, kept in volumes such as `work` and `private`. | Latest tagged release `v1.2.0` |
 | `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Latest tagged release `v1.0.1` |
-| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.0.0` |
+| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.1.1` |
 | `nautilus-lookout` | Lookout | **Agent readiness.** Checks repositories listed by Charts and saves the latest readiness report. | Latest tagged release `v1.2.0` |
 
 Each released module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design. The modules stay in separate repositories so that Nautilus meets the same multi-repository work it supports. See [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md). At Nautilus's first public release, the modules move into one monorepo, and modules then call each other's public package API in process; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
@@ -63,6 +67,7 @@ flowchart LR
 
     Owner -->|requests and approves| Bridge
     Owner -->|runs bridge watch| Bridge
+    Owner -->|runs lookout check / view| Lookout
     Bridge -.->|writes and reads documents| Logbook
     Bridge -.->|writes unrecorded documents| Temp
     Bridge -.->|finds and adds catalog entries| Charts
@@ -91,7 +96,7 @@ Solid lines are required. Dashed lines are optional: a module works without the 
 | Bridge | Herdr TUI or herdr-core for delegation | Logbook for recorded changes, Charts for repository paths and registration, Library for knowledge, Lookout for readiness suggestions |
 | Lookout | Charts and Git for repository checks | Bridge for specify sessions |
 
-Only workflow modules (Bridge and Lookout) call other modules. Record modules (Charts, Logbook, and Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
+Only workflow modules (the Bridge, the Lookout, and Sonar, which is not yet released) call other modules. Record modules (Charts, Logbook, and Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
 
 The Logbook is only storage: it gives other modules its data through `list`, `show`, `next`, and `check`, and has no viewer. The `bridge view` command lives in the Bridge and shows recorded and unrecorded changes. See [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
@@ -113,11 +118,35 @@ lookout show --json
 lookout suggest nautilus-charts --json
 ```
 
+Every module command follows the same contract, which other modules and agents rely on ([ADR 0017](adr/0017-module-commands-are-versioned-commands-on-path.md)):
+
+- **A versioned command on `PATH`.** The command is named after its module, such as `logbook`, and the module's version follows `major.minor.patch`: a removed or changed command, option, output field, or error code is a major increase, an added one a minor increase.
+- **`<module> describe --json`** lists every command with its arguments, options, output fields, and error codes.
+- **`<module> --version --json`** prints the module and its version, for example `{"module":"logbook","version":"1.2.0"}`.
+- **`--json`** makes a command print JSON instead of text, on every command that supports it.
+- **The error object.** A failed command with `--json` prints `{"error":{"code":"<code>","message":"<text>","details":{}}}`. Callers choose a branch by `error.code`, never by the message.
+- **Exit codes.** 0 for success, 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures.
+
 A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules. The boundary has three reasons: each module alone defines and writes its format; a person can install some modules without the others, and the Bridge keeps working without the Logbook, Charts, the Library, and the Lookout; and the commands save tokens with `--json`, `--section`, compact output, and `describe --json`. See [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md). npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
 
-Before `watch`, `view`, `delegate`, `review`, `queue`, `unqueue`, and `specify` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.2` for Logbook, `^3.0` for Charts, and `^1.2` for Lookout. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. `bridge-specify` reads the Lookout's version the same way before `lookout suggest`, only for a readiness request; an old or missing Lookout makes it unavailable for that request, and nothing else stops. No Bridge command runs `lookout`. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
+Before `watch`, `view`, `prepare`, `delegate`, `review`, `queue`, `unqueue`, and `specify` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.2` for Logbook, `^3.0` for Charts, and `^1.2` for Lookout. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. `bridge-specify` reads the Lookout's version the same way before `lookout suggest`, only for a readiness request; an old or missing Lookout makes it unavailable for that request, and nothing else stops. No Bridge command runs `lookout`. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
 
 The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts-onboard` skill guides a new Charts entry and hands it off; `bridge-charts` updates repository entries and adds handed-off ones. Systems and externals go to Charts' own `charts` skill.
+
+### Compatibility
+
+Each consumer checks the version of each provider it calls before relying on it. One row per consumer and provider:
+
+| Consumer | Provider | Supported range | Code constant |
+| --- | --- | --- | --- |
+| Bridge | Logbook | `^1.2` | `MODULE_VERSION_RANGES.logbook` in `nautilus-bridge/src/shared/versions.ts` |
+| Bridge | Charts | `^3.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-bridge/src/shared/versions.ts` |
+| Bridge | Lookout | `^1.2` | `MODULE_VERSION_RANGES.lookout` in `nautilus-bridge/src/shared/versions.ts` |
+| Bridge | Herdr TUI (`herdr`) | `^0.9.5` | `HERDR_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/worktree.ts` |
+| Bridge | herdr-core (`hc`) | `^0.1.22` | `HC_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/hc-agent-pane.ts` |
+| Lookout | Charts | `^3.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-lookout/src/readiness/versions.ts` |
+
+A `^` range accepts later minor and patch releases of the same major version; for a `0.x` version, it accepts only later patch releases of the same minor version. Change a range in its code constant and in this table in the same change.
 
 ## The life of a change
 
@@ -156,7 +185,7 @@ flowchart TD
 3. **Queue.** After task approval, `bridge-tasks` proposes queuing the change in one confirmation line. The change owner can ask for `bridge-delegate` later as a fallback; see [Queue](delegate.md#queue).
 4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the change owner can directly ask for `bridge-delegate`, which creates a worktree of the target repository inside Herdr TUI or herdr-core and starts the implementation agent there. The agent reads the specification and plan once, then per task only what the task's `Covers:`, `Plan:`, and `Files:` lines name, implements the tasks in order, and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
 
-The change is finished outside the Bridge. Once its checks pass, the implementation agent pushes its branch and opens a draft merge request, and its report warns that code review is not automated yet ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner can run an advisory [review](review.md) of the branch with `bridge review` ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). When the merge request has the label `nautilus-review`, which the agent adds for a change delegated with `--review`, the watcher on the machine that holds the change starts that review for each new head commit; see [Reviews](watch.md#reviews). A resumed agent can get the latest review report with `bridge delegate --resume --with-review`. The change owner then reviews and merges the merge request on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
+The change is finished outside the Bridge. Once its checks pass, the implementation agent pushes its branch and opens a draft merge request, and its report warns that code review runs only on request and names the `bridge review` command ([ADR 0022](adr/0022-review-is-a-separate-step.md)). The change owner can run an advisory [review](review.md) of the branch with `bridge review` ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). When the merge request has the label `nautilus-review`, which the agent adds for a change delegated with `--review`, the watcher on the machine that holds the change starts that review for each new head commit; see [Reviews](watch.md#reviews). A resumed agent can get the latest review report with `bridge delegate --resume --with-review`. The change owner then reviews and merges the merge request on the host. For a recorded change, `bridge watch` then marks it `done` and removes its worktree on the machine that holds it; see [Watch](watch.md#watch). When no watcher runs, `bridge watch --once` does the marking at once; see [Once](watch.md#once).
 
 At the end of specifying, the Bridge offers to hand knowledge found along the way to the Library as drafts, which wait in the Library's review queue.
 
@@ -182,40 +211,76 @@ Every Nautilus module with a `package.json` declares these versions. Change the 
 
 ## Getting started
 
-1. Install Node 26 or later. See [Toolchain](#toolchain) for the shared versions.
-2. Install each module's dependencies. This example uses `$HOME/work/nautilus` as the checkout folder:
+This walkthrough sets up the whole stack on one machine, from an empty folder to a smoke test. Each module's README holds only its own setup.
+
+1. Choose the folder that holds the module checkouts and set `NAUTILUS_HOME` to it in your shell profile. Every step below uses it:
 
    ```bash
-   for m in charts logbook library bridge lookout; do (cd "$HOME/work/nautilus/nautilus-$m" && npm ci); done
+   export NAUTILUS_HOME="$HOME/work/nautilus"
    ```
 
-3. Link the module commands into `~/.local/bin`:
+2. Install Node 26 or later. See [Toolchain](#toolchain) for the shared versions.
+3. Clone the released modules. Sonar is not released yet and has no repository to clone.
+
+   ```bash
+   mkdir -p "$NAUTILUS_HOME"
+   for m in charts logbook library bridge lookout; do
+     git clone "https://github.com/manuelstolze/nautilus-$m.git" "$NAUTILUS_HOME/nautilus-$m"
+   done
+   ```
+
+4. Install each module's dependencies:
+
+   ```bash
+   for m in charts logbook library bridge lookout; do (cd "$NAUTILUS_HOME/nautilus-$m" && npm ci); done
+   ```
+
+5. Link the module commands into `~/.local/bin`:
 
    ```bash
    mkdir -p "$HOME/.local/bin"
    for m in charts logbook library bridge lookout; do
-     ln -sfn "$HOME/work/nautilus/nautilus-$m/bin/$m.js" "$HOME/.local/bin/$m"
+     ln -sfn "$NAUTILUS_HOME/nautilus-$m/bin/$m.js" "$HOME/.local/bin/$m"
    done
    ```
 
-   Add `~/.local/bin` to `PATH` in your shell profile, then open a new shell. Change the checkout path in the loop when your modules live elsewhere.
-4. To test a Logbook or Charts checkout, set `NAUTILUS_LOGBOOK` or `NAUTILUS_CHARTS` to its path. The Bridge runs that checkout's `bin/<module>.js` with Node instead of using the command on `PATH`.
-5. Register a Logbook volume, for example `private`, and a Library shelf. There is no default volume, and the first shelf becomes the default shelf:
+   Add `~/.local/bin` to `PATH` in your shell profile, then open a new shell. To test a Logbook, Charts, or Lookout checkout instead of the linked command, set `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, or `NAUTILUS_LOOKOUT` to its path; see [Finding modules](#finding-modules).
+6. Install at least one harness and log it in: Pi (`pi`) or Claude Code (`claude`). The [harness check](herdr-setup.md#the-harness-check) needs `claude auth status` to report `loggedIn: true`, or `pi --list-models` to list a model. For Pi models other than its default, list their IDs in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`, for example `{"pi":["openai/gpt-5"]}`; `bridge describe --json` then shows them under `harness_models`.
+7. Log in to the code host of your target repositories: `gh auth login` for GitHub, `glab auth login` for GitLab. The implementation agent opens merge requests with them, and the watcher finds them.
+8. Set up the record modules in this order:
 
-   ```bash
-   logbook init <name>
-   library init <name>
-   ```
+   1. A Logbook volume, for example `private`. There is no default volume.
 
-6. In Charts, create or clone a named catalog with `charts catalog create <name>` or `charts catalog clone <name>`. When you add or update a repository, set its local path with `--local-path <path>`.
-7. Make the skills available to your agent. Pi reads `.agents/skills/`. Claude reads the tracked skill links in each module's `.claude/skills/`; no setup is needed.
-8. Check each module:
+      ```bash
+      logbook init <volume>
+      ```
 
-   ```bash
-   for m in charts logbook library bridge lookout; do (cd "$HOME/work/nautilus/nautilus-$m" && npm run -s check); done
-   ```
+   2. A Charts catalog. Create a new one, or clone one you already keep in Git:
 
-9. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
+      ```bash
+      charts catalog create <catalog>
+      charts catalog clone <catalog> --remote <url>
+      ```
+
+      When you add or update a repository, set its local path with `--local-path <path>`. The `bridge-charts-onboard` skill guides a new entry.
+   3. A Library shelf. The first shelf becomes the default shelf.
+
+      ```bash
+      library init <shelf>
+      ```
+
+9. Make the skills available to your agent. Pi reads `.agents/skills/`. Claude reads the tracked skill links in each module's `.claude/skills/`; no setup is needed.
+10. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
+11. On a second machine, repeat these steps, clone the same volume, catalog, and shelf remotes instead of creating new ones, and set `NAUTILUS_MACHINE` in your shell profile when the lowercased host name is not the machine name you want in claims; see [operations](operations.md#environment-variables).
+12. Check each module, then run the smoke test with a repository from your catalog:
+
+    ```bash
+    for m in charts logbook library bridge lookout; do (cd "$NAUTILUS_HOME/nautilus-$m" && npm run -s check); done
+    bridge prepare <repository-id> --json
+    lookout check
+    ```
+
+    `bridge prepare` reports the repository's ID, key, local path, and volume with no `needs_owner` item, and `lookout check` saves a readiness report for every repository in Charts.
 
 ## Workflow
 
@@ -229,7 +294,7 @@ Everything runs on the change owner's machines, one watcher on each, and the Bri
 
 The watcher lives in its own station, the Conn, which orders the helm and listens to the radio ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
-The change owner keeps writing and approving every document and merging every change. Rule I stays. Every other part of this workflow that has been decided is built, except the watcher retries in [Current limitations](#current-limitations).
+The change owner keeps writing and approving every document and merging every change. Rule I stays. Every other part of this workflow that has been decided is built.
 
 Not in the target:
 

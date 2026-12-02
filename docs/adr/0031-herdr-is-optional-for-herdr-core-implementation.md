@@ -1,5 +1,5 @@
 ---
-status: partly superseded by ADR 0032
+status: superseded by ADR 0032
 ---
 
 # Herdr is optional for herdr-core implementation

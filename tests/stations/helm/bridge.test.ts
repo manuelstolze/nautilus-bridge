@@ -460,9 +460,9 @@ function assertReadingPrompt(prompt: string): void {
 }
 
 // No prompt asks the agent to review its own branch (ADR 0022); every prompt
-// warns that the review is not automated, before the merge request step.
+// warns that the review runs only on request, before the merge request step.
 function assertReviewWarningPrompt(prompt: string): void {
-  assert.ok(prompt.includes("Code review is not automated yet."));
+  assert.ok(prompt.includes("Code review runs only on request."));
   for (const text of ["/code-review", "sub-agent", '"Code review" section', "code review finding"]) {
     assert.equal(prompt.includes(text), false, text);
   }
@@ -470,7 +470,7 @@ function assertReviewWarningPrompt(prompt: string): void {
     .map((text) => prompt.indexOf(text))
     .find((index) => index >= 0);
   assert.ok(step !== undefined, "the prompt has a merge request step");
-  assert.ok(prompt.indexOf("Code review is not automated yet.") < step);
+  assert.ok(prompt.indexOf("Code review runs only on request.") < step);
 }
 
 function assertRecordedDocumentCommands(prompt: string, logbookPath: string, changeId: string): void {
@@ -2457,7 +2457,7 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
       const prompt = sentPrompts(runner)[0];
       assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
       assertAcceptanceTracePrompt(prompt);
-      assert.ok(prompt.includes(`Check the result against the approved specification with \`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
+      assert.ok(prompt.includes(`check the review report and the result against the approved specification with \`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
       // The commit layout: header, empty line, a short body, empty line, and
       // the trailers, then one `Task:` trailer per task touched.
       const headerRule = prompt.indexOf("`<emoji> <type>(NBR-0006): <subject>`");
@@ -2566,18 +2566,18 @@ test("the Pi and Claude prompts are identical for a delegation and a resume, rec
   }
 });
 
-test("every prompt warns that code review is not automated, with the specification and the next step", async () => {
+test("every prompt warns that code review runs only on request, with the review command, the specification, and the next step", async () => {
   for (const agent of ["pi", "claude"] as const) {
     for (const resume of [false, true]) {
       const recorded = await promptFor(agent, resume, true);
       assertPlanDeviationPrompt(recorded);
       assertReviewWarningPrompt(recorded);
-      assert.ok(recorded.includes(`> ⚠️ **Code review is not automated yet.** Check the result against the approved specification with \`${process.execPath} <root>/logbook/bin/logbook.js show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`), recorded);
+      assert.ok(recorded.includes(`> ⚠️ **Code review runs only on request.** Start an advisory review with \`bridge review NBR-0006\`, then check the review report and the result against the approved specification with \`${process.execPath} <root>/logbook/bin/logbook.js show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`), recorded);
       assert.doesNotMatch(recorded, /logbook-status/);
 
       const unrecorded = await promptFor(agent, resume, false);
       assertReviewWarningPrompt(unrecorded);
-      assert.match(unrecorded, /> ⚠️ \*\*Code review is not automated yet\.\*\* Check the result against the approved specification at `<root>\/[^`]*spec\.md`\. Nothing to mark done: the change is unrecorded\./);
+      assert.match(unrecorded, /> ⚠️ \*\*Code review runs only on request\.\*\* Start an advisory review with `bridge review [^`]+ --unrecorded --branch [^`]+`, then check the review report and the result against the approved specification at `<root>\/[^`]*spec\.md`\. Nothing to mark done: the change is unrecorded\./);
       assert.doesNotMatch(unrecorded, /logbook-status/);
     }
   }
@@ -3577,7 +3577,7 @@ function assertReviewLabelPrompt(prompt: string, host: HostCase): void {
   assert.match(step, /Unlike `nautilus`, a failure with this label does not stop you: note it in your report\./);
 }
 
-const UNCHANGED_WARNING = "Add this warning: > ⚠️ **Code review is not automated yet.** Check the result against the approved specification with `";
+const UNCHANGED_WARNING = "Add this warning: > ⚠️ **Code review runs only on request.** Start an advisory review with `bridge review NBR-0006`, then check the review report and the result against the approved specification with `";
 const LABEL_WARNING = "Add this warning: > ⚠️ **The code review is advisory.** While the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report. Check the review report and the result against the approved specification with `";
 
 test("with --review the merge request step creates and adds the review label, on delegation and resume", async () => {
@@ -3593,7 +3593,7 @@ test("with --review the merge request step creates and adds the review label, on
       // The label step follows the failure rule of the merge request step.
       assert.ok(prompt.indexOf("If the push, a label creation") < prompt.indexOf("Also add the label `nautilus-review`"));
       assert.ok(prompt.includes(LABEL_WARNING), prompt);
-      assert.equal(prompt.includes("Code review is not automated yet."), false);
+      assert.equal(prompt.includes("Code review runs only on request."), false);
       assert.ok(prompt.indexOf("The code review is advisory.") < prompt.indexOf(MERGE_REQUEST_STEP));
       assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
     });

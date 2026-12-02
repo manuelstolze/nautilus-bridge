@@ -630,7 +630,7 @@ function isOpenRecorded(record: ChangeRow): boolean {
   return !isUnrecorded(record) && !["done", "abandoned"].includes(record.statuses.spec);
 }
 
-const VIEWER_HARNESS_TYPES = ["claude", "pi", "copilot"] as const;
+const VIEWER_HARNESS_TYPES = ["claude", "pi"] as const;
 
 // The target machine or claim pill of an open recorded change.
 function workflowPill(record: ChangeRow, color: boolean): string | undefined {

@@ -27,7 +27,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0005: The agent opens the merge request, and the Bridge tracks it](0005-the-agent-opens-the-merge-request.md) (superseded by ADR 0010)
 - [ADR 0006: Modules reach each other only through their commands](0006-modules-reach-each-other-only-through-their-commands.md) (partly superseded by ADR 0017 and ADR 0023)
 - [ADR 0007: Nautilus modules stay in separate repositories](0007-modules-stay-in-separate-repositories.md) (partly superseded by ADR 0023)
-- [ADR 0008: The Bridge is organized in stations](0008-the-bridge-is-organized-in-stations.md) (partly superseded by ADR 0013)
+- [ADR 0008: The Bridge is organized in stations](0008-the-bridge-is-organized-in-stations.md) (partly superseded by ADR 0013 and ADR 0020)
 - [ADR 0009: A pushed Logbook commit claims a change](0009-a-pushed-logbook-commit-claims-a-change.md) (accepted)
 - [ADR 0010: The watcher tracks merge requests and marks changes done](0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md) (partly superseded by ADR 0012 and ADR 0022)
 - [ADR 0011: The viewer renders Markdown and Mermaid with two dependencies](0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md) (partly superseded by ADR 0024)
@@ -50,7 +50,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0028: Specifying keeps its main context small](0028-specifying-keeps-its-main-context-small.md) (accepted)
 - [ADR 0029: On herdr-core the Bridge creates its own worktrees](0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md) (partly superseded by ADR 0031 and ADR 0032)
 - [ADR 0030: On herdr-core each change gets its own herdr-app space](0030-on-herdr-core-each-change-gets-its-own-herdr-app-space.md) (accepted)
-- [ADR 0031: Herdr is optional for herdr-core implementation](0031-herdr-is-optional-for-herdr-core-implementation.md) (partly superseded by ADR 0032)
+- [ADR 0031: Herdr is optional for herdr-core implementation](0031-herdr-is-optional-for-herdr-core-implementation.md) (superseded by ADR 0032)
 - [ADR 0032: On herdr-core the Bridge opens a herdr-app repository space and never calls Herdr](0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md) (accepted)
 - [ADR 0033: The onboard skill owns cloning a repository it brings into Charts](0033-the-onboard-skill-owns-cloning.md) (accepted)
 - [ADR 0034: A stop command stops this machine's watcher](0034-a-stop-command-stops-this-machines-watcher.md) (accepted)
@@ -59,4 +59,4 @@ Each ADR with its status, as its frontmatter holds it:
 
 ## Follow-up tasks
 
-- **ADR 0030** — Clarify that repository workspaces group worktree workspaces, while `herdr.space` remains a per-change terminal label.
+- **ADR 0030** — Clarify that repository workspaces group worktree workspaces, while `herdr.space` remains a per-change terminal label. No change tracks this yet.

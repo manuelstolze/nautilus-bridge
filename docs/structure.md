@@ -18,8 +18,6 @@ The implementation agent can open a draft **Merge request** once its checks pass
 
 ```
 nautilus-bridge/
-├── bin/
-│   └── bridge.js               # PATH command and Node version check
 ├── .agents/skills/
 │   ├── bridge-charts/SKILL.md
 │   ├── bridge-charts-onboard/SKILL.md
@@ -39,71 +37,42 @@ nautilus-bridge/
 │       ├── grilling/
 │       ├── newspaper-code-structure/
 │       └── update-constitution/
-├── .claude/skills/             # tracked relative symlinks for Claude Code
-│   ├── bridge-charts -> ../../.agents/skills/bridge-charts
-│   ├── bridge-charts-onboard -> ../../.agents/skills/bridge-charts-onboard
-│   ├── bridge-delegate -> ../../.agents/skills/bridge-delegate
-│   ├── bridge-specify -> ../../.agents/skills/bridge-specify
-│   ├── bridge-tasks -> ../../.agents/skills/bridge-tasks
-│   ├── domain-modeling -> ../../.agents/skills/engineering/domain-modeling
-│   ├── grill-me -> ../../.agents/skills/engineering/grill-me
-│   ├── grill-with-docs -> ../../.agents/skills/engineering/grill-with-docs
-│   ├── grilling -> ../../.agents/skills/engineering/grilling
-│   ├── newspaper-code-structure -> ../../.agents/skills/engineering/newspaper-code-structure
-│   └── update-constitution -> ../../.agents/skills/engineering/update-constitution
-├── brand/                       # logos and icons
+├── .claude/skills/              # tracked relative symlinks to .agents/skills/ for Claude Code
+├── .github/workflows/
+│   ├── check.yml                # npm run check on merge requests and pushes to main
+│   └── tag-version.yml          # tags v<version> on main
+├── bin/
+│   └── bridge.js                # PATH command and Node version check
+├── brand/                       # logos and icons, with module logos in brand/modules/
 ├── docs/
-│   ├── adr/                     # architecture decision records, see README.md
-│   │   ├── README.md
-│   │   ├── 0001-unrecorded-changes-in-tmpdir.md
-│   │   ├── 0002-only-workflow-modules-call-other-modules.md
-│   │   ├── 0003-change-ids-use-a-repository-key.md
-│   │   ├── 0004-the-change-viewer-lives-in-the-bridge.md
-│   │   ├── 0005-the-agent-opens-the-merge-request.md
-│   │   ├── 0006-modules-reach-each-other-only-through-their-commands.md
-│   │   ├── 0007-modules-stay-in-separate-repositories.md
-│   │   ├── 0008-the-bridge-is-organized-in-stations.md
-│   │   ├── 0009-a-pushed-logbook-commit-claims-a-change.md
-│   │   ├── 0010-the-watcher-tracks-merge-requests-and-marks-changes-done.md
-│   │   ├── 0011-the-viewer-renders-markdown-and-mermaid-with-two-dependencies.md
-│   │   ├── 0012-the-viewer-starts-and-stops-the-watcher.md
-│   │   ├── 0013-the-radio-owns-the-watcher.md
-│   │   ├── 0014-the-bridge-applies-the-shared-style-at-its-boundaries.md
-│   │   ├── 0015-the-change-owner-turns-the-watcher-on-and-off.md
-│   │   ├── 0016-commits-and-branches-use-the-ticket-as-their-scope.md
-│   │   ├── 0017-module-commands-are-versioned-commands-on-path.md
-│   │   ├── 0018-merge-requests-link-the-approved-documents.md
-│   │   ├── 0019-agent-readiness-lives-in-the-bridge.md # superseded: the Lookout (ADR 0035)
-│   │   ├── 0020-the-conn-owns-the-watcher.md
-│   │   ├── 0021-the-watcher-retries-temporary-errors.md
-│   │   ├── 0022-review-is-a-separate-step.md
-│   │   ├── 0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md
-│   │   ├── 0024-the-viewer-draws-with-ink.md
-│   │   ├── 0025-the-viewer-uses-its-own-palette.md
-│   │   ├── 0026-the-change-owner-pauses-the-watchers-delegation.md
-│   │   └── 0027-the-bridge-opens-one-review-agent-per-axis.md
+│   ├── adr/                     # architecture decision records, listed in docs/adr/README.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr TUI, herdr-core, and harness picker setup
+│   ├── operations.md            # environment variables, state files, update, and uninstall
 │   ├── overview.md              # all Nautilus modules
-│   ├── structure.md             # this document
 │   ├── review.md                # review, the review axes, and the review report
+│   ├── structure.md             # this document
 │   ├── view.md                  # the viewer
 │   └── watch.md                 # watch and watch --once
 ├── scripts/
 │   ├── bridge.ts                # command entry
-│   └── start-agent.sh           # harness picker
+│   ├── check-links.mjs          # relative Markdown link and anchor check
+│   ├── start-agent.sh           # harness picker
+│   └── tag-version.mjs          # the tag-version workflow's tag step
 ├── src/
 │   ├── shared/
 │   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── commands.ts          # command schemas and descriptions
+│   │   ├── default-branch.ts    # default branch and its fast-forward
 │   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── failure-class.ts     # watcher failure classes and login failures
 │   │   ├── frontmatter.ts
+│   │   ├── harness-models.ts    # this machine's harness model list
 │   │   ├── json.ts
 │   │   ├── logbook.ts           # the only Logbook interface
 │   │   ├── machine.ts           # machine name for claims
-│   │   ├── modules.ts
+│   │   ├── modules.ts           # module commands and their overrides
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
 │   │   ├── remote.ts            # remote parsing and document links
@@ -128,6 +97,7 @@ nautilus-bridge/
 │       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
 │       │   ├── delegate-prompt.md
 │       │   ├── git-worktree.ts  # Git worktrees for herdr-core
+│       │   ├── harness-check.ts # the harness check before a claim or review
 │       │   ├── harness-types.ts # harness types and Herdr agent names
 │       │   ├── hc-agent-pane.ts # the herdr-core side of a delegation and review
 │       │   ├── helm.ts
@@ -161,82 +131,27 @@ nautilus-bridge/
 │           ├── view.ts          # state, keys, content, and data reads
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/
-│   ├── herdr-plus-worktree.toml
-│   └── specify-readiness.txt # the specify session's readiness request
-├── tests/
-│   ├── fixtures/
-│   │   ├── delegate-prompts.json # pinned delegation and resume prompts
-│   │   ├── pane-read-picker.txt
-│   │   ├── viewer-invalid.mmd
-│   │   ├── viewer-markdown.md
-│   │   ├── viewer-plain.mmd
-│   │   └── viewer-plan.mmd
+│   ├── herdr-plus-worktree.toml # example Herdr Plus worktree layout with the harness picker
+│   └── specify-readiness.txt    # the specify session's readiness request
+├── tests/                       # node:test files, one folder per src/ folder
+│   ├── fixtures/                # pinned prompts, pane captures, and viewer samples
+│   ├── scripts/
 │   ├── shared/
-│   │   ├── bridge-bin.test.ts
-│   │   ├── commands.test.ts
-│   │   ├── charts.test.ts
-│   │   ├── failure-class.test.ts
-│   │   ├── import-rules.test.ts
-│   │   ├── in-memory-logbook.test.ts
-│   │   ├── in-memory-logbook.ts # Logbook model for tests
-│   │   ├── logbook.test.ts
-│   │   ├── machine.test.ts
-│   │   ├── prerequisites.test.ts
-│   │   ├── remote.test.ts
-│   │   ├── review-report.test.ts
-│   │   ├── scope.test.ts
-│   │   ├── versions.test.ts
-│   │   └── watcher-files.test.ts
-│   └── stations/
-│       ├── chart-table/
-│       │   └── prepare.test.ts
-│       ├── conn/
-│       │   ├── backoff.test.ts
-│       │   ├── cli.test.ts
-│       │   ├── refresh.test.ts
-│       │   └── watch.test.ts
-│       ├── helm/
-│       │   ├── agent-pane.test.ts
-│       │   ├── backend.test.ts
-│       │   ├── bridge.test.ts
-│       │   ├── git-worktree.test.ts
-│       │   ├── hc-agent-pane.test.ts
-│       │   ├── in-memory-hc.test.ts
-│       │   ├── in-memory-hc.ts  # hc model for herdr-core tests
-│       │   ├── in-memory-herdr.test.ts
-│       │   ├── in-memory-herdr.ts # Herdr model for agent pane tests
-│       │   ├── queue.test.ts
-│       │   ├── repository.test.ts
-│       │   ├── review.test.ts
-│       │   ├── specify.test.ts
-│       │   ├── start-agent.test.ts
-│       │   └── worktree.test.ts
-│       ├── radio/
-│       │   └── refresh.test.ts
-│       └── viewer/
-│           ├── delegation-pause.test.ts
-│           ├── diagram.test.ts
-│           ├── markdown.test.ts
-│           ├── review.test.ts
-│           ├── sync-status.test.ts
-│           ├── ui/
-│           │   ├── parts.test.ts
-│           │   ├── render-lines.test.ts
-│           │   ├── render-lines.ts # draws an Ink tree as screen lines
-│           │   └── text.test.ts
-│           ├── view.test.ts
-│           └── watcher.test.ts
+│   └── stations/                # chart-table/, conn/, helm/, radio/, and viewer/
 ├── .gitignore
+├── AGENTS.md                    # entry point for agents
+├── CLAUDE.md                    # symlink to AGENTS.md
 ├── CONSTITUTION.md
 ├── CONTRIBUTING.md
 ├── GLOSSARY.md
 ├── README.md
+├── eslint.config.js
 ├── package-lock.json
 ├── package.json
 └── tsconfig.json
 ```
 
-The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs the type check and the tests.
+The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (ESLint), the relative Markdown link and anchor check, the type check, and the tests, in that order.
 
 ## Stations
 
@@ -273,7 +188,38 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 ### Command errors
 
-A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `unauthenticated`, an external failure with exit code 4, means a tool's login is missing or was rejected, such as `gh` exiting with code 4 or a known login message from `glab` or `git`; the watcher stops on it ([Errors](watch.md#errors)). `bridge describe --json` lists the commands and error codes.
+A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `unauthenticated`, an external failure with exit code 4, means a tool's login is missing or was rejected, such as `gh` exiting with code 4 or a known login message from `glab` or `git`; the watcher stops on it ([Errors](watch.md#errors)). `bridge describe --json` lists the commands and error codes; this table gives every code it lists. A code passed through from the Logbook keeps the Logbook's meaning and exit code.
+
+| Code | Exit code | Meaning |
+| --- | --- | --- |
+| `usage` | 1 | The command, an argument, or an option is invalid |
+| `worktree-missing` | 1 | The change has no worktree on this machine |
+| `review-missing` | 1 | The change has no complete review report |
+| `not-found` | 2 | The requested item does not exist |
+| `volume-not-found` | 2 | No volume with this name is registered; passed through from the Logbook |
+| `entry-not-found` | 2 | No entry has this repository ID |
+| `unknown-repository` | 2 | Charts lists no repository with this ID |
+| `change-not-found` | 2 | No change has this change ID |
+| `unrecorded-change-not-found` | 2 | The unrecorded change does not exist |
+| `refused` | 3 | A rule refuses the command |
+| `not-approved` | 3 | A required document is not approved |
+| `prerequisites-open` | 3 | One or more prerequisites are not done |
+| `branch-mismatch` | 3 | The recorded branch does not match |
+| `worktree-exists` | 3 | A worktree already exists for the branch |
+| `ticket-mismatch` | 3 | The ticket does not match the repository |
+| `claim-held` | 3 | Another machine holds the change claim |
+| `claim-raced` | 3 | The remote changed during the claim |
+| `push-rejected` | 3 | The remote rejected the claim push |
+| `invalid-document` | 3 | A document fails validation; passed through from the Logbook |
+| `approval-order` | 3 | A document must be approved first; passed through from the Logbook |
+| `external` | 4 | An external command or resource failed |
+| `logbook-unavailable` | 4 | The Logbook command is not available |
+| `module-version-unsupported` | 4 | A required module version is not supported |
+| `repository-unavailable` | 4 | The target repository is not available |
+| `not-in-herdr` | 4 | The command is not running inside Herdr TUI or herdr-core |
+| `unsupported-runtime` | 4 | The Node.js runtime is not supported |
+| `remote-unreachable` | 4 | The change volume remote cannot be reached |
+| `unauthenticated` | 4 | A tool's login is missing or was rejected |
 
 The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never replaces a key. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([Article IV](../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, key, or local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
 
@@ -306,6 +252,36 @@ For a recorded change, the skills use `logbook approve` after the change owner a
 `bridge-tasks` runs `logbook check --json`, and `bridge-specify` gets the same check from `bridge prepare`; both show its warnings.
 
 For an unrecorded change, approval sets `status: approved` and `approved: YYYY-MM-DD` in the document's frontmatter. Nothing is committed.
+
+## Prepare
+
+`bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` (chart table, `src/stations/chart-table/prepare.ts`) resolves the repository facts that `bridge-specify` needs before it clarifies a change. It only reads Charts, the Logbook, and the target repository, and writes nothing. With `--unrecorded`, it skips the repository-key and Logbook checks. Its JSON output has these fields:
+
+| Field | Holds |
+| --- | --- |
+| `repository` | The resolved repository ID, name, key when recorded, local path, and ticket key, or `null` |
+| `candidates` | Repository IDs and names to choose from |
+| `volume` | The selected Logbook volume, or `null`; left out for an unrecorded change |
+| `instructions` | Paths to the target repository's instruction files, with `null` for an absent file |
+| `logbook_check` | Logbook warnings; left out for an unrecorded change or without the Logbook |
+| `needs_owner` | Decisions for the change owner, each with a `code`, a `message`, and `details` |
+
+The `needs_owner` codes:
+
+| Code | Meaning |
+| --- | --- |
+| `choose-repository` | Several repositories match; the change owner chooses one by repository ID. |
+| `not-in-charts` | Charts lists no matching repository. |
+| `charts-unavailable` | Charts is missing, too old, or failed. |
+| `local-path-unusable` | Neither the Charts local path nor `--repo-path` is a usable Git checkout. |
+| `key-missing` | Charts has no repository key for a recorded change. |
+| `key-conflict` | The key also belongs to another repository in Charts or the Logbook. |
+| `key-drift` | The repository's Logbook changes use a different key than Charts lists. |
+| `choose-volume` | The repository's changes, or the registered volumes, are in several Logbook volumes; the change owner chooses one. |
+| `no-volume` | No Logbook volume is registered. |
+| `logbook-unavailable` | The Logbook is missing, so recorded-change checks cannot run. |
+
+[`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on each code as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md#needs-owner) says.
 
 ## Specify and plan
 
