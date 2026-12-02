@@ -2,8 +2,6 @@
 status: superseded by ADR 0010
 ---
 
-Superseded by ADR 0010
-
 # The agent opens the merge request, and the Bridge tracks it
 
 The implementation agent pushes its branch and opens a draft merge request as its last step, once every check passes and no code review finding is open. `bridge delegate` records the target repository's `origin` remote and the branch in `spec.md`. `bridge merge-request` finds the merge request on the host by that branch, with `gh` for `github.com` and `glab` for every other host, and stores a snapshot of its link and status in the Logbook. When the change owner runs it after the merge, it marks the change `done`. The Logbook stays storage only and contacts no host (ADR 0002).
