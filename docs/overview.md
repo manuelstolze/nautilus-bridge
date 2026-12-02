@@ -67,6 +67,8 @@ flowchart LR
     Bridge -.->|writes unrecorded documents| Temp
     Bridge -.->|finds and adds catalog entries| Charts
     Bridge -.->|looks up knowledge| Library
+    Bridge -.->|reads readiness suggestions| Lookout
+    Lookout -.->|opens specify sessions| Bridge
     Lookout -->|lists repositories| Charts
     Lookout -.->|reads, never writes| Repositories
     Readers -.->|lookout show --json| Lookout
@@ -77,7 +79,7 @@ flowchart LR
     Bridge -.->|finds merge requests,<br/>marks merged changes done| Host
 ```
 
-Solid lines are required. Dashed lines are optional: a module works without the other one, with less checking or context. Lookout checks agent readiness and saves the report. It reads target repositories without changing them. Other modules and tools read the report with `lookout show --json`. Sonar is not shown because it has no published release. A change is recorded in the Logbook, or, without it or on request, kept as an [unrecorded change](structure.md#unrecorded-changes) in a temporary folder.
+Solid lines are required. Dashed lines are optional: a module works without the other one, with less checking or context. Lookout checks agent readiness and saves the report. It reads target repositories without changing them. Other modules and tools read the report with `lookout show --json`. The Bridge and the Lookout call each other: the Lookout view opens a specify session with `bridge specify`, and `bridge-specify` reads `lookout suggest`; see [ADR 0036](adr/0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md). Sonar is not shown because it has no published release. A change is recorded in the Logbook, or, without it or on request, kept as an [unrecorded change](structure.md#unrecorded-changes) in a temporary folder.
 
 ### Dependencies
 
@@ -86,8 +88,8 @@ Solid lines are required. Dashed lines are optional: a module works without the 
 | Charts | nothing | – |
 | Logbook | nothing | – |
 | Library | nothing | – |
-| Bridge | Herdr TUI or herdr-core for delegation | Logbook for recorded changes, Charts for repository paths and registration, Library for knowledge |
-| Lookout | Charts and Git for repository checks | – |
+| Bridge | Herdr TUI or herdr-core for delegation | Logbook for recorded changes, Charts for repository paths and registration, Library for knowledge, Lookout for readiness suggestions |
+| Lookout | Charts and Git for repository checks | Bridge for specify sessions |
 
 Only workflow modules (Bridge and Lookout) call other modules. Record modules (Charts, Logbook, and Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
 
@@ -97,7 +99,7 @@ Independence is a design rule: a module must keep working when another one is mi
 
 ### Finding modules
 
-Workflow modules find module commands on `PATH`: `charts`, `logbook`, `library`, `bridge`, and `lookout`. The Bridge can use `NAUTILUS_LOGBOOK` and `NAUTILUS_CHARTS` to name checkouts instead. The Bridge runs those checkouts' `bin/logbook.js` or `bin/charts.js` with Node. Lookout can use `NAUTILUS_CHARTS` to name a Charts checkout. A missing command or override file means the module is not available.
+Workflow modules find module commands on `PATH`: `charts`, `logbook`, `library`, `bridge`, and `lookout`. The Bridge can use `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, and `NAUTILUS_LOOKOUT` to name checkouts instead. The Bridge runs those checkouts' `bin/logbook.js`, `bin/charts.js`, or `bin/lookout.js` with Node. Lookout can use `NAUTILUS_CHARTS` to name a Charts checkout. A missing command or override file means the module is not available.
 
 ### Calling modules
 
@@ -108,11 +110,12 @@ charts show pi-config --json
 logbook list --status draft --json
 library find beads --type how-to --json
 lookout show --json
+lookout suggest nautilus-charts --json
 ```
 
-A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules. The boundary has three reasons: each module alone defines and writes its format; a person can install some modules without the others, and the Bridge keeps working without the Logbook, Charts, and the Library; and the commands save tokens with `--json`, `--section`, compact output, and `describe --json`. See [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md). npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
+A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules. The boundary has three reasons: each module alone defines and writes its format; a person can install some modules without the others, and the Bridge keeps working without the Logbook, Charts, the Library, and the Lookout; and the commands save tokens with `--json`, `--section`, compact output, and `describe --json`. See [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md). npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
 
-Before `watch`, `view`, `delegate`, `review`, `queue`, and `unqueue` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.2` for Logbook and `^3.0` for Charts. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
+Before `watch`, `view`, `delegate`, `review`, `queue`, `unqueue`, and `specify` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^1.2` for Logbook, `^3.0` for Charts, and `^1.2` for Lookout. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. `bridge-specify` reads the Lookout's version the same way before `lookout suggest`, only for a readiness request; an old or missing Lookout makes it unavailable for that request, and nothing else stops. No Bridge command runs `lookout`. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
 
 The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts-onboard` skill guides a new Charts entry and hands it off; `bridge-charts` updates repository entries and adds handed-off ones. Systems and externals go to Charts' own `charts` skill.
 
