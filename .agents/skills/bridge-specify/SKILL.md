@@ -13,11 +13,28 @@ Find `logbook` on `PATH`, or `node "$NAUTILUS_LOGBOOK/bin/logbook.js"` when that
 
 An unrecorded change is `<repository-id>/<slug>` in `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/`. It lasts until restart and never moves into the Logbook.
 
+A **readiness request** asks to make a repository agent-ready: it comes from `bridge specify <repository> --readiness`, as `(readiness request)` in the first message, or the change owner asks for it in their own words. Any other request is not one.
+
 ## Prepare
 
 1. Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] --json`; `--unrecorded` on that path. On an error, show `error.message` and stop.
 2. Ask about all `needs_owner` items in one batch, act on each `code` as "Needs owner" in `rare-paths.md` says, and run `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff.
 3. Keep `repository`, `volume`, and `logbook_check.warnings`; show the warnings. Read only the files in `instructions` and files the request needs.
+
+## Look up readiness
+
+Only for a readiness request; for any other request, never run `lookout`. Find `lookout` on `PATH`, or `node "$NAUTILUS_LOOKOUT/bin/lookout.js"` when that is set. Run `lookout --version --json`; it is available only when its version is `^1.2`. Then run:
+
+```sh
+lookout suggest <repository-id> --json
+```
+
+Keep `status`, `passed`, `total`, each `missing` item's `check`, `kind`, and `hint`, and `facts`. Show one alert:
+
+- `> ℹ️ **Lookout:** <status> <passed>/<total>; missing <check>, …; read facts`
+- `> ℹ️ **Lookout not available.** <why: command missing, version <v> outside ^1.2, or error message>; continuing without readiness data.`
+
+After the second, continue without readiness data. Otherwise, in "Clarify the change", propose the scope from the missing checks, required first, and ask about the facts instead of rereading what they give; in "Draft the documents", make each missing check a requirement with its hint as a starting point, unless the change owner leaves it out.
 
 ## Look up knowledge
 

@@ -42,6 +42,7 @@ function modules(chartsAvailable: boolean): ModuleDiscovery {
   return {
     logbook: { command: "logbook", args: [], available: false, overridden: false },
     charts: { command: "charts", args: [], available: chartsAvailable, overridden: false },
+    lookout: { command: "lookout", args: [], available: false, overridden: false },
   };
 }
 

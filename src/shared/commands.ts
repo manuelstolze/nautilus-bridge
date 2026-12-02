@@ -225,6 +225,39 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     errors: ["usage", "external", "module-version-unsupported"],
   },
   {
+    name: "specify",
+    usage: ["<repository-id> --readiness [--harness-type <pi|claude>] [--json]"],
+    summary: "Opens an agent session that specifies a change with bridge-specify; --readiness asks it to make the repository agent-ready.",
+    arguments: {
+      type: "array",
+      prefixItems: [{
+        type: "string",
+        title: "repository-id",
+        description: "a repository ID that Charts lists",
+      }],
+      items: false,
+      minItems: 1,
+      maxItems: 1,
+    },
+    options: jsonObject({
+      readiness: { type: "boolean", description: "ask the session to make the repository agent-ready; required" },
+      "harness-type": { type: "string", enum: ["pi", "claude"], description: "harness for the session (default: claude)" },
+      json: { type: "boolean", description: "print the result as JSON" },
+    }, ["readiness"]),
+    output: {
+      type: "object",
+      fields: {
+        repository: "the repository ID",
+        backend: "hc or herdr",
+        harness_type: "the session's harness",
+        space: "the herdr-app space on herdr-core, or the Herdr TUI workspace ID",
+      },
+    },
+    errors: [
+      "usage", "unknown-repository", "repository-unavailable", "external", "not-in-herdr", "unsupported-runtime",
+    ],
+  },
+  {
     name: "queue",
     usage: ["<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>] [--repo-path <path>] [--json]"],
     summary: "Queues an approved change for the watcher.",

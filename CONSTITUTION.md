@@ -1,24 +1,23 @@
 <!--
 Sync Impact Report
 
-9.0.0 (2026-12-01)
-- Version: 8.1.0 → 9.0.0
-- Changed rules: IV. Checking the agent readiness of repositories in Charts
-  leaves the Bridge's responsibilities and joins the list of things it is
-  not responsible for: the Lookout does this (ADR 0035). The viewer no longer
-  shows the last readiness result or starts a readiness check, and ADR 0019
-  leaves its references.
+9.1.0 (2026-12-02)
+- Version: 9.0.0 → 9.1.0
+- Changed rules: III. The Lookout joins the modules the Bridge works without.
+  IV. The Bridge may open an agent session that specifies a change, when the
+  change owner asks for it directly or through the Lookout view; the session
+  only clarifies and drafts, and approval stays with the change owner
+  (ADR 0036).
 - Affected guidance: docs/constitution-history.md, docs/adr/README.md,
-  docs/adr/0019-agent-readiness-lives-in-the-bridge.md,
-  docs/adr/0035-agent-readiness-moves-to-the-lookout.md, GLOSSARY.md,
-  README.md, AGENTS.md, docs/view.md, docs/structure.md, the deleted agent
-  readiness guide, and package.json.
+  docs/adr/0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md,
+  .agents/skills/bridge-specify/SKILL.md, GLOSSARY.md, README.md,
+  docs/overview.md, docs/structure.md, and package.json.
 - Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 9.0.0
+Version 9.1.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -42,7 +41,7 @@ The Bridge delegates or resumes a change only when the change owner directly ask
 
 ### III. Other modules stay optional
 
-The Bridge works without the Logbook, Charts, and the Library. Without the Logbook, it offers an unrecorded change (ADR 0001).
+The Bridge works without the Logbook, Charts, the Library, and the Lookout. Without the Logbook, it offers an unrecorded change (ADR 0001).
 
 It reaches another module only through that module's commands, with text in and out: arguments, standard input, and `--json`. No file path into another module's store crosses between them. Each module's command runs from `PATH`, and the Bridge checks a module's version before it relies on it (ADR 0006, ADR 0017). It reads and writes no other module's files and makes no commits in another module's repositories.
 
@@ -55,6 +54,7 @@ As a workflow module, it resolves IDs through Charts when it writes them (ADR 00
 The Bridge is responsible for:
 
 - Clarifying a change with the change owner and drafting its specification, plan, and task list.
+- Opening an agent session that specifies a change, when the change owner asks for it directly or through the Lookout view. The session only clarifies and drafts; approval stays with the change owner (rule I).
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import { createGitWorktree, herdrStylePath } from "../../../src/stations/helm/git-worktree.ts";
-import { createHcAgentPane, ensureRepositorySpace, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId } from "../../../src/stations/helm/hc-agent-pane.ts";
+import { createHcAgentPane, ensureRepositorySpace, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId, startHcAgent } from "../../../src/stations/helm/hc-agent-pane.ts";
 import type { Runner } from "../../../src/shared/types.ts";
 import { InMemoryHc, type HcTerminal } from "./in-memory-hc.ts";
 
@@ -230,6 +230,45 @@ test("a harness that is not on the Bridge's PATH is not started", async () => {
       assert.equal(prepared.message, "Could not start 'claude' in an hc terminal: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. No prompt was sent.");
     }
     assert.equal(world.hc.hcCalls().some((args) => args[0] === "run"), false);
+  });
+});
+
+test("without a change ID, a terminal goes into the given repository space and has no change label", async () => {
+  await withWorld(async (world) => {
+    const started = startHcAgent(world.runner, {
+      cwd: world.repository,
+      agent: "claude",
+      program: "/checked/bin/claude",
+      labels: { "nautilus.role": "specify" },
+      space: "nautilus-repo-demo",
+    });
+    assert.equal(started.ok, true, started.ok ? "" : started.error);
+    const [terminal] = world.hc.terminals;
+    assert.deepEqual(terminal.labels, {
+      "nautilus.role": "specify",
+      "nautilus.harness": "claude",
+      "herdr.space": "nautilus-repo-demo",
+    });
+    assert.equal(terminal.cwd, world.repository);
+    assert.equal("nautilus.change" in terminal.labels, false);
+  });
+});
+
+test("with a change ID, the change's space wins over a given space", async () => {
+  await withWorld(async (world) => {
+    const started = startHcAgent(world.runner, {
+      cwd: world.repository, agent: "claude", program: "/checked/bin/claude", labels: IMPLEMENTATION, space: "nautilus-repo-demo",
+    });
+    assert.equal(started.ok, true);
+    assert.equal(world.hc.terminals[0].labels["herdr.space"], "nautilus-NBR-0006");
+  });
+});
+
+test("without a change ID or a space, no terminal starts", async () => {
+  await withWorld(async (world) => {
+    const started = startHcAgent(world.runner, { cwd: world.repository, agent: "claude", program: "/checked/bin/claude", labels: {} });
+    assert.deepEqual(started, { ok: false, error: "The hc agent pane needs the change ID or a repository space to label its terminal." });
+    assert.equal(world.hc.terminals.length, 0);
   });
 });
 

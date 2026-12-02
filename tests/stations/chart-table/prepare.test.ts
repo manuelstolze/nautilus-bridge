@@ -94,6 +94,7 @@ class FakeRunner implements Runner {
     this.modules = {
       charts: { ...CHARTS, available: options.chartsAvailable ?? true },
       logbook: { ...LOGBOOK, available: options.logbookAvailable ?? true },
+      lookout: { command: "lookout", args: [], available: true, overridden: false },
     };
   }
 
@@ -323,6 +324,13 @@ test("resolves a repository found only in the second catalog", async () => {
   assert.ok(result.runner.calls
     .filter(({ command, args }) => command === "charts" && args[0] === "find")
     .every(({ args }) => args.includes("--catalog")));
+});
+
+test("never calls the Lookout, even when it is available", async () => {
+  const result = await runScenario({ args: ["demo", "--json"] });
+  assert.equal(result.code, 0);
+  assert.equal(result.runner.modules.lookout.available, true);
+  assert.deepEqual(result.runner.calls.filter(({ command }) => command === "lookout"), []);
 });
 
 test("reports a repository that Charts does not list and suggests its path folder", async () => {

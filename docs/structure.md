@@ -135,6 +135,7 @@ nautilus-bridge/
 │       │   ├── repository.ts    # target repository lookup
 │       │   ├── review-prompt.md # one shared part and one section per review axis
 │       │   ├── review.ts        # bridge review
+│       │   ├── specify.ts       # bridge specify: opens a specify session
 │       │   └── worktree.ts      # find, inspect, and remove a worktree
 │       ├── radio/
 │       │   └── refresh.ts       # find a branch's merge request
@@ -159,7 +160,9 @@ nautilus-bridge/
 │           │   └── text.ts      # widths, fitting, and column slices
 │           ├── view.ts          # state, keys, content, and data reads
 │           └── watcher.ts       # starts and stops the watcher child
-├── templates/herdr-plus-worktree.toml
+├── templates/
+│   ├── herdr-plus-worktree.toml
+│   └── specify-readiness.txt # the specify session's readiness request
 ├── tests/
 │   ├── fixtures/
 │   │   ├── delegate-prompts.json # pinned delegation and resume prompts
@@ -205,6 +208,7 @@ nautilus-bridge/
 │       │   ├── queue.test.ts
 │       │   ├── repository.test.ts
 │       │   ├── review.test.ts
+│       │   ├── specify.test.ts
 │       │   ├── start-agent.test.ts
 │       │   └── worktree.test.ts
 │       ├── radio/
@@ -239,7 +243,7 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 | Station | Code folder | Commands | Skills |
 | --- | --- | --- | --- |
 | Chart table | `src/stations/chart-table/` | `prepare` | `bridge-specify`, `bridge-tasks`, `bridge-charts` (repository updates and hand-offs), `bridge-charts-onboard` (new entries) |
-| Helm | `src/stations/helm/` | `delegate`, `review`, `queue`, `unqueue` | `bridge-delegate` |
+| Helm | `src/stations/helm/` | `delegate`, `review`, `queue`, `unqueue`, `specify` | `bridge-delegate` |
 | Conn | `src/stations/conn/` | `watch` (refresh, cleanup, queued delegation, and reviews), `watch --once` | None |
 | Radio | `src/stations/radio/` | None; finds merge requests for the Conn | None |
 | Viewer | `src/stations/viewer/` | `view` | None |
@@ -259,6 +263,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the change owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
 | `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md) guides the change owner through a new entry and hands it off. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) updates repository entries and adds handed-off ones through `charts add --catalog <name>` and `charts set --catalog <name>`, but never replaces a key. Systems and externals go to Charts' own `charts` skill. | Without Charts, neither skill can add or update a repository entry. `bridge-specify` asks the change owner for the repository ID, local path, and key, and continues without registration. |
 | `nautilus-library` | The Bridge looks up related knowledge on all shelves and offers to draft knowledge found while specifying. | The Bridge skips the knowledge lookup and the offer, and says so once. |
+| `nautilus-lookout` | For a readiness request, `bridge-specify` reads the failed checks, fix hints, and facts from `lookout suggest`. The Lookout view opens a specify session with `bridge specify` ([ADR 0036](adr/0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md)). | `bridge-specify` shows "Lookout not available" and continues without readiness data. No Bridge command runs `lookout`. |
 
 ### Calling them
 
@@ -308,7 +313,7 @@ The `bridge-specify` skill:
 
 It keeps the main session's context small, and the approved documents are the implementation agent's complete handoff ([ADR 0028](adr/0028-specifying-keeps-its-main-context-small.md)). Its `SKILL.md` holds the common steps; `rare-paths.md`, `library-offer.md`, and `after-approval.md` in its folder hold the rest and are read only when needed.
 
-1. Runs `bridge prepare` for the target repository's ID, key, local path, ticket key, volume, instruction files, and Logbook warnings. It asks the change owner about all `needs_owner` items in one batch, acts on each code as `rare-paths.md` says, and runs `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff.
+1. Runs `bridge prepare` for the target repository's ID, key, local path, ticket key, volume, instruction files, and Logbook warnings. It asks the change owner about all `needs_owner` items in one batch, acts on each code as `rare-paths.md` says, and runs `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff. For a readiness request only, from `bridge specify --readiness` or the change owner's words, it then runs `lookout suggest` when the Lookout is available at `^1.2`, shows one Lookout alert, and uses the missing checks and facts while clarifying and drafting.
 2. Reads only the instruction files that `prepare` reports, such as `AGENTS.md` and `CONSTITUTION.md`, and the files needed to understand the change. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
 3. Looks up related knowledge on all shelves when the Library is available. It searches with `library find` by a topic, a filter such as `--repo` or `--type`, or both, never without them, and reads only the sections it needs with `library show <shelf>/<id> --section`. It keeps only entry IDs and the needed excerpts, and shows the change owner one info alert about what it searched and read, or that the Library or its shelves are missing.
 4. Clarifies the change with the change owner with the `grilling` and `domain-modeling` skills, loaded by path, until scope, requirements, acceptance criteria, and non-goals are clear. It writes no repository files while specifying: glossary term changes become acceptance criteria, ADRs become tasks, and decisions become `D<n>` entries in the plan's `Decisions` section. It asks once whether the change has a ticket; see [Ticket scope](delegate.md#ticket-scope).
@@ -319,6 +324,10 @@ It keeps the main session's context small, and the approved documents are the im
 9. After the Library offer is done or skipped, starts a fresh-context subagent that follows `bridge-tasks` for the same change, when the harness offers subagents. It returns whether the write succeeded, the task count, and the acceptance-criterion coverage result (all covered or the uncovered IDs), not the task-list body. After a resume with feedback, it also returns a short list of what changed. The main session shows the change ID, every open question that needs the change owner's answer (or `None`), and asks for approval without printing the body; edits resume the same subagent. Approval and queuing stay in the main session. Without subagents, the main session follows `bridge-tasks` inline. For an unrecorded change, the skill follows the steps in its `rare-paths.md`.
 
 For an unrecorded change, it first decides the path as described in [Unrecorded changes](#unrecorded-changes). It writes `spec.md` and `plan.md` with `status: draft` frontmatter to the change's temporary folder. If the folder already exists, it shows the documents' statuses and asks the change owner; it never overwrites them. On approval, it sets the frontmatter and does not commit. Step 8 then runs as for a recorded change.
+
+### Specify sessions
+
+`bridge specify <repository-id> --readiness` (helm, `src/stations/helm/specify.ts`) opens a [specify session](../GLOSSARY.md) for a readiness request, so the change owner or the Lookout view need not start an agent by hand. It needs Charts to list the repository with a usable local path, and runs the harness check for `--harness-type`, Claude by default, before anything opens. On herdr-core it starts one hc terminal labelled `nautilus.role=specify` in the repository space (ADR 0032), with no change label; on Herdr TUI it opens one tab in the repository workspace and answers the harness picker. The session's working directory is the Bridge checkout of the running command, found from `scripts/bridge.ts` through symlinks, so the harness loads the Bridge's skills. It never creates a worktree. The session gets the one-line request from `templates/specify-readiness.txt`, and `bridge-specify` then runs `lookout suggest` as its "Look up readiness" step. Only readiness requests are supported, so `--readiness` is required.
 
 ## Tasks
 
@@ -340,6 +349,7 @@ The command references live in their own documents:
 - [docs/review.md](review.md): `review`, the review axes, the review report, and the verdict.
 - [docs/watch.md](watch.md): `watch` and `watch --once`.
 - [docs/view.md](view.md): `view`, including the `w` key on the watcher log screen.
+- [Specify sessions](#specify-sessions): `specify`.
 - `bridge describe --json`: command schemas and error codes.
 
 ## Not in version 1

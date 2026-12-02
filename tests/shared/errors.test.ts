@@ -8,6 +8,7 @@ const expectedCodes = [
   "volume-not-found",
   "worktree-exists",
   "entry-not-found",
+  "unknown-repository",
   "change-not-found",
   "unrecorded-change-not-found",
   "refused",

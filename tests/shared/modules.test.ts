@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { discoverModules, moduleFailure, moduleTransport } from "../../src/shared/modules.ts";
 
@@ -26,11 +28,13 @@ test("resolves module commands from PATH and ignores NAUTILUS_HOME", async () =>
     await mkdir(path);
     await executable(join(path, "logbook"));
     await executable(join(path, "charts"));
+    await executable(join(path, "lookout"));
 
     const modules = discoverModules({ PATH: path, NAUTILUS_HOME: join(root, "ignored") });
 
     assert.deepEqual(modules.logbook, { command: "logbook", args: [], available: true, overridden: false });
     assert.deepEqual(modules.charts, { command: "charts", args: [], available: true, overridden: false });
+    assert.deepEqual(modules.lookout, { command: "lookout", args: [], available: true, overridden: false });
     assert.equal("library" in modules, false);
     assert.equal("home" in modules, false);
   });
@@ -127,4 +131,50 @@ test("expands a home-relative override path", async () => {
     assert.deepEqual(modules.charts.args, [resolve(script)]);
     assert.equal(modules.charts.available, true);
   });
+});
+
+test("NAUTILUS_LOOKOUT overrides a lookout on PATH, and a missing lookout is unavailable", async () => {
+  await withFolder(async (root) => {
+    const path = join(root, "bin");
+    await executable(join(path, "lookout"));
+    const checkout = join(root, "nautilus-lookout");
+    const script = join(checkout, "bin", "lookout.js");
+    await mkdir(join(checkout, "bin"), { recursive: true });
+    await writeFile(script, "process.exit(0);\n");
+
+    assert.deepEqual(discoverModules({ PATH: path, NAUTILUS_LOOKOUT: checkout }).lookout, {
+      command: process.execPath,
+      args: [script],
+      available: true,
+      overridden: true,
+    });
+    assert.deepEqual(discoverModules({ PATH: join(root, "empty") }).lookout, {
+      command: "lookout",
+      args: [],
+      available: false,
+      overridden: false,
+    });
+    // A missing Lookout leaves the other modules as they are.
+    assert.equal(discoverModules({ PATH: path, NAUTILUS_LOOKOUT: join(root, "missing") }).lookout.available, false);
+  });
+});
+
+test("no Bridge command runs lookout; only bridge-specify does", async () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const files: string[] = [];
+  async function collect(folder: string): Promise<void> {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) await collect(path);
+      else if (entry.name.endsWith(".ts")) files.push(path);
+    }
+  }
+  await collect(join(root, "src"));
+  await collect(join(root, "scripts"));
+  const callers: string[] = [];
+  for (const file of files) {
+    const text = await readFile(file, "utf8");
+    if (/run\(\s*["']lookout["']|modules\.lookout|\.lookout\b/.test(text)) callers.push(relative(root, file));
+  }
+  assert.deepEqual(callers, []);
 });

@@ -16,6 +16,7 @@ export type ModuleLocation = {
 export type ModuleDiscovery = {
   logbook: ModuleLocation;
   charts: ModuleLocation;
+  lookout: ModuleLocation;
 };
 
 export type JsonRecord = Record<string, unknown>;

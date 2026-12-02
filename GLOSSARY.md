@@ -21,7 +21,7 @@ A status that shows whether a repository has the agreed files and guidance an ag
 _Avoid_: AI readiness, AI ready, repository health
 
 **Lookout**:
-The Nautilus module that checks and shows the agent readiness of repositories in Charts.
+The Nautilus module that checks and shows the agent readiness of repositories in Charts. The Bridge reads its suggestions for a readiness request.
 _Avoid_: readiness tool
 
 **Harness check**:
@@ -51,6 +51,10 @@ _Avoid_: Temporary change, draft change, local change
 **Delegation**:
 Giving an approved change to one implementation agent in its own worktree of the target repository. Resuming continues an earlier delegation.
 _Avoid_: Handoff, dispatch
+
+**Specify session**:
+An agent session that the Bridge opens for the change owner to clarify and draft one change with `bridge-specify`.
+_Avoid_: delegation, implementation agent
 
 **Queued change**:
 A recorded change with an approved task list that the change owner has flagged for the watcher. The change may name a target machine; without one, any watcher may delegate it. The change owner can remove the flag until the change is delegated. A queued change also records its harness model and review request.

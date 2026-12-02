@@ -1,0 +1,1 @@
+Use the bridge-specify skill: make the repository {{repository}} agent-ready (readiness request).

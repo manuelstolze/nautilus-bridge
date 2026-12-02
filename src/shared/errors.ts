@@ -6,6 +6,7 @@ export const ERROR_CODES = {
   "not-found": { category: "not-found", exitCode: 2, meaning: "the requested item does not exist" },
   "volume-not-found": { category: "not-found", exitCode: 2, meaning: "no volume with this name is registered" },
   "entry-not-found": { category: "not-found", exitCode: 2, meaning: "no entry has this repository ID" },
+  "unknown-repository": { category: "not-found", exitCode: 2, meaning: "Charts lists no repository with this ID" },
   "change-not-found": { category: "not-found", exitCode: 2, meaning: "no change has this change ID" },
   "unrecorded-change-not-found": { category: "not-found", exitCode: 2, meaning: "the unrecorded change does not exist" },
   refused: { category: "refused", exitCode: 3, meaning: "a rule refuses the command" },
