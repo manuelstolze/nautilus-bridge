@@ -35,8 +35,13 @@ function findOnPath(name: string, pathValue: string | undefined): boolean {
   return pathValue.split(delimiter).some((folder) => folder !== "" && isExecutableFile(join(folder, name)));
 }
 
+// The modules the Bridge finds by name: on PATH, or through
+// NAUTILUS_<NAME> naming a checkout. The Bridge itself never runs `lookout`;
+// `bridge-specify` runs it for readiness requests with the same lookup.
+export const MODULE_NAMES = ["logbook", "charts", "lookout"] as const;
+
 function locateModule(
-  name: "logbook" | "charts",
+  name: typeof MODULE_NAMES[number],
   environment: Environment,
   homeDirectory: string,
 ): ModuleLocation {
@@ -67,6 +72,7 @@ export function discoverModules(
   return {
     logbook: locateModule("logbook", environment, homeDirectory),
     charts: locateModule("charts", environment, homeDirectory),
+    lookout: locateModule("lookout", environment, homeDirectory),
   };
 }
 

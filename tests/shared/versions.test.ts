@@ -13,8 +13,11 @@ import {
   supportsVersion,
 } from "../../src/shared/versions.ts";
 
-test("supports versions in the approved Logbook and Charts ranges", () => {
-  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^1.2", charts: "^3.0" });
+test("supports versions in the approved Logbook, Charts, and Lookout ranges", () => {
+  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^1.2", charts: "^3.0", lookout: "^1.2" });
+  for (const version of ["1.2.0", "1.9.3"]) {
+    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.lookout), true, version);
+  }
   for (const version of ["1.2.0", "1.2.9"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), true, version);
   }
@@ -83,4 +86,26 @@ test("reads only a well-formed version record for the requested module", () => {
   assert.equal(moduleVersion('{"module":"charts","version":"1.0.0"}', "logbook"), undefined);
   assert.equal(moduleVersion('{"module":"logbook","version":"bad"}', "logbook"), undefined);
   assert.equal(moduleVersion("not json", "logbook"), undefined);
+});
+
+test("an old or missing Lookout is unavailable for that call, without an error", async () => {
+  const location = { command: "lookout", args: [], available: true, overridden: false };
+  const calls: string[][] = [];
+  const check = (version: string) => checkModuleVersion(location, "lookout", (command, args) => {
+    calls.push([command, ...args]);
+    return { code: 0, stdout: JSON.stringify({ module: "lookout", version }), stderr: "" };
+  });
+
+  assert.deepEqual(await check("1.1.0"), {
+    supported: false,
+    version: "1.1.0",
+    reason: "version 1.1.0 is outside supported range ^1.2",
+  });
+  assert.deepEqual(await check("1.2.0"), { supported: true, version: "1.2.0" });
+  assert.deepEqual(calls, [["lookout", "--version", "--json"], ["lookout", "--version", "--json"]]);
+
+  const missing = await checkModuleVersion({ ...location, available: false }, "lookout", () => {
+    throw new Error("a missing Lookout is never run");
+  });
+  assert.deepEqual(missing, { supported: false, reason: "command was not found" });
 });

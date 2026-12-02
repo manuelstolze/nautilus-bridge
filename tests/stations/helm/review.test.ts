@@ -141,6 +141,7 @@ const BRANCH = "feat/NBR-0006-sample";
 const NO_CHARTS: ModuleDiscovery = {
   logbook: { command: "logbook", args: [], available: true, overridden: false },
   charts: { command: "charts", args: [], available: false, overridden: false },
+  lookout: { command: "lookout", args: [], available: false, overridden: false },
 };
 
 function sh(cwd: string, args: string[]): string {
