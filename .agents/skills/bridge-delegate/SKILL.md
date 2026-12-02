@@ -15,7 +15,7 @@ Use this path when `bridge watch` marks a change as needing the change owner.
 
 1. Run `logbook show <change-id> --json`. Show the needs-owner reason from `bridge view` or the watcher log. Find and show the worktree path with `herdr worktree list --cwd <repository-path>` or `git -C <repository-path> worktree list --porcelain`, for the active backend.
 2. Offer the change owner two choices:
-   - **Resume:** use the full command from the watcher reason: `bridge delegate <change-id> --resume --branch <branch> --base <base>`. Ask the change owner to confirm this command in the current session before running it.
+   - **Resume:** use the full command from the watcher reason as it stands, without retyping it or dropping its options. Ask the change owner to confirm this command in the current session before running it.
    - **Stop:** ask the change owner to release the claim with the Logbook's `logbook-status` skill. Then run `bridge unqueue <change-id>`.
 
 ## Choose the path
@@ -40,9 +40,10 @@ Use this path when `bridge watch` marks a change as needing the change owner.
    For an unrecorded change `<repository-id>/<slug>`, skip `logbook show`. The command reads `${TMPDIR:-/tmp}/nautilus-bridge/<repository-id>/<slug>/` and checks approval itself. Unrecorded changes have no prerequisites.
 2. Find the target repository path through Charts when available. Run `charts show <repository-id> --json` and use `local_path` only when `local_path_status` is `ok`. When `NAUTILUS_CHARTS` names a checkout, run `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Keep both `key` and `resolved_ticket_key` from the result. If Charts is missing or has no usable local path, ask the change owner for the path and pass it with `--repo-path`.
 3. Read the target repository's branch rules first. If the Logbook already records a branch, keep it. Otherwise, follow those rules. If there are no rules, use `<type>/<scope>_<slug>` for a recorded change. Use the Logbook ticket and Charts `resolved_ticket_key`, when present, to get the scope from [Ticket scope](../../../docs/delegate.md#ticket-scope). For example, use `feat/ABC-1234_<slug>` when the scope is `ABC-1234`. For an unrecorded change, use the ticket the change owner names, else `<ticket key>-0` from Charts `resolved_ticket_key`, else `<repository key>-0` from Charts `key`. Only when none exists, use `<type>/<slug>`. Ask the change owner to confirm the type.
-4. With Charts, use its `default-branch`; use `main` when that field is absent. Without Charts, use the repository's `origin/HEAD`, then `main` if it is not set.
+4. Use one base order in every case: the Charts `default-branch` when Charts names one, else the repository's `origin/HEAD`, else `main`.
 5. Ask the change owner for the harness type that runs the implementation agent: Pi (preselected) or Claude. When the change records `harness_type`, preselect it instead. For a resume, the worktree keeps its agent; leave out `--harness-type` unless the change owner names one.
-6. Show the change owner the change ID, branch, base, repository path, and harness type. For an unrecorded change, also show that it is unrecorded. Ask the change owner to confirm them before running the command.
+6. Then ask for the harness model, from the list for that harness type in `bridge describe --json` (`harness_models`). Preselect the recorded `harness_model`, else `default`, and pass the choice with `--model <name>`. See [Branch and base](../../../docs/delegate.md#branch-and-base).
+7. Show the change owner the change ID, branch, base, repository path, harness type, and harness model. For an unrecorded change, also show that it is unrecorded. Ask the change owner to confirm them before running the command.
 
 ## Run the delegation
 
@@ -50,14 +51,14 @@ Use this path when `bridge watch` marks a change as needing the change owner.
 2. Run inside Herdr TUI or herdr-core from the Bridge repository root:
 
    ```sh
-   bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--repo-path <path>] [--resume] [--review] [--with-review] [--timeout <seconds>] [--json]
+   bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--model <name>] [--repo-path <path>] [--resume] [--review] [--with-review] [--timeout <seconds>] [--json]
    ```
 
    A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`. Pass `--json` so a failure includes `error.code`, `error.message`, and `error.details`.
 
 3. The command checks the recorded document statuses with `logbook show --json`.
 
-   - With `--unrecorded`, it reads approval from document frontmatter, does not check for uncommitted edits, and stops if the folder is missing because unrecorded changes do not survive a restart.
+   - With `--unrecorded`, it reads approval from document frontmatter and stops if the folder is missing because unrecorded changes do not survive a restart.
    - For a recorded change, it computes the machine name and claims the change with `logbook claim --machine <name>`, with `--remote` and `--branch` when the target repository has an `origin` remote, after the approval and prerequisite checks and before any Herdr call. It reports sync warnings and continues. A resume on the claiming machine claims again, which changes nothing.
    - If the machine name is not valid, it stops and names the value and `NAUTILUS_MACHINE`. Ask the change owner to set `NAUTILUS_MACHINE` to a valid name.
    - A failed `bridge delegate --json` command returns `error.code`, `error.message`, and `error.details`. Read `error.message` for the explanation and use `error.code` to choose a branch; do not infer a code from the wording.
