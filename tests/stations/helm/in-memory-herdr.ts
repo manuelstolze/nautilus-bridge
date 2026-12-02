@@ -244,7 +244,10 @@ export class InMemoryHerdr implements Runner {
         const workspaceId = rest[rest.indexOf("--workspace") + 1];
         const cwd = rest[rest.indexOf("--cwd") + 1];
         const label = rest.includes("--label") ? rest[rest.indexOf("--label") + 1] : undefined;
-        const worktree = this.worktrees.find((candidate) => candidate.workspaceId === workspaceId);
+        // A tab opens in a worktree's workspace or in a repository workspace.
+        const repositoryWorkspace = this.repositoryWorkspaces.find((candidate) => candidate.workspaceId === workspaceId);
+        const worktree = this.worktrees.find((candidate) => candidate.workspaceId === workspaceId) ??
+          (repositoryWorkspace ? { branch: "", path: repositoryWorkspace.cwd, workspaceId } : undefined);
         if (!worktree) return result(1, "", `no workspace ${workspaceId}`);
         const tabId = `${workspaceId}:t${this.nextId++}`;
         const pane = this.addPane(worktree, { cwd, ...this.newTabPane, changes: [...this.newTabPane.changes ?? []] });
