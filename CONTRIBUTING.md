@@ -19,7 +19,13 @@ The Bridge version describes its commands and their contract. Check it with `bri
 - **Minor:** a command, option, output field, or error code is added.
 - **Patch:** a change callers cannot see, such as a fix or a documentation change.
 
-Set the version in `package.json` in the merge request. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`; do not tag by hand.
+Set the version in the merge request:
+
+1. Edit `version` in `package.json`.
+2. Run `npm install --package-lock-only` so that `package-lock.json` carries the same version.
+3. Update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview.
+
+After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`; do not tag by hand.
 
 ## Branches and merge requests
 
@@ -90,10 +96,16 @@ Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [do
 
 ## Skills
 
-`.agents/skills/engineering/` in the Bridge is the source of the engineering skills that Charts, the Library, the Logbook, and Sonar copy. Change them in the Bridge first. Each module adopts `newspaper-code-structure` in its own change by copying the folder unchanged and linking the skill from its `CONTRIBUTING.md`:
+`.agents/skills/engineering/` in the Bridge is the source of the engineering skills that Charts, the Library, the Logbook, the Lookout, and Sonar copy. Change them in the Bridge first, then copy them into each module:
 
 ```bash
-rsync -a --delete .agents/skills/engineering/ "$HOME/work/nautilus/nautilus-<module>/.agents/skills/engineering/"
+rsync -a --delete .agents/skills/engineering/ "$NAUTILUS_HOME/nautilus-<module>/.agents/skills/engineering/"
+```
+
+Each module adopts `newspaper-code-structure` in its own change by copying the folder unchanged and linking the skill from its `CONTRIBUTING.md`. Until then, copy the other skills without it:
+
+```bash
+rsync -a --delete --exclude newspaper-code-structure .agents/skills/engineering/ "$NAUTILUS_HOME/nautilus-<module>/.agents/skills/engineering/"
 ```
 
 `grill-me` and `grill-with-docs` are shortcuts for the change owner: `grill-me` calls `grilling`, and `grill-with-docs` calls `grilling` with `domain-modeling`. Agents cannot invoke them, so `bridge-specify` loads `grilling` and `domain-modeling` by path.
@@ -114,6 +126,8 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/operations.md](./docs/operations.md) | Running the Bridge, for the change owner | The environment variables the Bridge reads, the state directory's files, updating with the watcher restart, uninstalling, removing the leftover `readiness.json`, and troubleshooting |
 | [docs/adr/README.md](./docs/adr/README.md) | Architecture decisions, for contributors | When to write an ADR, how to change a decision, and the list of records with their statuses |
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
+| [`.agents/skills/engineering/`](./.agents/skills/engineering/) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, and `update-constitution`; the source that other modules copy |
+| [templates/herdr-plus-worktree.toml](./templates/herdr-plus-worktree.toml) | An example Herdr Plus worktree layout, for the change owner | The layout that starts the harness picker in a new worktree; see [Herdr Plus](./docs/herdr-setup.md#herdr-plus) |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
 | [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the `bridge prepare` setup with its `needs_owner` actions, the Charts handoff, the exploration and tasks subagents, and the ticket question in `bridge-specify`, the `Files:` line in `bridge-tasks`, updating repository entries and adding handed-off ones with `charts add` and `charts set` in `bridge-charts` without replacing a key, gathering, confirming, and handing off a new entry in `bridge-charts-onboard`, handing systems and externals to Charts' own skill, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
 | [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: reading the documents, commit layout, plan deviation limits, the report with its acceptance trace and code review warning, the merge request step per host tool with its `nautilus` and `nautilus-review` labels and the assignment to the change owner, and the resume section with the latest review |
