@@ -5,7 +5,7 @@ description: Use only when the change owner directly asks to delegate or resume 
 
 # Delegate an approved change
 
-Delegate the approved change to one implementation agent in a worktree, inside Herdr TUI or herdr-core. Neither the Bridge nor the implementation agent does the code review; the change owner reviews the merge request (ADR 0022).
+Delegate the approved change to one implementation agent in a worktree, inside Herdr TUI or herdr-core. The implementation agent does not review its own branch; the change owner can start an advisory review with `bridge review` and still reviews the merge request (ADR 0022, ADR 0027).
 
 Delegating a recorded change claims it for this machine first (ADR 0009). The machine name is `NAUTILUS_MACHINE`, else the lowercased host name. A change claimed by another machine is refused. A watcher may also delegate a queued change on its own; delegating a queued change by hand is allowed, and its claim makes the watcher skip it.
 
@@ -70,4 +70,4 @@ Use this path when `bridge watch` marks a change as needing the change owner.
    - It also stops rather than sending a prompt to an agent that is working or blocked, to a different agent than `--harness-type` names, or to an unknown agent when `--harness-type` is not given. If it names `docs/herdr-setup.md`, point the change owner to that guide.
 4. Report the command result, workspace, worktree, branch, agent, and agent status; inside herdr-core there is no workspace, and `hc ls --label nautilus.change=<change-id>` finds the agent's terminal. If it times out, leave the workspace or terminal for the change owner to inspect. For send checks and retries, see [Prompt sending](../../../docs/delegate.md#prompt-sending). Do not retry the prompt yourself.
 
-The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, warn that code review is not automated, open the merge request, and name the change owner's next step.
+The delegation prompt in [`src/stations/helm/delegate-prompt.md`](../../../src/stations/helm/delegate-prompt.md) tells the implementation agent how to report, warn that code review runs only on request with `bridge review`, open the merge request, and name the change owner's next step.
