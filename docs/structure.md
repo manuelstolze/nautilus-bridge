@@ -252,6 +252,36 @@ For a recorded change, the skills use `logbook approve` after the change owner a
 
 For an unrecorded change, approval sets `status: approved` and `approved: YYYY-MM-DD` in the document's frontmatter. Nothing is committed.
 
+## Prepare
+
+`bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` (chart table, `src/stations/chart-table/prepare.ts`) resolves the repository facts that `bridge-specify` needs before it clarifies a change. It only reads Charts, the Logbook, and the target repository, and writes nothing. With `--unrecorded`, it skips the repository-key and Logbook checks. Its JSON output has these fields:
+
+| Field | Holds |
+| --- | --- |
+| `repository` | The resolved repository ID, name, key when recorded, local path, and ticket key, or `null` |
+| `candidates` | Repository IDs and names to choose from |
+| `volume` | The selected Logbook volume, or `null`; left out for an unrecorded change |
+| `instructions` | Paths to the target repository's instruction files, with `null` for an absent file |
+| `logbook_check` | Logbook warnings; left out for an unrecorded change or without the Logbook |
+| `needs_owner` | Decisions for the change owner, each with a `code`, a `message`, and `details` |
+
+The `needs_owner` codes:
+
+| Code | Meaning |
+| --- | --- |
+| `choose-repository` | Several repositories match; the change owner chooses one by repository ID. |
+| `not-in-charts` | Charts lists no matching repository. |
+| `charts-unavailable` | Charts is missing, too old, or failed. |
+| `local-path-unusable` | Neither the Charts local path nor `--repo-path` is a usable Git checkout. |
+| `key-missing` | Charts has no repository key for a recorded change. |
+| `key-conflict` | The key also belongs to another repository in Charts or the Logbook. |
+| `key-drift` | The repository's Logbook changes use a different key than Charts lists. |
+| `choose-volume` | The repository's changes, or the registered volumes, are in several Logbook volumes; the change owner chooses one. |
+| `no-volume` | No Logbook volume is registered. |
+| `logbook-unavailable` | The Logbook is missing, so recorded-change checks cannot run. |
+
+[`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on each code as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md#needs-owner) says.
+
 ## Specify and plan
 
 The `bridge-specify` skill:
