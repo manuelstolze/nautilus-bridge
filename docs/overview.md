@@ -19,6 +19,10 @@
     <img src="../brand/modules/library/logo.svg" alt="Nautilus library" height="64">
   </picture>
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../brand/modules/lookout/logo-dark.svg">
+    <img src="../brand/modules/lookout/logo.svg" alt="Nautilus lookout" height="64">
+  </picture>
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../brand/logo-dark.svg">
     <img src="../brand/logo.svg" alt="Nautilus bridge" height="64">
   </picture>
@@ -63,6 +67,7 @@ flowchart LR
 
     Owner -->|requests and approves| Bridge
     Owner -->|runs bridge watch| Bridge
+    Owner -->|runs lookout check / view| Lookout
     Bridge -.->|writes and reads documents| Logbook
     Bridge -.->|writes unrecorded documents| Temp
     Bridge -.->|finds and adds catalog entries| Charts
@@ -91,7 +96,7 @@ Solid lines are required. Dashed lines are optional: a module works without the 
 | Bridge | Herdr TUI or herdr-core for delegation | Logbook for recorded changes, Charts for repository paths and registration, Library for knowledge, Lookout for readiness suggestions |
 | Lookout | Charts and Git for repository checks | Bridge for specify sessions |
 
-Only workflow modules (Bridge and Lookout) call other modules. Record modules (Charts, Logbook, and Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
+Only workflow modules (the Bridge, the Lookout, and Sonar, which is not yet released) call other modules. Record modules (Charts, Logbook, and Library) keep only their own data and know no other module. See [ADR 0002](adr/0002-only-workflow-modules-call-other-modules.md).
 
 The Logbook is only storage: it gives other modules its data through `list`, `show`, `next`, and `check`, and has no viewer. The `bridge view` command lives in the Bridge and shows recorded and unrecorded changes. See [ADR 0004](adr/0004-the-change-viewer-lives-in-the-bridge.md).
 
