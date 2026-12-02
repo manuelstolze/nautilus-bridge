@@ -162,7 +162,7 @@ test("describe requires JSON output and rejects unknown options", async () => {
   assert.equal(unknownOption.stderr, "unknown option: --bogus\n");
 });
 
-test("readiness is not a Bridge command", async () => {
+test("readiness is not a Bridge command; only specify's --readiness names it", async () => {
   const result = await capture(() => main(["readiness"], noCommands, {}));
   assert.equal(result.code, 1);
   assert.equal(result.stdout, "");
@@ -171,5 +171,24 @@ test("readiness is not a Bridge command", async () => {
   const described = await capture(() => main(["describe", "--json"], noCommands, {}));
   const description = JSON.parse(described.stdout) as ReturnType<typeof describeBridge>;
   assert.equal(description.commands.some((command) => command.name === "readiness"), false);
-  assert.doesNotMatch(described.stdout, /readiness/i);
+  const others = { ...description, commands: description.commands.filter((command) => command.name !== "specify") };
+  assert.doesNotMatch(JSON.stringify(others), /readiness/i);
+});
+
+test("the specify entry lists its argument, options, output fields, and error codes", async () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const specify = description.commands.find((command) => command.name === "specify");
+  assert.ok(specify);
+  assert.equal((specify.arguments.prefixItems as Array<{ title: string }>)[0].title, "repository-id");
+  assert.deepEqual(Object.keys(specify.options.properties as Record<string, unknown>).sort(), [
+    "harness-type", "help", "json", "readiness",
+  ]);
+  assert.deepEqual(specify.options.required, ["readiness"]);
+  assert.deepEqual(Object.keys(specify.output?.fields ?? {}), ["repository", "backend", "harness_type", "space"]);
+  assert.deepEqual(specify.errors, [
+    "usage", "unknown-repository", "repository-unavailable", "external", "not-in-herdr", "unsupported-runtime",
+  ]);
+
+  const help = await capture(() => main(["--help"], noCommands, {}));
+  assert.match(help.stdout, /bridge specify <repository-id> --readiness/);
 });
