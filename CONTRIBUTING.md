@@ -111,6 +111,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/review.md](./docs/review.md) | The `review` command, for contributors | Finding the worktree, the reviewed commit range, the review axes and their tabs, the review label, the review report folder and format, and the verdict |
 | [docs/watch.md](./docs/watch.md) | The `watch` command, for contributors | Marking done, the watcher's start checks and lock, the refresh, cleanup, queued delegation, watcher reviews, `watch --once`, stale claims, errors, and log |
 | [docs/view.md](./docs/view.md) | The `view` command, for contributors | The viewer's startup checks, layouts, keys, refresh, colour, and how it starts the watcher |
+| [docs/operations.md](./docs/operations.md) | Running the Bridge, for the change owner | The environment variables the Bridge reads, the state directory's files, updating with the watcher restart, uninstalling, removing the leftover `readiness.json`, and troubleshooting |
 | [docs/adr/README.md](./docs/adr/README.md) | Architecture decisions, for contributors | When to write an ADR, how to change a decision, and the list of records with their statuses |
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |

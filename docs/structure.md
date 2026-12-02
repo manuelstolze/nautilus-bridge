@@ -49,6 +49,7 @@ nautilus-bridge/
 │   ├── constitution-history.md  # earlier Sync Impact Reports
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr TUI, herdr-core, and harness picker setup
+│   ├── operations.md            # environment variables, state files, update, and uninstall
 │   ├── overview.md              # all Nautilus modules
 │   ├── review.md                # review, the review axes, and the review report
 │   ├── structure.md             # this document

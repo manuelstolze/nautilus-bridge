@@ -1,0 +1,86 @@
+# Operations
+
+This document is for the change owner who runs the Bridge on their machines. It lists the environment variables the Bridge reads, the files it keeps, and how to update, clean up, uninstall, and troubleshoot it. [Getting started](overview.md#getting-started) sets up the whole stack.
+
+## Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `NAUTILUS_MACHINE` | The machine name in claims and target machines. Without it, the Bridge uses the lowercased host name. An invalid name stops `delegate` and `watch`; see [What `delegate` does](delegate.md#what-delegate-does). |
+| `NAUTILUS_LOGBOOK` | A Logbook checkout to run with Node, as `bin/logbook.js`, instead of `logbook` on `PATH`; see [Finding modules](overview.md#finding-modules). |
+| `NAUTILUS_CHARTS` | A Charts checkout to run instead of `charts` on `PATH`. |
+| `NAUTILUS_LOOKOUT` | A Lookout checkout for `bridge-specify` to run instead of `lookout` on `PATH`. No Bridge command runs `lookout`. |
+| `XDG_STATE_HOME` | The parent of the [state directory](#state-directory), `~/.local/state` when unset. |
+| `XDG_CONFIG_HOME` | The parent of the Bridge's configuration folder, `~/.config` when unset. It holds `nautilus-bridge/harness-models.json`, the Pi models that `bridge describe --json` lists; see [Harness models](herdr-setup.md#harness-models). |
+| `TMPDIR` | The temporary folder, `/tmp` when unset. It holds [unrecorded changes](structure.md#unrecorded-changes) and [review reports](review.md) under `nautilus-bridge/`. |
+| `HC_TERMINAL_ID` | Set by herdr-core in its terminals. When set, the Bridge uses herdr-core, even when `HERDR_ENV` is also set; see [Herdr setup](herdr-setup.md). |
+| `HERDR_ENV` | Set to `1` by Herdr TUI in its panes. Without `HC_TERMINAL_ID`, the Bridge then uses Herdr TUI. |
+| `NO_COLOR` | When set to any value, the viewer writes no colour and no text style. |
+| `COLORTERM` | `truecolor` or `24bit` makes the viewer draw 24-bit colour. Otherwise `TERM` with `256color` gives 256 colours, and any other terminal 16. |
+
+The Bridge also reads `PATH` to find module commands and harnesses, `SHELL` for the shell of a herdr-core repository space, and `TERM` for the colour depth.
+
+## State directory
+
+The state directory is `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/`, one per machine. The watcher creates it. It holds:
+
+| File | Holds |
+| --- | --- |
+| `watch.lock` | The process ID of the running watcher; see [Lock](watch.md#lock). |
+| `watch-YYYY-MM-DD.log` | One UTC day of the [watcher log](watch.md#log). The watcher keeps 14 days and removes older ones. |
+| `watcher-state.json` | Failures and changes that need the change owner, for the viewer; see [State file](watch.md#state-file). |
+| `claims-seen.json` | When the watcher first saw each claim of this machine without a merge request; see [Delegation](watch.md#delegation). |
+| `delegation-paused` | The time the [delegation pause](watch.md#delegation-pause) started. A missing file means delegation is on. |
+
+### Leftover readiness.json
+
+Before [ADR 0035](adr/0035-agent-readiness-moves-to-the-lookout.md), the Bridge saved the last agent readiness result as `readiness.json` in the state directory. Nothing reads it now, and the Lookout keeps its own report. Delete it by hand:
+
+```bash
+rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/nautilus-bridge/readiness.json"
+```
+
+## Update the Bridge
+
+1. Stop the watcher on this machine: `bridge watch --stop`. A running watcher keeps its code and prompt templates until it stops, and warns when the Bridge version changes; see [Bridge updates](watch.md#bridge-updates).
+2. Pull and install:
+
+   ```bash
+   cd "$NAUTILUS_HOME/nautilus-bridge" && git pull && npm ci
+   ```
+
+3. Check that `bridge --version` shows the new version.
+4. Start the watcher again with `bridge watch` inside Herdr TUI or herdr-core, or open `bridge view`, which starts one when none runs.
+
+Update the other modules the same way. An old Logbook stops Bridge commands with a message that says to run `git pull && npm ci` in its checkout; see [Calling modules](overview.md#calling-modules).
+
+## Uninstall
+
+1. Stop the watcher: `bridge watch --stop`.
+2. Remove the command link and the checkout:
+
+   ```bash
+   rm -f "$HOME/.local/bin/bridge"
+   rm -rf "$NAUTILUS_HOME/nautilus-bridge"
+   ```
+
+3. Remove the state directory, the configuration folder, and the temporary folder:
+
+   ```bash
+   rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/nautilus-bridge"
+   rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/nautilus-bridge"
+   rm -rf "${TMPDIR:-/tmp}/nautilus-bridge"
+   ```
+
+Worktrees of delegated changes stay in the target repositories; remove them with `git worktree remove` after their changes are done. Recorded changes stay in the Logbook.
+
+## Troubleshooting
+
+- **`module-version-unsupported`.** A module checkout is older than the range in [Compatibility](overview.md#compatibility). Update it with `git pull && npm ci` in its checkout.
+- **`not-in-herdr`.** `delegate`, `review`, and `watch` need Herdr TUI or herdr-core; start the session inside one. `bridge watch --once` runs without it.
+- **An invalid machine name.** Set `NAUTILUS_MACHINE` to a valid name; see [What `delegate` does](delegate.md#what-delegate-does).
+- **A second watcher is `refused`.** Another watcher on this machine holds `watch.lock`. Check it with `bridge watch --status`, and stop it with `bridge watch --stop`.
+- **`unauthenticated`.** `gh`, `glab`, or `git` lost its login. Log in again with `gh auth login` or `glab auth login`, then start the watcher again; see [Errors](watch.md#errors).
+- **The agent is blocked.** The harness asks a question, such as Claude's folder-trust prompt, or Pi has no model; see [Blocked agents](herdr-setup.md#blocked-agents) and [The harness check](herdr-setup.md#the-harness-check).
+- **The watcher does not delegate.** Check for a [delegation pause](watch.md#delegation-pause) with `bridge watch --status`, open prerequisites in `bridge view`, and a target machine that names another machine.
+- **A change needs the change owner.** The viewer marks it and the watcher log says why; follow `bridge-delegate`'s recovery path.
