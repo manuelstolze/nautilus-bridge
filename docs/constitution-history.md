@@ -5,6 +5,20 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+9.0.0 (2026-12-01)
+- Version: 8.1.0 → 9.0.0
+- Changed rules: IV. Checking the agent readiness of repositories in Charts
+  leaves the Bridge's responsibilities and joins the list of things it is
+  not responsible for: the Lookout does this (ADR 0035). The viewer no longer
+  shows the last readiness result or starts a readiness check, and ADR 0019
+  leaves its references.
+- Affected guidance: docs/constitution-history.md, docs/adr/README.md,
+  docs/adr/0019-agent-readiness-lives-in-the-bridge.md,
+  docs/adr/0035-agent-readiness-moves-to-the-lookout.md, GLOSSARY.md,
+  README.md, AGENTS.md, docs/view.md, docs/structure.md, the deleted agent
+  readiness guide, and package.json.
+- Open follow-up: none.
+
 8.1.0 (2026-12-01)
 - Version: 8.0.0 → 8.1.0
 - Changed rules: IV. The Bridge may clone a target repository to a local
