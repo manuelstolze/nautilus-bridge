@@ -18,3 +18,7 @@ The Bridge and the Lookout depend on each other in both directions, each only th
 - `bridge specify` and `lookout suggest` are contracts between the two modules; a breaking change in either needs a major version increase and a change in the other.
 - If either module removes its command, the other loses only this feature, through its version check and "not available" alert.
 - The Bridge itself never runs `lookout`; only the `bridge-specify` skill does, for readiness requests.
+
+## Notes
+
+- **2026-12-03:** Since NBR-0111, the Bridge checks Lookout `^2.0` instead of the range above, because Lookout 2.0 changed `lookout suggest`. The decision above is unchanged.
