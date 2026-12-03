@@ -181,8 +181,10 @@ function yieldToEvents(): Promise<void> {
 // Delegates ready changes, oldest first, while this machine holds fewer
 // changes than its limit. `delegate` owns the claim. A pinned change for
 // another machine, or one whose harness is not on PATH or fails the harness
-// check, is skipped before delegation. Refused claims are noted, other failures before the claim are
-// retried, and failures after the claim need the change owner's attention.
+// check, is skipped before delegation. Refused claims are noted, a usage
+// error from delegate before the claim is a skip, other failures before the
+// claim are retried, and failures after the claim need the change owner's
+// attention.
 export async function delegateReady(context: DelegationContext, changes: ChangeSummary[]): Promise<void> {
   if (context.delegationPaused()) return;
   noteWaiting(context, changes);
@@ -269,6 +271,13 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     if (!result.ok && !result.claimed && result.code && CLAIM_REFUSAL_CODES.has(result.code)) {
       context.note(id, `not claimed: ${result.message}`, key);
+      continue;
+    }
+    // A usage error before the claim is about this change alone, such as a
+    // repository without commits: a skip, checked again on the next poll,
+    // that does not stop the watcher.
+    if (!result.ok && !result.claimed && result.code === "usage") {
+      context.note(id, `skipped: ${result.message}`, key);
       continue;
     }
     if (!result.ok && !result.claimed) {

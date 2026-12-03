@@ -15,6 +15,8 @@ class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
   origin?: string = ORIGIN;
   ticketKey: string | null = null;
+  // The output of `git rev-list -n 1 --all`, or undefined when the check fails.
+  firstCommit?: string;
   logbookVersion = "1.2.0";
   chartsVersion = "3.0.0";
   private readonly repository: string;
@@ -29,6 +31,11 @@ class FakeRunner implements Runner {
       return /\.\.|\s|^\/|\/$|~|\^|:/.test(name)
         ? { code: 128, stdout: "", stderr: `fatal: '${name}' is not a valid branch name` }
         : { code: 0, stdout: `${name}\n`, stderr: "" };
+    }
+    if (command === "git" && args.includes("rev-list")) {
+      return this.firstCommit === undefined
+        ? { code: 128, stdout: "", stderr: "fatal: rev-list failed" }
+        : { code: 0, stdout: this.firstCommit, stderr: "" };
     }
     if (command === "git" && args.includes("rev-parse")) return { code: 0, stdout: `${this.repository}\n`, stderr: "" };
     if (command === "git" && args.includes("remote")) {
@@ -374,6 +381,37 @@ test("queue refusals use category exit codes and write nothing", async () => {
     assert.match(result.stderr, /Nothing was queued\./, item.name);
     assert.deepEqual(writes(result.logbook), [], item.name);
   }
+});
+
+test("queue refuses a repository without commits and writes nothing", async () => {
+  const result = await run("queue", queueArgs(["--json"]), [change()], (runner) => {
+    runner.firstCommit = "";
+    runner.origin = undefined;
+  });
+  assert.equal(result.code, 3);
+  const output = JSON.parse(result.stdout) as { error: { code: string; message: string } };
+  assert.equal(output.error.code, "refused");
+  assert.match(output.error.message, /\/repository has no commits yet, so base main names no commit\. Make a first commit on main and queue again\. Nothing was queued\.$/);
+  assert.doesNotMatch(output.error.message, /push it to origin/);
+  assert.equal(output.error.message.match(/Nothing was queued\./g)?.length, 1);
+  assert.deepEqual(writes(result.logbook), []);
+  assert.deepEqual(result.logbook.changes.find((item) => item.id === "NBR-0006"), change());
+});
+
+test("queue on a repository without commits asks to push when it has an origin", async () => {
+  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = ""; });
+  assert.equal(result.code, 3);
+  assert.match(result.stderr, /has no commits yet, so base main names no commit\. Make a first commit on main, push it to origin, and queue again\. Nothing was queued\./);
+  assert.deepEqual(writes(result.logbook), []);
+});
+
+test("queue queues as before when the check for commits fails", async () => {
+  const failed = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = undefined; });
+  const withCommits = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = "abc123\n"; });
+  assert.equal(failed.code, 0, failed.stderr);
+  assert.equal(failed.stdout, withCommits.stdout);
+  assert.deepEqual(writes(failed.logbook), writes(withCommits.logbook));
+  assert.ok(failed.runner.calls.some((call) => call.args.includes("rev-list")));
 });
 
 test("queue JSON failures include typed codes and details", async () => {

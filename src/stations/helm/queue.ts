@@ -11,7 +11,13 @@ import { MACHINE_NAME } from "../../shared/machine.ts";
 import { CHANGE_ID, type Environment, type ModuleLocation, type Runner } from "../../shared/types.ts";
 import { findRepository } from "../../shared/repository.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
-import { invalidBranchName, originRemote, recordableRemote } from "./repository.ts";
+import {
+  emptyRepositoryHint,
+  invalidBranchName,
+  originRemote,
+  recordableRemote,
+  repositoryHasCommits,
+} from "./repository.ts";
 
 export type QueueDependencies = {
   runner: Runner;
@@ -247,6 +253,11 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: repository.ticketKey });
   if (mismatch) return refuse("ticket-mismatch", mismatch);
   const origin = originRemote(runner, repository.path);
+  // The watcher could never delegate a change into a repository without
+  // commits; the first commit stays the change owner's.
+  if (!repositoryHasCommits(runner, repository.path)) {
+    return refuse("refused", emptyRepositoryHint(repository.path, repository.defaultBranch, origin !== undefined, "queue"));
+  }
   const remote = origin !== undefined && recordableRemote(origin) ? origin : undefined;
 
   const fields: RecordedFields = {};
