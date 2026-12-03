@@ -5,6 +5,19 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+9.1.1 (2026-12-02)
+- Version: 9.1.0 → 9.1.1
+- Changed rules: none. Governance now names the module owner as the
+  person whose explicit approval a rule change needs. The glossary keeps
+  the former term for the Charts field, and the person who approves stays
+  the same (NBR-0109).
+- Affected guidance: docs/constitution-history.md, GLOSSARY.md,
+  .agents/skills/engineering/update-constitution/SKILL.md, and
+  package.json.
+- Open follow-up: the other modules' copies of the update-constitution
+  skill keep the former term until each module's audit change copies the
+  skill again (NLO-0028, NCH-0022, NLI-0014, NLK-0006, NSO-0001). (open)
+
 9.1.0 (2026-12-02)
 - Version: 9.0.0 → 9.1.0
 - Changed rules: III. The Lookout joins the modules the Bridge works without.

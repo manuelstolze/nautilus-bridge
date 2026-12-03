@@ -1,23 +1,24 @@
 <!--
 Sync Impact Report
 
-9.1.1 (2026-12-02)
-- Version: 9.1.0 → 9.1.1
-- Changed rules: none. Governance now names the module owner as the
-  person whose explicit approval a rule change needs. The glossary keeps
-  the former term for the Charts field, and the person who approves stays
-  the same (NBR-0109).
-- Affected guidance: docs/constitution-history.md, GLOSSARY.md,
-  .agents/skills/engineering/update-constitution/SKILL.md, and
-  package.json.
-- Open follow-up: the other modules' copies of the update-constitution
-  skill keep the former term until each module's audit change copies the
-  skill again (NLO-0028, NCH-0022, NLI-0014, NLK-0006, NSO-0001).
+9.2.0 (2026-12-03)
+- Version: 9.1.1 → 9.2.0
+- Changed rules: IV. The Bridge's responsibilities add moving data between
+  modules through their commands when a responsibility moves from one
+  module to another, such as the repository-key migration (NBR-0113).
+  No other rule changes. Module-owner approval came through the change
+  owner's approval of the NBR-0113 specification.
+- Affected guidance: docs/constitution-history.md,
+  docs/adr/0003-change-ids-use-a-repository-key.md, GLOSSARY.md, README.md,
+  docs/overview.md, docs/structure.md, docs/delegate.md, the skills
+  bridge-specify, bridge-charts, bridge-charts-onboard, and bridge-delegate,
+  scripts/migrate-repository-keys.ts, and package.json.
+- Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 9.1.1
+Version 9.2.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -62,6 +63,7 @@ The Bridge is responsible for:
 - Cloning a target repository to a local path that the change owner confirmed, while onboarding it into Charts, and keeping that clone (ADR 0033).
 - Starting an advisory, local review of a delegated change when the change owner asks for it, with read-only review agents. The review never approves, marks ready, or merges a merge request, and the change owner still checks every merge request (ADR 0022, ADR 0027).
 - Keeping the overview of all Nautilus modules.
+- Moving data between modules through their commands when a responsibility moves from one module to another, such as the repository-key migration.
 
 The Bridge is not responsible for:
 
