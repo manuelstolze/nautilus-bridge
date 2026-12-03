@@ -17,7 +17,7 @@ Find the `charts` command and the registered catalogs as [`bridge-charts`](../br
 
 1. Ask the change owner which listed catalog the new entry goes into, unless they named one.
 2. Settle the entry type: `repository`, `system`, or `external`. Ask when the request does not make it clear.
-3. Get the new entry's ID from the change owner. For a repository, also get its remote or its local path, and any repository key. Never make up an ID or key.
+3. Get the new entry's ID from the change owner. For a repository, also get its remote or its local path, and ask for a repository key. Never make up an ID.
 
 ## Find sibling entries
 
@@ -60,9 +60,9 @@ Clone nothing without confirmation. Fetch from, push to, or contact no remote ot
 ## Check ID and key
 
 1. Search the ID once per catalog with `charts find "$ID" --catalog <name> --json` and compare exact IDs. If any entry has it, show its type and name and stop. For an existing entry, direct the change owner to `bridge-charts`. Charts IDs are unique across all entry types.
-2. When the change owner supplied a repository key, check it once per catalog with `charts find "$KEY" --catalog <name> --json` and against `logbook list --json`. Compare exact repository `key` fields. Report every conflict with the entry or change that holds the key, and ask the change owner for another key or to leave it out. If the Logbook is unavailable, ask the change owner to leave the key out or stop.
+2. When the change owner supplied a repository key, check that it has the form in [ADR 0003](../../../docs/adr/0003-change-ids-use-a-repository-key.md); if it does not, ask for another key. Then check it once per catalog with `charts find "$KEY" --catalog <name> --json` and against `logbook list --json`. Compare exact repository `key` fields. Report every conflict with the entry or change that holds the key, and ask the change owner for another key or to leave it out. If the Logbook is unavailable, ask the change owner to leave the key out or stop.
 
-Only the change owner supplies a key. This skill never proposes one.
+When the change owner supplied no key, suggest one through [Suggest a repository key](../bridge-charts/SKILL.md#suggest-a-repository-key) and show it in **Confirm in one round** as a suggestion. Only the change owner's confirmation makes the key usable; without it, leave the key out.
 
 ## Confirm in one round
 
@@ -70,7 +70,7 @@ Show every proposed value at once, in one list:
 
 - the catalog, type, and ID
 - for a repository: name, description, key, remote, local path, `system`, `owner`, `ticket-key`, `default-branch`, `depends-on`, status, and tags
-- for each value, where it comes from: the change owner, a named sibling entry, the README or `catalog-info.yaml`, or a named file in the code
+- for each value, where it comes from: the change owner, a named sibling entry, the README or `catalog-info.yaml`, a named file in the code, or the key suggestion
 
 Ask the change owner to confirm, change, or drop each value in one answer. Apply their changes without a second round, unless a changed ID or key needs the check in **Check ID and key** again. Never record a value the change owner has not confirmed: leave it out.
 

@@ -221,7 +221,7 @@ A failed command with `--json` returns an error object, for example `{"error":{"
 | `remote-unreachable` | 4 | The change volume remote cannot be reached |
 | `unauthenticated` | 4 | A tool's login is missing or was rejected |
 
-The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never replaces a key. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([Article IV](../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, key, or local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
+The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never replaces a key. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([Article IV](../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, a missing or invalid key, or a missing local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
 
 ## Unrecorded changes
 
@@ -275,6 +275,7 @@ The `needs_owner` codes:
 | `charts-unavailable` | Charts is missing, too old, or failed. |
 | `local-path-unusable` | Neither the Charts local path nor `--repo-path` is a usable Git checkout. |
 | `key-missing` | Charts has no repository key for a recorded change. |
+| `key-invalid` | The Charts key is not an uppercase letter followed by 2 to 4 uppercase letters or digits ([ADR 0003](adr/0003-change-ids-use-a-repository-key.md)); `details.key` names it, and no conflict or drift check runs for it. |
 | `key-conflict` | The key also belongs to another repository in Charts or the Logbook. |
 | `key-drift` | The repository's Logbook changes use a different key than Charts lists. |
 | `choose-volume` | The repository's changes, or the registered volumes, are in several Logbook volumes; the change owner chooses one. |

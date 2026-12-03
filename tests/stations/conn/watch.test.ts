@@ -29,7 +29,7 @@ import { InMemoryHc } from "../helm/in-memory-hc.ts";
 const GITHUB = "git@github.com:example/demo.git";
 const URL_ONE = "https://github.com/example/demo/pull/7";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
-const LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z (watch|[A-Z][A-Z0-9]{1,4}-\d{4}) \S.*$/;
+const LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z (watch|[A-Z][A-Z0-9]{2,4}-\d{4}) \S.*$/;
 
 function chartsCommand(command: string, args: string[]): boolean {
   return (command === "charts" && args[0] === "show") ||
