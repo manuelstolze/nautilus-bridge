@@ -6,7 +6,7 @@ import type { BridgeError } from "../../shared/errors.ts";
 import { ChartCommandError, findCharts, showChart } from "../../shared/charts.ts";
 import { createLogbook, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
-import { CHANGE_ID, REPOSITORY_KEY, type Environment, type JsonRecord, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
+import { type Environment, type JsonRecord, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 
 export const PREPARE_OPTIONS = ["--unrecorded", "--repo-path", "--json", "--help", "-h"] as const;
@@ -205,14 +205,6 @@ function candidateOf(value: JsonRecord): Candidate | undefined {
   return { id: value.id, name: typeof value.name === "string" ? value.name : null };
 }
 
-function repositoryKey(entry: JsonRecord): string | undefined {
-  return typeof entry.key === "string" && entry.key.trim() ? entry.key.trim() : undefined;
-}
-
-function changeKey(id: string): string | undefined {
-  return CHANGE_ID.test(id) ? id.slice(0, id.lastIndexOf("-")) : undefined;
-}
-
 function suggestedId(text: string): string | undefined {
   const looksLikePath = isAbsolute(text) || text.includes("/") || text.includes("\\") || text.startsWith(".");
   if (!looksLikePath) return undefined;
@@ -370,69 +362,27 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
         : String(entry.local_path_status ?? "unusable"),
       resolved_ticket_key: typeof entry.resolved_ticket_key === "string" ? entry.resolved_ticket_key : null,
     };
-    if (!parsed.unrecorded) {
-      const key = repositoryKey(entry);
-      if (key) prepared.key = key;
-    }
     report.repository = prepared;
   }
 
   if (!parsed.unrecorded) {
     if (report.repository) {
       const repositoryId = report.repository.id;
-      const chartsKey = report.repository.key;
-      const key = chartsKey && REPOSITORY_KEY.test(chartsKey) ? chartsKey : undefined;
-      if (!chartsKey) {
-        addNeedsOwner(report, "key-missing", `Charts has no repository key for ${repositoryId}.`, {
-          repository: repositoryId,
-        });
-      } else if (!key) {
-        addNeedsOwner(report, "key-invalid", `Repository key ${chartsKey} for ${repositoryId} must be an uppercase letter and 2 to 4 uppercase letters or digits.`, {
-          repository: repositoryId,
-          key: chartsKey,
-        });
-      } else if (charts.available) {
-        try {
-          const matches = findCharts(runner, charts, key)
-            .filter((candidate) => candidate.key === key)
-            .map(candidateOf)
-            .filter((candidate): candidate is Candidate => candidate !== undefined);
-          const conflicts = matches.filter((candidate) => candidate.id !== repositoryId);
-          if (conflicts.length > 0) {
-            addNeedsOwner(report, "key-conflict", `Repository key ${key} is also used by another Charts repository.`, {
-              key,
-              repositories: conflicts,
-            });
-          }
-        } catch (error) {
-          itemFromChartError(report, error, "check-key-conflict");
-        }
-      }
-
       if (logbook) {
+        const keys = await logbook.keys({ repository: repositoryId });
+        if (!keys.ok) return reportError(dependencies, json, logbookError(keys));
+        const keyRecord = keys.value.find((item) => item.repository === repositoryId);
+        if (keyRecord) {
+          report.repository.key = keyRecord.key;
+        } else {
+          addNeedsOwner(report, "key-missing", `The Logbook has no repository key for ${repositoryId}.`, {
+            repository: repositoryId,
+          });
+        }
+
         const listed = await logbook.list();
         if (!listed.ok) return reportError(dependencies, json, logbookError(listed));
         const changes: ChangeSummary[] = listed.value;
-        if (key) {
-          const changeKeys = new Set(changes.filter((change) => change.repository === repositoryId)
-            .map((change) => changeKey(change.id)).filter((changeKey): changeKey is string => changeKey !== undefined));
-          for (const changeKey of changeKeys) {
-            if (changeKey !== key) {
-              addNeedsOwner(report, "key-drift", `Logbook changes for ${repositoryId} use key ${changeKey}, but Charts lists ${key}.`, {
-                charts_key: key,
-                logbook_key: changeKey,
-              });
-            }
-          }
-          const conflicts = changes.filter((change) => change.repository !== repositoryId && changeKey(change.id) === key);
-          if (conflicts.length > 0) {
-            addNeedsOwner(report, "key-conflict", `Repository key ${key} is also used by Logbook changes for another repository.`, {
-              key,
-              repositories: [...new Set(conflicts.map((change) => change.repository))],
-            });
-          }
-        }
-
         const existingVolumes = [...new Set(changes.filter((change) => change.repository === repositoryId)
           .map((change) => change.volume).filter((volume): volume is string => typeof volume === "string" && !!volume))];
         if (existingVolumes.length === 1) {

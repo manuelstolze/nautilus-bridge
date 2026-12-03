@@ -4,7 +4,7 @@ import type { CommandResult, ModuleLocation } from "./types.ts";
 import { fileURLToPath } from "node:url";
 
 export const MODULE_VERSION_RANGES = {
-  logbook: "^1.2",
+  logbook: "^2.0",
   charts: "^3.0",
   lookout: "^2.0",
 } as const;

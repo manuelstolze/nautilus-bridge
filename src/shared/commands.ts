@@ -214,7 +214,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     output: {
       type: "object",
       fields: {
-        repository: "the resolved repository ID, name, key when recorded, local path, and ticket key, or null",
+        repository: "the resolved repository ID, name, key from its Logbook key record, local path, and ticket key, or null",
         candidates: "repository IDs and names to choose from",
         volume: "the selected Logbook volume or null; omitted for unrecorded changes",
         instructions: "paths to existing instruction files, or null when a file is absent",

@@ -58,6 +58,7 @@ nautilus-bridge/
 ├── scripts/
 │   ├── bridge.ts                # command entry
 │   ├── check-links.mjs          # relative Markdown link and anchor check
+│   ├── migrate-repository-keys.ts # one-time key migration into the Logbook
 │   ├── start-agent.sh           # harness picker
 │   └── tag-version.mjs          # the tag-version workflow's tag step
 ├── src/
@@ -84,6 +85,7 @@ nautilus-bridge/
 │   │   └── watcher-files.ts     # watcher lock, daily log, and state files
 │   └── stations/
 │       ├── chart-table/         # repository lookup for specifying
+│       │   ├── key-migration.ts # plan and run the key migration
 │       │   └── prepare.ts       # bridge prepare
 │       ├── conn/                # the watcher
 │       │   ├── backoff.ts       # retry waits per change, host, and poll
@@ -176,7 +178,7 @@ The Bridge finds other modules as [Finding modules](overview.md#finding-modules)
 | Module | With it | Without it |
 | --- | --- | --- |
 | `nautilus-logbook` | The Bridge records change documents, IDs, and approvals. | Each skill asks the change owner to confirm an [unrecorded change](#unrecorded-changes). Without confirmation, it stops. `delegate` without `--unrecorded` stops and points to `--unrecorded`. |
-| `nautilus-charts` | The Bridge uses the repository ID, key, local path, and default branch in the Charts entry. [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md) guides the change owner through a new entry and hands it off. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) updates repository entries and adds handed-off ones through `charts add --catalog <name>` and `charts set --catalog <name>`, but never replaces a key. Systems and externals go to Charts' own `charts` skill. | Without Charts, neither skill can add or update a repository entry. `bridge-specify` asks the change owner for the repository ID, local path, and key, and continues without registration. |
+| `nautilus-charts` | The Bridge uses the repository ID, local path, and default branch in the Charts entry; the repository key comes from the Logbook key record. [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md) guides the change owner through a new entry and hands it off. [`bridge-charts`](../.agents/skills/bridge-charts/SKILL.md) updates repository entries and adds handed-off ones through `charts add --catalog <name>` and `charts set --catalog <name>`; neither skill touches a repository key. Systems and externals go to Charts' own `charts` skill. | Without Charts, neither skill can add or update a repository entry. `bridge-specify` asks the change owner for the repository ID and local path, and continues without registration. |
 | `nautilus-library` | The Bridge looks up related knowledge on all shelves and offers to draft knowledge found while specifying. | The Bridge skips the knowledge lookup and the offer, and says so once. |
 | `nautilus-lookout` | For a readiness request, `bridge-specify` reads the failed checks, fix hints, and facts from `lookout suggest`. The Lookout view opens a specify session with `bridge specify` ([ADR 0036](adr/0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md)). | `bridge-specify` shows "Lookout not available" and continues without readiness data. No Bridge command runs `lookout`. |
 
@@ -221,7 +223,7 @@ A failed command with `--json` returns an error object, for example `{"error":{"
 | `remote-unreachable` | 4 | The change volume remote cannot be reached |
 | `unauthenticated` | 4 | A tool's login is missing or was rejected |
 
-The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never replaces a key. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([Article IV](../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, a missing or invalid key, or a missing local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
+The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never touches a repository key, which the Logbook records. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([Article IV](../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, a missing key record, or a missing local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
 
 ## Unrecorded changes
 
@@ -259,7 +261,7 @@ For an unrecorded change, approval sets `status: approved` and `approved: YYYY-M
 
 | Field | Holds |
 | --- | --- |
-| `repository` | The resolved repository ID, name, key when recorded, local path, and ticket key, or `null` |
+| `repository` | The resolved repository ID, name, key from its Logbook key record, local path, and ticket key, or `null` |
 | `candidates` | Repository IDs and names to choose from |
 | `volume` | The selected Logbook volume, or `null`; left out for an unrecorded change |
 | `instructions` | Paths to the target repository's instruction files, with `null` for an absent file |
@@ -274,15 +276,14 @@ The `needs_owner` codes:
 | `not-in-charts` | Charts lists no matching repository. |
 | `charts-unavailable` | Charts is missing, too old, or failed. |
 | `local-path-unusable` | Neither the Charts local path nor `--repo-path` is a usable Git checkout. |
-| `key-missing` | Charts has no repository key for a recorded change. |
-| `key-invalid` | The Charts key is not an uppercase letter followed by 2 to 4 uppercase letters or digits ([ADR 0003](adr/0003-change-ids-use-a-repository-key.md)); `details.key` names it, and no conflict or drift check runs for it. |
-| `key-conflict` | The key also belongs to another repository in Charts or the Logbook. |
-| `key-drift` | The repository's Logbook changes use a different key than Charts lists. |
+| `key-missing` | The Logbook has no key record for the repository of a recorded change. `prepare` reads the key only from `logbook key list --repo <id> --json`, never from Charts. |
 | `choose-volume` | The repository's changes, or the registered volumes, are in several Logbook volumes; the change owner chooses one. |
 | `no-volume` | No Logbook volume is registered. |
 | `logbook-unavailable` | The Logbook is missing, so recorded-change checks cannot run. |
 
 [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on each code as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md#needs-owner) says.
+
+The Logbook enforces a key's form and uniqueness ([ADR 0003](adr/0003-change-ids-use-a-repository-key.md)), so `prepare` does not check either. Keys that Charts held move once into Logbook key records with `npm run migrate-keys -- --map <catalog>=<volume>,... [--apply]` (`scripts/migrate-repository-keys.ts`, chart table `src/stations/chart-table/key-migration.ts`). It is not a `bridge` command and calls only `charts` and `logbook` commands. It adds the key that a repository's change folders use, in their volume, and reports a different Charts key as a mismatch; it adds the Charts key of a repository without changes in the volume mapped from its catalog; it reports a Charts key that another repository holds as a conflict and skips it; and it skips a repository with a key record, so a second run adds nothing. Without `--apply` it prints the plan and writes nothing. It refuses before any write when a catalog that holds a key to add has no mapping. It exits with 0 when everything is fine, 1 for a usage error or a refused plan, 3 when an add failed, and 4 when Charts or the Logbook cannot be read.
 
 ## Specify and plan
 
