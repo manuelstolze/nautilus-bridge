@@ -405,6 +405,15 @@ test("queue on a repository without commits asks to push when it has an origin",
   assert.deepEqual(writes(result.logbook), []);
 });
 
+test("queue queues as before when the check for commits fails", async () => {
+  const failed = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = undefined; });
+  const withCommits = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = "abc123\n"; });
+  assert.equal(failed.code, 0, failed.stderr);
+  assert.equal(failed.stdout, withCommits.stdout);
+  assert.deepEqual(writes(failed.logbook), writes(withCommits.logbook));
+  assert.ok(failed.runner.calls.some((call) => call.args.includes("rev-list")));
+});
+
 test("queue JSON failures include typed codes and details", async () => {
   const cases: Array<{
     name: string;
