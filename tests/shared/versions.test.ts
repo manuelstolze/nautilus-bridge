@@ -14,8 +14,8 @@ import {
 } from "../../src/shared/versions.ts";
 
 test("supports versions in the approved Logbook, Charts, and Lookout ranges", () => {
-  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^1.2", charts: "^3.0", lookout: "^1.2" });
-  for (const version of ["1.2.0", "1.9.3"]) {
+  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^1.2", charts: "^3.0", lookout: "^2.0" });
+  for (const version of ["2.0.0", "2.4.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.lookout), true, version);
   }
   for (const version of ["1.2.0", "1.2.9"]) {
@@ -96,12 +96,12 @@ test("an old or missing Lookout is unavailable for that call, without an error",
     return { code: 0, stdout: JSON.stringify({ module: "lookout", version }), stderr: "" };
   });
 
-  assert.deepEqual(await check("1.1.0"), {
+  assert.deepEqual(await check("1.2.0"), {
     supported: false,
-    version: "1.1.0",
-    reason: "version 1.1.0 is outside supported range ^1.2",
+    version: "1.2.0",
+    reason: "version 1.2.0 is outside supported range ^2.0",
   });
-  assert.deepEqual(await check("1.2.0"), { supported: true, version: "1.2.0" });
+  assert.deepEqual(await check("2.0.0"), { supported: true, version: "2.0.0" });
   assert.deepEqual(calls, [["lookout", "--version", "--json"], ["lookout", "--version", "--json"]]);
 
   const missing = await checkModuleVersion({ ...location, available: false }, "lookout", () => {
