@@ -280,7 +280,7 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
     lookout check
     ```
 
-    `bridge prepare` reports the repository's ID, key, local path, and volume with no `needs_owner` item, and `lookout check` saves a readiness report for every repository in Charts.
+    `bridge prepare` reports the repository's ID, key, local path, and volume with no `needs_owner` item once the Logbook has a key record for it; otherwise it reports `key-missing` until `bridge-specify` records one, and `lookout check` saves a readiness report for every repository in Charts.
 
 ## Workflow
 
