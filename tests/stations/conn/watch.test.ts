@@ -3413,6 +3413,56 @@ test("a worktree-exists skip does not take a --max-agents slot", async () => {
   });
 });
 
+test("a usage error from delegate before the claim skips only that change, once, and does not stop the watcher", async () => {
+  const first = queued();
+  const second = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  const message = "/repos/demo has no commits yet, so base main names no commit. Make a first commit on main and delegate again. Nothing was delegated.";
+  const emptyRepository = { ok: false, message, code: "usage", claimed: false, error: bridgeError("usage", message) } as const;
+  const claimAndSucceed = async (request: { changeId: string; branch: string }, logbook: WatchDependencies["logbook"]) => {
+    const claim = await logbook!.claim(request.changeId, { machine: "laptop-1", remote: GITHUB, branch: request.branch });
+    assert.equal(claim.ok, true);
+    return { ok: true, message: "Delegation prompt sent.", claimed: true } as const;
+  };
+
+  // The skip does not take the only --max-agents slot.
+  await withFixture([first, second], async (fixture) => {
+    charted(fixture);
+    const run = await watch(fixture, ["--max-agents", "1"], 1, {
+      delegate: async (request, logbook) => request.changeId === first.id ? emptyRepository : claimAndSucceed(request, logbook),
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, first.id), [`skipped: ${message}`]);
+    assert.deepEqual(changeLines(run, second.id), [`delegated ${second.branch} with harness type pi`]);
+  });
+
+  await withFixture([first, second], async (fixture) => {
+    charted(fixture);
+    let firstCalls = 0;
+    let stateBeforeSuccess: WatcherState | undefined;
+    const run = await watch(fixture, ["--max-agents", "2"], 3, {
+      delegate: async (request, logbook) => {
+        if (request.changeId !== first.id) return claimAndSucceed(request, logbook);
+        firstCalls += 1;
+        if (firstCalls < 3) return emptyRepository;
+        stateBeforeSuccess = readState(fixture);
+        return claimAndSucceed(request, logbook);
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(firstCalls, 3);
+    assert.deepEqual(changeLines(run, first.id), [
+      `skipped: ${message}`,
+      `delegated ${first.branch} with harness type pi`,
+    ]);
+    assert.deepEqual(changeLines(run, second.id), [`delegated ${second.branch} with harness type pi`]);
+    assert.equal(run.lines.some((line) => line.endsWith("stopped on an error")), false);
+    assert.equal(stateBeforeSuccess?.changes[first.id], undefined);
+    assert.equal(stateBeforeSuccess?.needsOwner[first.id], undefined);
+    assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-1");
+  });
+});
+
 test("a delegation that fails after its claim is not tried again, keeps the claim, and needs the change owner", async () => {
   await withFixture([queued(), queued({ id: "NBR-0007", branch: "feat/NBR-0007" })], async (fixture) => {
     charted(fixture);
