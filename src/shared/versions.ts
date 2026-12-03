@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 export const MODULE_VERSION_RANGES = {
   logbook: "^2.0",
   charts: "^3.0",
-  lookout: "^1.2",
+  lookout: "^2.0",
 } as const;
 
 export type ModuleName = keyof typeof MODULE_VERSION_RANGES;
