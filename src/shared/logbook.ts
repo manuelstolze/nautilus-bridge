@@ -68,6 +68,10 @@ export type VolumeSync = {
   lastFetchSecondsAgo?: number;
 };
 export type LogbookVolume = { name: string; sync?: VolumeSync };
+// A repository's key record: its current key and the change-number ranges
+// each key covers, with last null for the open range.
+export type LogbookKeyRange = { key: string; first: number; last: number | null };
+export type LogbookKeyRecord = { repository: string; volume: string; key: string; ranges: LogbookKeyRange[] };
 export type LogbookCheck = { ok?: boolean; errors: string[]; warnings: string[] };
 export type LogbookWriteResult = { id?: string };
 // A claim the Logbook refused: another machine holds the change, or no claim
@@ -84,6 +88,7 @@ export type Logbook = {
   list(options?: { syncNow?: true }): Promise<LogbookResult<ChangeSummary[]>>;
   check(): Promise<LogbookResult<LogbookCheck>>;
   volumes(): Promise<LogbookResult<LogbookVolume[]>>;
+  keys(options?: { repository?: string }): Promise<LogbookResult<LogbookKeyRecord[]>>;
   document(changeId: string, name: LogbookDocumentName): Promise<LogbookResult<LogbookDocument>>;
   record(changeId: string, fields: RecordedFields): Promise<LogbookResult<LogbookWriteResult>>;
   done(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
@@ -219,6 +224,33 @@ function parseVolumes(value: unknown): LogbookVolume[] {
   });
 }
 
+function parseKeyRecords(value: unknown): LogbookKeyRecord[] {
+  if (!Array.isArray(value)) throw new Error("Logbook key list returned no key record list");
+  return value.map((item) => {
+    const keyRecord = record(item);
+    if (!keyRecord || typeof keyRecord.repository !== "string" || typeof keyRecord.volume !== "string" ||
+      typeof keyRecord.key !== "string" || !Array.isArray(keyRecord.ranges)) {
+      throw new Error("Logbook key list returned an invalid key record");
+    }
+    return {
+      repository: keyRecord.repository,
+      volume: keyRecord.volume,
+      key: keyRecord.key,
+      ranges: keyRecord.ranges.map(parseKeyRange),
+    };
+  });
+}
+
+function parseKeyRange(value: unknown): LogbookKeyRange {
+  const range = record(value);
+  const last = range?.last;
+  if (!range || typeof range.key !== "string" || !Number.isInteger(range.first) ||
+    (last !== null && !Number.isInteger(last))) {
+    throw new Error("Logbook key list returned an invalid key range");
+  }
+  return { key: range.key, first: range.first as number, last: last as number | null };
+}
+
 function parseWrite(value: unknown, label: string): { value: LogbookWriteResult; warnings: string[] } {
   const result = requireObject(value, `${label} returned an invalid record`);
   const sync = record(result.sync);
@@ -308,6 +340,13 @@ export function createLogbook(module: ModuleLocation, transport: LogbookTranspor
     ),
     check: () => callLogbook(transport, module, ["check"], "Logbook check", parseCheck),
     volumes: () => callLogbook(transport, module, ["volumes"], "Logbook volumes", parseVolumes),
+    keys: (options) => callLogbook(
+      transport,
+      module,
+      ["key", "list", ...(options?.repository !== undefined ? ["--repo", options.repository] : [])],
+      "Logbook key list",
+      parseKeyRecords,
+    ),
     document: (changeId, name) => callLogbook(
       transport, module, ["show", changeId, "--document", name], "Logbook show --document", parseDocument,
     ),

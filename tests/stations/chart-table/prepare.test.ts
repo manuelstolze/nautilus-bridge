@@ -86,7 +86,7 @@ class FakeRunner implements Runner {
     }));
     this.failures = new Set(options.failCharts ?? []);
     this.chartsVersion = options.chartsVersion ?? "3.0.0";
-    this.logbookVersion = options.logbookVersion ?? "1.2.0";
+    this.logbookVersion = options.logbookVersion ?? "2.0.0";
     this.failGit = options.failGit ?? false;
     this.logbookChanges = options.logbookChanges ?? [];
     this.logbookVolumes = options.logbookVolumes ?? [{ name: "private" }];
@@ -576,7 +576,7 @@ test("unrecorded results have no Logbook item when Logbook is missing", async ()
 });
 
 test("returns the Logbook's typed version error and exit code", async () => {
-  const result = await runScenario({ logbookVersion: "2.0.0" });
+  const result = await runScenario({ logbookVersion: "1.3.0" });
   assert.equal(result.code, 4);
   const body = JSON.parse(result.stdout) as JsonRecord;
   assert.equal((body.error as JsonRecord).code, "module-version-unsupported");

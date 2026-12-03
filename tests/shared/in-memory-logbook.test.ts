@@ -37,6 +37,13 @@ const fields = {
   mergeRequestStatus: "open",
 };
 
+const keyRecord = {
+  repository: "nautilus-bridge",
+  volume: "work",
+  key: "NBR",
+  ranges: [{ key: "NBR", first: 1, last: null }],
+};
+
 function scriptedLogbook() {
   const responses: CommandResult[] = [
     { code: 0, stdout: JSON.stringify({
@@ -72,6 +79,7 @@ function scriptedLogbook() {
       name: "work",
       sync: { state: "synced", ahead: 0, behind: 0, last_fetch_seconds_ago: 12 },
     }]), stderr: "" },
+    { code: 0, stdout: JSON.stringify([keyRecord]), stderr: "" },
   ];
   return createLogbook(
     { command: "logbook", args: [], available: true, overridden: false },
@@ -88,6 +96,7 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
       name: "work",
       sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
     }],
+    keyRecords: [keyRecord, { ...keyRecord, repository: "other", key: "OTH" }],
   });
   const npm = scriptedLogbook();
 
@@ -99,6 +108,7 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
   assert.deepEqual(await memory.record(change.id, fields), await npm.record(change.id, fields));
   assert.deepEqual(await memory.done(change.id), await npm.done(change.id));
   assert.deepEqual(await memory.volumes(), await npm.volumes());
+  assert.deepEqual(await memory.keys({ repository: keyRecord.repository }), await npm.keys({ repository: keyRecord.repository }));
   assert.deepEqual(memory.calls.filter(({ operation }) => operation === "record" || operation === "done").map(({ operation }) => operation), [
     "record", "done",
   ]);

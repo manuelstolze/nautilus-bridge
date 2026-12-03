@@ -17,7 +17,7 @@ class FakeRunner implements Runner {
   ticketKey: string | null = null;
   // The output of `git rev-list -n 1 --all`, or undefined when the check fails.
   firstCommit?: string;
-  logbookVersion = "1.2.0";
+  logbookVersion = "2.0.0";
   chartsVersion = "3.0.0";
   private readonly repository: string;
   constructor(repository: string) {
@@ -289,13 +289,13 @@ test("queue does not write when the target machine and values are unchanged", as
 
 test("queue checks the Logbook version before its first Logbook call", async () => {
   const result = await run("queue", queueArgs(), [change()], (runner) => {
-    runner.logbookVersion = "2.0.0";
+    runner.logbookVersion = "1.3.0";
     runner.chartsVersion = "2.0.0";
   }, false);
 
   assert.equal(result.code, 4);
-  assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.2/);
+  assert.match(result.stderr, /1\.3\.0/);
+  assert.match(result.stderr, /\^2\.0/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -309,16 +309,16 @@ test("queue refuses Logbook 1.1.x", async () => {
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /version 1\.1\.9 is not supported/);
-  assert.match(result.stderr, /Supported range is \^1\.2/);
+  assert.match(result.stderr, /Supported range is \^2\.0/);
   assert.deepEqual(result.logbook.calls, []);
 });
 
 test("unqueue checks the Logbook version before its first Logbook call", async () => {
-  const result = await run("unqueue", ["NBR-0006"], [change()], (runner) => { runner.logbookVersion = "2.0.0"; }, false);
+  const result = await run("unqueue", ["NBR-0006"], [change()], (runner) => { runner.logbookVersion = "1.3.0"; }, false);
 
   assert.equal(result.code, 4);
-  assert.match(result.stderr, /2\.0\.0/);
-  assert.match(result.stderr, /\^1\.2/);
+  assert.match(result.stderr, /1\.3\.0/);
+  assert.match(result.stderr, /\^2\.0/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -464,10 +464,10 @@ test("queue JSON failures include typed codes and details", async () => {
     {
       name: "module-version-unsupported",
       changes: [change()],
-      configure: (runner) => { runner.logbookVersion = "2.0.0"; },
+      configure: (runner) => { runner.logbookVersion = "1.3.0"; },
       code: 4,
       category: "external",
-      details: { module: "logbook", version: "2.0.0", supported_range: "^1.2" },
+      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0" },
     },
   ];
   for (const item of cases) {
