@@ -93,7 +93,7 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   change = structuredClone(APPROVED);
   chartStatus = "ok";
-  logbookVersion = "1.2.0";
+  logbookVersion = "2.0.0";
   chartsVersion = "3.0.0";
   resolvedTicketKey: string | null = null;
   gitRootError = false;
@@ -519,7 +519,7 @@ function resumeExisting(runner: FakeRunner, harnessType: ReadyPane["harnessType"
 test("delegate checks the Logbook version before its first Logbook call", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.logbookVersion = "2.0.0";
+    runner.logbookVersion = "1.3.0";
     const result = await runDelegateCommand(
       ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       runner,
@@ -537,11 +537,11 @@ test("delegate checks the Logbook version before its first Logbook call", async 
       agent: "pi",
       claimed: false,
       module: "logbook",
-      version: "2.0.0",
-      supported_range: "^1.2",
+      version: "1.3.0",
+      supported_range: "^2.0",
     });
-    assert.match(result.report.message, /2\.0\.0/);
-    assert.match(result.report.message, /\^1\.2/);
+    assert.match(result.report.message, /1\.3\.0/);
+    assert.match(result.report.message, /\^2\.0/);
     assert.match(result.report.message, /git pull && npm ci/);
     const calls = runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
     assert.equal(calls.length, 1);
@@ -632,8 +632,8 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 4,
       errorCode: "module-version-unsupported",
-      configure: (runner) => { runner.logbookVersion = "2.0.0"; },
-      details: { module: "logbook", version: "2.0.0", supported_range: "^1.2" },
+      configure: (runner) => { runner.logbookVersion = "1.3.0"; },
+      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0" },
     },
     {
       name: "repository-unavailable",

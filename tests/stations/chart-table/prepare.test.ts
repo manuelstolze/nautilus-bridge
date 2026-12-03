@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
-import type { Change, LogbookVolume } from "../../../src/shared/logbook.ts";
+import type { Change, LogbookKeyRecord, LogbookVolume } from "../../../src/shared/logbook.ts";
 import type { CommandResult, JsonRecord, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
 import { runPrepare } from "../../../src/stations/chart-table/prepare.ts";
 
@@ -34,11 +34,16 @@ function change(overrides: Partial<Change> = {}): Change {
   };
 }
 
+function keyRecord(key: string, repository = "demo"): LogbookKeyRecord {
+  return { repository, volume: "private", key, ranges: [{ key, first: 1, last: null }] };
+}
+
+const DEFAULT_KEY_RECORDS = [keyRecord("NBR")];
+
 const DEFAULT_ENTRY: JsonRecord = {
   type: "repository",
   id: "demo",
   name: "Demo",
-  key: "NBR",
   local_path_status: "ok",
   resolved_ticket_key: "ABC",
 };
@@ -56,6 +61,7 @@ type RunnerOptions = {
   logbookVersion?: string;
   logbookChanges?: Change[];
   logbookVolumes?: LogbookVolume[];
+  logbookKeyRecords?: LogbookKeyRecord[];
   logbookWarnings?: string[];
 };
 
@@ -73,6 +79,7 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   readonly logbookChanges: Change[];
   readonly logbookVolumes: LogbookVolume[];
+  readonly logbookKeyRecords: LogbookKeyRecord[];
   readonly logbookWarnings: string[];
 
   constructor(repositoryPath: string, options: RunnerOptions = {}) {
@@ -86,10 +93,11 @@ class FakeRunner implements Runner {
     }));
     this.failures = new Set(options.failCharts ?? []);
     this.chartsVersion = options.chartsVersion ?? "3.0.0";
-    this.logbookVersion = options.logbookVersion ?? "1.2.0";
+    this.logbookVersion = options.logbookVersion ?? "2.0.0";
     this.failGit = options.failGit ?? false;
     this.logbookChanges = options.logbookChanges ?? [];
     this.logbookVolumes = options.logbookVolumes ?? [{ name: "private" }];
+    this.logbookKeyRecords = options.logbookKeyRecords ?? DEFAULT_KEY_RECORDS;
     this.logbookWarnings = options.logbookWarnings ?? [];
     this.modules = {
       charts: { ...CHARTS, available: options.chartsAvailable ?? true },
@@ -122,6 +130,11 @@ class FakeRunner implements Runner {
         documents: Object.fromEntries(Object.entries(item.documents).map(([name, status]) => [name, { status }])),
       }));
       return { code: 0, stdout: JSON.stringify(changes), stderr: "" };
+    }
+    if (command === "logbook" && args[0] === "key" && args[1] === "list") {
+      const repository = args.includes("--repo") ? args[args.indexOf("--repo") + 1] : undefined;
+      const records = this.logbookKeyRecords.filter((item) => repository === undefined || item.repository === repository);
+      return { code: 0, stdout: JSON.stringify(records), stderr: "" };
     }
     if (command === "logbook" && args[0] === "volumes") {
       return { code: 0, stdout: JSON.stringify(this.logbookVolumes), stderr: "" };
@@ -195,9 +208,11 @@ type ScenarioOptions = RunnerOptions & {
   args?: string[];
   changes?: Change[];
   volumes?: LogbookVolume[];
+  keyRecords?: LogbookKeyRecord[];
   checkWarnings?: string[];
   withLogbook?: boolean;
   logbookListFailure?: boolean;
+  logbookKeysFailure?: boolean;
   useRepositoryPath?: boolean;
   useRepoPathOption?: boolean;
 };
@@ -217,8 +232,12 @@ async function runScenario(options: ScenarioOptions = {}): Promise<ScenarioResul
     const logbook = withLogbook ? createInMemoryLogbook({
       changes: options.changes ?? [change()],
       volumeRecords: options.volumes ?? [{ name: "private" }],
+      keyRecords: options.keyRecords ?? DEFAULT_KEY_RECORDS,
       checkResult: { ok: true, errors: [], warnings: options.checkWarnings ?? [] },
-      ...(options.logbookListFailure ? { failures: { list: "Logbook list failed" } } : {}),
+      failures: {
+        ...(options.logbookListFailure ? { list: "Logbook list failed" } : {}),
+        ...(options.logbookKeysFailure ? { keys: "Logbook key list failed" } : {}),
+      },
     }) : undefined;
     let stdout = "";
     let stderr = "";
@@ -316,6 +335,7 @@ test("resolves a repository found only in the second catalog", async () => {
     entries: [entry],
     catalogEntries: { private: [], work: [entry] },
     changes: [],
+    keyRecords: [keyRecord("NBR", "second-only")],
   });
   const report = reportOf(result);
   assert.equal(result.code, 0);
@@ -362,13 +382,6 @@ test("reports a failing Charts search as an owner item", async () => {
   assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["charts-unavailable"]);
 });
 
-test("reports a Charts failure while checking the repository key", async () => {
-  const result = await runScenario({ failCharts: ["find:NBR"] });
-  assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["charts-unavailable"]);
-  assert.equal(ownerItems(reportOf(result))[0].details.phase, "check-key-conflict");
-});
-
 test("reports an unusable local path", async () => {
   const result = await runScenario({
     entries: [{ ...DEFAULT_ENTRY, local_path: "/missing/repository", local_path_status: "missing" }],
@@ -398,49 +411,6 @@ test("uses a usable --repo-path when Charts has no usable path", async () => {
   assert.deepEqual(ownerItems(report), []);
 });
 
-test("reports a missing repository key", async () => {
-  const result = await runScenario({ entries: [{ ...DEFAULT_ENTRY, key: undefined }] });
-  assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["key-missing"]);
-});
-
-test("reports a key used by another Charts repository", async () => {
-  const result = await runScenario({
-    searchResults: {
-      NBR: [
-        { type: "repository", id: "demo", name: "Demo", key: "NBR" },
-        { type: "repository", id: "other", name: "Other", key: "NBR" },
-      ],
-    },
-  });
-  const items = ownerItems(reportOf(result));
-  assert.equal(result.code, 0);
-  assert.deepEqual(items.map((item) => item.code), ["key-conflict"]);
-  assert.equal(items[0].details.key, "NBR");
-});
-
-test("reports an exact key conflict from the second catalog", async () => {
-  const conflict = { type: "repository", id: "other", name: "Other", key: "NBR" };
-  const result = await runScenario({
-    entries: [DEFAULT_ENTRY, conflict],
-    catalogEntries: { private: [DEFAULT_ENTRY], work: [conflict] },
-  });
-  const items = ownerItems(reportOf(result));
-  assert.equal(result.code, 0);
-  assert.deepEqual(items.map((item) => item.code), ["key-conflict"]);
-  assert.deepEqual(items[0].details.repositories, [{ id: "other", name: "Other" }]);
-});
-
-test("does not report a conflict for a partially matching key in the second catalog", async () => {
-  const partial = { type: "repository", id: "other", name: "Other", key: "NBR-EXTRA" };
-  const result = await runScenario({
-    entries: [DEFAULT_ENTRY, partial],
-    catalogEntries: { private: [DEFAULT_ENTRY], work: [partial] },
-  });
-  assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)), []);
-});
-
 test("reports Charts unavailable for an empty or failing catalog list", async () => {
   const empty = await runScenario({ catalogNames: [], entries: [] });
   const emptyItem = ownerItems(reportOf(empty))[0];
@@ -448,62 +418,52 @@ test("reports Charts unavailable for an empty or failing catalog list", async ()
   assert.match(emptyItem.message, /charts catalog create/);
   assert.match(emptyItem.message, /charts catalog clone/);
 
-  const failed = await runScenario({ failCharts: ["catalog:list"] });
+  const failed = await runScenario({ failCharts: ["catalog:list"], entries: [] });
   const failedItem = ownerItems(reportOf(failed))[0];
   assert.equal(failedItem.code, "charts-unavailable");
   assert.match(failedItem.message, /Charts is down/);
 });
 
-test("reports a key used by Logbook changes for another repository", async () => {
+test("takes the repository key from the Logbook key record and never from Charts", async () => {
+  for (const entry of [{ ...DEFAULT_ENTRY, key: "XYZ" }, DEFAULT_ENTRY]) {
+    const other = { type: "repository", id: "other", name: "Other", key: "ABC" };
+    const result = await runScenario({
+      entries: [entry, other],
+      catalogEntries: { private: [entry], work: [other] },
+      keyRecords: [keyRecord("ABC"), keyRecord("OTH", "other")],
+      changes: [change({ id: "OLD-0001" }), change({ id: "ABC-0002", repository: "other", slug: "other" })],
+    });
+    const report = reportOf(result);
+    assert.equal(result.code, 0);
+    assert.equal((report.repository as JsonRecord).key, "ABC");
+    assert.deepEqual(ownerItems(report), []);
+    assert.deepEqual(result.runner.calls.filter(({ command, args }) => command === "charts" && args[0] === "find"), []);
+    assert.deepEqual(result.logbook?.calls.filter(({ operation }) => operation === "keys"), [{ operation: "keys", repository: "demo" }]);
+  }
+});
+
+test("reports only key-missing when the Logbook has no key record, and writes nothing", async () => {
   const result = await runScenario({
-    changes: [change(), change({ id: "NBR-0010", repository: "other", slug: "other" })],
+    entries: [{ ...DEFAULT_ENTRY, key: "NBR" }],
+    keyRecords: [keyRecord("NBR", "other")],
+    changes: [change({ id: "OLD-0001" })],
   });
-  const items = ownerItems(reportOf(result));
+  const report = reportOf(result);
   assert.equal(result.code, 0);
-  assert.deepEqual(items.map((item) => item.code), ["key-conflict"]);
-  assert.deepEqual(items[0].details.repositories, ["other"]);
+  assert.equal("key" in (report.repository as JsonRecord), false);
+  assert.deepEqual(ownerItems(report), [{
+    code: "key-missing",
+    message: "The Logbook has no repository key for demo.",
+    details: { repository: "demo" },
+  }]);
+  assert.deepEqual([...new Set(result.logbook?.calls.map(({ operation }) => operation))], ["keys", "list", "check"]);
 });
 
-test("reports key drift with both the Charts and Logbook keys", async () => {
-  const result = await runScenario({ changes: [change({ id: "OLD-0001" })] });
-  const items = ownerItems(reportOf(result));
-  assert.equal(result.code, 0);
-  assert.deepEqual(items.map((item) => item.code), ["key-drift"]);
-  assert.deepEqual(items[0].details, { charts_key: "NBR", logbook_key: "OLD" });
-});
-
-test("reports a Charts key of 2 or 6 characters as key-invalid and skips its conflict and drift checks", async () => {
-  for (const key of ["NB", "NBRIDG"]) {
-    const other = { type: "repository", id: "other", name: "Other", key };
-    const result = await runScenario({
-      entries: [{ ...DEFAULT_ENTRY, key: ` ${key} ` }, other],
-      searchResults: { [key]: [{ ...DEFAULT_ENTRY, key }, other] },
-      changes: [change({ id: "OLD-0001" }), change({ id: `${key}-0002`, repository: "other", slug: "other" })],
-    });
-    const items = ownerItems(reportOf(result));
-    assert.equal(result.code, 0);
-    assert.deepEqual(items.map((item) => item.code), ["key-invalid"], key);
-    assert.deepEqual(items[0].details, { repository: "demo", key });
-    assert.equal(result.runner.calls.some(({ command, args }) => command === "charts" && args.includes(key)), false, key);
-    assert.equal(result.logbook?.calls.some(({ operation }) => operation === "record"), false, key);
-  }
-});
-
-test("does not report key-invalid for Charts keys of 3, 4, or 5 characters", async () => {
-  for (const key of ["NBR", "NBRI", "NBRID"]) {
-    const result = await runScenario({
-      entries: [{ ...DEFAULT_ENTRY, key }],
-      changes: [change({ id: `${key}-0001` })],
-    });
-    assert.equal(result.code, 0);
-    assert.deepEqual(ownerItems(reportOf(result)), [], key);
-  }
-});
-
-test("does not read a key from Logbook change IDs with 2- or 6-character keys", async () => {
-  const result = await runScenario({ changes: [change(), change({ id: "NB-0002" }), change({ id: "NBRIDG-0003" })] });
-  assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)), []);
+test("returns an external error when the Logbook key list fails", async () => {
+  const result = await runScenario({ logbookKeysFailure: true });
+  assert.equal(result.code, 4);
+  const body = JSON.parse(result.stdout) as JsonRecord;
+  assert.equal((body.error as JsonRecord).code, "external");
 });
 
 test("asks the owner to choose among volumes already used by the repository", async () => {
@@ -530,25 +490,12 @@ test("reports the Logbook setup hint when no volume exists", async () => {
   assert.equal(items[0].details.hint, "logbook init Demo");
 });
 
-test("reports the Logbook as unavailable for recorded changes", async () => {
-  const result = await runScenario({ logbookAvailable: false, withLogbook: false });
+test("reports the Logbook as unavailable for recorded changes and reads no key", async () => {
+  const result = await runScenario({ logbookAvailable: false, withLogbook: false, entries: [{ ...DEFAULT_ENTRY, key: "NBR" }] });
+  const report = reportOf(result);
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["logbook-unavailable"]);
-});
-
-test("checks the Charts key even when Logbook is unavailable", async () => {
-  const result = await runScenario({
-    logbookAvailable: false,
-    withLogbook: false,
-    searchResults: {
-      NBR: [
-        { type: "repository", id: "demo", name: "Demo", key: "NBR" },
-        { type: "repository", id: "other", name: "Other", key: "NBR" },
-      ],
-    },
-  });
-  assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["logbook-unavailable", "key-conflict"]);
+  assert.deepEqual(ownerItems(report).map((item) => item.code), ["logbook-unavailable"]);
+  assert.equal("key" in (report.repository as JsonRecord), false);
 });
 
 test("unrecorded results omit key and Logbook fields when Logbook is available", async () => {
@@ -576,23 +523,10 @@ test("unrecorded results have no Logbook item when Logbook is missing", async ()
 });
 
 test("returns the Logbook's typed version error and exit code", async () => {
-  const result = await runScenario({ logbookVersion: "2.0.0" });
+  const result = await runScenario({ logbookVersion: "1.3.0" });
   assert.equal(result.code, 4);
   const body = JSON.parse(result.stdout) as JsonRecord;
   assert.equal((body.error as JsonRecord).code, "module-version-unsupported");
-});
-
-test("does not report a key conflict when the search text matches only a name", async () => {
-  const result = await runScenario({
-    searchResults: {
-      NBR: [
-        { type: "repository", id: "demo", name: "Demo", key: "NBR" },
-        { type: "repository", id: "other", name: "NBR", key: "OTHER" },
-      ],
-    },
-  });
-  assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)), []);
 });
 
 test("returns an external error when a required Logbook read fails", async () => {
@@ -630,7 +564,9 @@ test("runs only read commands and leaves the target repository unchanged", async
           args[2] === "rev-parse" && args[3] === "--show-toplevel";
       }
       if (command === "charts") return ["--version", "show", "find", "catalog"].includes(args[0]);
-      if (command === "logbook") return ["--version", "list", "volumes", "check"].includes(args[0]);
+      if (command === "logbook") {
+        return ["--version", "list", "volumes", "check"].includes(args[0]) || (args[0] === "key" && args[1] === "list");
+      }
       return false;
     }), "prepare ran a command outside the read-only allowlist");
   } finally {

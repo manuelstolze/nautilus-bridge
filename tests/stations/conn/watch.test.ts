@@ -85,7 +85,7 @@ class FakeRunner implements Runner {
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
     }
     if (command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version") {
-      return ok(JSON.stringify({ module: "logbook", version: "1.2.0" }));
+      return ok(JSON.stringify({ module: "logbook", version: "2.0.0" }));
     }
     if (command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version") {
       return ok(JSON.stringify({ module: "charts", version: "3.0.0" }));
@@ -949,13 +949,13 @@ test("watch checks the Logbook version before its first Logbook call", async () 
   await withFixture([change()], async (fixture) => {
     fixture.runner.override = (command, args) =>
       command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version"
-        ? ok(JSON.stringify({ module: "logbook", version: "2.0.0" }))
+        ? ok(JSON.stringify({ module: "logbook", version: "1.3.0" }))
         : undefined;
     const run = await watch(fixture, [], 1, { logbook: undefined });
 
     assert.equal(run.code, 4);
-    assert.match(run.stderr, /2\.0\.0/);
-    assert.match(run.stderr, /\^1\.2/);
+    assert.match(run.stderr, /1\.3\.0/);
+    assert.match(run.stderr, /\^2\.0/);
     assert.match(run.stderr, /git pull && npm ci/);
     const calls = fixture.runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
     assert.equal(calls.length, 1);
@@ -974,7 +974,7 @@ test("watch refuses Logbook 1.1.x", async () => {
 
     assert.equal(run.code, 4);
     assert.match(run.stderr, /version 1\.1\.9 is not supported/);
-    assert.match(run.stderr, /Supported range is \^1\.2/);
+    assert.match(run.stderr, /Supported range is \^2\.0/);
     assert.deepEqual(fixture.logbook.calls, []);
   });
 });

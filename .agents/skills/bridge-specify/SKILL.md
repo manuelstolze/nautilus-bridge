@@ -18,7 +18,7 @@ A **readiness request** asks to make a repository agent-ready: it comes from `br
 ## Prepare
 
 1. Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] --json`; `--unrecorded` on that path. On an error, show `error.message` and stop.
-2. Ask about all `needs_owner` items in one batch, act on each `code` as "Needs owner" in `rare-paths.md` says, and run `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff.
+2. Ask about all `needs_owner` items in one batch, act on each `code` as "Needs owner" in `rare-paths.md` says, and run `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff or a `logbook key add`.
 3. Keep `repository`, `volume`, and `logbook_check.warnings`; show the warnings. Read only the files in `instructions` and files the request needs.
 
 ## Look up readiness
@@ -71,7 +71,7 @@ Once scope is settled, start a background subagent to explore read-only when the
 
 Unrecorded: follow "Unrecorded change" in `rare-paths.md` instead of this and "Record approval".
 
-1. Run `logbook new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --volume <volume> --json`. Report its `id` and volume. On a Logbook error, show it and stop.
+1. Run `logbook new <key> --repo <repository-id> --slug <slug> --title <title> [--ticket <ID>] --volume <volume> --json`. `<key>` is `repository.key`, which `prepare` reads from the Logbook key record. Report its `id` and volume. On a Logbook error, show it and stop.
 2. Read the sections with `logbook show <id> --document <spec|plan> --json`.
 3. Draft both: `**R<n>** —`, `**AC<n>** —` (with R IDs), `**D<n>** —`; keep IDs, leave gaps. Spec: what and why. Plan: how. Each plan approach item cites a digest path.
 4. Send each body, without frontmatter, on stdin to `logbook write <id> <spec|plan> --json`; fix refusals. Do not run `logbook check` or read back.

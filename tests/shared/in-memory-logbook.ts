@@ -7,13 +7,14 @@ import type {
   LogbookCheck,
   LogbookDocument,
   LogbookDocumentName,
+  LogbookKeyRecord,
   LogbookResult,
   LogbookVolume,
   LogbookWriteResult,
   RecordedFields,
 } from "../../src/shared/logbook.ts";
 
-type Operation = "show" | "list" | "check" | "volumes" | "document" | "record" | "done" | "claim" | "queue" | "unqueue";
+type Operation = "show" | "list" | "check" | "volumes" | "keys" | "addKey" | "document" | "record" | "done" | "claim" | "queue" | "unqueue";
 type InMemoryCall = {
   operation: Operation;
   changeId?: string;
@@ -22,6 +23,9 @@ type InMemoryCall = {
   fields?: RecordedFields;
   claim?: ClaimFields;
   queue?: { machine?: string };
+  repository?: string;
+  key?: string;
+  volume?: string;
 };
 type Options = {
   changes?: Change[];
@@ -31,6 +35,7 @@ type Options = {
   readWarnings?: Partial<Record<"show" | "list" | "volumes" | "document", string[]>>;
   checkResult?: LogbookCheck;
   volumeRecords?: LogbookVolume[];
+  keyRecords?: LogbookKeyRecord[];
 };
 
 export type InMemoryLogbook = Logbook & {
@@ -41,6 +46,7 @@ export type InMemoryLogbook = Logbook & {
   readWarnings: Partial<Record<"show" | "list" | "volumes" | "document", string[]>>;
   checkResult: LogbookCheck;
   volumeRecords: LogbookVolume[];
+  keyRecords: LogbookKeyRecord[];
   calls: InMemoryCall[];
 };
 
@@ -89,6 +95,7 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
     readWarnings: copy(options.readWarnings ?? {}),
     checkResult: copy(options.checkResult ?? { ok: true, errors: [], warnings: [] }),
     volumeRecords: copy(options.volumeRecords ?? []),
+    keyRecords: copy(options.keyRecords ?? []),
     calls: [],
     async show(changeId) {
       state.calls.push({ operation: "show", changeId });
@@ -112,6 +119,28 @@ export function createInMemoryLogbook(options: Options = {}): InMemoryLogbook {
       state.calls.push({ operation: "volumes" });
       if (state.failures.volumes) return failure(state.failures.volumes, copy(state.readWarnings.volumes ?? []));
       return result(copy(state.volumeRecords), copy(state.readWarnings.volumes ?? []));
+    },
+    async keys(options) {
+      const repository = options?.repository;
+      state.calls.push({ operation: "keys", ...(repository !== undefined ? { repository } : {}) });
+      if (state.failures.keys) return failure(state.failures.keys);
+      return result(copy(state.keyRecords.filter((item) => repository === undefined || item.repository === repository)));
+    },
+    // Follows `logbook key add`: a repository with a key record or a key held
+    // by another repository is refused.
+    async addKey(key, options) {
+      const { repository, volume } = options;
+      state.calls.push({ operation: "addKey", key, repository, ...(volume !== undefined ? { volume } : {}) });
+      if (state.failures.addKey) return failure(state.failures.addKey);
+      const held = state.keyRecords.find((item) => item.repository === repository ||
+        item.ranges.some((range) => range.key === key));
+      if (held) {
+        const message = `cannot add key ${key} to ${repository}: ${held.repository} holds a key record`;
+        return failure(message, [], bridgeError("refused", message));
+      }
+      const added = { repository, volume: volume ?? "private", key, ranges: [{ key, first: 1, last: null }] };
+      state.keyRecords.push(added);
+      return result(copy(added));
     },
     async document(changeId, name) {
       state.calls.push({ operation: "document", changeId, document: name });
