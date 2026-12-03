@@ -38,6 +38,19 @@ export function repositoryHasCommits(runner: Runner, repositoryPath: string): bo
   return result.code !== 0 || result.stdout.trim() !== "";
 }
 
+// The steps that fix a repository without commits, which the Bridge leaves
+// to the change owner, ending with the command to run again. The caller adds
+// its own "Nothing was ..." sentence.
+export function emptyRepositoryHint(
+  repositoryPath: string,
+  base: string,
+  hasOrigin: boolean,
+  command: "delegate" | "queue",
+): string {
+  const push = hasOrigin ? ", push it to origin," : "";
+  return `${repositoryPath} has no commits yet, so base ${base} names no commit. Make a first commit on ${base}${push} and ${command} again.`;
+}
+
 // The repository's `origin` remote without credentials, or undefined when it
 // has none.
 export function originRemote(runner: Runner, repositoryPath: string): string | undefined {

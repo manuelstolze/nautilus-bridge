@@ -21,6 +21,7 @@ import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
 import { findRepository, hasConstitution } from "../../shared/repository.ts";
 import {
   baseCommitExists,
+  emptyRepositoryHint,
   invalidBranchName,
   originRemote,
   recordableRemote,
@@ -810,8 +811,7 @@ function missingBaseMessage(runner: Runner, repositoryPath: string, base: string
   if (repositoryHasCommits(runner, repositoryPath)) {
     return `Base ${base} does not name a commit in ${repositoryPath}. Nothing was delegated.`;
   }
-  const push = hasOrigin ? ", push it to origin," : "";
-  return `${repositoryPath} has no commits yet, so base ${base} names no commit. Make a first commit on ${base}${push} and delegate again. Nothing was delegated.`;
+  return `${emptyRepositoryHint(repositoryPath, base, hasOrigin, "delegate")} Nothing was delegated.`;
 }
 
 // The command that resumes a change, with --harness-type when the harness
