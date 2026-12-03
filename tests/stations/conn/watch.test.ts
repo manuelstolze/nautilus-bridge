@@ -3150,10 +3150,10 @@ test("the watcher passes a detected backend to delegation after its environment 
       stdout: (text) => { stdout += text; },
       stderr: (text) => { stderr += text; },
     });
-    assert.equal(code, 1, stdout);
+    assert.equal(code, 0, stdout);
     assert.equal(environment.HERDR_ENV, undefined);
     assert.deepEqual(claims(fixture), []);
-    assert.match(stdout, /'bad\.\.name' is not a valid Git branch name/);
+    assert.match(stdout, /NBR-0006 skipped: 'bad\.\.name' is not a valid Git branch name/);
     assert.doesNotMatch(stdout, /not-in-herdr/);
     assert.deepEqual(fixture.runner.commands("herdr", "worktree", "create"), []);
   });
