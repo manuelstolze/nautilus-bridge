@@ -152,6 +152,17 @@ test("prepare help shows the repository usage without running module commands", 
   assert.match(result.stdout, /Usage: bridge prepare <repository>/);
 });
 
+test("describe and prepare help name no removed key codes and the Logbook as the key source", async () => {
+  const described = await capture(() => main(["describe", "--json"], noCommands, {}));
+  const help = await capture(() => main(["prepare", "--help"], noCommands, {}));
+  // Built from parts, so a search for the removed codes finds no stale use.
+  const removedCodes = new RegExp(["conflict", "drift", "invalid"].map((name) => `key-${name}`).join("|"));
+  for (const text of [described.stdout, help.stdout]) assert.doesNotMatch(text, removedCodes);
+  const prepare = (JSON.parse(described.stdout) as ReturnType<typeof describeBridge>).commands
+    .find((command) => command.name === "prepare");
+  assert.match(JSON.stringify(prepare?.output), /key from its Logbook key record/);
+});
+
 test("describe requires JSON output and rejects unknown options", async () => {
   const missingJson = await capture(() => main(["describe"], noCommands, {}));
   assert.equal(missingJson.code, 1);
