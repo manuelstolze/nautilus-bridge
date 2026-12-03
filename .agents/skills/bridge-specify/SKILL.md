@@ -34,7 +34,7 @@ Keep `status`, `passed`, `total`, `profile`, `guidance_tokens`, each `missing` i
 - `> ℹ️ **Lookout:** <status> <passed>/<total>, profile <profile>, <guidance_tokens> guidance tokens; missing <check>, …; read facts`
 - `> ℹ️ **Lookout not available.** <why: command missing, version <v> outside ^2.0, or error message>; continuing without readiness data.`
 
-After the second, continue without readiness data. Otherwise, in "Clarify the change", propose the scope from the missing checks, required first, and ask about the facts instead of rereading what they give; in "Draft the documents", make each missing check a requirement with its hint as a starting point, unless the change owner leaves it out.
+After the second, continue without readiness data. Otherwise, in "Clarify the change", propose the scope from the missing checks, required first, and ask about the facts instead of rereading what they give; in "Draft the documents", make each missing check a requirement with its hint as a starting point, unless the change owner leaves it out. For a missing `guidance-budget` or `guidance-ceiling`, that requirement brings the startup guidance within the budget or ceiling: start from the token split in `facts.tokens`, and move detail into linked files rather than delete it.
 
 ## Look up knowledge
 
