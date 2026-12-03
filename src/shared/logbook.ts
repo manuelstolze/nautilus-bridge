@@ -89,6 +89,7 @@ export type Logbook = {
   check(): Promise<LogbookResult<LogbookCheck>>;
   volumes(): Promise<LogbookResult<LogbookVolume[]>>;
   keys(options?: { repository?: string }): Promise<LogbookResult<LogbookKeyRecord[]>>;
+  addKey(key: string, options: { repository: string; volume?: string }): Promise<LogbookResult<LogbookKeyRecord>>;
   document(changeId: string, name: LogbookDocumentName): Promise<LogbookResult<LogbookDocument>>;
   record(changeId: string, fields: RecordedFields): Promise<LogbookResult<LogbookWriteResult>>;
   done(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
@@ -226,27 +227,29 @@ function parseVolumes(value: unknown): LogbookVolume[] {
 
 function parseKeyRecords(value: unknown): LogbookKeyRecord[] {
   if (!Array.isArray(value)) throw new Error("Logbook key list returned no key record list");
-  return value.map((item) => {
-    const keyRecord = record(item);
-    if (!keyRecord || typeof keyRecord.repository !== "string" || typeof keyRecord.volume !== "string" ||
-      typeof keyRecord.key !== "string" || !Array.isArray(keyRecord.ranges)) {
-      throw new Error("Logbook key list returned an invalid key record");
-    }
-    return {
-      repository: keyRecord.repository,
-      volume: keyRecord.volume,
-      key: keyRecord.key,
-      ranges: keyRecord.ranges.map(parseKeyRange),
-    };
-  });
+  return value.map((item) => parseKeyRecord(item, "Logbook key list"));
 }
 
-function parseKeyRange(value: unknown): LogbookKeyRange {
+function parseKeyRecord(value: unknown, label: string): LogbookKeyRecord {
+  const keyRecord = record(value);
+  if (!keyRecord || typeof keyRecord.repository !== "string" || typeof keyRecord.volume !== "string" ||
+    typeof keyRecord.key !== "string" || !Array.isArray(keyRecord.ranges)) {
+    throw new Error(`${label} returned an invalid key record`);
+  }
+  return {
+    repository: keyRecord.repository,
+    volume: keyRecord.volume,
+    key: keyRecord.key,
+    ranges: keyRecord.ranges.map((range) => parseKeyRange(range, label)),
+  };
+}
+
+function parseKeyRange(value: unknown, label: string): LogbookKeyRange {
   const range = record(value);
   const last = range?.last;
   if (!range || typeof range.key !== "string" || !Number.isInteger(range.first) ||
     (last !== null && !Number.isInteger(last))) {
-    throw new Error("Logbook key list returned an invalid key range");
+    throw new Error(`${label} returned an invalid key range`);
   }
   return { key: range.key, first: range.first as number, last: last as number | null };
 }
@@ -346,6 +349,14 @@ export function createLogbook(module: ModuleLocation, transport: LogbookTranspor
       ["key", "list", ...(options?.repository !== undefined ? ["--repo", options.repository] : [])],
       "Logbook key list",
       parseKeyRecords,
+    ),
+    addKey: (key, options) => callLogbook(
+      transport,
+      module,
+      ["key", "add", key, "--repo", options.repository, ...(options.volume !== undefined ? ["--volume", options.volume] : [])],
+      "Logbook key add",
+      (value) => parseKeyRecord(value, "Logbook key add"),
+      { collectStderrWarnings: false },
     ),
     document: (changeId, name) => callLogbook(
       transport, module, ["show", changeId, "--document", name], "Logbook show --document", parseDocument,

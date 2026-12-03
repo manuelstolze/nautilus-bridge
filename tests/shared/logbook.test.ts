@@ -303,6 +303,33 @@ test("keys lists key records, optionally for one repository, and rejects malform
   assert.deepEqual(calls.slice(0, 2), [["key", "list", "--json"], ["key", "list", "--repo", "nautilus-bridge", "--json"]]);
 });
 
+test("addKey runs key add with the repository and optional volume and parses the record", async () => {
+  const added = { repository: "demo", volume: "work", key: "DEM", ranges: [{ key: "DEM", first: 1, last: null }], commit: "abc", sync: {} };
+  const results: CommandResult[] = [
+    { code: 0, stdout: JSON.stringify(added), stderr: "" },
+    { code: 0, stdout: JSON.stringify({ ...added, volume: "private" }), stderr: "" },
+    { code: 3, stdout: JSON.stringify({ error: { code: "refused", message: "demo has a key record" } }), stderr: "" },
+  ];
+  const calls: string[][] = [];
+  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
+    calls.push(args);
+    return results.shift()!;
+  }));
+
+  assert.deepEqual(ok(await logbook.addKey("DEM", { repository: "demo", volume: "work" })), {
+    repository: "demo", volume: "work", key: "DEM", ranges: [{ key: "DEM", first: 1, last: null }],
+  });
+  assert.equal(ok(await logbook.addKey("DEM", { repository: "demo" })).volume, "private");
+  const refused = await logbook.addKey("DEM", { repository: "demo" });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.ok ? undefined : refused.failure?.code, "refused");
+  assert.deepEqual(calls, [
+    ["key", "add", "DEM", "--repo", "demo", "--volume", "work", "--json"],
+    ["key", "add", "DEM", "--repo", "demo", "--json"],
+    ["key", "add", "DEM", "--repo", "demo", "--json"],
+  ]);
+});
+
 test("list forces the Logbook sync interval only when requested", async () => {
   const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
   const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args, env) => {

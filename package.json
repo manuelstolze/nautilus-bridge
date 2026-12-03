@@ -11,6 +11,7 @@
   },
   "scripts": {
     "bridge": "node scripts/bridge.ts",
+    "migrate-keys": "node scripts/migrate-repository-keys.ts",
     "lint": "eslint .",
     "lint:links": "node scripts/check-links.mjs",
     "typecheck": "tsc --noEmit",
