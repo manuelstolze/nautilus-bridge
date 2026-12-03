@@ -21,4 +21,5 @@ export type ModuleDiscovery = {
 
 export type JsonRecord = Record<string, unknown>;
 
-export const CHANGE_ID = /^[A-Z][A-Z0-9]{1,4}-[0-9]{4}$/;
+export const CHANGE_ID = /^[A-Z][A-Z0-9]{2,4}-[0-9]{4}$/;
+export const REPOSITORY_KEY = /^[A-Z][A-Z0-9]{2,4}$/;

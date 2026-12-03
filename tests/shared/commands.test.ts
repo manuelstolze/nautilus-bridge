@@ -194,3 +194,52 @@ test("the specify entry lists its argument, options, output fields, and error co
   const help = await capture(() => main(["--help"], noCommands, {}));
   assert.match(help.stdout, /bridge specify <repository-id> --readiness/);
 });
+
+const REJECTED_CHANGE_IDS = ["NB-0001", "NBRIDG-0001"];
+const ACCEPTED_CHANGE_IDS = ["NBR-0001", "NBRI-0001", "NBRID-0001"];
+
+const stopAfterParsing: Runner = {
+  run() {
+    throw new Error("stop after parsing");
+  },
+};
+
+async function changeIdRejected(args: string[]): Promise<boolean> {
+  try {
+    const result = await capture(() => main(args, stopAfterParsing, {}));
+    return (result.stdout + result.stderr).includes("change ID must be <KEY>-<NNNN>");
+  } catch {
+    return false;
+  }
+}
+
+test("every command that takes a change ID accepts only a key of 3 to 5 characters", async () => {
+  const commands = (changeId: string): string[][] => [
+    ["delegate", changeId, "--branch", "feat/x", "--base", "main", "--json"],
+    ["review", changeId, "--json"],
+    ["queue", changeId, "--branch", "feat/x", "--json"],
+    ["unqueue", changeId, "--json"],
+  ];
+  for (const changeId of REJECTED_CHANGE_IDS) {
+    for (const args of commands(changeId)) assert.equal(await changeIdRejected(args), true, args.join(" "));
+  }
+  for (const changeId of ACCEPTED_CHANGE_IDS) {
+    for (const args of commands(changeId)) assert.equal(await changeIdRejected(args), false, args.join(" "));
+  }
+});
+
+test("describe shows a key of 3 to 5 characters in every change ID pattern", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const patterns = description.commands.flatMap((command) =>
+    ((command.arguments.prefixItems ?? []) as Array<{ title?: string; pattern?: string }>)
+      .filter((item) => item.title === "change-id")
+      .map((item) => ({ name: command.name, pattern: item.pattern ?? "" })));
+  assert.deepEqual(patterns.map((item) => item.name).sort(), ["delegate", "queue", "review", "unqueue"]);
+  for (const { name, pattern } of patterns) {
+    assert.match(pattern, /\[A-Z\]\[A-Z0-9\]\{2,4\}-\[0-9\]\{4\}/, name);
+    assert.doesNotMatch(pattern, /\{1,4\}/, name);
+    const recorded = new RegExp(pattern);
+    for (const changeId of REJECTED_CHANGE_IDS) assert.equal(recorded.test(changeId), false, `${name} ${changeId}`);
+    for (const changeId of ACCEPTED_CHANGE_IDS) assert.equal(recorded.test(changeId), true, `${name} ${changeId}`);
+  }
+});

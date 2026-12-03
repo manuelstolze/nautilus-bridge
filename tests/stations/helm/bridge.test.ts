@@ -3270,7 +3270,7 @@ test("cuts a longer Herdr name and ends it in a stable hash of the change ID", a
 
 test("every Herdr name delegate() builds matches Herdr's rule", async () => {
   const samples: Array<[string, boolean]> = [
-    ["NBR-0006", false], ["AB-0001", false], ["ABCDE-9999", false], ["N2-0001", false],
+    ["NBR-0006", false], ["ABC-0001", false], ["ABCDE-9999", false], ["N2X-0001", false],
     ["demo/sample", true], ["a/b", true], ["1x/fix", true], ["3d-viewer/fix-camera", true],
     ["9/9-9", true], [`${"9".repeat(40)}/${"1".repeat(40)}`, true],
     [`demo/${"a".repeat(27)}`, true], [`demo/${"a".repeat(28)}`, true],
