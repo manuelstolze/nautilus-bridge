@@ -23,16 +23,16 @@ A **readiness request** asks to make a repository agent-ready: it comes from `br
 
 ## Look up readiness
 
-Only for a readiness request; for any other request, never run `lookout`. Find `lookout` on `PATH`, or `node "$NAUTILUS_LOOKOUT/bin/lookout.js"` when that is set. Run `lookout --version --json`; it is available only when its version is `^1.2`. Then run:
+Only for a readiness request; for any other request, never run `lookout`. Find `lookout` on `PATH`, or `node "$NAUTILUS_LOOKOUT/bin/lookout.js"` when that is set. Run `lookout --version --json`; it is available only when its version is `^2.0`. Then run:
 
 ```sh
 lookout suggest <repository-id> --json
 ```
 
-Keep `status`, `passed`, `total`, each `missing` item's `check`, `kind`, and `hint`, and `facts`. Show one alert:
+Keep `status`, `passed`, `total`, `profile`, `guidance_tokens`, each `missing` item's `check`, `kind`, and `hint`, and `facts`. Show one alert:
 
-- `> ℹ️ **Lookout:** <status> <passed>/<total>; missing <check>, …; read facts`
-- `> ℹ️ **Lookout not available.** <why: command missing, version <v> outside ^1.2, or error message>; continuing without readiness data.`
+- `> ℹ️ **Lookout:** <status> <passed>/<total>, profile <profile>, <guidance_tokens> guidance tokens; missing <check>, …; read facts`
+- `> ℹ️ **Lookout not available.** <why: command missing, version <v> outside ^2.0, or error message>; continuing without readiness data.`
 
 After the second, continue without readiness data. Otherwise, in "Clarify the change", propose the scope from the missing checks, required first, and ask about the facts instead of rereading what they give; in "Draft the documents", make each missing check a requirement with its hint as a starting point, unless the change owner leaves it out.
 
