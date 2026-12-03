@@ -6,7 +6,7 @@ import type { BridgeError } from "../../shared/errors.ts";
 import { ChartCommandError, findCharts, showChart } from "../../shared/charts.ts";
 import { createLogbook, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
-import { CHANGE_ID, type Environment, type JsonRecord, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
+import { CHANGE_ID, REPOSITORY_KEY, type Environment, type JsonRecord, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 
 export const PREPARE_OPTIONS = ["--unrecorded", "--repo-path", "--json", "--help", "-h"] as const;
@@ -380,10 +380,16 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
   if (!parsed.unrecorded) {
     if (report.repository) {
       const repositoryId = report.repository.id;
-      const key = report.repository.key;
-      if (!key) {
+      const chartsKey = report.repository.key;
+      const key = chartsKey && REPOSITORY_KEY.test(chartsKey) ? chartsKey : undefined;
+      if (!chartsKey) {
         addNeedsOwner(report, "key-missing", `Charts has no repository key for ${repositoryId}.`, {
           repository: repositoryId,
+        });
+      } else if (!key) {
+        addNeedsOwner(report, "key-invalid", `Repository key ${chartsKey} for ${repositoryId} must be an uppercase letter and 2 to 4 uppercase letters or digits.`, {
+          repository: repositoryId,
+          key: chartsKey,
         });
       } else if (charts.available) {
         try {

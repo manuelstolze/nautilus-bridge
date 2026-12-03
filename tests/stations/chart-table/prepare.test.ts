@@ -472,6 +472,40 @@ test("reports key drift with both the Charts and Logbook keys", async () => {
   assert.deepEqual(items[0].details, { charts_key: "NBR", logbook_key: "OLD" });
 });
 
+test("reports a Charts key of 2 or 6 characters as key-invalid and skips its conflict and drift checks", async () => {
+  for (const key of ["NB", "NBRIDG"]) {
+    const other = { type: "repository", id: "other", name: "Other", key };
+    const result = await runScenario({
+      entries: [{ ...DEFAULT_ENTRY, key: ` ${key} ` }, other],
+      searchResults: { [key]: [{ ...DEFAULT_ENTRY, key }, other] },
+      changes: [change({ id: "OLD-0001" }), change({ id: `${key}-0002`, repository: "other", slug: "other" })],
+    });
+    const items = ownerItems(reportOf(result));
+    assert.equal(result.code, 0);
+    assert.deepEqual(items.map((item) => item.code), ["key-invalid"], key);
+    assert.deepEqual(items[0].details, { repository: "demo", key });
+    assert.equal(result.runner.calls.some(({ command, args }) => command === "charts" && args.includes(key)), false, key);
+    assert.equal(result.logbook?.calls.some(({ operation }) => operation === "record"), false, key);
+  }
+});
+
+test("does not report key-invalid for Charts keys of 3, 4, or 5 characters", async () => {
+  for (const key of ["NBR", "NBRI", "NBRID"]) {
+    const result = await runScenario({
+      entries: [{ ...DEFAULT_ENTRY, key }],
+      changes: [change({ id: `${key}-0001` })],
+    });
+    assert.equal(result.code, 0);
+    assert.deepEqual(ownerItems(reportOf(result)), [], key);
+  }
+});
+
+test("does not read a key from Logbook change IDs with 2- or 6-character keys", async () => {
+  const result = await runScenario({ changes: [change(), change({ id: "NB-0002" }), change({ id: "NBRIDG-0003" })] });
+  assert.equal(result.code, 0);
+  assert.deepEqual(ownerItems(reportOf(result)), []);
+});
+
 test("asks the owner to choose among volumes already used by the repository", async () => {
   const result = await runScenario({ changes: [change(), change({ id: "NBR-0008", volume: "work" })] });
   const items = ownerItems(reportOf(result));
