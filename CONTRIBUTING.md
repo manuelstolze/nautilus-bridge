@@ -13,7 +13,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 
 ## Shared conventions
 
-Branches, commits, versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change.
+Versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change.
 
 ## Tooling
 
@@ -23,9 +23,69 @@ The Bridge uses the [shared toolchain](./docs/conventions.md#toolchain) and ESLi
 
 The Bridge version follows [the shared version rules](./docs/conventions.md#versions). Check it with `bridge --version`. The Bridge checks the versions of the modules it calls before use; see [Calling modules](./docs/overview.md#calling-modules) for the supported ranges. After the bump commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview in a separate commit.
 
-## Commits
+## Branches and merge requests
 
-Commits follow [the shared commit rules](./docs/conventions.md#commits). A commit made without delegation needs no `Task:` trailer. See [docs/delegate.md](docs/delegate.md#delegation-prompt) for delegated commit rules.
+Use a branch for changes that will be shared for review, in this format ([ADR 0016](./docs/adr/0016-commits-and-branches-use-the-ticket-as-their-scope.md)):
+
+```text
+<type>/<scope>_<short-description>
+```
+
+The type is one from the [type table](#commit-messages). The short description is lowercase and hyphen-separated.
+
+For a recorded change, the scope is required. Choose it in this order:
+
+1. The ticket ID, when one is set.
+2. Otherwise, `<ticket-key>-0`, when Charts provides a ticket key.
+3. Otherwise, the Logbook change ID.
+
+For an unrecorded change or work outside a change, use the ticket named by the change owner, else `<ticket-key>-0` when Charts provides a ticket key, else `<repository-key>-0` when Charts provides a repository key. If none exists, use `<type>/<short-description>` without a scope.
+
+```text
+docs/D6Y-1234_require-scoped-branches
+docs/D6Y-0_require-scoped-branches
+docs/NBR-0006_require-scoped-branches
+```
+
+When using a shared remote, open a merge request (a GitHub pull request) before merging. Keep it focused, explain why the change is needed, and list the checks you ran and any known limitations.
+
+## Commit messages
+
+Use this commit header:
+
+```text
+<emoji> <type>(<scope>): <imperative subject>
+```
+
+Any emoji is allowed, but use exactly one, and the type must be one from this table. The emoji in the table is the usual choice for its type.
+
+| Emoji | Type | Use for |
+| --- | --- | --- |
+| ✨ | `feat` | A new feature |
+| 🐛 | `fix` | A bug fix |
+| ✏️ | `fix` | A typo or wording fix in content |
+| 📝 | `docs` | Documentation-only changes |
+| 💄 | `style` | Formatting changes without logic changes |
+| ♻️ | `refactor` | Code restructuring without a feature or fix |
+| ⚡️ | `perf` | Performance improvements |
+| ✅ | `test` | Adding or updating tests |
+| 🏗️ | `build` | Build-system or dependency changes |
+| 👷 | `ci` | Automated check or release workflow changes |
+| 🔧 | `chore` | Maintenance and tooling changes |
+| ⏪️ | `revert` | Reverting an earlier change |
+| 🔒️ | `security` | Security fixes |
+| 🚀 | `deploy` | Deployment-related changes |
+
+The scope is the branch scope. For a recorded change, it is the change's scope from [Branches and merge requests](#branches-and-merge-requests); when that scope differs from the change ID, keep the change ID in a `Change:` trailer. Outside a recorded change, follow the branch order: the ticket, then `<ticket-key>-0`, then `<repository-key>-0`. Never use the module name, such as `bridge`, as the scope. If none exists, leave the scope out: `<emoji> <type>: <subject>`.
+
+```text
+📝 docs(NBR-0020): define task and task ID in the glossary
+🐛 fix(D6Y-0): check the approved plan
+```
+
+Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope, and body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why in the body when the subject does not make it clear. A commit made without delegation needs no `Task:` trailer. See [docs/delegate.md](docs/delegate.md#delegation-prompt) for delegated commit rules.
+
+These rules cover commits in this repository. Commits that a module's commands make in its data, such as a Logbook volume, follow that module's documentation. A version bump commit follows [the shared version rules](./docs/conventions.md#versions).
 
 ## Workflow
 
@@ -45,7 +105,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | --- | --- | --- |
 | [README.md](./README.md) | Getting started with the Bridge, for a new user | How to ask for each stage and run each command, what the Bridge needs, and the Bridge's own setup |
 | [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, a link to the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
-| [docs/conventions.md](./docs/conventions.md) | Shared conventions of every Nautilus module, for contributors to any module; copied unchanged into the other modules | Branches, commits, versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract |
+| [docs/conventions.md](./docs/conventions.md) | Shared conventions of every Nautilus module, for contributors to any module; copied unchanged into the other modules | Versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract |
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules and the Bridge's error codes; `bridge prepare` with its output fields and `needs_owner` codes; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
 | [docs/delegate.md](./docs/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what `delegate` fills into the delegation prompt and why |
 | [docs/review.md](./docs/review.md) | The `review` command, for contributors | Finding the worktree, the reviewed commit range, the review axes and their tabs, the review label, the review report folder and format, and the verdict |
@@ -63,7 +123,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
 | [AGENTS.md](./AGENTS.md) | Entry point, for any agent working in this repository; `CLAUDE.md` links to it | The Nautilus command reference: what each tool holds and how to list its scopes |
-| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline, the Bridge's tooling, version, commit, and skill notes, the workflow, validation, the merge request checklist, and this map |
+| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline, branches and merge requests, commit messages, the Bridge's tooling, version, and skill notes, the workflow, validation, the merge request checklist, and this map |
 
 Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills and finding a module in four.
 

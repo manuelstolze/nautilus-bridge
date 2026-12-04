@@ -6,7 +6,8 @@ Sync Impact Report
 - Changed rules: VI added. Every change follows docs/conventions.md, the
   shared Nautilus conventions, and a change that departs from them
   changes that document first, in the Bridge (ADR 0039). The preamble
-  points to rule VI instead of CONTRIBUTING.md for conventions. No other
+  points to rule VI for conventions and keeps CONTRIBUTING.md for branch
+  names and commit messages. No other
   rule changes. Module-owner approval came through the change owner's
   approval of the NBR-0122 specification.
 - Affected guidance: docs/constitution-history.md, docs/conventions.md,
@@ -22,7 +23,7 @@ Sync Impact Report
 
 Version 9.3.0
 
-These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in the shared conventions that [rule VI](#vi-every-change-follows-the-shared-conventions) binds every change to.
+These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Branch names and commit messages are in [CONTRIBUTING.md](CONTRIBUTING.md). Other conventions, such as versions and checks, are in the shared conventions that [rule VI](#vi-every-change-follows-the-shared-conventions) binds every change to.
 
 ## Rules
 
