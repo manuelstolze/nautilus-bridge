@@ -40,7 +40,7 @@ class FakeCommands implements Runner {
   run(command: string, args: string[]): CommandResult {
     this.calls.push([command, ...args]);
     const json = (value: unknown, code = 0): CommandResult => ({ code, stdout: JSON.stringify(value), stderr: "" });
-    if (args[0] === "--version") return json({ module: command, version: command === "charts" ? "3.0.0" : "2.0.0" });
+    if (args[0] === "--version") return json({ module: command, version: command === "charts" ? "4.0.0" : "2.0.0" });
     if (command === "charts" && args[0] === "catalog" && args[1] === "list") {
       return json({ catalogs: Object.keys(this.catalogs).map((name) => ({ name, path: `/c/${name}`, remote: null })) });
     }

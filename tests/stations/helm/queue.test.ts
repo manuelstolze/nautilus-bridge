@@ -18,7 +18,7 @@ class FakeRunner implements Runner {
   // The output of `git rev-list -n 1 --all`, or undefined when the check fails.
   firstCommit?: string;
   logbookVersion = "2.0.0";
-  chartsVersion = "3.0.0";
+  chartsVersion = "4.0.0";
   private readonly repository: string;
   constructor(repository: string) {
     this.repository = repository;

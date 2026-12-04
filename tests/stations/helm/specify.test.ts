@@ -70,7 +70,7 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
         return harness.get("pi") ?? { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
       }
       if (command === "charts" && args[0] === "--version") {
-        return { code: 0, stdout: JSON.stringify({ module: "charts", version: "3.0.0" }), stderr: "" };
+        return { code: 0, stdout: JSON.stringify({ module: "charts", version: "4.0.0" }), stderr: "" };
       }
       if (command === "charts" && args[0] === "show") {
         const entry = charts.get(args[1]);

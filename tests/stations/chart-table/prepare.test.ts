@@ -92,7 +92,7 @@ class FakeRunner implements Runner {
       [this.catalogNames[0] ?? "private"]: this.entries,
     }));
     this.failures = new Set(options.failCharts ?? []);
-    this.chartsVersion = options.chartsVersion ?? "3.0.0";
+    this.chartsVersion = options.chartsVersion ?? "4.0.0";
     this.logbookVersion = options.logbookVersion ?? "2.0.0";
     this.failGit = options.failGit ?? false;
     this.logbookChanges = options.logbookChanges ?? [];

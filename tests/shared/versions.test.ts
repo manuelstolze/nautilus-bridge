@@ -14,14 +14,14 @@ import {
 } from "../../src/shared/versions.ts";
 
 test("supports versions in the approved Logbook, Charts, and Lookout ranges", () => {
-  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^2.0", charts: "^3.0", lookout: "^2.0" });
+  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^2.0", charts: "^4.0", lookout: "^2.0" });
   for (const version of ["2.0.0", "2.4.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.lookout), true, version);
   }
   for (const version of ["2.0.0", "2.4.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), true, version);
   }
-  for (const version of ["3.0.0", "3.4.2"]) {
+  for (const version of ["4.0.0", "4.2.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), true, version);
   }
 });
@@ -30,7 +30,7 @@ test("refuses versions outside the ranges and malformed inputs", () => {
   for (const version of ["0.9.0", "1.2.0", "1.3.0", "3.0.0", "2.0", "v2.0.0", "2.0.0-beta", "02.0.0", undefined]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), false, String(version));
   }
-  for (const version of ["0.9.0", "1.0.0", "1.7.3", "2.0.0", "2.1.0", "4.0.0", "1.4", "v1.0.0", "1.0.0-beta", "01.0.0", undefined]) {
+  for (const version of ["0.9.0", "1.0.0", "2.1.0", "3.0.0", "3.9.0", "5.0.0", "4.0", "v4.0.0", "4.0.0-beta", "04.0.0", undefined]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), false, String(version));
   }
   for (const range of ["^1.0 ||", "|| ^2.0", "^1.0 || invalid", ""]) {
@@ -108,4 +108,24 @@ test("an old or missing Lookout is unavailable for that call, without an error",
     throw new Error("a missing Lookout is never run");
   });
   assert.deepEqual(missing, { supported: false, reason: "command was not found" });
+});
+
+test("Charts 3.x and 5.0.0 are unavailable with a reason that names ^4.0", async () => {
+  const location = { command: "charts", args: [], available: true, overridden: false };
+  const check = (version: string) => checkModuleVersion(location, "charts", () => ({
+    code: 0,
+    stdout: JSON.stringify({ module: "charts", version }),
+    stderr: "",
+  }));
+
+  for (const version of ["3.0.0", "3.9.0", "5.0.0"]) {
+    assert.deepEqual(await check(version), {
+      supported: false,
+      version,
+      reason: `version ${version} is outside supported range ^4.0`,
+    });
+  }
+  for (const version of ["4.0.0", "4.2.1"]) {
+    assert.deepEqual(await check(version), { supported: true, version });
+  }
 });

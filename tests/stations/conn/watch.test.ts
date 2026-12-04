@@ -88,7 +88,7 @@ class FakeRunner implements Runner {
       return ok(JSON.stringify({ module: "logbook", version: "2.0.0" }));
     }
     if (command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version") {
-      return ok(JSON.stringify({ module: "charts", version: "3.0.0" }));
+      return ok(JSON.stringify({ module: "charts", version: "4.0.0" }));
     }
     if (command === "herdr") {
       if (args[0] === "--version") return ok(`herdr ${this.herdrVersion}\n`);
