@@ -2,54 +2,7 @@
 
 > This document is copied unchanged into every Nautilus module. Change it in [nautilus-bridge](https://github.com/manuelstolze/nautilus-bridge/blob/main/docs/conventions.md) first, then copy it into each other module in that module's own change. Do not edit a copy.
 
-These are the implementation standards that every Nautilus module follows: the Bridge, Charts, the Library, the Logbook, and the Lookout. Each module's `CONSTITUTION.md` makes them binding. Branch, commit, and version rules are not here: they are in each module's `CONTRIBUTING.md`, aligned across the modules, with what else is specific to that module. Why the conventions are copied and not linked is in [Bridge ADR 0039](https://github.com/manuelstolze/nautilus-bridge/blob/main/docs/adr/0039-shared-conventions-are-copied-from-the-bridge.md).
-
-## Toolchain
-
-| Tool | Version |
-| --- | --- |
-| Node | `>=26` |
-| `typescript` | `^7.0.2` |
-| `@types/node` | `^26.6.6` |
-
-Every module declares these versions in `package.json`. All tooling is TypeScript that Node runs directly: `tsconfig.json` sets `erasableSyntaxOnly`, the type check is `tsc --noEmit`, and tests use `node:test`. Add a runtime dependency only when the standard library is not enough. Change the toolchain here first, then make one change in every other module ([Bridge ADR 0007](https://github.com/manuelstolze/nautilus-bridge/blob/main/docs/adr/0007-modules-stay-in-separate-repositories.md)).
-
-## Repository files
-
-Every module has these files at its root:
-
-| File | Holds |
-| --- | --- |
-| `README.md` | Getting started with the module and its own setup |
-| `CONTRIBUTING.md` | The module's own conventions, with its branch, commit, and version rules, a `Tooling` section and a `Documentation` section that maps every document; it links here for the shared ones |
-| `AGENTS.md` | The entry point for any agent working in the repository |
-| `CLAUDE.md` | A symbolic link to `AGENTS.md` |
-| `CONSTITUTION.md` | The module's mandatory rules, including the rule that binds every change to this document |
-| `GLOSSARY.md` | The module's terms |
-| `LICENSE` | The MIT license |
-| `SECURITY.md` | The security policy, copied unchanged from Charts |
-| `CODE_OF_CONDUCT.md` | The code of conduct, copied unchanged from Charts |
-
-## Checks and testing
-
-Every module has these npm scripts:
-
-| Script | Runs |
-| --- | --- |
-| `typecheck` | `tsc --noEmit` |
-| `test` | `node --test "tests/**/*.test.ts"` |
-| `check` | Every check, in the order below |
-
-`npm run check` runs, and stops at the first failure:
-
-1. Any lint steps, such as ESLint or a link check.
-2. The type check.
-3. The tests, with the glob `tests/**/*.test.ts`.
-4. The module's own command check, when it has one, such as `logbook check`.
-
-No test asserts a fixed version of the module. Tests read the expected version from `package.json`, so a version bump needs no test change.
-
-Install dependencies with `npm ci`. Before review, also run `git diff --check`.
+These are the shared conventions that every Nautilus module follows: the Bridge, Charts, the Library, the Logbook, and the Lookout. They hold what the modules rely on from each other: the skill layout and the command-line contract. Each module's `CONSTITUTION.md` makes them binding. All other contributing rules, such as branches, commits, versions, the toolchain, repository files, and checks, are in each module's `CONTRIBUTING.md`, aligned across the modules. Why the conventions are copied and not linked is in [Bridge ADR 0039](https://github.com/manuelstolze/nautilus-bridge/blob/main/docs/adr/0039-shared-conventions-are-copied-from-the-bridge.md).
 
 ## Skill layout
 
