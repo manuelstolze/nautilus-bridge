@@ -121,7 +121,7 @@ lookout suggest nautilus-charts --json
 Every module command follows the same contract, which other modules and agents rely on ([ADR 0017](adr/0017-module-commands-are-versioned-commands-on-path.md)):
 
 - **A versioned command on `PATH`.** The command is named after its module, such as `logbook`, and the module's version follows `major.minor.patch`: a removed or changed command, option, output field, or error code is a major increase, an added one a minor increase.
-- **`<module> describe --json`** lists every command with its arguments, options, output fields, and error codes.
+- **`<module> describe --json`** lists every command with its usage, arguments, options, output fields, and error codes; without `--json`, it prints the same as prose.
 - **`<module> --version --json`** prints the module and its version, for example `{"module":"logbook","version":"1.2.0"}`.
 - **`--json`** makes a command print JSON instead of text, on every command that supports it.
 - **The error object.** A failed command with `--json` prints `{"error":{"code":"<code>","message":"<text>","details":{}}}`. Callers choose a branch by `error.code`, never by the message.
