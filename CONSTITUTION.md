@@ -1,26 +1,30 @@
 <!--
 Sync Impact Report
 
-9.2.0 (2026-12-03)
-- Version: 9.1.1 → 9.2.0
-- Changed rules: IV. The Bridge's responsibilities add moving data between
-  modules through their commands when a responsibility moves from one
-  module to another, such as the repository-key migration (NBR-0113).
-  No other rule changes. Module-owner approval came through the change
-  owner's approval of the NBR-0113 specification.
-- Affected guidance: docs/constitution-history.md,
-  docs/adr/0003-change-ids-use-a-repository-key.md, GLOSSARY.md, README.md,
-  docs/overview.md, docs/structure.md, docs/delegate.md, the skills
-  bridge-specify, bridge-charts, bridge-charts-onboard, and bridge-delegate,
-  scripts/migrate-repository-keys.ts, and package.json.
-- Open follow-up: none.
+9.3.0 (2026-12-04)
+- Version: 9.2.0 → 9.3.0
+- Changed rules: VI added. Every change follows docs/conventions.md, the
+  shared skill layout and command-line contract, and a change that
+  departs from it changes that document first, in the Bridge (ADR 0039).
+  The preamble keeps CONTRIBUTING.md for the other conventions, such as
+  branch names, commit messages, and checks, and points to rule VI for
+  the shared conventions. No other rule changes. Module-owner approval
+  came through the change owner's approval of the NBR-0122
+  specification.
+- Affected guidance: docs/constitution-history.md, docs/conventions.md,
+  docs/adr/0039-shared-conventions-are-copied-from-the-bridge.md,
+  docs/adr/README.md, AGENTS.md, CONTRIBUTING.md, GLOSSARY.md, and
+  package.json.
+- Open follow-up: Charts, the Library, the Logbook, and the Lookout copy
+  docs/conventions.md and add the same rule to their own constitutions in
+  their own changes. (open)
 -->
 
 # nautilus-bridge Constitution
 
-Version 9.2.0
+Version 9.3.0
 
-These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md).
+These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Other conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md). The shared skill layout and command-line contract are in the shared conventions that [rule VI](#vi-every-change-follows-the-shared-conventions) binds every change to.
 
 ## Rules
 
@@ -78,6 +82,10 @@ Work that belongs to another module goes to that module.
 ### V. The target repository's constitution comes first
 
 When the target repository has a `CONSTITUTION.md`, the Bridge checks the specification and plan against it, and the delegation tells the implementation agent to follow it. A conflict with it does not stop the work: the implementation agent adapts the change within the plan deviation limits, or else the work waits for the change owner. The Bridge never changes a target repository's constitution as a side effect of another change.
+
+### VI. Every change follows the shared conventions
+
+Every change to this repository follows the [shared Nautilus conventions](docs/conventions.md): the skill layout and the command-line contract. A change that departs from them changes `docs/conventions.md` first, in the Bridge, and the other modules copy it unchanged in their own changes (ADR 0039). The conventions' content stays in that document; this rule holds only the obligation.
 
 ## Governance
 

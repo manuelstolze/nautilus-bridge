@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -10,6 +11,7 @@ import { ERROR_CODES } from "../../src/shared/errors.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const BRIDGE = join(ROOT, "bin", "bridge.js");
+const VERSION = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version;
 
 test("checks Node versions against the engines minimum", () => {
   const minimum = minimumNodeVersion(enginesRange());
@@ -30,11 +32,11 @@ test("checks Node versions against the engines minimum", () => {
 test("prints the Bridge version in text and JSON", () => {
   const text = spawnSync(process.execPath, [BRIDGE, "--version"], { cwd: tmpdir(), encoding: "utf8" });
   assert.equal(text.status, 0, text.stderr);
-  assert.equal(text.stdout, "bridge 3.8.1\n");
+  assert.equal(text.stdout, `bridge ${VERSION}\n`);
 
   const json = spawnSync(process.execPath, [BRIDGE, "--version", "--json"], { cwd: tmpdir(), encoding: "utf8" });
   assert.equal(json.status, 0, json.stderr);
-  assert.equal(json.stdout, '{"module":"bridge","version":"3.8.1"}\n');
+  assert.equal(json.stdout, `${JSON.stringify({ module: "bridge", version: VERSION })}\n`);
 });
 
 test("a symlinked bridge command on PATH matches the npm script", async () => {
@@ -52,7 +54,7 @@ test("a symlinked bridge command on PATH matches the npm script", async () => {
     assert.equal(npm.status, 0, npm.stderr);
     assert.deepEqual({ stdout: linked.stdout, stderr: linked.stderr }, { stdout: npm.stdout, stderr: npm.stderr });
     assert.equal(version.status, 0, version.stderr);
-    assert.equal(version.stdout, '{"module":"bridge","version":"3.8.1"}\n');
+    assert.equal(version.stdout, `${JSON.stringify({ module: "bridge", version: VERSION })}\n`);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
