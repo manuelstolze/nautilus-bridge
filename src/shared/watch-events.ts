@@ -1,5 +1,4 @@
-import type { LogAttributeValue, LogRecord } from "../../shared/watcher-files.ts";
-import { formatDuration } from "./backoff.ts";
+import type { LogAttributeValue, LogRecord } from "./watcher-files.ts";
 
 export type { LogRecord };
 
@@ -332,4 +331,14 @@ function about(subject: Subject): Record<string, string> {
 
 function shortCommit(commit: string): string {
   return commit.slice(0, 7);
+}
+
+// A duration as hours, minutes, and seconds, such as `5m`, `1m30s`, or `15m`.
+export function formatDuration(milliseconds: number): string {
+  const total = Math.max(0, Math.round(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const parts = [hours ? `${hours}h` : "", minutes ? `${minutes}m` : "", seconds ? `${seconds}s` : ""].join("");
+  return parts || "0s";
 }

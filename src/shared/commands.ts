@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { ERROR_CODES } from "./errors.ts";
 import { harnessModels } from "./harness-models.ts";
-import { describeEvents } from "../stations/conn/watch-events.ts";
+import { describeEvents } from "./watch-events.ts";
 
 export type BridgeCommand = {
   name: string;

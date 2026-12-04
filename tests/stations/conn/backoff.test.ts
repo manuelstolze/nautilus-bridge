@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BACKOFF_CAP_MS, backoffWait, createBackoff, formatDuration } from "../../../src/stations/conn/backoff.ts";
-import { watchEvent } from "../../../src/stations/conn/watch-events.ts";
+import { watchEvent } from "../../../src/shared/watch-events.ts";
 
 const MINUTE = 60 * 1000;
 const INTERVAL = 5 * MINUTE;

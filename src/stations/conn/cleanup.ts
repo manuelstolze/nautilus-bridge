@@ -24,7 +24,7 @@ import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "../radio/refres
 import type { Backend } from "../helm/backend.ts";
 import { listGitWorktrees, removeGitWorktree } from "../helm/git-worktree.ts";
 import { endHcTerminals, hcHoldsChange } from "../helm/hc-agent-pane.ts";
-import { watchEvent, type WatchEvent } from "./watch-events.ts";
+import { watchEvent, type WatchEvent } from "../../shared/watch-events.ts";
 
 // A failure of a command the watcher relies on. The watcher classifies it by
 // its failure's code (ADR 0021): it retries it, skips the change, or stops.

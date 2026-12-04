@@ -10,7 +10,7 @@ import {
 } from "../../shared/review-report.ts";
 import { findMergeRequest } from "../radio/refresh.ts";
 import { findChangeWorktree, newPollCache, type CleanupContext } from "./cleanup.ts";
-import { watchEvent, type WatchEvent } from "./watch-events.ts";
+import { watchEvent, type WatchEvent } from "../../shared/watch-events.ts";
 
 // The watcher's review step (ADR 0022, ADR 0027): it ends the watcher reviews whose
 // agents have finished, then starts a review of each new head commit of a

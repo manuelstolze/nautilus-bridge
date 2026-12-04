@@ -23,15 +23,7 @@ export function backoffWait(intervalMs: number, attempt: number): number {
   return Math.min(intervalMs * 2 ** exponent, cap);
 }
 
-// A duration as hours, minutes, and seconds, such as `5m`, `1m30s`, or `15m`.
-export function formatDuration(milliseconds: number): string {
-  const total = Math.max(0, Math.round(milliseconds / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  const parts = [hours ? `${hours}h` : "", minutes ? `${minutes}m` : "", seconds ? `${seconds}s` : ""].join("");
-  return parts || "0s";
-}
+export { formatDuration } from "../../shared/watch-events.ts";
 
 export type Backoff = {
   // Records a failure and returns its entry and the wait until its next try.

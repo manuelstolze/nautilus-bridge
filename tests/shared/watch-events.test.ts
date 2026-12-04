@@ -9,7 +9,7 @@ import {
   watchEvent,
   type EventName,
   type WatchEvent,
-} from "../../../src/stations/conn/watch-events.ts";
+} from "../../src/shared/watch-events.ts";
 
 const TIME = new Date("2026-12-04T09:00:15.123Z");
 const SHA = "0123456789abcdef0123456789abcdef01234567";
