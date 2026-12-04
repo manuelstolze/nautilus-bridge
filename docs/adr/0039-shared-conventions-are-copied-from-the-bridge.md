@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0040
 ---
 
 # Shared conventions are copied from the Bridge
