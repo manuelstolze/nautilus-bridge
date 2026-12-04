@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
-import type { WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
+import { parseLogRecord, type WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
+import { knownEvent, WATCHER_SUBJECT } from "../../shared/watch-events.ts";
 import { remoteLocation } from "../../shared/remote.ts";
 import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../../shared/logbook.ts";
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
@@ -393,78 +394,69 @@ function readerKey(state: ViewState, key: string): KeyResult {
   return { state };
 }
 
-// One watcher log line: its time, subject, event label, remaining text, and tone.
-export type LogLine = { time: string; subject: string; event: string; rest: string; tone: Tone };
+// One watcher log entry: its time, subject, event label, remaining text,
+// tone, and severity. A viewer notice is an entry of its own that no file
+// holds (ADR 0037).
+export type LogEntry = {
+  time: string;
+  subject: string;
+  event: string;
+  rest: string;
+  tone: Tone;
+  severity: string;
+  source?: "viewer";
+};
 
-const LOG_LINE = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s+(\S+)\s+(\S.*)$/;
-
-type EventPhrase = { pattern: RegExp; event: string; tone: Tone };
-
-const EVENT_PHRASES: EventPhrase[] = [
-  { pattern: /^merged\b/i, event: "merged", tone: "success" },
-  { pattern: /^draft(?=\s+https?:\/\/\S+)/i, event: "mr draft", tone: "info" },
-  { pattern: /^open(?=\s+https?:\/\/\S+)/i, event: "mr open", tone: "info" },
-  { pattern: /^closed(?=\s+https?:\/\/\S+)/i, event: "mr closed", tone: "info" },
-  { pattern: /^closed\b/i, event: "closed", tone: "neutral" },
-  { pattern: /^done\b/i, event: "done", tone: "success" },
-  { pattern: /^delegated\b/i, event: "delegated", tone: "info" },
-  { pattern: /^not claimed\b/i, event: "not claimed", tone: "warning" },
-  { pattern: /^claimed for 24 h\b/i, event: "claimed for 24 h", tone: "warning" },
-  { pattern: /^claimed\b/i, event: "claimed", tone: "info" },
-  { pattern: /^delegation paused\b/i, event: "delegation paused", tone: "info" },
-  { pattern: /^delegation resumed\b/i, event: "delegation resumed", tone: "info" },
-  { pattern: /^review started\b/i, event: "review started", tone: "info" },
-  { pattern: /^review clean\b/i, event: "review clean", tone: "success" },
-  { pattern: /^review findings\b/i, event: "review findings", tone: "warning" },
-  { pattern: /^review incomplete\b/i, event: "review incomplete", tone: "warning" },
-  { pattern: /^took over the lock\b/i, event: "takeover", tone: "warning" },
-  { pattern: /^cleanup skipped\b/i, event: "cleanup skipped", tone: "neutral" },
-  { pattern: /^skipped\b/i, event: "skipped", tone: "warning" },
-  { pattern: /^kept local\b/i, event: "kept local", tone: "warning" },
-  { pattern: /^kept\b/i, event: "kept", tone: "neutral" },
-  { pattern: /^cleaned up\b/i, event: "cleaned up", tone: "success" },
-  { pattern: /^retrying\b/i, event: "retrying", tone: "warning" },
-  { pattern: /^warning\b/i, event: "warning", tone: "warning" },
-  { pattern: /^recovered\b/i, event: "recovered", tone: "success" },
-  { pattern: /^error\b/i, event: "error", tone: "danger" },
-  { pattern: /^stopped on an error\b/i, event: "stopped", tone: "danger" },
-  { pattern: /^stopped\b/i, event: "stopped", tone: "neutral" },
-  { pattern: /^started\b/i, event: "started", tone: "neutral" },
-];
-
-// Splits a watcher log line and maps known text to the watcher's event label.
-// An unknown event keeps its first word with a neutral tone. Other line forms
-// stay plain text.
-export function parseLogLine(line: string): LogLine | null {
-  const match = LOG_LINE.exec(line);
-  if (!match) return null;
-  const text = match[3];
-  const phrase = EVENT_PHRASES.find((item) => item.pattern.test(text));
-  if (phrase) {
-    const consumed = phrase.pattern.exec(text)![0].length;
-    return {
-      time: match[1],
-      subject: match[2],
-      event: phrase.event,
-      rest: text.slice(consumed).replace(/^[\s:,.]+/, ""),
-      tone: phrase.tone,
-    };
-  }
-  const fallback = /^(\S+)(?:\s+(.*))?$/.exec(text);
-  if (!fallback) return null;
-  const event = fallback[1].replace(/[:,.]+$/, "");
-  if (!event) return null;
+// The entry of a daily-file line: its label and tone come from its event
+// name, and an unknown name shows the neutral label `event` with its
+// severity's tone. A line that is not a record stays plain text.
+export function parseLogEntry(line: string): LogEntry | null {
+  const record = parseLogRecord(line);
+  if (record === "unreadable") return null;
+  const attributes = record.Attributes;
+  const name = attributes["event.name"];
+  const spec = knownEvent(name);
+  const status = name === "bridge.watch.mr.status" ? String(attributes["merge_request.status"]) : undefined;
+  const merged = status === "merged";
+  const event = status === undefined ? spec?.label ?? "event" : merged ? "merged" : `mr ${status}`;
   return {
-    time: match[1],
-    subject: match[2],
+    time: record.Timestamp.slice(11, 19),
+    subject: String(attributes["change.id"] ?? attributes["host.name"] ?? WATCHER_SUBJECT),
     event,
-    rest: fallback[2] ?? "",
-    tone: "neutral",
+    rest: withoutLead(record.Body, status ?? spec?.label),
+    tone: merged ? "success" : severityTone(record.SeverityText, spec?.accent),
+    severity: record.SeverityText,
   };
 }
 
-export function eventTone(line: Pick<LogLine, "tone">): Tone {
-  return line.tone;
+function severityTone(severity: string, accent: Tone | undefined): Tone {
+  if (severity === "ERROR") return "danger";
+  if (severity === "WARN") return "warning";
+  return accent ?? "neutral";
+}
+
+// The body without the label it starts with, so that the pill does not
+// repeat it.
+function withoutLead(body: string, lead: string | undefined): string {
+  if (!lead || !body.toLocaleLowerCase().startsWith(lead.toLocaleLowerCase())) return body;
+  const after = body.slice(lead.length);
+  if (after !== "" && !/^[\s:,.]/.test(after)) return body;
+  return after.replace(/^[\s:,.]+/, "");
+}
+
+// A viewer notice as a log entry: a danger notice is an ERROR, a warning a
+// WARN, and other notices INFO.
+function noticeEntry(notice: ViewerNotice): LogEntry {
+  const severity = notice.tone === "danger" ? "ERROR" : notice.tone === "warning" ? "WARN" : "INFO";
+  return {
+    time: notice.time.slice(11, 19),
+    subject: "viewer",
+    event: notice.tone === "danger" ? "error" : notice.tone === "warning" ? "warning" : "notice",
+    rest: notice.text,
+    tone: notice.tone,
+    severity,
+    source: "viewer",
+  };
 }
 
 export function addViewerNotice(state: ViewState, notice: ViewerNotice): ViewState {
@@ -480,50 +472,52 @@ export function addViewerNotice(state: ViewState, notice: ViewerNotice): ViewSta
   return { ...state, viewerNotices };
 }
 
-// A log line wrapped to the width. A parsed line shows a dim time, an event
-// pill, then the subject and the rest; any other line is plain text.
-function logLineRows(line: string, width: number, color: boolean): string[] {
-  const parsed = parseLogLine(line);
-  if (!parsed) return wrapLine(line, width);
+// A row of the log: a file line with its entry, or a viewer notice.
+type LogItem = { line: string; entry: LogEntry | null };
+
+// A log row wrapped to the width. An entry shows a dim time, an event pill,
+// then the subject and the rest; any other line is plain text.
+function logLineRows(item: LogItem, width: number, color: boolean): string[] {
+  const parsed = item.entry;
+  if (!parsed) return wrapLine(item.line, width);
   const prefix = `${parsed.time} [${parsed.event}] `;
   const rows = wrapLine(`${prefix}${parsed.subject}${parsed.rest ? ` ${parsed.rest}` : ""}`, width);
   if (!color || Array.from(rows[0]).length < Array.from(prefix).length) return rows;
-  const styled = `${paint(parsed.time, ["subtext"], true)} ${pillText(parsed.event, eventTone(parsed), true)} `;
+  const styled = `${paint(parsed.time, ["subtext"], true)} ${pillText(parsed.event, parsed.tone, true)} `;
   return [`${styled}${Array.from(rows[0]).slice(Array.from(prefix).length).join("")}`, ...rows.slice(1)];
 }
 
-const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)(?:\s|$)/;
-
-function logTimestamp(line: string): number {
-  const timestamp = LOG_TIMESTAMP.exec(line)?.[1];
-  const time = timestamp ? Date.parse(timestamp) : Number.NaN;
+function logTimestamp(text: string | undefined): number {
+  const time = text ? Date.parse(text) : Number.NaN;
   return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
 }
 
-function logLinesForDisplay(state: ViewState): string[] {
-  const lines = state.logLines.map((line, index) => ({ line, index, time: logTimestamp(line) }));
+function logLinesForDisplay(state: ViewState): LogItem[] {
+  const lines = state.logLines.map((line, index) => {
+    const record = parseLogRecord(line);
+    return { item: { line, entry: parseLogEntry(line) }, index, time: logTimestamp(record === "unreadable" ? undefined : record.Timestamp) };
+  });
   if ((state.logDay ?? "today") === "today") {
     const notices = (state.viewerNotices ?? []).filter((notice) => notice.time.slice(0, 10) === state.logDate);
     for (const [index, notice] of notices.entries()) {
-      const text = notice.tone === "danger" ? `error: ${notice.text}` : notice.text;
-      const line = `${notice.time} viewer ${text}`;
-      lines.push({ line, index: state.logLines.length + index, time: logTimestamp(line) });
+      lines.push({ item: { line: notice.text, entry: noticeEntry(notice) }, index: state.logLines.length + index, time: logTimestamp(notice.time) });
     }
   }
-  return lines.sort((left, right) => left.time - right.time || left.index - right.index).map(({ line }) => line);
+  return lines.sort((left, right) => left.time - right.time || left.index - right.index).map(({ item }) => item);
 }
 
+const PROBLEM_SEVERITIES = new Set(["WARN", "ERROR"]);
+
 function logContent(state: ViewState, width: number): string[] {
-  const filtered = logLinesForDisplay(state).filter((line) => {
-    const parsed = parseLogLine(line);
-    if (state.logChangeFilter && parsed?.subject !== state.logChangeFilter) return false;
-    if (state.logProblemsOnly && (!parsed || !["warning", "danger"].includes(parsed.tone))) return false;
+  const filtered = logLinesForDisplay(state).filter(({ entry }) => {
+    if (state.logChangeFilter && entry?.subject !== state.logChangeFilter) return false;
+    if (state.logProblemsOnly && (!entry || !PROBLEM_SEVERITIES.has(entry.severity))) return false;
     return true;
   });
   const filtersOn = Boolean(state.logChangeFilter || state.logProblemsOnly);
   if (filtered.length === 0 && filtersOn) return wrapLine(`No lines match the filter for ${state.logDate}.`, width);
   if (!state.logExists && filtered.length === 0) return wrapLine(`No watcher log for ${state.logDate} yet.`, width);
-  return filtered.flatMap((line) => logLineRows(line, width, state.color));
+  return filtered.flatMap((item) => logLineRows(item, width, state.color));
 }
 
 function logHeaders(state: ViewState): string[] {

@@ -71,8 +71,12 @@ The change owner's choice that the watcher on one machine delegates no queued ch
 _Avoid_: Auto-delegation off, watcher pause, paused queue
 
 **Watcher log**:
-The record of one machine's watcher events, one line per event, each about the watcher itself or about one change. It covers one day per part and keeps only the recent days.
+The record of one machine's watcher events, one structured record per event with an event name and a severity, each about the watcher itself, a host, or one change. It covers one day per part and keeps only the recent days.
 _Avoid_: Watch log, radio log
+
+**Event name**:
+The stable name of one kind of watcher event, such as `bridge.watch.change.delegated`. Readers of the watcher log tell events apart by it, not by their wording.
+_Avoid_: Event code, event type, phrase
 
 **Viewer notice**:
 A short message from the viewer about one of its own actions, such as a failed command, that lasts only for the viewer session and is not part of the watcher log.

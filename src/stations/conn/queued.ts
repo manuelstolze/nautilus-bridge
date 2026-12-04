@@ -16,6 +16,7 @@ import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
 import { harnessCheck } from "../helm/harness-check.ts";
 import { isHarnessType } from "../helm/harness-types.ts";
 import { resumeCommandFor } from "../helm/helm.ts";
+import { watchEvent, type WatchEvent } from "../../shared/watch-events.ts";
 
 // What the watcher asks `delegate` to do for a claimed change. The helm's
 // delegateQueued does it unless the watcher is given another function.
@@ -56,9 +57,9 @@ export type DelegationContext = {
   machine: string;
   maxAgents: number;
   delegate?: WatchDelegate;
-  log(subject: string, text: string): void;
+  log(event: WatchEvent): void;
   // Logs a reason only when it differs from the last one under the same key.
-  note(subject: string, text: string, key?: string): void;
+  note(event: WatchEvent, key?: string): void;
   delegationPaused(): boolean;
   stopping(): boolean;
   // Whether the change may be tried in this poll: it is not waiting for its
@@ -110,7 +111,7 @@ export function noteWaiting(context: DelegationContext, changes: ChangeSummary[]
     const blocking = blockingPrerequisites(change.prerequisites);
     if (blocking.length === 0) continue;
     const reasons = blocking.map(({ id, reason }) => `${id} (${reason})`).join(", ");
-    context.note(change.id, `waiting: blocked by ${reasons}`, `${change.id} delegation`);
+    context.note(watchEvent.waiting(change.id, `blocked by ${reasons}`), `${change.id} delegation`);
   }
 }
 
@@ -206,26 +207,26 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     const model = change.harnessModel && change.harnessModel !== "none" ? change.harnessModel : undefined;
     const key = `${id} delegation`;
     if (change.targetMachine !== null && change.targetMachine !== context.machine) {
-      context.note(id, `skipped: queued for ${change.targetMachine}`, key);
+      context.note(watchEvent.changeSkipped(id, `queued for ${change.targetMachine}`), key);
       continue;
     }
     if (model && isHarnessType(harnessType) && !isKnownModel(harnessType as HarnessType, model, harnessModels().models)) {
-      context.note(id, `skipped: unknown harness model ${model} for ${harnessType}`, key);
+      context.note(watchEvent.changeSkipped(id, `unknown harness model ${model} for ${harnessType}`), key);
       continue;
     }
     let target: Repository;
     try {
       const lookup = repository(context, change);
       if (lookup.kind === "charts-unavailable") {
-        context.note(id, `skipped: ${chartsSkipped(context)}`, key);
+        context.note(watchEvent.changeSkipped(id, chartsSkipped(context)), key);
         continue;
       }
       if (lookup.kind === "not-listed") {
-        context.note(id, `skipped: Charts does not list ${change.repository}`, key);
+        context.note(watchEvent.changeSkipped(id, `Charts does not list ${change.repository}`), key);
         continue;
       }
       if (lookup.kind === "no-path") {
-        context.note(id, `skipped: the repository ${change.repository} has no local path on this machine`, key);
+        context.note(watchEvent.changeSkipped(id, `the repository ${change.repository} has no local path on this machine`), key);
         continue;
       }
       target = lookup.repository;
@@ -235,7 +236,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     }
     const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: target.ticketKey });
     if (mismatch) {
-      context.note(id, `skipped: ${mismatch}`, key);
+      context.note(watchEvent.changeSkipped(id, mismatch), key);
       continue;
     }
     // A harness that is not on PATH or cannot run a turn is a skip, checked
@@ -243,7 +244,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     // one hc starts.
     const checked = isHarnessType(harnessType) ? harnessCheck(context.runner, harnessType) : undefined;
     if (checked && !checked.ok) {
-      context.note(id, `skipped: ${checked.problem}`, key);
+      context.note(watchEvent.changeSkipped(id, checked.problem), key);
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
@@ -252,7 +253,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     // does not stop or retry the delegation.
     if (context.backend === "hc") {
       const space = ensureRepositorySpace(context.runner, change.repository, target.path);
-      if (!space.ok) context.log(id, `warning: herdr-app may not nest this change under its repository: ${space.error}`);
+      if (!space.ok) context.log(watchEvent.spaceWarning(id, space.error));
     }
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
     let result: WatchDelegateResult;
@@ -273,19 +274,19 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       const worktree = result.worktree ?? result.error?.details.worktree;
       const resumeCommand = result.resume_command ?? result.error?.details.resume_command;
       if (typeof worktree === "string" && typeof resumeCommand === "string") {
-        context.note(id, `skipped: a worktree for ${branch} exists at ${worktree}; resume with ${resumeCommand}, or unqueue the change`, key);
+        context.note(watchEvent.changeSkipped(id, `a worktree for ${branch} exists at ${worktree}; resume with ${resumeCommand}, or unqueue the change`), key);
         continue;
       }
     }
     if (!result.ok && !result.claimed && result.code && CLAIM_REFUSAL_CODES.has(result.code)) {
-      context.note(id, `not claimed: ${result.message}`, key);
+      context.note(watchEvent.notClaimed(id, result.message), key);
       continue;
     }
     // A usage error before the claim is about this change alone, such as a
     // repository without commits: a skip, checked again on the next poll,
     // that does not stop the watcher.
     if (!result.ok && !result.claimed && result.code === "usage") {
-      context.note(id, `skipped: ${result.message}`, key);
+      context.note(watchEvent.changeSkipped(id, result.message), key);
       continue;
     }
     if (!result.ok && !result.claimed) {
@@ -296,15 +297,15 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       const message = result.message.replace(/\.$/, "");
       const resumeCommand = resumeCommandFor(id, branch, target.base, harnessType);
       const resumeHint = `Resume with ${resumeCommand}, or release the claim with the Logbook.`;
-      context.log(id, `error: delegation failed after the claim, which is kept: ${message}. ${resumeHint}`);
+      context.log(watchEvent.delegationFailed(id, `${message}. ${resumeHint}`));
       context.needsOwner(id, `${message}. ${resumeHint}`);
       // The claimed change counts toward the limit until its claim is released.
       held += 1;
       continue;
     }
-    if (result.default_branch_warning) context.log(id, result.default_branch_warning);
+    if (result.default_branch_warning) context.log(watchEvent.branchWarning(id, result.default_branch_warning));
     context.succeeded(id);
-    context.log(id, `delegated ${branch} with harness type ${harnessType}`);
+    context.log(watchEvent.delegated(id, branch, harnessType));
     held += 1;
   }
 }
@@ -316,8 +317,8 @@ export type StaleContext = {
   machine: string;
   stateDirectory: string;
   now(): Date;
-  log(subject: string, text: string): void;
-  note(subject: string, text: string, key?: string): void;
+  log(event: WatchEvent): void;
+  note(event: WatchEvent, key?: string): void;
 };
 
 function readSeen(context: StaleContext, path: string): Record<string, string> {
@@ -338,7 +339,7 @@ function readSeen(context: StaleContext, path: string): Record<string, string> {
   const entries = seen ? Object.entries(seen).filter((entry): entry is [string, string] =>
     typeof entry[1] === "string" && !Number.isNaN(Date.parse(entry[1]))) : [];
   if (!seen || entries.length !== Object.keys(seen).length) {
-    context.log("watch", `warning: ${path} holds invalid entries; their first-seen times start again`);
+    context.log(watchEvent.claimsSeenInvalid(path));
   }
   return Object.fromEntries(entries);
 }
@@ -357,7 +358,7 @@ export function checkStaleClaims(context: StaleContext, changes: ChangeSummary[]
     const firstSeen = before[change.id] ?? now.toISOString();
     after[change.id] = firstSeen;
     if (now.getTime() - Date.parse(firstSeen) >= STALE_AFTER_MS) {
-      context.note(change.id, "claimed for 24 h without a merge request", `${change.id} stale`);
+      context.note(watchEvent.claimStale(change.id), `${change.id} stale`);
     }
   }
   if (JSON.stringify(after) === JSON.stringify(before)) return;

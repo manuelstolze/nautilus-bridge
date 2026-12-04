@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # The watcher log follows the OpenTelemetry logs data model

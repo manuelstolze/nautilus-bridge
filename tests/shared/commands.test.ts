@@ -12,6 +12,7 @@ import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts
 import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
 import { SPECIFY_OPTIONS } from "../../src/stations/helm/specify.ts";
 import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
+import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
 import { PREPARE_OPTIONS } from "../../src/stations/chart-table/prepare.ts";
 import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
 import type { Runner } from "../../src/shared/types.ts";
@@ -104,6 +105,51 @@ test("the watch entry lists --status, --json, and --stop and the status output f
     "delegation_paused_since",
     "warnings",
   ]);
+});
+
+test("the watch entry lists --log, --date, --follow and every catalog event with severity and attributes", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const watch = description.commands.find((command) => command.name === "watch");
+  assert.ok(watch);
+  const options = watch.options.properties as Record<string, unknown>;
+  for (const option of ["log", "date", "follow"]) assert.ok(option in options, option);
+  assert.deepEqual(watch.events?.map((event) => event.name), Object.keys(WATCH_EVENTS));
+  for (const event of watch.events ?? []) {
+    const spec = WATCH_EVENTS[event.name as keyof typeof WATCH_EVENTS];
+    assert.equal(event.severity, spec.severity, event.name);
+    for (const key of spec.attributes) assert.ok(event.attributes.includes(key), `${event.name} ${key}`);
+  }
+  const delegated = watch.events?.find((event) => event.name === "bridge.watch.change.delegated");
+  assert.deepEqual(delegated, {
+    name: "bridge.watch.change.delegated",
+    severity: "INFO",
+    attributes: ["change.id", "branch", "harness.type"],
+    optional_attributes: [],
+  });
+  const described = JSON.parse(JSON.stringify(description)) as typeof description;
+  assert.deepEqual(described.commands.find((command) => command.name === "watch")?.events, watch.events);
+});
+
+test("every event a watcher writes has exactly the attribute keys describe lists", () => {
+  const events = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp")
+    .commands.find((command) => command.name === "watch")?.events ?? [];
+  const described = new Map(events.map((event) => [event.name, event]));
+  const time = new Date("2026-12-04T09:00:00Z");
+  const samples = [
+    watchEvent.started({ mode: "once", machine: "m", processId: 1, backend: "hc", backendName: "herdr-core", backendFromOption: false }),
+    watchEvent.delegated("NBR-0001", "b", "claude"),
+    watchEvent.hostSkipped("NBR-0001", "github.com", "down"),
+    watchEvent.retrying({ host: "github.com" }, "down", 1, 60_000, time),
+    watchEvent.recovered("watcher", 1),
+    watchEvent.stoppedError("x"),
+    watchEvent.reviewEnded("NBR-0001", "findings", "0123456789"),
+    watchEvent.cleanupSkipped("x"),
+  ];
+  for (const event of samples) {
+    const entry = described.get(event.name)!;
+    const keys = Object.keys(toRecord(event, time).Attributes).filter((key) => key !== "event.name");
+    assert.deepEqual(keys.filter((key) => !entry.optional_attributes.includes(key)).sort(), [...entry.attributes].sort(), event.name);
+  }
 });
 
 test("command option schemas match the options accepted by each station parser", () => {

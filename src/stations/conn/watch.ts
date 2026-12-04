@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChartCommandError } from "../../shared/charts.ts";
@@ -13,7 +13,6 @@ import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts"
 import {
   delegationPausePath,
   expiredLogFiles,
-  legacyLogDate,
   logFileName,
   pauseDelegation,
   processIsAlive,
@@ -41,6 +40,8 @@ import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
+import { printWatchLog, type WatchLogOptions } from "./watch-log.ts";
+import { toLine, toRecord, watchEvent, WATCHER_SUBJECT, type LogRecord, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -58,7 +59,6 @@ export type WatchDependencies = {
   // Sends a signal to a process, as process.kill does; used by --stop.
   kill?: (processId: number, signal: NodeJS.Signals) => void;
   deleteFile?: (path: string) => void;
-  renameFile?: (from: string, to: string) => void;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   // Reads both prompt templates once before the watcher takes its lock.
@@ -86,7 +86,7 @@ const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
 const DEFAULT_MAX_REVIEWS = 1;
-export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--status", "--json", "--stop", "--help", "-h"] as const;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--status", "--json", "--stop", "--log", "--date", "--follow", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
@@ -103,6 +103,7 @@ function usage(): string {
     "       bridge watch --once",
     "       bridge watch --pause | --resume | --stop",
     "       bridge watch --status [--json]",
+    "       bridge watch --log [--date <YYYY-MM-DD> | --follow] [--json]",
     "",
     "Runs in the foreground, in a Herdr TUI pane or a herdr-core terminal, until it is",
     "interrupted. On every poll it",
@@ -124,8 +125,8 @@ function usage(): string {
     "The machine name is NAUTILUS_MACHINE, else the lowercased host name.",
     "It needs the Logbook, herdr or hc, and at least one of gh and glab logged in; it skips changes",
     "on the host of a missing one. One watcher runs per machine.",
-    "Each event is one line in the pane and in a daily watch-YYYY-MM-DD.log file under",
-    "${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/; it keeps 14 UTC days.",
+    "Each event is one line in the pane and one JSON record in a daily watch-YYYY-MM-DD.jsonl",
+    "file under ${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/; it keeps 14 UTC days.",
     "",
     "With --once, it runs the refresh of one poll and stops, without delegation or",
     "stale-claim checks. It does not need herdr or hc to start. Outside both, it asks hc",
@@ -139,6 +140,11 @@ function usage(): string {
     "to this machine's running watcher, wherever it was started, and waits up to 10",
     "seconds until it has exited; with no watcher running it succeeds.",
     "",
+    "--log prints today's daily file as the lines the watcher prints, or with --json the",
+    "stored JSON records unchanged. --date prints a kept earlier UTC day; --follow keeps",
+    "printing new events, also past UTC midnight, until it is interrupted. A broken line",
+    "prints as <unreadable line N>. It needs no lock, Herdr, Logbook, Charts, gh, or glab.",
+    "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
     `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
@@ -148,8 +154,11 @@ function usage(): string {
     "  --pause               Pause this machine's queued delegation.",
     "  --resume              Resume this machine's queued delegation.",
     "  --status              Show whether this machine's watcher runs and delegation is paused.",
-    "  --json                With --status, print one JSON object.",
+    "  --json                With --status, print one JSON object; with --log, the stored records.",
     "  --stop                Stop this machine's running watcher and wait until it has exited.",
+    "  --log                 Print today's watcher log.",
+    "  --date <YYYY-MM-DD>   With --log, print this kept UTC day.",
+    "  --follow              With --log, keep printing new events until interrupted.",
     "  -h, --help            Show this help.",
   ].join("\n");
 }
@@ -157,9 +166,11 @@ function usage(): string {
 type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean; backend?: Backend };
 type WatchToggle = { toggle: "pause" | "resume" | "status" | "stop"; json: boolean };
 const TOGGLES = { "--pause": "pause", "--resume": "resume", "--status": "status", "--stop": "stop" } as const;
-const JSON_ONLY_WITH_STATUS = "--json can only be used with --status";
+const JSON_ONLY_WITH_STATUS = "--json can only be used with --status or --log";
 
-function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: true } | { error: string } {
+function parseArguments(args: string[]): WatchArguments | WatchToggle | { log: WatchLogOptions } | { help: true } | { error: string } {
+  if (args.includes("--log")) return parseLogArguments(args);
+  if (args.includes("--date") || args.includes("--follow")) return { error: "--date and --follow can only be used with --log" };
   const toggle = args.find((argument): argument is keyof typeof TOGGLES => Object.hasOwn(TOGGLES, argument));
   const json = args.includes("--json");
   if (toggle) {
@@ -215,6 +226,32 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
   return { interval, maxAgents, maxReviews, once, backend };
 }
 
+// --log takes only --date, --follow, and --json; --date and --follow
+// exclude each other.
+function parseLogArguments(args: string[]): { log: WatchLogOptions } | { error: string } {
+  const options: WatchLogOptions = { follow: false, json: false };
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--log") continue;
+    if (argument === "--follow") options.follow = true;
+    else if (argument === "--json") options.json = true;
+    else if (argument === "--date") {
+      const value = args[index + 1];
+      if (value === undefined || !validDay(value)) return { error: "--date needs a UTC day as YYYY-MM-DD" };
+      options.date = value;
+      index += 1;
+    } else return { error: "--log takes only --date, --follow, and --json" };
+  }
+  if (options.date !== undefined && options.follow) return { error: "--date and --follow cannot be combined" };
+  return { log: options };
+}
+
+function validDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
   return new Promise((done) => {
     if (signal.aborted) return done();
@@ -247,6 +284,33 @@ function yieldToEvents(): Promise<void> {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// The subject of an event as standard output names it.
+function subjectName(event: WatchEvent): string {
+  const { attributes } = event;
+  return String(attributes["change.id"] ?? attributes["host.name"] ?? WATCHER_SUBJECT);
+}
+
+// Appends the event of --pause, --resume, or --stop, which run beside the
+// watcher: without retention, and a failed append only warns (ADR 0037).
+function appendEvent(directory: string, event: WatchEvent, date: Date, stderr: (text: string) => void): void {
+  try {
+    appendRecord(directory, toRecord(event, date), date);
+  } catch (error) {
+    stderr(`bridge watch: warning: ${errorMessage(error)}\n`);
+  }
+}
+
+// Appends a record as one JSON line to the daily file of its UTC date, and
+// throws with the path when it cannot.
+function appendRecord(directory: string, record: LogRecord, date: Date): void {
+  const path = join(directory, logFileName(date));
+  try {
+    appendFileSync(path, `${JSON.stringify(record)}\n`);
+  } catch (error) {
+    throw new Error(`cannot write the log ${path}: ${errorMessage(error)}`, { cause: error });
+  }
 }
 
 type Lock = { path: string; processId: number; takenOver?: number };
@@ -334,6 +398,20 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     return errorExitCode(error);
   };
 
+  if ("log" in parsed) {
+    const result = await printWatchLog(parsed.log, {
+      directory: dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory),
+      now: dependencies.now ?? (() => new Date()),
+      stdout,
+      stderr,
+      sleep: dependencies.sleep ?? defaultSleep,
+      onSignal: dependencies.onSignal ?? defaultOnSignal,
+    });
+    if ("usage" in result) return refuse("usage", result.usage);
+    if ("external" in result) return refuse("external", result.external);
+    return 0;
+  }
+
   if ("toggle" in parsed) {
     const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
     if (parsed.toggle === "status") return reportStatus(directory, parsed.json, dependencies, stdout, stderr);
@@ -353,15 +431,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     }
 
     if (changed) {
-      const action = parsed.toggle === "pause" ? "paused" : "resumed";
-      const time = date.toISOString().replace(/\.\d{3}Z$/, "Z");
-      const path = join(directory, logFileName(date));
-      try {
-        appendFileSync(path, `${time} watch delegation ${action}\n`);
-      } catch (error) {
-        stderr(`bridge watch: warning: cannot write the log ${path}: ${errorMessage(error)}\n`);
-      }
-      stdout(`delegation ${action}\n`);
+      const paused = parsed.toggle === "pause";
+      appendEvent(directory, paused ? watchEvent.delegationPaused() : watchEvent.delegationResumed(), date, stderr);
+      stdout(`delegation ${paused ? "paused" : "resumed"}\n`);
       return 0;
     }
 
@@ -439,10 +511,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
   const startLogPath = join(directory, logFileName(now()));
-  let startLogExisted: boolean;
   try {
     mkdirSync(directory, { recursive: true });
-    startLogExisted = existsSync(startLogPath);
     closeSync(openSync(startLogPath, "a"));
   } catch (error) {
     return refuse("external", `cannot open the log ${startLogPath}: ${errorMessage(error)}`);
@@ -461,39 +531,22 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   const startupWarnings: string[] = chartsWarning ? [chartsWarning] : [];
   const delegationPausedAtStart = !parsed.once && readDelegationPause(directory).paused;
-  const legacyPath = join(directory, "watch.log");
-  // A once run leaves watch.log to the watcher.
-  if (lock && existsSync(legacyPath)) {
-    try {
-      const date = legacyLogDate(readFileSync(legacyPath, "utf8"), statSync(legacyPath).mtime);
-      const dailyPath = join(directory, `watch-${date}.log`);
-      if (existsSync(dailyPath)) {
-        if (dailyPath === startLogPath && !startLogExisted) rmSync(dailyPath);
-        else throw new Error(`target already exists: ${dailyPath}`);
-      }
-      (dependencies.renameFile ?? renameSync)(legacyPath, dailyPath);
-    } catch (error) {
-      startupWarnings.push(`cannot rename watch.log: ${errorMessage(error)}`);
-    }
-  }
-
   const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
   let lastLogDate: string | undefined;
-  const writeLine = (path: string, time: string, subject: string, text: string): void => {
-    const line = `${time} ${subject} ${text.replace(/\s*\r?\n\s*/g, " ")}\n`;
-    stdout(line);
+  // Prints the readable line and appends the record to the daily file.
+  const write = (event: WatchEvent, date: Date): void => {
+    const record = toRecord(event, date);
+    stdout(toLine(record));
     try {
-      appendFileSync(path, line);
+      appendRecord(directory, record, date);
     } catch (error) {
-      const message = `cannot write the log ${path}: ${errorMessage(error)}`;
+      const message = errorMessage(error);
       throw new WatchStop(WATCH, message, bridgeError("external", message), { fatal: true });
     }
   };
-  const log = (subject: string, text: string): void => {
+  const log = (event: WatchEvent): void => {
     const date = now();
     const day = date.toISOString().slice(0, 10);
-    const time = date.toISOString().replace(/\.\d{3}Z$/, "Z");
-    const path = join(directory, logFileName(date));
     const warnings: string[] = [];
     if (day !== lastLogDate) {
       lastLogDate = day;
@@ -509,25 +562,27 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         warnings.push(`cannot list expired logs: ${errorMessage(error)}`);
       }
     }
-    writeLine(path, time, subject, text);
-    for (const warning of warnings) writeLine(path, time, WATCH, `warning: ${warning}`);
+    write(event, date);
+    for (const warning of warnings) write(watchEvent.retentionWarning(warning), date);
   };
   // On the way out, a log failure must not hide the exit code.
-  const finalLog = (subject: string, text: string): void => {
+  const finalLog = (event: WatchEvent): void => {
     try {
-      log(subject, text);
+      log(event);
     } catch (error) {
       stderr(`bridge watch: ${errorMessage(error)}\n`);
     }
   };
   // The last kept or skipped reason per change. A reason is logged again only
-  // after it changes, or after a poll in which the change had none.
-  // The key keeps reasons of different steps for the same change apart.
+  // after its event name, subject, or body changes, or after a poll in which
+  // the change had none. The key keeps reasons of different steps for the
+  // same change apart.
   let notes = new Map<string, string>();
   let notedThisPoll = new Map<string, string>();
-  const note = (subject: string, text: string, key = subject): void => {
-    if (notes.get(key) !== text) log(subject, text);
-    notedThisPoll.set(key, text);
+  const note = (event: WatchEvent, key = subjectName(event)): void => {
+    const value = JSON.stringify([event.name, subjectName(event), event.body]);
+    if (notes.get(key) !== value) log(event);
+    notedThisPoll.set(key, value);
   };
 
   const logbook = dependencies.logbook ?? createLogbook(
@@ -559,7 +614,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       writeWatcherState(directory, failures.state());
     } catch (error) {
       try {
-        note(WATCH, `warning: cannot write ${watcherStatePath(directory)}: ${errorMessage(error)}`, `${WATCH} state`);
+        note(watchEvent.stateWriteFailed(watcherStatePath(directory), errorMessage(error)), `${WATCH} state`);
       } catch (logError) {
         stderr(`bridge watch: ${errorMessage(logError)}\n`);
       }
@@ -574,7 +629,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       if (Object.keys(needsOwner).length === 0) rmSync(watcherStatePath(directory), { force: true });
       else writeWatcherState(directory, { updatedAt: now().toISOString(), hosts: {}, changes: {}, needsOwner });
     } catch (error) {
-      finalLog(WATCH, `warning: cannot update ${watcherStatePath(directory)}: ${errorMessage(error)}`);
+      finalLog(watchEvent.stateUpdateFailed(watcherStatePath(directory), errorMessage(error)));
     }
   };
   const context: PollContext = {
@@ -612,7 +667,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     note,
     delegationPaused: () => {
       const pause = readDelegationPause(directory);
-      if ("warning" in pause) note(WATCH, `warning: ${pause.warning}`, `${WATCH} delegation pause`);
+      if ("warning" in pause) note(watchEvent.delegationPauseWarning(pause.warning), `${WATCH} delegation pause`);
       return pause.paused;
     },
     stopping: () => stopping,
@@ -630,7 +685,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const sleep = dependencies.sleep ?? defaultSleep;
   const tookOver = (taken: Lock): void => {
     if (taken.takenOver !== undefined) {
-      log(WATCH, `took over the lock of process ${taken.takenOver || "unknown"}, which no longer runs`);
+      log(watchEvent.lockTakeover(taken.takenOver || undefined));
     }
   };
   // A Herdr that does not answer keeps a once run from cleaning up; so does a
@@ -642,7 +697,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         if (taken.owner === undefined) {
           throw new WatchStop(WATCH, taken.refused, bridgeError(taken.code, taken.refused), { fatal: true });
         }
-        log(WATCH, `cleanup skipped: the running watcher with process ID ${taken.owner} does the cleanup`);
+        log(watchEvent.cleanupSkipped(`the running watcher with process ID ${taken.owner} does the cleanup`));
         return false;
       }
       lock = taken;
@@ -659,20 +714,17 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     : { delegate: true, review: true, cleanup: true, ownClaimsOnly: true };
   try {
     try {
-      const backendLogSuffix = `, backend ${BACKEND_NAMES[backend]}${parsed.backend ? " (from --backend)" : ""}`;
-      log(WATCH, parsed.once
-        ? `started once, machine ${machine.name}, process ID ${processId}${backendLogSuffix}`
-        : `started, interval ${parsed.interval} seconds, machine ${machine.name}, ` +
-          `max agents ${parsed.maxAgents}, max reviews ${parsed.maxReviews}, process ID ${processId}` +
-          (delegationPausedAtStart ? ", delegation paused" : "") + backendLogSuffix);
-      for (const warning of startupWarnings) log(WATCH, `warning: ${warning}`);
+      const started = { machine: machine.name, processId, backend, backendName: BACKEND_NAMES[backend], backendFromOption: parsed.backend !== undefined };
+      log(watchEvent.started(parsed.once
+        ? { mode: "once", ...started }
+        : { mode: "loop", ...started, interval: parsed.interval, maxAgents: parsed.maxAgents, maxReviews: parsed.maxReviews, delegationPaused: delegationPausedAtStart }));
+      for (const warning of startupWarnings) log(watchEvent.startupWarning(warning));
       if (lock) tookOver(lock);
       for (const [tool, detail] of missing) {
         const hosts = tool === "gh" ? "github.com" : "hosts other than github.com";
-        const until = parsed.once ? "" : " until the watcher restarts";
-        log(WATCH, `warning: ${tool} is not available: ${detail}. Changes on ${hosts} are skipped${until}.`);
+        log(watchEvent.toolUnavailable(tool, detail, hosts, !parsed.once));
       }
-      if (parsed.once && herdrProblem !== undefined) log(WATCH, `cleanup skipped: ${herdrProblem}`);
+      if (parsed.once && herdrProblem !== undefined) log(watchEvent.cleanupSkipped(herdrProblem));
     } catch (error) {
       const message = errorMessage(error);
       if (dependencies.renderError) dependencies.renderError(bridgeError("external", message));
@@ -683,9 +735,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     // every change.
     let polled = false;
     const stop = (error: unknown, failure: BridgeError): number => {
+      const message = errorMessage(error);
       const subject = error instanceof WatchStop ? error.subject : WATCH;
-      finalLog(subject, `error: ${errorMessage(error)}`);
-      finalLog(WATCH, "stopped on an error");
+      finalLog(subject === WATCH ? watchEvent.watcherError(message) : watchEvent.changeError(subject, message));
+      finalLog(watchEvent.stoppedError(message));
       saveState();
       return errorExitCode(failure);
     };
@@ -700,7 +753,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         await poll(context, steps);
         polled = !stopping;
         const recovered = polled ? backoff?.succeed("watcher") : undefined;
-        if (recovered) log(WATCH, recovered);
+        if (recovered) log(watchEvent.recovered("watcher", recovered));
       } catch (error) {
         // An interrupt can make the current command fail; that is a stop, not an error.
         await yieldToEvents();
@@ -710,7 +763,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         // the poll; the watcher tries the whole poll again on its own backoff.
         if (failure.kind === "stop" || !backoff) return stop(error, failure.failure);
         try {
-          log(error instanceof WatchStop ? error.subject : WATCH, backoff.fail("watcher", failure.message, now()));
+          const subject: Subject = error instanceof WatchStop && error.subject !== WATCH ? { change: error.subject } : "watcher";
+          const retry = backoff.fail("watcher", failure.message, now());
+          log(watchEvent.retrying(subject, retry.reason, retry.attempts, retry.waitMs, retry.nextTry));
         } catch (logError) {
           return stop(logError, classify(logError).failure);
         }
@@ -724,14 +779,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       await sleep(wait, sleeper.signal);
     }
     if (parsed.once && !polled) {
-      finalLog(WATCH, "stopped before the poll ended");
+      finalLog(watchEvent.stoppedInterrupted());
       return 4;
     }
     if (parsed.once && failures.failed()) {
-      finalLog(WATCH, "stopped on an error");
+      finalLog(watchEvent.stoppedError("one or more changes failed"));
       return 4;
     }
-    finalLog(WATCH, "stopped");
+    finalLog(watchEvent.stopped());
     clearState();
     return 0;
   } finally {
@@ -791,13 +846,7 @@ async function stopWatcher(
   const now = dependencies.now ?? (() => new Date());
   const sleep = dependencies.sleep ?? defaultSleep;
   const kill = dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
-  const date = now();
-  const path = join(directory, logFileName(date));
-  try {
-    appendFileSync(path, `${date.toISOString().replace(/\.\d{3}Z$/, "Z")} watch stop requested (pid ${owner})\n`);
-  } catch (error) {
-    stderr(`bridge watch: warning: cannot write the log ${path}: ${errorMessage(error)}\n`);
-  }
+  appendEvent(directory, watchEvent.stopRequested(owner), now(), stderr);
   try {
     kill(owner, "SIGTERM");
   } catch (error) {
@@ -830,7 +879,7 @@ function clockTime(iso: string): string {
 function noteBridgeVersion(
   startVersion: string,
   readVersion: () => BridgeVersion,
-  note: (subject: string, text: string, key?: string) => void,
+  note: (event: WatchEvent, key?: string) => void,
 ): void {
   let current: BridgeVersion;
   try {
@@ -839,7 +888,7 @@ function noteBridgeVersion(
     current = { error: errorMessage(error) };
   }
   if ("error" in current) {
-    note(WATCH, `warning: cannot read the Bridge version: ${current.error}`, `${WATCH} bridge version`);
+    note(watchEvent.versionUnreadable(current.error), `${WATCH} bridge version`);
     return;
   }
   const started = parseVersion(startVersion)!;
@@ -848,11 +897,7 @@ function noteBridgeVersion(
     (version.major === started.major && version.minor > started.minor) ||
     (version.major === started.major && version.minor === started.minor && version.patch > started.patch);
   if (newer) {
-    note(
-      WATCH,
-      `warning: the Bridge changed from ${startVersion} to ${current.version} since this watcher started; restart it to use ${current.version}`,
-      `${WATCH} bridge version`,
-    );
+    note(watchEvent.versionChanged(startVersion, current.version), `${WATCH} bridge version`);
   }
 }
 
@@ -875,8 +920,8 @@ type PollContext = {
   paneState(pane: string): PaneState;
   stateDirectory: string;
   now(): Date;
-  log(subject: string, text: string): void;
-  note(subject: string, text: string, key?: string): void;
+  log(event: WatchEvent): void;
+  note(event: WatchEvent, key?: string): void;
   delegationPaused(): boolean;
   stopping(): boolean;
   failures: Failures;
@@ -891,10 +936,10 @@ type PollContext = {
 // noted once.
 function logRefresh(context: PollContext, result: RefreshResult, host: string | undefined): void {
   const { change: id } = result;
-  for (const warning of result.warnings) context.log(id, `warning: ${warning}`);
+  for (const warning of result.warnings) context.log(watchEvent.refreshWarning(id, warning));
   if (result.outcome === "skipped" || result.outcome === "error") {
     if (result.errorKind === "data") {
-      context.note(id, `skipped: ${result.message}`);
+      context.note(watchEvent.changeSkipped(id, result.message ?? `refresh ${result.outcome}`));
       return;
     }
     const failure = new WatchStop(id, result.message ?? `refresh ${result.outcome}`, result.failure);
@@ -910,10 +955,10 @@ function logRefresh(context: PollContext, result: RefreshResult, host: string | 
   context.failures.changeSucceeded(id);
   switch (result.outcome) {
     case "done":
-      context.log(id, `merged ${result.url}, marked done`);
+      context.log(watchEvent.changeMerged(id, String(result.url)));
       return;
     case "recorded":
-      context.log(id, `${result.status === "closed" ? "closed" : result.status} ${result.url}`);
+      context.log(watchEvent.mergeRequestStatus(id, String(result.url), String(result.status)));
       return;
     default:
   }
@@ -1064,8 +1109,8 @@ function retried(entry: BackoffEntry): RetriedFailure {
 }
 
 function createFailures(options: {
-  log(subject: string, text: string): void;
-  note(subject: string, text: string, key?: string): void;
+  log(event: WatchEvent): void;
+  note(event: WatchEvent, key?: string): void;
   now(): Date;
   backoff?: Backoff;
   needsOwner: Record<string, NeedsOwner>;
@@ -1077,18 +1122,19 @@ function createFailures(options: {
   const stopOn = (subject: string, error: unknown, failure: BridgeError): never => {
     throw new WatchStop(subject, errorMessage(error), failure, { fatal: true });
   };
-  const handle = (subject: string, key: BackoffKey, error: unknown, changeId: string): string | undefined => {
+  const handle = (subject: Subject, key: BackoffKey, error: unknown, changeId: string): string | undefined => {
     const failure = classify(error);
     if (failure.kind === "stop") stopOn(changeId, error, failure.failure);
     if (failure.kind === "skip") {
-      note(changeId, `skipped: ${failure.message}`);
+      note(watchEvent.changeSkipped(changeId, failure.message));
       return undefined;
     }
     anyFailure = true;
     if (!backoff) {
-      log(changeId, `error: ${failure.message}`);
+      log(watchEvent.changeError(changeId, failure.message));
     } else {
-      log(subject, backoff.fail(key, failure.message, now()));
+      const retry = backoff.fail(key, failure.message, now());
+      log(watchEvent.retrying(subject, retry.reason, retry.attempts, retry.waitMs, retry.nextTry));
     }
     return failure.message;
   };
@@ -1097,9 +1143,9 @@ function createFailures(options: {
     const entry = backoff?.get(key);
     return !entry || now().getTime() >= entry.nextTry.getTime();
   };
-  const recover = (subject: string, key: BackoffKey): void => {
-    const text = backoff?.succeed(key);
-    if (text) log(subject, text);
+  const recover = (subject: Subject, key: BackoffKey): void => {
+    const attempts = backoff?.succeed(key);
+    if (attempts) log(watchEvent.recovered(subject, attempts));
   };
   return {
     beginPoll() {
@@ -1109,18 +1155,18 @@ function createFailures(options: {
     hostBlocked(changeId, host) {
       const reason = hostsFailing.get(host) ?? (due(`host:${host}`) ? undefined : backoff?.get(`host:${host}`)?.reason);
       if (reason === undefined) return false;
-      note(changeId, `skipped: ${host} is failing: ${reason}`, `${changeId} host`);
+      note(watchEvent.hostSkipped(changeId, host, reason), `${changeId} host`);
       return true;
     },
     changeFailed(changeId, error) {
-      handle(changeId, `change:${changeId}`, error, changeId);
+      handle({ change: changeId }, `change:${changeId}`, error, changeId);
     },
     hostFailed(changeId, host, error) {
-      const reason = handle(host, `host:${host}`, error, changeId);
+      const reason = handle({ host }, `host:${host}`, error, changeId);
       if (reason !== undefined) hostsFailing.set(host, reason);
     },
-    changeSucceeded: (changeId) => recover(changeId, `change:${changeId}`),
-    hostSucceeded: (host) => recover(host, `host:${host}`),
+    changeSucceeded: (changeId) => recover({ change: changeId }, `change:${changeId}`),
+    hostSucceeded: (host) => recover({ host }, `host:${host}`),
     needsOwner(changeId, reason) {
       anyFailure = true;
       owner.set(changeId, { reason, since: now().toISOString() });

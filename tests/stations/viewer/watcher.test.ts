@@ -6,6 +6,19 @@ import { join } from "node:path";
 import test from "node:test";
 import { emptyWatcherState, watcherStatePath, writeWatcherState, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
 import { createWatcherController, liveWatcherFailures, type WatcherChild, type WatcherState } from "../../../src/stations/viewer/watcher.ts";
+import { toRecord, watchEvent, type WatchEvent } from "../../../src/shared/watch-events.ts";
+
+// A daily file of the events at their times.
+function writeDay(directory: string, day: string, events: Array<[string, WatchEvent]>): void {
+  writeFileSync(join(directory, `watch-${day}.jsonl`), events.map(([time, event]) => `${JSON.stringify(toRecord(event, new Date(time)))}\n`).join(""));
+}
+
+function started(processId: number, once = false): WatchEvent {
+  const common = { machine: "host", processId, backend: "hc", backendName: "herdr-core", backendFromOption: false };
+  return watchEvent.started(once
+    ? { mode: "once", ...common }
+    : { mode: "loop", ...common, interval: 300, maxAgents: 3, maxReviews: 1, delegationPaused: false });
+}
 
 class FakeChild extends EventEmitter {
   readonly stderr = new EventEmitter();
@@ -162,14 +175,15 @@ test("uses the last error from this watcher before another process starts", () =
   process.pid = 4242;
   const date = new Date("2026-11-17T10:05:00.000Z");
   try {
-    writeFileSync(join(directory, "watch-2026-11-17.log"), [
-      "2026-11-17T09:00:00.000Z watch started once, machine host, process ID 681582",
-      "2026-11-17T09:30:00.000Z NBR-0001 error: an earlier process error",
-      "2026-11-17T10:00:00.000Z watch started, interval 300 seconds, machine host, process ID 4242",
-      "2026-11-17T10:01:00.000Z watch started once, machine host, process ID 681583",
-      "2026-11-17T10:01:30.000Z NBR-0047 error: another process error",
-      "2026-11-17T10:02:00.000Z watch stopped on an error",
-    ].join("\n"));
+    writeDay(directory, "2026-11-17", [
+      ["2026-11-17T09:00:00Z", started(681582, true)],
+      ["2026-11-17T09:30:00Z", watchEvent.changeError("NBR-0001", "an earlier process error")],
+      ["2026-11-17T09:31:00Z", watchEvent.stoppedError("an earlier process error")],
+      ["2026-11-17T10:00:00Z", started(4242)],
+      ["2026-11-17T10:01:00Z", started(681583, true)],
+      ["2026-11-17T10:01:30Z", watchEvent.changeError("NBR-0047", "another process error")],
+      ["2026-11-17T10:02:00Z", watchEvent.stoppedError("another process error")],
+    ]);
     const controller = createWatcherController({
       command: "node",
       args: [],
@@ -194,12 +208,13 @@ test("reads the last matching error written after this watcher starts", () => {
   process.pid = 4242;
   const date = new Date("2026-11-17T10:05:00.000Z");
   try {
-    writeFileSync(join(directory, "watch-2026-11-17.log"), [
-      "2026-11-17T10:00:00.000Z watch started, interval 300 seconds, machine host, process ID 4242",
-      "2026-11-17T10:01:00.000Z NBR-0047 error: first failure",
-      "2026-11-17T10:04:00.000Z NBR-0047 error: delegation failed after the claim",
-      "2026-11-17T10:05:00.000Z watch stopped on an error",
-    ].join("\n"));
+    writeDay(directory, "2026-11-17", [
+      ["2026-11-17T10:00:00Z", started(4242)],
+      ["2026-11-17T10:01:00Z", watchEvent.changeError("NBR-0047", "first failure")],
+      ["2026-11-17T10:04:00Z", watchEvent.delegationFailed("NBR-0047", "pane failed")],
+      ["2026-11-17T10:04:30Z", watchEvent.stateWriteFailed("/state/watcher-state.json", "EACCES")],
+      ["2026-11-17T10:05:00Z", watchEvent.stoppedError("pane failed")],
+    ]);
     const controller = createWatcherController({
       command: "node",
       args: [],
@@ -214,24 +229,61 @@ test("reads the last matching error written after this watcher starts", () => {
 
     assert.deepEqual(controller.state(), {
       status: "error",
-      reason: "NBR-0047 error: delegation failed after the claim",
+      reason: "NBR-0047 error: delegation failed after the claim, which is kept: pane failed",
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test("falls back to the child's exit code when there is no own error line", () => {
+test("uses the error stop's reason when no error event came before it", () => {
+  const directory = mkdtempSync(join(tmpdir(), "bridge-view-own-error-"));
+  const process = child();
+  process.pid = 4242;
+  try {
+    writeDay(directory, "2026-11-17", [
+      ["2026-11-17T10:00:00Z", started(4242)],
+      ["2026-11-17T10:01:00Z", watchEvent.refreshWarning("NBR-0047", "no error occurred")],
+      ["2026-11-17T10:05:00Z", watchEvent.stoppedError("cannot write the log /state/watch-2026-11-17.jsonl: EISDIR")],
+    ]);
+    const controller = createWatcherController({
+      command: "node",
+      args: [],
+      directory,
+      now: () => new Date("2026-11-17T10:05:00.000Z"),
+      watcherRunning: () => false,
+      spawn: () => asChild(process),
+    });
+
+    controller.start();
+    process.exit(1);
+
+    assert.deepEqual(controller.state(), {
+      status: "error",
+      reason: "watch error: cannot write the log /state/watch-2026-11-17.jsonl: EISDIR",
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("falls back to the child's exit code when there is no own error stop", () => {
   const directory = mkdtempSync(join(tmpdir(), "bridge-view-own-error-"));
   const process = child();
   process.pid = 4242;
   const date = new Date("2026-11-17T10:05:00.000Z");
   try {
-    writeFileSync(join(directory, "watch-2026-11-17.log"), [
-      "2026-11-17T10:00:00.000Z watch started, interval 300 seconds, machine host, process ID 4242",
-      "2026-11-17T10:01:00.000Z NBR-0047 warning: no error occurred",
-      "2026-11-17T10:05:00.000Z watch stopped on an error",
-    ].join("\n"));
+    // An error event without an error stop, and plain-text lines that only
+    // read like one, are not the watcher's error stop.
+    writeDay(directory, "2026-11-17", [
+      ["2026-11-17T10:00:00Z", started(4242)],
+      ["2026-11-17T10:01:00Z", watchEvent.changeError("NBR-0047", "a failure the watcher retried")],
+    ]);
+    writeFileSync(join(directory, "watch-2026-11-17.jsonl"), [
+      "2026-11-17T10:04:00Z NBR-0047 error: a plain-text line",
+      "2026-11-17T10:05:00Z watch stopped on an error",
+      "",
+    ].join("\n"), { flag: "a" });
     const controller = createWatcherController({
       command: "node",
       args: [],
@@ -256,12 +308,11 @@ test("reads a watcher error from the previous UTC day when it started before mid
   process.pid = 4242;
   const date = new Date("2026-11-18T00:05:00.000Z");
   try {
-    writeFileSync(join(directory, "watch-2026-11-17.log"),
-      "2026-11-17T23:59:00.000Z watch started, interval 300 seconds, machine host, process ID 4242\n");
-    writeFileSync(join(directory, "watch-2026-11-18.log"), [
-      "2026-11-18T00:01:00.000Z NBR-0047 error: delegation failed after midnight",
-      "2026-11-18T00:05:00.000Z watch stopped on an error",
-    ].join("\n"));
+    writeDay(directory, "2026-11-17", [["2026-11-17T23:59:00Z", started(4242)]]);
+    writeDay(directory, "2026-11-18", [
+      ["2026-11-18T00:01:00Z", watchEvent.changeError("NBR-0047", "delegation failed after midnight")],
+      ["2026-11-18T00:05:00Z", watchEvent.stoppedError("delegation failed after midnight")],
+    ]);
     const controller = createWatcherController({
       command: "node",
       args: [],

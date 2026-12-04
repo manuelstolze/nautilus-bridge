@@ -8,9 +8,9 @@ import {
   delegationPausePath,
   emptyWatcherState,
   expiredLogFiles,
-  legacyLogDate,
   listLogDays,
   logFileName,
+  parseLogRecord,
   pauseDelegation,
   processIsAlive,
   readDelegationPause,
@@ -112,51 +112,61 @@ test("processIsAlive finds this process and not a process that has exited", () =
 });
 
 test("logFileName uses the UTC date on both sides of midnight", () => {
-  assert.equal(logFileName(new Date("2026-11-17T23:59:59Z")), "watch-2026-11-17.log");
-  assert.equal(logFileName(new Date("2026-11-18T00:00:00Z")), "watch-2026-11-18.log");
+  assert.equal(logFileName(new Date("2026-11-17T23:59:59Z")), "watch-2026-11-17.jsonl");
+  assert.equal(logFileName(new Date("2026-11-18T00:00:00Z")), "watch-2026-11-18.jsonl");
 });
 
-test("listLogDays returns sorted valid daily logs and ignores other files", async () => {
+test("listLogDays returns sorted valid .jsonl days and ignores .log days and other files", async () => {
   await withDirectory(async (directory) => {
     assert.deepEqual(listLogDays(join(directory, "missing")), []);
-    await writeFile(join(directory, "watch-2026-11-24.log"), "");
-    await writeFile(join(directory, "watch-2026-11-18.log"), "");
-    await writeFile(join(directory, "watch-2026-11-20.log"), "");
-    await writeFile(join(directory, "watch-2026-02-30.log"), "");
-    await writeFile(join(directory, "watch-2026-1-1.log"), "");
+    await writeFile(join(directory, "watch-2026-11-24.jsonl"), "");
+    await writeFile(join(directory, "watch-2026-11-18.jsonl"), "");
+    await writeFile(join(directory, "watch-2026-11-20.jsonl"), "");
+    await writeFile(join(directory, "watch-2026-11-22.log"), "");
+    await writeFile(join(directory, "watch-2026-02-30.jsonl"), "");
+    await writeFile(join(directory, "watch-2026-1-1.jsonl"), "");
     await writeFile(join(directory, "watch.log"), "");
-    await writeFile(join(directory, "notes.log"), "");
+    await writeFile(join(directory, "notes.jsonl"), "");
     assert.deepEqual(listLogDays(directory), ["2026-11-18", "2026-11-20", "2026-11-24"]);
   });
 });
 
-test("expiredLogFiles keeps 14 UTC days and ignores other names", () => {
+test("expiredLogFiles keeps 14 UTC days of .jsonl and .log files and ignores other names", () => {
   const today = new Date("2026-11-20T12:00:00Z");
-  const files = Array.from({ length: 20 }, (_, index) => {
-    const date = new Date(Date.UTC(2026, 10, 20 - index)).toISOString().slice(0, 10);
-    return `watch-${date}.log`;
-  });
+  const days = Array.from({ length: 20 }, (_, index) => new Date(Date.UTC(2026, 10, 20 - index)).toISOString().slice(0, 10));
   const names = [
-    ...files,
+    ...days.flatMap((date) => [`watch-${date}.jsonl`, `watch-${date}.log`]),
     "watch.log",
     "watch.lock",
-    "watch-2026-1-1.log",
+    "watch-2026-1-1.jsonl",
     "watch-2026-02-30.log",
+    "watch-2026-11-01.txt",
     "notes.log",
+    "claims-seen.json",
   ];
-  assert.deepEqual(expiredLogFiles(names, today), files.slice(14));
+  assert.deepEqual(expiredLogFiles(names, today), days.slice(14).flatMap((date) => [`watch-${date}.jsonl`, `watch-${date}.log`]));
 });
 
-test("legacyLogDate uses the last timestamped line or the modification date", () => {
-  const modified = new Date("2026-11-21T02:00:00Z");
-  assert.equal(legacyLogDate([
-    "2026-11-10T23:59:59Z watch started",
-    "plain warning without a timestamp",
-    "2026-11-11T00:00:00.123Z NBR-0001 update",
-    "trailing text",
-  ].join("\n"), modified), "2026-11-11");
-  assert.equal(legacyLogDate("", modified), "2026-11-21");
-  assert.equal(legacyLogDate("2026-02-30T12:00:00Z invalid date", modified), "2026-11-21");
+test("parseLogRecord returns a record, or unreadable for a broken line", () => {
+  const line = JSON.stringify({
+    Timestamp: "2026-12-04T09:00:15Z",
+    SeverityText: "INFO",
+    SeverityNumber: 9,
+    Body: "delegated b with harness type claude",
+    Attributes: { "event.name": "bridge.watch.change.delegated", "change.id": "NBR-0117" },
+  });
+  assert.deepEqual(parseLogRecord(line), JSON.parse(line));
+  for (const broken of [
+    "",
+    "2026-12-04T09:00:15Z watch started",
+    "{\"Timestamp\":",
+    "[]",
+    JSON.stringify({ Timestamp: "later", SeverityText: "INFO", SeverityNumber: 9, Body: "x", Attributes: { "event.name": "x" } }),
+    JSON.stringify({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "INFO", SeverityNumber: 9, Body: "x", Attributes: {} }),
+    JSON.stringify({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "INFO", Body: "x", Attributes: { "event.name": "x" } }),
+  ]) {
+    assert.equal(parseLogRecord(broken), "unreadable", broken);
+  }
 });
 
 const STATE: WatcherState = {

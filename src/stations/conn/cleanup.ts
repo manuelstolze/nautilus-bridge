@@ -24,6 +24,7 @@ import { findMergeRequest, HOST_TIMEOUT_MS, RefreshError } from "../radio/refres
 import type { Backend } from "../helm/backend.ts";
 import { listGitWorktrees, removeGitWorktree } from "../helm/git-worktree.ts";
 import { endHcTerminals, hcHoldsChange } from "../helm/hc-agent-pane.ts";
+import { watchEvent, type WatchEvent } from "../../shared/watch-events.ts";
 
 // A failure of a command the watcher relies on. The watcher classifies it by
 // its failure's code (ADR 0021): it retries it, skips the change, or stops.
@@ -49,7 +50,8 @@ export class WatchStop extends Error {
   }
 }
 
-type CleanupDecision = { keep: string } | { base: string };
+// A reason to keep the worktree, or a data problem that skips the change.
+type CleanupDecision = { keep: string } | { skip: string } | { base: string };
 
 // Charts does not list the repository. Unlike a listed repository without a
 // usable path, cleanup does not look for it through Herdr.
@@ -76,10 +78,10 @@ export type CleanupContext = {
   chartsModule?: ModuleLocation;
   // Why Charts is unavailable, such as a version outside the supported range.
   chartsUnavailableReason?: string;
-  log(subject: string, text: string): void;
+  log(event: WatchEvent): void;
   // Logs a kept or skipped reason only when it differs from the last one for
   // the same change.
-  note(subject: string, text: string): void;
+  note(event: WatchEvent): void;
 };
 
 // Runs a step of the helm, and stops the watcher with the helm's message when
@@ -124,7 +126,7 @@ function keepReason(context: CleanupContext, change: Change, repository: string,
   try {
     found = findMergeRequest(runner, change.remote ?? "", worktree.branch, { headSha: true });
   } catch (error) {
-    if (error instanceof RefreshError && error.kind === "data") return { keep: `skipped: ${error.message}` };
+    if (error instanceof RefreshError && error.kind === "data") return { skip: error.message };
     const message = error instanceof Error ? error.message : String(error);
     const host = remoteLocation(change.remote ?? "")?.host;
     throw new WatchStop(id, message, error instanceof RefreshError ? error.failure : undefined, host ? { host } : {});
@@ -163,16 +165,16 @@ export function findChangeWorktree(context: CleanupContext, change: Change): Cha
   if (typeof branch !== "string") return undefined;
   const chartsAnswer = chartsRepository(context, change);
   if (chartsAnswer === NOT_LISTED) {
-    context.note(id, `skipped: Charts does not list ${change.repository}`);
+    context.note(watchEvent.changeSkipped(id, `Charts does not list ${change.repository}`));
     return undefined;
   }
   const onHc = context.backend === "hc";
   if (onHc && !context.chartsModule) {
-    context.note(id, `skipped: ${chartsSkipped(context)}`);
+    context.note(watchEvent.changeSkipped(id, chartsSkipped(context)));
     return undefined;
   }
   if (onHc && !chartsAnswer?.path) {
-    context.note(id, `skipped: Charts gives no local path for ${change.repository} on this machine`);
+    context.note(watchEvent.changeSkipped(id, `Charts gives no local path for ${change.repository} on this machine`));
     return undefined;
   }
   const repository = chartsAnswer?.path ?? helm(id, () => findRepository(runner, cache, branch));
@@ -201,7 +203,7 @@ function removalBackend(context: CleanupContext, change: Change, worktree: Workt
   }
   return hcHoldsChange(runner, change.id)
     ? { backend: "hc" }
-    : { skip: `skipped: ${change.id} has no hc terminal, so herdr-core did not start it; keeping the checkout` };
+    : { skip: `${change.id} has no hc terminal, so herdr-core did not start it; keeping the checkout` };
 }
 
 // Ends the change's hc terminals, then removes the checkout with Git, also
@@ -229,22 +231,26 @@ export function cleanUp(context: CleanupContext, change: Change): void {
   const { chartsAnswer, repository, worktree } = found;
   const branch = worktree.branch;
   if (!worktree.linked) {
-    context.note(id, `kept ${worktree.path}: the branch is checked out in the source checkout`);
+    context.note(watchEvent.cleanupKept(id, worktree.path, "the branch is checked out in the source checkout"));
     return;
   }
   const decision = keepReason(context, change, repository, worktree);
+  if ("skip" in decision) {
+    context.note(watchEvent.changeSkipped(id, decision.skip));
+    return;
+  }
   if ("keep" in decision) {
-    context.note(id, decision.keep.startsWith("skipped: ") ? decision.keep : `kept ${worktree.path}: ${decision.keep}`);
+    context.note(watchEvent.cleanupKept(id, worktree.path, decision.keep));
     return;
   }
   const removal = removalBackend(context, change, worktree);
   if ("skip" in removal) {
-    context.note(id, removal.skip);
+    context.note(watchEvent.changeSkipped(id, removal.skip));
     return;
   }
   if (removal.backend === "hc") removeOnHc(context, change, repository, worktree);
   else helm(id, () => removeWorktree(runner, cache, repository, worktree));
-  context.log(id, `cleaned up ${worktree.path}`);
+  context.log(watchEvent.cleanupDone(id, worktree.path));
   const refreshFailure = helm(id, () => hasOrigin(runner, repository))
     ? helm(id, () => refreshRemoteRefs(runner, repository, decision.base, branch, HOST_TIMEOUT_MS))
     : undefined;
@@ -252,12 +258,12 @@ export function cleanUp(context: CleanupContext, change: Change): void {
   if (chartsAnswer) chartsAnswer.defaultBranch = defaultBranch;
   if (refreshFailure) {
     if (decision.base === defaultBranch) {
-      context.log(id, `kept local ${defaultBranch}: could not fetch ${defaultBranch} from origin: ${gitError(refreshFailure)}`);
+      context.log(watchEvent.cleanupKeptLocal(id, defaultBranch, `could not fetch ${defaultBranch} from origin: ${gitError(refreshFailure)}`));
       return;
     }
     const message = `git fetch failed: ${refreshFailure.stderr.trim() || refreshFailure.stdout.trim() || `exit code ${refreshFailure.code}`}`;
     throw new WatchStop(id, message, toolLoginFailure("git", refreshFailure) ? bridgeError("unauthenticated", message) : undefined);
   }
   const warning = fastForward(runner, repository, defaultBranch, decision.base === defaultBranch);
-  if (warning) context.log(id, warning);
+  if (warning) context.log(watchEvent.cleanupWarning(id, warning));
 }
