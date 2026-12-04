@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { ERROR_CODES } from "./errors.ts";
 import { harnessModels } from "./harness-models.ts";
+import { describeEvents } from "../stations/conn/watch-events.ts";
 
 export type BridgeCommand = {
   name: string;
@@ -9,6 +10,8 @@ export type BridgeCommand = {
   arguments: Record<string, unknown>;
   options: Record<string, unknown>;
   output?: { type: string; fields: Record<string, string> };
+  // The watcher's log events: name, severity, and attribute keys.
+  events?: ReturnType<typeof describeEvents>;
   errors: string[];
 };
 
@@ -57,7 +60,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "watch",
-    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once", "--pause", "--resume", "--status [--json]", "--stop"],
+    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once", "--pause", "--resume", "--status [--json]", "--stop", "--log [--date <YYYY-MM-DD> | --follow] [--json]"],
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
@@ -69,8 +72,11 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       pause: { type: "boolean", description: "pause this machine's queued delegation" },
       resume: { type: "boolean", description: "resume this machine's queued delegation" },
       status: { type: "boolean", description: "show whether this machine's watcher runs and its delegation is paused" },
-      json: { type: "boolean", description: "with --status, print the status as JSON" },
+      json: { type: "boolean", description: "with --status, print the status as JSON; with --log, print the stored JSON records unchanged" },
       stop: { type: "boolean", description: "stop this machine's running watcher, wherever it was started, and wait until it has exited" },
+      log: { type: "boolean", description: "print today's watcher log as readable lines" },
+      date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", description: "with --log, print this kept UTC day instead of today" },
+      follow: { type: "boolean", description: "with --log, keep printing new events, also past UTC midnight, until interrupted" },
     }),
     output: {
       type: "object",
@@ -81,6 +87,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         warnings: "with --status --json: why the pause state could not be read, if it could not",
       },
     },
+    events: describeEvents(),
     errors: ["usage", "refused", "external", "not-in-herdr", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
   },
   {

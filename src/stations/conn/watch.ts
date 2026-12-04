@@ -85,7 +85,7 @@ const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
 const DEFAULT_MAX_REVIEWS = 1;
-export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--status", "--json", "--stop", "--help", "-h"] as const;
+export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--status", "--json", "--stop", "--log", "--date", "--follow", "--help", "-h"] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
