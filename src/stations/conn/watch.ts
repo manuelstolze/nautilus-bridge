@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChartCommandError } from "../../shared/charts.ts";
@@ -39,8 +39,7 @@ import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
 import { printWatchLog, type WatchLogOptions } from "./watch-log.ts";
-import { expiredLogFiles, logFileName } from "../../shared/daily-log.ts";
-import type { LogRecord } from "../../shared/log-record.ts";
+import { appendToDailyLog, DailyLogWriteError, openDailyLog, type DailyLog } from "../../shared/daily-log.ts";
 import { toLine, toRecord, watchEvent, WATCHER_LOG, WATCHER_SUBJECT, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
 
 export type WatchDependencies = {
@@ -293,24 +292,10 @@ function subjectName(event: WatchEvent): string {
 }
 
 // Appends the event of --pause, --resume, or --stop, which run beside the
-// watcher: without retention, and a failed append only warns (ADR 0037).
-function appendEvent(directory: string, event: WatchEvent, date: Date, stderr: (text: string) => void): void {
-  try {
-    appendRecord(directory, toRecord(event, date), date);
-  } catch (error) {
-    stderr(`bridge watch: warning: ${errorMessage(error)}\n`);
-  }
-}
-
-// Appends a record as one JSON line to the daily file of its UTC date, and
-// throws with the path when it cannot.
-function appendRecord(directory: string, record: LogRecord, date: Date): void {
-  const path = join(directory, logFileName(WATCHER_LOG, date));
-  try {
-    appendFileSync(path, `${JSON.stringify(record)}\n`);
-  } catch (error) {
-    throw new Error(`cannot write the log ${path}: ${errorMessage(error)}`, { cause: error });
-  }
+// watcher: a failed append only warns (ADR 0037).
+function appendSideEvent(directory: string, event: WatchEvent, date: Date, stderr: (text: string) => void): void {
+  const warning = appendToDailyLog(directory, WATCHER_LOG, toRecord(event, date));
+  if (warning !== undefined) stderr(`bridge watch: warning: ${warning}\n`);
 }
 
 type Lock = { path: string; processId: number; takenOver?: number };
@@ -432,7 +417,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
     if (changed) {
       const paused = parsed.toggle === "pause";
-      appendEvent(directory, paused ? watchEvent.delegationPaused() : watchEvent.delegationResumed(), date, stderr);
+      appendSideEvent(directory, paused ? watchEvent.delegationPaused() : watchEvent.delegationResumed(), date, stderr);
       stdout(`delegation ${paused ? "paused" : "resumed"}\n`);
       return 0;
     }
@@ -510,12 +495,19 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
-  const startLogPath = join(directory, logFileName(WATCHER_LOG, now()));
+  const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
+  let dailyLog: DailyLog;
   try {
-    mkdirSync(directory, { recursive: true });
-    closeSync(openSync(startLogPath, "a"));
+    dailyLog = openDailyLog({
+      directory,
+      name: WATCHER_LOG,
+      today: now(),
+      show: (record) => stdout(toLine(record)),
+      retentionRecord: (reason, time) => toRecord(watchEvent.retentionWarning(reason), time),
+      deleteFile,
+    });
   } catch (error) {
-    return refuse("external", `cannot open the log ${startLogPath}: ${errorMessage(error)}`);
+    return refuse("external", errorMessage(error));
   }
   const processId = dependencies.processId ?? process.pid;
   const lockPath = watcherLockPath(directory);
@@ -531,39 +523,15 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   const startupWarnings: string[] = chartsWarning ? [chartsWarning] : [];
   const delegationPausedAtStart = !parsed.once && readDelegationPause(directory).paused;
-  const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
-  let lastLogDate: string | undefined;
-  // Prints the readable line and appends the record to the daily file.
-  const write = (event: WatchEvent, date: Date): void => {
-    const record = toRecord(event, date);
-    stdout(toLine(record));
-    try {
-      appendRecord(directory, record, date);
-    } catch (error) {
-      const message = errorMessage(error);
-      throw new WatchStop(WATCH, message, bridgeError("external", message), { fatal: true });
-    }
-  };
+  // Prints the readable line and appends the record to the daily log; a
+  // failed append stops the watcher.
   const log = (event: WatchEvent): void => {
-    const date = now();
-    const day = date.toISOString().slice(0, 10);
-    const warnings: string[] = [];
-    if (day !== lastLogDate) {
-      lastLogDate = day;
-      try {
-        for (const name of expiredLogFiles(readdirSync(directory), WATCHER_LOG, date)) {
-          try {
-            deleteFile(join(directory, name));
-          } catch (error) {
-            warnings.push(`cannot delete expired log ${name}: ${errorMessage(error)}`);
-          }
-        }
-      } catch (error) {
-        warnings.push(`cannot list expired logs: ${errorMessage(error)}`);
-      }
+    try {
+      dailyLog.write(toRecord(event, now()));
+    } catch (error) {
+      if (!(error instanceof DailyLogWriteError)) throw error;
+      throw new WatchStop(WATCH, error.message, bridgeError("external", error.message), { fatal: true });
     }
-    write(event, date);
-    for (const warning of warnings) write(watchEvent.retentionWarning(warning), date);
   };
   // On the way out, a log failure must not hide the exit code.
   const finalLog = (event: WatchEvent): void => {
@@ -846,7 +814,7 @@ async function stopWatcher(
   const now = dependencies.now ?? (() => new Date());
   const sleep = dependencies.sleep ?? defaultSleep;
   const kill = dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
-  appendEvent(directory, watchEvent.stopRequested(owner), now(), stderr);
+  appendSideEvent(directory, watchEvent.stopRequested(owner), now(), stderr);
   try {
     kill(owner, "SIGTERM");
   } catch (error) {
