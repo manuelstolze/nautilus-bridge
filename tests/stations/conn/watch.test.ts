@@ -1526,6 +1526,48 @@ test("a host recovers once its call succeeds, and logs it once", async () => {
   });
 });
 
+function watcherLines(run: Run): string[] {
+  return run.lines.filter((line) => line.split(" ")[1] === "watch").map((line) => line.split(" ").slice(2).join(" "));
+}
+
+test("a Logbook list warning is logged without a change, once over polls, and again after a poll without it", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    fixture.logbook.readWarnings.list = ["X"];
+    let sleeps = 0;
+    const run = await watch(fixture, [], 7, {}, clock("2026-11-17T10:00:00Z", () => {
+      sleeps += 1;
+      fixture.logbook.readWarnings.list = sleeps === 5 ? [] : ["X"];
+    }));
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(watcherLines(run).filter((line) => line === "warning: X").length, 2);
+    assert.equal(run.lines.filter((line) => line.includes("warning: X") && line.split(" ")[1] !== "watch").length, 0);
+  });
+});
+
+test("a failing Logbook list that wrote a warning logs the warning and the error", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.logbook.failures.list = "Logbook list failed: broken";
+    fixture.logbook.readWarnings.list = ["X"];
+    const run = await watch(fixture, [], 1);
+    assert.equal(run.code, 0, run.stderr);
+    const lines = watcherLines(run);
+    assert.ok(lines.includes("warning: X"), lines.join("\n"));
+    assert.ok(lines.some((line) => line.startsWith("retrying: Logbook list failed: broken")), lines.join("\n"));
+  });
+});
+
+test("a refresh show warning is logged for its change", async () => {
+  const merged = change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" });
+  await withFixture([merged], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    fixture.logbook.readWarnings.show = ["Y"];
+    const run = await watch(fixture, [], 1);
+    assert.equal(run.code, 0, run.stderr);
+    assert.ok(changeLines(run, "NBR-0006").includes("warning: Y"), run.lines.join("\n"));
+  });
+});
+
 test("a failing logbook list is retried with backoff, and the state file's watcher entry clears on recovery", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set(BRANCH, [gh("OPEN")]);

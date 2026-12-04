@@ -87,6 +87,7 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
   if (shouldMarkDone) {
     // `logbook done` refuses a change that is already done, so read it again.
     const current = await logbook.show(id);
+    warnings.push(...current.warnings);
     if (!current.ok) return result("error", found, { kind: "logbook", message: current.error, failure: current.failure });
     if (current.value.documents.spec === "done") return result(recorded ? "recorded" : "unchanged", found);
     const done = await logbook.done(id);
