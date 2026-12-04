@@ -40,9 +40,10 @@ const changeIdArguments = {
   maxItems: 1,
 };
 
+// --help and -h are global, so no options schema lists them.
 const jsonObject = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object",
-  properties: { help: { type: "boolean", description: "show this help" }, ...properties },
+  properties,
   required,
   additionalProperties: false,
 });

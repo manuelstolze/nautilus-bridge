@@ -53,8 +53,8 @@ function commandOptions(name: string): string[] {
   return Object.keys(schema.properties).sort();
 }
 
-function normalizeOption(option: string): string {
-  return option === "--help" || option === "-h" ? "help" : option.replace(/^--/, "");
+function isGlobalHelp(option: string): boolean {
+  return option === "--help" || option === "-h";
 }
 
 test("describes each command with summary, schemas, output fields, and error codes", () => {
@@ -181,7 +181,7 @@ test("every event a watcher writes has exactly the attribute keys describe lists
   }
 });
 
-test("command option schemas match the options accepted by each station parser", () => {
+test("command option schemas match the options accepted by each station parser, except the global --help", () => {
   const parserOptions: Record<string, readonly string[]> = {
     view: VIEW_OPTIONS,
     watch: WATCH_OPTIONS,
@@ -194,8 +194,27 @@ test("command option schemas match the options accepted by each station parser",
     describe: DESCRIBE_OPTIONS,
   };
   for (const [command, options] of Object.entries(parserOptions)) {
-    const parsedOptions = [...new Set(options.map(normalizeOption))].sort();
+    assert.ok(options.some(isGlobalHelp), `${command} parser no longer accepts --help`);
+    const parsedOptions = [...new Set(options.filter((option) => !isGlobalHelp(option)).map((option) => option.replace(/^--/, "")))].sort();
     assert.deepEqual(commandOptions(command), parsedOptions, command);
+  }
+});
+
+test("no command's options schema lists help", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  for (const command of description.commands) {
+    assert.equal(Object.hasOwn(command.options.properties as Record<string, unknown>, "help"), false, command.name);
+  }
+});
+
+test("--help and -h print help with exit code 0 for every command", async () => {
+  for (const { name } of BRIDGE_COMMANDS) {
+    for (const flag of ["--help", "-h"]) {
+      const result = await capture(() => main([name, flag], noCommands, {}));
+      assert.equal(result.code, 0, `${name} ${flag}`);
+      assert.equal(result.stderr, "", `${name} ${flag}`);
+      assert.match(result.stdout, new RegExp(`^(?:Usage: )?\\s*bridge ${name}\\b`, "m"), `${name} ${flag}`);
+    }
   }
 });
 
@@ -269,7 +288,7 @@ test("the specify entry lists its argument, options, output fields, and error co
   assert.ok(specify);
   assert.equal((specify.arguments.prefixItems as Array<{ title: string }>)[0].title, "repository-id");
   assert.deepEqual(Object.keys(specify.options.properties as Record<string, unknown>).sort(), [
-    "harness-type", "help", "json", "readiness",
+    "harness-type", "json", "readiness",
   ]);
   assert.deepEqual(specify.options.required, ["readiness"]);
   assert.deepEqual(Object.keys(specify.output?.fields ?? {}), ["repository", "backend", "harness_type", "space"]);
