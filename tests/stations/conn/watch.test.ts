@@ -3000,7 +3000,7 @@ test("on herdr-core with Charts outside its range a queued change notes the reas
       if (command === "git" && args[2] === "rev-parse") return ok(`${repository}\n`);
       return undefined;
     };
-    chartsReports(fixture, "3.0.0");
+    chartsReports(fixture, "3.1.0");
     const delegated: Delegated[] = [];
     const run = await watch(fixture, ["--backend", "hc"], 2, {
       environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
@@ -3008,7 +3008,7 @@ test("on herdr-core with Charts outside its range a queued change notes the reas
     });
     assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
-    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.0.0 is outside supported range ^4.0."]);
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0."]);
     assert.ok(lines.every((line) => !/no local path/.test(line)));
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(delegated, []);
@@ -4705,11 +4705,11 @@ test("inside herdr-core cleanup with Charts outside its range notes the reason, 
     const hc = new InMemoryHc(() => 0);
     const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
     hcCleanup(fixture, hc, "answers");
-    chartsReports(fixture, "3.0.0");
+    chartsReports(fixture, "3.1.0");
     const run = await watch(fixture, ["--backend", "hc"], 1, { environment: HC_ENVIRONMENT });
     assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
-    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.0.0 is outside supported range ^4.0."]);
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0."]);
     assert.ok(lines.every((line) => !/no local path/.test(line)));
     assert.equal(live.state, "live");
     assertKept(fixture);
