@@ -1045,7 +1045,7 @@ async function logChangeUsage(context: PollContext, cache: ReturnType<typeof new
     ".herdr",
     "worktrees",
     change.repository,
-    change.branch?.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase() ?? "unknown",
+    change.branch?.toLowerCase().replace(/\//g, "-") ?? "unknown",
   );
   let usage: DelegationUsage;
   try {

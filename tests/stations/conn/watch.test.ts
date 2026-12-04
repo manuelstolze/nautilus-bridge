@@ -1926,6 +1926,26 @@ test("usage is logged after merged and before cleanup only for this machine's cl
   }
 });
 
+test("usage falls back to Herdr's worktree path when no local worktree is found", async () => {
+  const branch = "feat/NBR-0006_usage-tokens";
+  await withFixture([change({ branch, claimedBy: "laptop-1", harnessType: "claude" })], async (fixture) => {
+    fixture.runner.host.set(branch, [gh("MERGED")]);
+    const paths: string[] = [];
+    const run = await watch(fixture, [], 1, {
+      readUsage: async (path) => {
+        paths.push(path);
+        return {
+          harnessType: "claude", sessions: 0, status: "complete", inputTokens: 0, outputTokens: 0,
+          cacheReadInputTokens: 0, cacheCreationInputTokens: 0,
+        };
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(paths, [join(fixture.root, ".herdr", "worktrees", "demo", "feat-nbr-0006_usage-tokens")]);
+  });
+});
+
 test("usage read failures do not stop cleanup, other changes, polling, or --once", async () => {
   for (const once of [false, true]) {
     const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", claimedBy: "laptop-1" });
