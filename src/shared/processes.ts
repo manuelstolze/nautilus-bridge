@@ -12,8 +12,9 @@ const COMMAND_MAX_BUFFER = 64 * 1024 * 1024;
 
 // Starts a process without waiting for it, with the options the caller sets,
 // such as `detached` for the watcher.
-export const startProcess: ProcessStarter = (command, args, options) =>
-  spawn(command, args, options) as ProcessHandle;
+export function startProcess(...[command, args, options]: Parameters<ProcessStarter>): ProcessHandle {
+  return spawn(command, args, options) as ProcessHandle;
+}
 
 // Runs a command without blocking the screen while the viewer waits for it.
 // The signal stops a running command when the viewer quits; the timeout ends
