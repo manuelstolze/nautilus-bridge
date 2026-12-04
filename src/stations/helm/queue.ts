@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { bridgeError, bridgeErrorOutput, errorExitCode } from "../../shared/errors.ts";
+import { bridgeError, bridgeErrorOutput, errorExitCode, moduleError } from "../../shared/errors.ts";
 import { harnessModels, isKnownModel, type HarnessType } from "../../shared/harness-models.ts";
-import type { BridgeError } from "../../shared/errors.ts";
+import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
@@ -185,11 +185,15 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     branch,
     ...(parsed.harnessType ? { harness_type: parsed.harnessType } : {}),
   };
-  const refuse = (code: string, message: string, extraDetails: Record<string, unknown> = {}): number => {
-    const typed = bridgeError(code, `${message} Nothing was queued.`, { ...details, ...extraDetails });
+  const refuseWith = (typed: BridgeError): number => {
     output(dependencies, json, { error: typed });
     return errorExitCode(typed);
   };
+  const refuse = (code: ErrorCode, message: string, extraDetails: Record<string, unknown> = {}): number =>
+    refuseWith(bridgeError(code, `${message} Nothing was queued.`, { ...details, ...extraDetails }));
+  // Refuses with a code that another module returned.
+  const forward = (code: string, message: string, extraDetails: Record<string, unknown> = {}): number =>
+    refuseWith(moduleError(code, `${message} Nothing was queued.`, { ...details, ...extraDetails }));
 
   const { runner } = dependencies;
   if (invalidBranchName(runner, branch)) {
@@ -219,7 +223,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   }
   const logbook = logbookFor(dependencies, modules.logbook);
   const shown = await logbook.show(changeId);
-  if (!shown.ok) return refuse(shown.failure?.code ?? "external", shown.error, shown.failure?.details);
+  if (!shown.ok) return forward(shown.failure?.code ?? "external", shown.error, shown.failure?.details);
   const change = shown.value;
   const harnessType = parsed.harnessType ?? change.harnessType ?? undefined;
   if (!harnessType) {
@@ -249,7 +253,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   }
 
   const repository = findRepository(runner, modules, change.repository.trim(), parsed.repoPath);
-  if (!repository.ok) return refuse(repository.failure?.code ?? "repository-unavailable", repository.error, repository.failure?.details);
+  if (!repository.ok) return forward(repository.failure?.code ?? "repository-unavailable", repository.error, repository.failure?.details);
   const mismatch = ticketMismatch({ ticket: change.ticket, ticketKey: repository.ticketKey });
   if (mismatch) return refuse("ticket-mismatch", mismatch);
   const origin = originRemote(runner, repository.path);
@@ -276,14 +280,14 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   const warnings: string[] = [...modelWarnings, ...(repository.warning ? [repository.warning] : [])];
   if (Object.keys(fields).length > 0) {
     const recorded = await logbook.record(changeId, fields);
-    if (!recorded.ok) return refuse(recorded.failure?.code ?? "external", recorded.error, recorded.failure?.details);
+    if (!recorded.ok) return forward(recorded.failure?.code ?? "external", recorded.error, recorded.failure?.details);
     warnings.push(...recorded.warnings);
   }
   const targetMachine = machine ?? null;
   const targetChanged = change.targetMachine !== targetMachine;
   if (!change.queued || targetChanged) {
     const queued = await logbook.queue(changeId, machine === undefined ? undefined : { machine });
-    if (!queued.ok) return refuse(queued.failure?.code ?? "external", queued.error, queued.failure?.details);
+    if (!queued.ok) return forward(queued.failure?.code ?? "external", queued.error, queued.failure?.details);
     warnings.push(...queued.warnings);
   }
 
@@ -352,7 +356,7 @@ export async function runUnqueue(args: string[], dependencies: QueueDependencies
   }
   const result = await logbookFor(dependencies, modules.logbook).unqueue(changeId);
   if (!result.ok) {
-    const typed = bridgeError(result.failure?.code ?? "external", result.error, {
+    const typed = moduleError(result.failure?.code ?? "external", result.error, {
       change: changeId,
       ...result.failure?.details,
     });

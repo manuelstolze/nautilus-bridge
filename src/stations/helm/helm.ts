@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import { bridgeError, errorExitCode, moduleError } from "../../shared/errors.ts";
 import { harnessModels, isKnownModel } from "../../shared/harness-models.ts";
-import type { BridgeError } from "../../shared/errors.ts";
+import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
@@ -419,9 +419,17 @@ export function oneLinePrompt(prompt: string): string {
   return prompt.replace(/\s+/g, " ").trim();
 }
 
-function stop(code: string, message: string, details: object = {}): Report {
-  const error = bridgeError(code, message, details);
-  return { ok: false, message, error, ...details } as Report;
+function stop(code: ErrorCode, message: string, details: object = {}): Report {
+  return failed(bridgeError(code, message, details), details);
+}
+
+// Stops with a code that another module returned.
+function forward(code: string, message: string, details: object = {}): Report {
+  return failed(moduleError(code, message, details), details);
+}
+
+function failed(error: BridgeError, details: object): Report {
+  return { ok: false, message: error.message, error, ...details } as Report;
 }
 
 function reportStatus(
@@ -492,7 +500,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     // of the recorded harness type.
     const showResult = await dependencies.logbook.show(options.changeId);
     addWarnings(baseDetails, showResult.warnings);
-    if (!showResult.ok) return stop(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
+    if (!showResult.ok) return forward(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
     const change = showResult.value;
     if (!options.harnessTypeGiven && change.harnessType !== null) {
       if (!isHarnessType(change.harnessType)) {
@@ -516,7 +524,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     machine = name.name;
     const specification = await dependencies.logbook.document(options.changeId, "spec");
     addWarnings(baseDetails, specification.warnings);
-    if (!specification.ok) return stop(specification.failure?.code ?? "external", specification.error, { ...baseDetails, ...specification.failure?.details });
+    if (!specification.ok) return forward(specification.failure?.code ?? "external", specification.error, { ...baseDetails, ...specification.failure?.details });
     if (specification.value.status !== "approved") {
       return stop("not-approved", "spec.md must be approved before delegation.", { ...baseDetails, documents: ["spec"] });
     }
@@ -541,7 +549,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
-  if (!repository.ok) return stop(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
+  if (!repository.ok) return forward(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
   const repositoryPath = repository.path;
   if (repository.warning) addWarnings(baseDetails, [repository.warning]);
   if (recordedChange) {
@@ -726,7 +734,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const claimed = await dependencies.logbook.claim(options.changeId, trackable && !addRemote
       ? { machine, remote: origin, branch: options.branch }
       : { machine });
-    if (!claimed.ok) return stop(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...keeping(baseDetails, warnings), ...claimed.failure?.details });
+    if (!claimed.ok) return forward(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...keeping(baseDetails, warnings), ...claimed.failure?.details });
     baseDetails.claimed = true;
     warnings.push(...claimed.warnings);
     // Read before the record below: a successful claim is pushed, but the
@@ -745,7 +753,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         remote: origin,
         ...(recordedBranch === undefined ? { branch: options.branch } : {}),
       });
-      if (!recorded.ok) return stop(recorded.failure?.code ?? "external", recorded.error, { ...keeping(baseDetails, warnings), ...recorded.failure?.details });
+      if (!recorded.ok) return forward(recorded.failure?.code ?? "external", recorded.error, { ...keeping(baseDetails, warnings), ...recorded.failure?.details });
       warnings.push(...recorded.warnings);
     }
   }

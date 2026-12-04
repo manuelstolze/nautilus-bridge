@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ChartCommandError, showChart } from "../../shared/charts.ts";
-import { bridgeError, errorExitCode, type BridgeError } from "../../shared/errors.ts";
+import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
 import { discoverModules, isDirectory } from "../../shared/modules.ts";
 import type { Environment, ModuleDiscovery, Runner } from "../../shared/types.ts";
 import { checkModuleVersion } from "../../shared/versions.ts";
@@ -127,8 +127,13 @@ export function specifyPrompt(template: string, repository: string): string {
   return oneLinePrompt(fillTemplate(template, { repository }));
 }
 
-function stop(code: string, message: string, details: Partial<SpecifyReport> = {}): SpecifyReport {
+function stop(code: ErrorCode, message: string, details: Partial<SpecifyReport> = {}): SpecifyReport {
   return { ok: false, message, error: bridgeError(code, message, details), ...details };
+}
+
+// Stops with a code that another module returned.
+function forward(code: string, message: string, details: Partial<SpecifyReport> = {}): SpecifyReport {
+  return { ok: false, message, error: moduleError(code, message, details), ...details };
 }
 
 // A Herdr agent name for the session, used only when the agent must be
@@ -167,7 +172,7 @@ export async function specify(options: SpecifyOptions, dependencies: SpecifyDepe
     repositoryPath = resolve(localPath);
   } catch (error) {
     const failure = error instanceof ChartCommandError ? error.failure : undefined;
-    return stop(failure?.code ?? "external", error instanceof Error ? error.message : String(error), { ...details, ...failure?.details });
+    return forward(failure?.code ?? "external", error instanceof Error ? error.message : String(error), { ...details, ...failure?.details });
   }
 
   // The harness check comes before anything opens.
@@ -262,7 +267,7 @@ async function openHerdrSession(
     workspace = ensureRepositoryWorkspace(runner, session.repositoryPath);
   } catch (error) {
     const failure = error instanceof WorktreeError ? error.failure : undefined;
-    return stop(failure?.code ?? "external", `${error instanceof Error ? error.message : String(error)} No session was opened.`, details);
+    return forward(failure?.code ?? "external", `${error instanceof Error ? error.message : String(error)} No session was opened.`, details);
   }
   details.space = workspace;
   const tab = await tabs.open({

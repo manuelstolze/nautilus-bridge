@@ -1,7 +1,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { bridgeError } from "./errors.ts";
+import { bridgeError, moduleError } from "./errors.ts";
 import { record } from "./json.ts";
 import type { BridgeError } from "./errors.ts";
 import type { CommandResult, Environment, ModuleDiscovery, ModuleLocation } from "./types.ts";
@@ -110,10 +110,10 @@ export function moduleFailure(result: CommandResult, label: string): BridgeError
     return bridgeError("external", failureValue.trim());
   }
   if (typeof failure?.message === "string" && failure.message.trim()) {
-    return bridgeError(code, failure.message.trim(), details);
+    return moduleError(code, failure.message.trim(), details);
   }
 
   const detail = (result.stderr || result.stdout).trim();
   const message = detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`;
-  return bridgeError(code, message, details);
+  return moduleError(code, message, details);
 }

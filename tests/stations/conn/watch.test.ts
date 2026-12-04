@@ -23,7 +23,7 @@ import {
   type PaneState,
   type ReviewRecord,
 } from "../../../src/shared/review-report.ts";
-import { bridgeError } from "../../../src/shared/errors.ts";
+import { bridgeError, moduleError } from "../../../src/shared/errors.ts";
 import type { WatcherState } from "../../../src/shared/watcher-files.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { assertNoHerdrCall } from "../helm/herdr-spy.ts";
@@ -1393,7 +1393,7 @@ function failRecord(fixture: Fixture, id: string, failure: { error: string; code
     fixture.logbook.calls.push({ operation: "record", changeId, fields });
     return {
       ok: false, error: failure.error, warnings: [],
-      ...(failure.code ? { failure: bridgeError(failure.code, failure.error) } : {}),
+      ...(failure.code ? { failure: moduleError(failure.code, failure.error) } : {}),
     };
   };
 }

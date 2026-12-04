@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChartCommandError } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
-import type { BridgeError } from "../../shared/errors.ts";
+import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { classifyFailure, type FailureClass } from "../../shared/failure-class.ts";
 import { createLogbook, type Change, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
@@ -379,7 +379,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     else stderr(`${usage()}\n`);
     return code;
   }
-  const refuse = (code: string, message: string, details: object = {}): number => {
+  const refuse = (code: ErrorCode, message: string, details: object = {}): number => {
     const error = bridgeError(code, message, details);
     if (dependencies.renderError) return dependencies.renderError(error);
     stderr(`bridge watch: ${message}\n`);
@@ -808,7 +808,7 @@ async function stopWatcher(
   dependencies: WatchDependencies,
   stdout: (text: string) => void,
   stderr: (text: string) => void,
-  refuse: (code: string, message: string, details?: object) => number,
+  refuse: (code: ErrorCode, message: string, details?: object) => number,
 ): Promise<number> {
   const isAlive = dependencies.isAlive ?? processIsAlive;
   const owner = watcherLockOwner(directory, isAlive);
