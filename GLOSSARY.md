@@ -262,7 +262,7 @@ The mandatory rules of one repository, which every change to that repository mus
 _Avoid_: Charter, principles, rules file
 
 **Shared conventions**:
-The implementation standards in `docs/conventions.md` that every Nautilus module follows: the toolchain, repository files, checks and testing, skill layout, and the command-line contract. The Bridge holds the source, and each module carries an unchanged copy. Branch, commit, and version rules are not part of them.
+The command-line contract and skill layout in `docs/conventions.md` that every Nautilus module follows. The Bridge holds the source, and each module carries an unchanged copy. Other contributing rules, such as branches, commits, and checks, are in each module's `CONTRIBUTING.md`.
 _Avoid_: Module conventions, house rules
 
 ## Modules and catalogs
