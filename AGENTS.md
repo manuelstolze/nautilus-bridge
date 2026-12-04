@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository is the Bridge, the Nautilus specification workflow. Rules are in [CONSTITUTION.md](CONSTITUTION.md); conventions and the map of every document are in [CONTRIBUTING.md](CONTRIBUTING.md); terms are in [GLOSSARY.md](GLOSSARY.md).
+This repository is the Bridge, the Nautilus specification workflow. Rules are in [CONSTITUTION.md](CONSTITUTION.md); shared conventions are in [docs/conventions.md](docs/conventions.md); the Bridge's own conventions and the map of every document are in [CONTRIBUTING.md](CONTRIBUTING.md); terms are in [GLOSSARY.md](GLOSSARY.md).
 
 ## Tools
 

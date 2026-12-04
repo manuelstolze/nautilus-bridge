@@ -5,6 +5,20 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+9.2.0 (2026-12-03)
+- Version: 9.1.1 → 9.2.0
+- Changed rules: IV. The Bridge's responsibilities add moving data between
+  modules through their commands when a responsibility moves from one
+  module to another, such as the repository-key migration (NBR-0113).
+  No other rule changes. Module-owner approval came through the change
+  owner's approval of the NBR-0113 specification.
+- Affected guidance: docs/constitution-history.md,
+  docs/adr/0003-change-ids-use-a-repository-key.md, GLOSSARY.md, README.md,
+  docs/overview.md, docs/structure.md, docs/delegate.md, the skills
+  bridge-specify, bridge-charts, bridge-charts-onboard, and bridge-delegate,
+  scripts/migrate-repository-keys.ts, and package.json.
+- Open follow-up: none.
+
 9.1.1 (2026-12-02)
 - Version: 9.1.0 → 9.1.1
 - Changed rules: none. Governance now names the module owner as the

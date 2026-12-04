@@ -13,7 +13,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 
 ## Shared conventions
 
-Branches, commits, versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract follow [the shared conventions](./docs/conventions.md), as [the constitution](./CONSTITUTION.md) requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change.
+Branches, commits, versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change.
 
 ## Tooling
 
