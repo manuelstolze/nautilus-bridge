@@ -56,6 +56,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0034: A stop command stops this machine's watcher](0034-a-stop-command-stops-this-machines-watcher.md) (accepted)
 - [ADR 0035: Agent readiness moves to the Lookout](0035-agent-readiness-moves-to-the-lookout.md) (accepted)
 - [ADR 0036: The Bridge and the Lookout call each other through their commands](0036-the-bridge-and-the-lookout-call-each-other-through-their-commands.md) (accepted)
+- [ADR 0037: The watcher log follows the OpenTelemetry logs data model](0037-the-watcher-log-follows-the-opentelemetry-logs-data-model.md) (proposed)
 
 ## Follow-up tasks
 
