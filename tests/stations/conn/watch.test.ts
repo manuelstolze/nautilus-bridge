@@ -3266,6 +3266,36 @@ test("delegate claims after its checks and before creating a Herdr worktree", as
   });
 });
 
+test("a delegation failing after the claim on unparsable Herdr output logs its excerpt", async () => {
+  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  await withFixture([queued()], async (fixture) => {
+    const path = charted(fixture);
+    fixture.runner.override = (command, args) => {
+      if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
+      if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
+      if (command === "herdr" && args[0] === "worktree" && args[1] === "create") return ok("not json at all\nsecond line");
+      return undefined;
+    };
+    const environment = {
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      NAUTILUS_MACHINE: "laptop-1",
+    };
+    const run = await watch(fixture, [], 1, {
+      environment,
+      delegate: (request, logbook) => delegateQueued(request, logbook, {
+        runner: fixture.runner, environment, homeDirectory: fixture.root, runtime: { now: () => 0, sleep: async () => {} },
+      }),
+    });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: .*returned invalid JSON: not json at all second line/);
+  });
+});
+
 test("a failed base fetch stays unclaimed and is retried", async () => {
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   await withFixture([queued()], async (fixture) => {

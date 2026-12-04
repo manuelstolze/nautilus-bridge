@@ -295,6 +295,25 @@ test("hc statuses map to agent statuses, and an exited program is missing", asyn
   });
 });
 
+test("unparsable hc output shows a one-line excerpt in the terminal error", async () => {
+  await withWorld(async (world) => {
+    const terminal = world.hc.addTerminal({ argv: ["claude"], status: "idle" });
+    const cases: Array<[string, string]> = [
+      [`not json ${"word ".repeat(100)}`, "…"],
+      ["not json\nsecond line", "not json second line"],
+      ["", "(empty output)"],
+    ];
+    for (const [stdout, expected] of cases) {
+      world.hc.failures.get = { code: 0, stdout };
+      const error = hcTerminal(world.hc, terminal.address).error ?? "";
+      assert.match(error, /returned invalid JSON: /);
+      assert.ok(error.includes(expected), error);
+      assert.ok(!error.includes("\n"));
+      assert.ok(error.length < 320, error);
+    }
+  });
+});
+
 test("a Claude blocked on its trust question stops with the resume hint and no prompt", async () => {
   await withWorld(async (world) => {
     world.hc.newTerminal = { status: "blocked", screen: "Do you trust the files in this folder?\n\n" };

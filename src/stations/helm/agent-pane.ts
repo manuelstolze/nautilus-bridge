@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJson, record, successful } from "../../shared/json.ts";
+import { outputExcerpt } from "../../shared/output-excerpt.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
 import { HARNESS_TYPE_NAMES, HARNESS_TYPES, isHarnessType, type HarnessType } from "./harness-types.ts";
@@ -483,10 +484,18 @@ function isLineLimitRefusal(result: CommandResult): boolean {
 }
 
 function herdrResult(output: string, label: string): JsonRecord {
-  const parsed = record(parseJson(output, label));
-  if (!parsed) throw new Error(`${label} returned an invalid response`);
+  const parsed = record(parsedOutput(output, label));
+  if (!parsed) throw new Error(`${label} returned an invalid response: ${outputExcerpt(output)}`);
   const result = record(parsed.result) ?? parsed;
   return result;
+}
+
+function parsedOutput(output: string, label: string): unknown {
+  try {
+    return parseJson(output, label);
+  } catch {
+    throw new Error(`${label} returned invalid JSON: ${outputExcerpt(output)}`);
+  }
 }
 
 // `herdr worktree create` and `herdr worktree open` answer in the same shape.
@@ -530,8 +539,8 @@ function getPaneStatus(
       ? pane.agent
       : typeof session?.agent === "string" ? session.agent : undefined;
     return { status, agent, hasAgent: Boolean(agent || session), workspace };
-  } catch {
-    return { status: "unknown", error: "Herdr returned invalid pane details" };
+  } catch (error) {
+    return { status: "unknown", error: `Herdr returned invalid pane details: ${failureText(error, result.stdout)}` };
   }
 }
 
@@ -593,9 +602,18 @@ function findPane(
       workspace: current.workspace ?? workspaceId,
       error: current.error,
     };
-  } catch {
-    return { status: "unknown", workspace: workspaceId, error: "could not read Herdr panes; refusing to choose a pane" };
+  } catch (error) {
+    return {
+      status: "unknown",
+      workspace: workspaceId,
+      error: `could not read Herdr panes; refusing to choose a pane: ${failureText(error, list.stdout)}`,
+    };
   }
+}
+
+// The parse failure with its excerpt, or the excerpt of the output.
+function failureText(error: unknown, output: string): string {
+  return error instanceof Error && error.message.includes("returned") ? error.message : outputExcerpt(output);
 }
 
 async function waitForAgent(
