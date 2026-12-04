@@ -243,7 +243,7 @@ flowchart TD
 
 - **ID**: `<repository-id>/<slug>`. The repository ID is found as for a recorded change. The slug is lowercase kebab-case and is not four digits only.
 - **Folder**: `spec.md`, `plan.md`, and `tasks.md` in `<temporary folder>/nautilus-bridge/<repository-id>/<slug>/`. The temporary folder is `$TMPDIR`, or `/tmp` when `$TMPDIR` is unset.
-- **Format**: without the Logbook's templates, the skills name each document's sections. They match the Logbook's templates.
+- **Format**: without the Logbook, the skills name each document's sections. They are the same sections that `logbook new` creates.
 - **Limits**: the documents last only until the computer restarts; macOS also removes files in `$TMPDIR` that are not used for about three days. An unrecorded change cannot be resumed after a restart and cannot be moved into the Logbook later.
 
 ## Approval

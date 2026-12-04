@@ -146,7 +146,7 @@ Each consumer checks the version of each provider it calls before relying on it.
 | Bridge | Lookout | `^2.0` | `MODULE_VERSION_RANGES.lookout` in `nautilus-bridge/src/shared/versions.ts` |
 | Bridge | Herdr TUI (`herdr`) | `^0.9.5` | `HERDR_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/worktree.ts` |
 | Bridge | herdr-core (`hc`) | `^0.1.22` | `HC_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/hc-agent-pane.ts` |
-| Lookout | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-lookout/src/readiness/versions.ts` |
+| Lookout | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts`, in the Lookout |
 
 A `^` range accepts later minor and patch releases of the same major version; for a `0.x` version, it accepts only later patch releases of the same minor version. Change a range in its code constant and in this table in the same change.
 
@@ -209,7 +209,7 @@ At the end of specifying, the Bridge offers to hand knowledge found along the wa
 | `typescript` | `^7.0.2` |
 | `@types/node` | `^26.6.6` |
 
-Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires.
+Every Nautilus module with a `package.json` declares these versions. A toolchain change may start in any module, and the same change follows in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires.
 
 ## Getting started
 
