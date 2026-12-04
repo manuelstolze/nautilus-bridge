@@ -60,6 +60,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0038: One-shot commands record failed module calls in a command log](0038-one-shot-commands-record-failed-module-calls.md) (accepted)
 - [ADR 0039: Shared conventions are copied from the Bridge](0039-shared-conventions-are-copied-from-the-bridge.md) (partly superseded by ADR 0040)
 - [ADR 0040: Module documentation is self-contained](0040-module-documentation-is-self-contained.md) (accepted)
+- [ADR 0041: Oxlint's type-aware linting replaces ESLint](0041-oxlint-type-aware-linting-replaces-eslint.md) (accepted)
 
 ## Follow-up tasks
 
