@@ -13,11 +13,28 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 
 ## Shared conventions
 
-The toolchain, repository files, checks and testing, skill layout, and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change. Branches, commits, and versions follow the sections below, which every module's `CONTRIBUTING.md` aligns with.
+The skill layout and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change. All other rules are in this guide; every module's `CONTRIBUTING.md` aligns with its branch, commit, version, tooling, repository-file, and check rules.
 
 ## Tooling
 
-The Bridge uses the [shared toolchain](./docs/conventions.md#toolchain) and ESLint. `bin/bridge.js` is the `bridge` command; it checks Node before it loads the Bridge.
+The Bridge uses the [shared Nautilus toolchain](./docs/overview.md#toolchain) and ESLint. All tooling is TypeScript that Node runs directly: `tsconfig.json` sets `erasableSyntaxOnly`, the type check is `tsc --noEmit`, and tests use `node:test`. Add a runtime dependency only when the standard library is not enough. `bin/bridge.js` is the `bridge` command; it checks Node before it loads the Bridge.
+
+## Repository files
+
+Every Nautilus module has these files at its root. The Bridge does not have `LICENSE`, `SECURITY.md`, and `CODE_OF_CONDUCT.md` yet; a later change adds them.
+
+| File | Holds |
+| --- | --- |
+| `README.md` | Getting started with the module and its own setup |
+| `CONTRIBUTING.md` | The module's contributing rules, with the same sections for tooling (`Tooling`) and the documentation map (`Documentation`) |
+| `AGENTS.md` | The entry point for any agent working in the repository |
+| `CLAUDE.md` | A symbolic link to `AGENTS.md` |
+| `CONSTITUTION.md` | The module's mandatory rules, including the rule that binds every change to `docs/conventions.md` |
+| `GLOSSARY.md` | The module's terms |
+| `docs/conventions.md` | The [shared conventions](./docs/conventions.md), copied unchanged from the Bridge |
+| `LICENSE` | The MIT license |
+| `SECURITY.md` | The security policy, copied unchanged from Charts |
+| `CODE_OF_CONDUCT.md` | The code of conduct, copied unchanged from Charts |
 
 ## Versions
 
@@ -116,8 +133,8 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | Document | Purpose and audience | Home of |
 | --- | --- | --- |
 | [README.md](./README.md) | Getting started with the Bridge, for a new user | How to ask for each stage and run each command, what the Bridge needs, and the Bridge's own setup |
-| [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, a link to the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
-| [docs/conventions.md](./docs/conventions.md) | Shared implementation standards of every Nautilus module, for contributors to any module; copied unchanged into the other modules | The toolchain, repository files, checks and testing, skill layout, and the command-line contract |
+| [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
+| [docs/conventions.md](./docs/conventions.md) | Shared conventions that every Nautilus module relies on, for contributors to any module; copied unchanged into the other modules | The skill layout and the command-line contract |
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules and the Bridge's error codes; `bridge prepare` with its output fields and `needs_owner` codes; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
 | [docs/delegate.md](./docs/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what `delegate` fills into the delegation prompt and why |
 | [docs/review.md](./docs/review.md) | The `review` command, for contributors | Finding the worktree, the reviewed commit range, the review axes and their tabs, the review label, the review report folder and format, and the verdict |
@@ -135,13 +152,22 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
 | [AGENTS.md](./AGENTS.md) | Entry point, for any agent working in this repository; `CLAUDE.md` links to it | The Nautilus command reference: what each tool holds and how to list its scopes |
-| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline, versions, branches and merge requests, commit messages, the Bridge's tooling and skill notes, the workflow, validation, the merge request checklist, and this map |
+| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline, the tooling, repository files, versions, branches and merge requests, commit messages, skill notes, the workflow, checks and testing, the merge request checklist, and this map |
 
 Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills and finding a module in four.
 
 ## Validation
 
-Install dependencies with `npm ci`. Run lint, the link check, the TypeScript check, and tests with:
+Install dependencies with `npm ci`. Every Nautilus module has a `typecheck` script (`tsc --noEmit`), a `test` script (`node --test "tests/**/*.test.ts"`), and a `check` script that runs, and stops at the first failure:
+
+1. Any lint steps, such as ESLint or a link check.
+2. The type check.
+3. The tests, with the glob `tests/**/*.test.ts`.
+4. The module's own command check, when it has one, such as `logbook check`.
+
+No test asserts a fixed version of the module. Tests read the expected version from `package.json`, so a version bump needs no test change.
+
+In the Bridge, `npm run check` runs ESLint, the link check, the type check, and the tests. Before review, run:
 
 ```bash
 npm run check
