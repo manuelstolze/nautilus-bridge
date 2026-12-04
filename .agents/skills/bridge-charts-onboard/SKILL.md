@@ -74,6 +74,6 @@ Ask the change owner to confirm, change, or drop each value in one answer. Apply
 ## Hand off
 
 1. For a repository, load [`bridge-charts`](../bridge-charts/SKILL.md) and add the entry with the confirmed values. The confirmation is the approval: do not ask for a second general approval. `bridge-charts` reports the result.
-2. For a system or external, hand the confirmed values to Charts' own skill at `nautilus-charts/.agents/skills/charts/SKILL.md`, in the Charts repository.
+2. For a system or external, hand the confirmed values to Charts' own `charts` skill, in the Charts repository.
 3. Never write, stage, or commit catalog files yourself. When the handoff fails, report its error and stop.
 4. When `bridge-specify` handed off the repository, return to it after the handoff.

@@ -16,6 +16,6 @@ The Nautilus modules are commands on `PATH`. Run `<tool> describe --json` for ev
 | `herdr` | Workspaces, panes, and worktrees for delegated agents | Load the `herdr` skill, which Herdr installs; it is not in `.agents/skills/` |
 | `gh`, `glab` | Merge requests on GitHub and GitLab | – |
 
-To list everything in Charts, run `charts find --catalog <name>` once for each catalog from `charts catalog list`. To add a new Charts entry, follow `bridge-charts-onboard`. To update an entry, follow `bridge-charts` for repositories and Charts' own skill at `nautilus-charts/.agents/skills/charts/SKILL.md` for systems and externals.
+To list everything in Charts, run `charts find --catalog <name>` once for each catalog from `charts catalog list`. To add a new Charts entry, follow `bridge-charts-onboard`. To update an entry, follow `bridge-charts` for repositories and Charts' own `charts` skill, in the Charts repository, for systems and externals.
 
 Bridge code reaches these modules only through their commands; see [docs/overview.md](docs/overview.md#calling-modules).
