@@ -1883,10 +1883,103 @@ test("a change marked done in a poll is cleaned up in the same poll", async () =
   await withFixture([change({ claimedBy: "laptop-1" })], async (fixture) => {
     local(fixture);
     const run = await watch(fixture);
-    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `merged ${URL_ONE}, marked done`,
+      "token usage unavailable: no harness session folders were found",
+      `cleaned up ${WORKTREE}`,
+    ]);
     assert.equal(removals(fixture).length, 1);
     assert.equal(fixture.runner.commands("gh", "pr").length, 2);
   });
+});
+
+test("usage is logged after merged and before cleanup only for this machine's claim", async () => {
+  for (const once of [false, true]) {
+    for (const claimer of ["laptop-1", "laptop-2"]) {
+      await withFixture([change({ claimedBy: claimer, harnessType: "claude" })], async (fixture) => {
+        local(fixture);
+        const reads: Array<{ path: string; changeId: string; home: string; harness: string }> = [];
+        const run = await watch(fixture, once ? ["--once"] : [], 1, {
+          readUsage: async (path, changeId, home, harness) => {
+            reads.push({ path, changeId, home, harness });
+            return {
+              harnessType: "claude", sessions: 1, status: "complete", inputTokens: 2, outputTokens: 3,
+              cacheReadInputTokens: 4, cacheCreationInputTokens: 5,
+            };
+          },
+        });
+        assert.equal(run.code, 0, `${once ? "once" : "loop"}, ${claimer}: ${run.stderr}`);
+        const records = logRecords(fixture).map((record) => record.Attributes["event.name"]);
+        const usageIndex = records.indexOf("bridge.watch.change.usage");
+        if (claimer === "laptop-1") {
+          assert.equal(reads.length, 1);
+          assert.deepEqual(reads[0], { path: WORKTREE, changeId: "NBR-0006", home: fixture.root, harness: "claude" });
+          assert.ok(records.indexOf("bridge.watch.change.merged") < usageIndex);
+          assert.ok(usageIndex < records.indexOf("bridge.watch.cleanup.done"));
+          assert.deepEqual(recordsNamed(fixture, "bridge.watch.change.usage"), [["INFO", 9, "used 14 tokens in 1 sessions (claude)"]]);
+        } else {
+          assert.equal(reads.length, 0);
+          assert.equal(usageIndex, -1);
+        }
+      });
+    }
+  }
+});
+
+test("usage falls back to Herdr's worktree path when no local worktree is found", async () => {
+  const branch = "feat/NBR-0006_usage-tokens";
+  await withFixture([change({ branch, claimedBy: "laptop-1", harnessType: "claude" })], async (fixture) => {
+    fixture.runner.host.set(branch, [gh("MERGED")]);
+    const paths: string[] = [];
+    const run = await watch(fixture, [], 1, {
+      readUsage: async (path) => {
+        paths.push(path);
+        return {
+          harnessType: "claude", sessions: 0, status: "complete", inputTokens: 0, outputTokens: 0,
+          cacheReadInputTokens: 0, cacheCreationInputTokens: 0,
+        };
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(paths, [join(fixture.root, ".herdr", "worktrees", "demo", "feat-nbr-0006_usage-tokens")]);
+  });
+});
+
+test("usage read failures do not stop cleanup, other changes, polling, or --once", async () => {
+  for (const once of [false, true]) {
+    const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", claimedBy: "laptop-1" });
+    await withFixture([change({ claimedBy: "laptop-1" }), second], async (fixture) => {
+      local(fixture);
+      fixture.runner.worktrees.get(REPO)!.push({
+        branch: second.branch!, path: `${WORKTREE}-two`, linked: true, workspace: "wK2",
+      });
+      fixture.runner.host.set(second.branch!, [gh("MERGED")]);
+      let reads = 0;
+      const run = await watch(fixture, once ? ["--once"] : [], once ? 1 : 2, {
+        readUsage: async () => {
+          reads += 1;
+          throw new Error("simulated session read failure");
+        },
+      });
+
+      assert.equal(run.code, 0, `${once ? "once" : "loop"}: ${run.stderr}`);
+      assert.equal(reads, 2);
+      assert.deepEqual(writes(fixture), ["record", "done", "record", "done"]);
+      assert.equal(fixture.logbook.changes.every((item) => item.documents.spec === "done"), true);
+      for (const id of ["NBR-0006", "NBR-0007"]) {
+        assert.ok(changeLines(run, id).includes("token usage unavailable: simulated session read failure"), id);
+        assert.ok(changeLines(run, id).some((line) => line.startsWith("merged ")), id);
+        assert.ok(changeLines(run, id).some((line) => line.startsWith("cleaned up ")), id);
+      }
+      assert.equal(recordsNamed(fixture, "bridge.watch.change.error").length, 0);
+      assert.equal(recordsNamed(fixture, "bridge.watch.change.usage").length, 2);
+      assert.ok(logRecords(fixture)
+        .filter((record) => record.Attributes["event.name"] === "bridge.watch.change.usage")
+        .every((record) => record.Attributes["gen_ai.usage.input_tokens"] === null));
+      assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, once ? 1 : 2);
+    });
+  }
 });
 
 test("uncommitted changes or an untracked file keep the worktree, logged once over two polls", async () => {

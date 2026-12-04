@@ -47,6 +47,10 @@ export const WATCH_EVENTS = {
   "bridge.watch.claims_seen.invalid": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["path"] },
 
   "bridge.watch.change.merged": { severity: "INFO", subject: "change", label: "merged", accent: "success", attributes: ["merge_request.url"] },
+  "bridge.watch.change.usage": {
+    severity: "INFO", subject: "change", label: "usage", accent: "info",
+    attributes: ["harness.type", "sessions", "usage.status", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens"],
+  },
   "bridge.watch.mr.status": { severity: "INFO", subject: "change", label: "mr", accent: "info", attributes: ["merge_request.url", "merge_request.status"] },
   "bridge.watch.refresh.warning": { severity: "WARN", subject: "change", label: "warning", prefix: "warning", attributes: ["reason"] },
 
@@ -149,6 +153,17 @@ function subjectKeys(subject: SubjectKind): string[] {
 // The constructors of every event kind, one per catalog name, so that a call
 // site cannot misspell a name or leave out an attribute.
 
+export type UsageDetails = {
+  harnessType: string;
+  sessions: number;
+  status: "complete" | "partial" | "unavailable";
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadInputTokens: number | null;
+  cacheCreationInputTokens: number | null;
+  reason?: string;
+};
+
 export type StartedDetails = {
   machine: string;
   processId: number;
@@ -220,6 +235,24 @@ export const watchEvent = {
 
   changeMerged: (change: string, url: string): WatchEvent =>
     event("bridge.watch.change.merged", `merged ${url}, marked done`, { "change.id": change, "merge_request.url": url }),
+  usage: (change: string, details: UsageDetails): WatchEvent => {
+    const attributes = {
+      "change.id": change,
+      "harness.type": details.harnessType,
+      sessions: details.sessions,
+      "usage.status": details.status,
+      "gen_ai.usage.input_tokens": details.inputTokens,
+      "gen_ai.usage.output_tokens": details.outputTokens,
+      "gen_ai.usage.cache_read.input_tokens": details.cacheReadInputTokens,
+      "gen_ai.usage.cache_creation.input_tokens": details.cacheCreationInputTokens,
+    };
+    if (details.status === "unavailable") {
+      return event("bridge.watch.change.usage", `token usage unavailable: ${details.reason ?? "no implementation sessions could be read"}`, attributes);
+    }
+    const total = details.inputTokens! + details.outputTokens! + details.cacheReadInputTokens! + details.cacheCreationInputTokens!;
+    const partial = details.status === "partial" ? ", partial" : "";
+    return event("bridge.watch.change.usage", `used ${total} tokens in ${details.sessions} sessions (${details.harnessType})${partial}`, attributes);
+  },
   mergeRequestStatus: (change: string, url: string, status: string): WatchEvent => event(
     "bridge.watch.mr.status",
     `${status} ${url}`,
