@@ -1,9 +1,85 @@
-import { readdirSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { LogRecord } from "./log-record.ts";
 
 // A daily log is named by its file prefix, such as `watch`. `retiredExtensions`
 // are the extensions of earlier formats, such as the watcher's `.log` days of
 // Bridge 3.5 and earlier, that retention still deletes.
 export type DailyLogName = { prefix: string; retiredExtensions?: readonly string[] };
+
+// A log opened for a long-running writer.
+export type DailyLog = {
+  // Shows the record, appends it to the file of its UTC day, and runs retention
+  // at the first write and before the first write of each new UTC day. Throws
+  // DailyLogWriteError when an append fails, after the record was shown.
+  write(record: LogRecord): void;
+};
+
+// A failed append: `message` is `cannot write the log <path>: <reason>`.
+export class DailyLogWriteError extends Error {
+  readonly path: string;
+
+  constructor(path: string, cause: unknown) {
+    super(`cannot write the log ${path}: ${errorMessage(cause)}`, { cause });
+    this.name = "DailyLogWriteError";
+    this.path = path;
+  }
+}
+
+// Opens a log for a long-running writer: creates the directory when needed and
+// opens the file of `today`, or throws `cannot open the log <path>: <reason>`.
+// `show` receives each record before it is appended; `retentionRecord` builds
+// the record of a failed deletion; `deleteFile` can be replaced in tests.
+export function openDailyLog(options: {
+  directory: string;
+  name: DailyLogName;
+  today: Date;
+  show?: (record: LogRecord) => void;
+  retentionRecord: (reason: string, time: Date) => LogRecord;
+  deleteFile?: (path: string) => void;
+}): DailyLog {
+  const { directory, name, show, retentionRecord } = options;
+  const deleteFile = options.deleteFile ?? ((path: string) => rmSync(path));
+  const path = join(directory, logFileName(name, options.today));
+  try {
+    mkdirSync(directory, { recursive: true });
+    closeSync(openSync(path, "a"));
+  } catch (error) {
+    throw new Error(`cannot open the log ${path}: ${errorMessage(error)}`, { cause: error });
+  }
+  let lastDay: string | undefined;
+
+  return {
+    write(record: LogRecord): void {
+      const time = new Date(record.Timestamp);
+      const day = time.toISOString().slice(0, 10);
+      const warnings: string[] = [];
+      if (day !== lastDay) {
+        lastDay = day;
+        warnings.push(...sweepExpired(directory, name, time, deleteFile));
+      }
+      shownAndAppended(record);
+      for (const warning of warnings) shownAndAppended(retentionRecord(warning, time));
+    },
+  };
+
+  function shownAndAppended(record: LogRecord): void {
+    show?.(record);
+    appendRecord(directory, name, record);
+  }
+}
+
+// Appends one record, as `--pause`, `--resume`, and `--stop` do beside a
+// running writer: nothing is shown, no retention runs, and a failure comes
+// back as the warning `cannot write the log <path>: <reason>`.
+export function appendToDailyLog(directory: string, name: DailyLogName, record: LogRecord): string | undefined {
+  try {
+    appendRecord(directory, name, record);
+    return undefined;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
 
 // The file of a log for the UTC day of a time: `<prefix>-YYYY-MM-DD.jsonl`.
 export function logFileName(name: DailyLogName, date: Date): string {
@@ -60,4 +136,34 @@ function dayPattern(name: DailyLogName, withRetired: boolean): RegExp {
 function validUtcDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function appendRecord(directory: string, name: DailyLogName, record: LogRecord): void {
+  const path = join(directory, logFileName(name, new Date(record.Timestamp)));
+  try {
+    appendFileSync(path, `${JSON.stringify(record)}\n`);
+  } catch (error) {
+    throw new DailyLogWriteError(path, error);
+  }
+}
+
+// Deletes the log's expired files and returns one reason per failure.
+function sweepExpired(directory: string, name: DailyLogName, time: Date, deleteFile: (path: string) => void): string[] {
+  const warnings: string[] = [];
+  try {
+    for (const fileName of expiredLogFiles(readdirSync(directory), name, time)) {
+      try {
+        deleteFile(join(directory, fileName));
+      } catch (error) {
+        warnings.push(`cannot delete expired log ${fileName}: ${errorMessage(error)}`);
+      }
+    }
+  } catch (error) {
+    warnings.push(`cannot list expired logs: ${errorMessage(error)}`);
+  }
+  return warnings;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

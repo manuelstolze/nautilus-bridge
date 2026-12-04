@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { expiredLogFiles, listLogDays, logFileName, type DailyLogName } from "../../src/shared/daily-log.ts";
+import {
+  appendToDailyLog,
+  DailyLogWriteError,
+  expiredLogFiles,
+  listLogDays,
+  logFileName,
+  openDailyLog,
+  type DailyLogName,
+} from "../../src/shared/daily-log.ts";
+import { logRecord, type LogRecord } from "../../src/shared/log-record.ts";
 import { WATCHER_LOG } from "../../src/shared/watch-events.ts";
 
 const COMMANDS_LOG: DailyLogName = { prefix: "commands" };
@@ -76,4 +86,161 @@ test("a prefix or retired extension that is not a lowercase name is refused", ()
     assert.throws(() => expiredLogFiles([], { prefix }, date), RangeError, prefix);
   }
   assert.throws(() => expiredLogFiles([], { prefix: "watch", retiredExtensions: ["l.og"] }, date), RangeError);
+});
+
+function recordAt(time: string, body = "x"): LogRecord {
+  return logRecord("bridge.test.event", "INFO", body, {}, new Date(time));
+}
+
+function retention(reason: string, time: Date): LogRecord {
+  return logRecord("bridge.test.retention", "WARN", reason, {}, time);
+}
+
+function bodies(path: string): string[] {
+  return readFileSync(path, "utf8").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as LogRecord).Body);
+}
+
+test("write shows each record before appending it to the file of its UTC day", async () => {
+  await withDirectory(async (directory) => {
+    const shown: Array<{ body: string; inFile: string[] }> = [];
+    const day17 = join(directory, "watch-2026-11-17.jsonl");
+    const day18 = join(directory, "watch-2026-11-18.jsonl");
+    const log = openDailyLog({
+      directory,
+      name: WATCHER_LOG,
+      today: new Date("2026-11-17T23:59:00Z"),
+      show: (record) => shown.push({ body: record.Body, inFile: existsSync(day17) ? bodies(day17) : [] }),
+      retentionRecord: retention,
+    });
+    log.write(recordAt("2026-11-17T23:59:59Z", "late"));
+    log.write(recordAt("2026-11-18T00:00:00Z", "early"));
+    assert.deepEqual(shown, [{ body: "late", inFile: [] }, { body: "early", inFile: ["late"] }]);
+    assert.deepEqual(bodies(day17), ["late"]);
+    assert.deepEqual(bodies(day18), ["early"]);
+  });
+});
+
+test("write deletes expired days at the first write and at the first write of a new UTC day only", async () => {
+  await withDirectory(async (directory) => {
+    for (const name of ["watch-2026-10-01.jsonl", "watch-2026-10-02.log", "commands-2026-10-01.jsonl", "watch-2026-11-10.jsonl"]) {
+      await writeFile(join(directory, name), "");
+    }
+    const deleted: string[] = [];
+    const log = openDailyLog({
+      directory,
+      name: WATCHER_LOG,
+      today: new Date("2026-11-17T10:00:00Z"),
+      retentionRecord: retention,
+      deleteFile: (path) => deleted.push(path.slice(directory.length + 1)),
+    });
+    log.write(recordAt("2026-11-17T10:00:00Z"));
+    assert.deepEqual(deleted, ["watch-2026-10-01.jsonl", "watch-2026-10-02.log"]);
+    log.write(recordAt("2026-11-17T11:00:00Z"));
+    assert.equal(deleted.length, 2);
+    log.write(recordAt("2026-11-18T00:00:01Z"));
+    assert.equal(deleted.length, 4);
+    log.write(recordAt("2026-11-18T00:00:02Z"));
+    assert.equal(deleted.length, 4);
+  });
+});
+
+test("write records each failed deletion after the triggering record, and a failed listing once", async () => {
+  await withDirectory(async (directory) => {
+    await writeFile(join(directory, "watch-2026-10-01.jsonl"), "");
+    await writeFile(join(directory, "watch-2026-10-02.jsonl"), "");
+    const shown: string[] = [];
+    const log = openDailyLog({
+      directory,
+      name: WATCHER_LOG,
+      today: new Date("2026-11-17T10:00:00Z"),
+      show: (record) => shown.push(record.Body),
+      retentionRecord: retention,
+      deleteFile: (path) => {
+        throw new Error(`busy ${path.slice(directory.length + 1)}`);
+      },
+    });
+    log.write(recordAt("2026-11-17T10:00:00Z", "trigger"));
+    assert.deepEqual(shown, [
+      "trigger",
+      "cannot delete expired log watch-2026-10-01.jsonl: busy watch-2026-10-01.jsonl",
+      "cannot delete expired log watch-2026-10-02.jsonl: busy watch-2026-10-02.jsonl",
+    ]);
+    assert.deepEqual(bodies(join(directory, "watch-2026-11-17.jsonl")), shown);
+
+  });
+});
+
+test("write records a failed listing once", async () => {
+  await withDirectory(async (directory) => {
+    const shown: string[] = [];
+    const log = openDailyLog({
+      directory,
+      name: WATCHER_LOG,
+      today: new Date("2026-11-17T10:00:00Z"),
+      show: (record) => shown.push(record.Body),
+      retentionRecord: retention,
+    });
+    chmodSync(directory, 0o300);
+    try {
+      log.write(recordAt("2026-11-17T10:00:00Z", "trigger"));
+      log.write(recordAt("2026-11-17T10:00:01Z", "later"));
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+    assert.equal(shown.length, 3);
+    assert.equal(shown[0], "trigger");
+    assert.match(shown[1] ?? "", /^cannot list expired logs: /);
+    assert.equal(shown[2], "later");
+  });
+});
+
+test("write throws cannot write the log after the record was shown", async () => {
+  await withDirectory(async (directory) => {
+    mkdirSync(join(directory, "watch-2026-11-17.jsonl"));
+    const shown: string[] = [];
+    assert.throws(
+      () => openDailyLog({ directory, name: WATCHER_LOG, today: new Date("2026-11-17T10:00:00Z"), retentionRecord: retention }),
+      { message: /^cannot open the log .*watch-2026-11-17\.jsonl: / },
+    );
+    const log = openDailyLog({
+      directory,
+      name: { prefix: "other" },
+      today: new Date("2026-11-17T10:00:00Z"),
+      show: (record) => shown.push(record.Body),
+      retentionRecord: retention,
+    });
+    mkdirSync(join(directory, "other-2026-11-18.jsonl"));
+    assert.throws(
+      () => log.write(recordAt("2026-11-18T00:00:00Z", "last words")),
+      (error: unknown) => error instanceof DailyLogWriteError &&
+        error.path === join(directory, "other-2026-11-18.jsonl") &&
+        error.message.startsWith(`cannot write the log ${error.path}: `),
+    );
+    assert.deepEqual(shown, ["last words"]);
+  });
+});
+
+test("appendToDailyLog writes one line, deletes nothing, and returns a failure as a warning", async () => {
+  await withDirectory(async (directory) => {
+    await writeFile(join(directory, "watch-2026-10-01.jsonl"), "");
+    assert.equal(appendToDailyLog(directory, WATCHER_LOG, recordAt("2026-11-17T10:00:00Z", "one")), undefined);
+    assert.deepEqual(bodies(join(directory, "watch-2026-11-17.jsonl")), ["one"]);
+    assert.equal(existsSync(join(directory, "watch-2026-10-01.jsonl")), true);
+    mkdirSync(join(directory, "watch-2026-11-18.jsonl"));
+    const warning = appendToDailyLog(directory, WATCHER_LOG, recordAt("2026-11-18T10:00:00Z"));
+    assert.match(warning ?? "", new RegExp(`^cannot write the log ${join(directory, "watch-2026-11-18.jsonl").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: `));
+  });
+});
+
+test("openDailyLog creates a missing directory and the day's file, and refuses an unopenable one", async () => {
+  await withDirectory(async (directory) => {
+    const state = join(directory, "a", "b");
+    openDailyLog({ directory: state, name: WATCHER_LOG, today: new Date("2026-11-17T10:00:00Z"), retentionRecord: retention });
+    assert.equal(readFileSync(join(state, "watch-2026-11-17.jsonl"), "utf8"), "");
+    await writeFile(join(directory, "file"), "");
+    assert.throws(
+      () => openDailyLog({ directory: join(directory, "file"), name: WATCHER_LOG, today: new Date("2026-11-17T10:00:00Z"), retentionRecord: retention }),
+      { message: /^cannot open the log .*watch-2026-11-17\.jsonl: / },
+    );
+  });
 });
