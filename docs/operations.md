@@ -27,7 +27,7 @@ The state directory is `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/`, one
 | File | Holds |
 | --- | --- |
 | `watch.lock` | The process ID of the running watcher; see [Lock](watch.md#lock). |
-| `watch-YYYY-MM-DD.log` | One UTC day of the [watcher log](watch.md#log). The watcher keeps 14 days and removes older ones. |
+| `watch-YYYY-MM-DD.jsonl` | One UTC day of the [watcher log](watch.md#log): one OpenTelemetry log record per line, with `Timestamp`, `SeverityText`, `SeverityNumber`, `Body`, and `Attributes` holding `event.name`. Read it with `bridge watch --log`. The watcher keeps 14 days and removes older ones, also older plain-text `watch-YYYY-MM-DD.log` days. |
 | `watcher-state.json` | Failures and changes that need the change owner, for the viewer; see [State file](watch.md#state-file). |
 | `claims-seen.json` | When the watcher first saw each claim of this machine without a merge request; see [Delegation](watch.md#delegation). |
 | `delegation-paused` | The time the [delegation pause](watch.md#delegation-pause) started. A missing file means delegation is on. |
