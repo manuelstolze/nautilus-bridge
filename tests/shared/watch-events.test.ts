@@ -82,6 +82,9 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
   { event: watchEvent.reviewEndFailed("NBR-0001", SHA, "EACCES"), line: "NBR-0001 error: cannot end the review of 0123456: EACCES" },
   { event: watchEvent.reviewError("NBR-0001", "gh failed"), line: "NBR-0001 error: review not started: gh failed" },
   { event: watchEvent.reviewWarning("NBR-0001", "a tab failed"), line: "NBR-0001 warning: a tab failed" },
+  { event: watchEvent.delegationWarning("NBR-0001", "Charts says X"), line: "NBR-0001 warning: Charts says X" },
+  { event: watchEvent.logbookWarning({ change: "NBR-0001" }, "sync failed"), line: "NBR-0001 warning: sync failed" },
+  { event: watchEvent.logbookWarning("watcher", "list slow"), line: "watch warning: list slow" },
   { event: watchEvent.cleanupDone("NBR-0001", "/w/x"), line: "NBR-0001 cleaned up /w/x" },
   { event: watchEvent.cleanupKept("NBR-0001", "/w/x", "uncommitted changes"), line: "NBR-0001 kept /w/x: uncommitted changes" },
   { event: watchEvent.cleanupKeptLocal("NBR-0001", "main", "no fetch"), line: "NBR-0001 kept local main: no fetch" },
@@ -119,7 +122,9 @@ const SEVERITIES: Record<EventName, "INFO" | "WARN" | "ERROR"> = {
   "bridge.watch.change.delegation_failed": "ERROR",
   "bridge.watch.change.space_warning": "WARN",
   "bridge.watch.change.branch_warning": "WARN",
+  "bridge.watch.change.delegation_warning": "WARN",
   "bridge.watch.change.error": "ERROR",
+  "bridge.watch.logbook.warning": "WARN",
   "bridge.watch.retrying": "WARN",
   "bridge.watch.recovered": "INFO",
   "bridge.watch.host.skipped": "WARN",
@@ -213,4 +218,71 @@ test("an unknown event name reads without a prefix and with the watcher as subje
     toLine({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "WARN", SeverityNumber: 13, Body: "x", Attributes: { "event.name": "other" } }),
     "2026-12-04T09:00:15Z watch x\n",
   );
+});
+
+test("the new warning events are listed with severity WARN and a reason", () => {
+  const described = new Map(describeEvents().map((entry) => [entry.name, entry]));
+  for (const name of ["bridge.watch.change.delegation_warning", "bridge.watch.logbook.warning"]) {
+    assert.equal(described.get(name)?.severity, "WARN", name);
+    assert.ok(described.get(name)?.attributes.includes("reason"), name);
+  }
+});
+
+// Every event of Bridge 3.6.0 as "severity|attributes" in `bridge describe --json`.
+const EVENTS_3_6_0: Record<string, string> = {
+  "bridge.watch.started": "INFO|mode,interval,machine,max_agents,max_reviews,process.pid,delegation_paused,backend,backend_source",
+  "bridge.watch.stopped": "INFO|",
+  "bridge.watch.stopped.interrupted": "INFO|",
+  "bridge.watch.stopped.error": "ERROR|reason",
+  "bridge.watch.stop.requested": "INFO|process.pid",
+  "bridge.watch.delegation.paused": "INFO|",
+  "bridge.watch.delegation.resumed": "INFO|",
+  "bridge.watch.lock.takeover": "WARN|process.pid",
+  "bridge.watch.error": "ERROR|reason",
+  "bridge.watch.startup.warning": "WARN|reason",
+  "bridge.watch.tool.unavailable": "WARN|tool,reason,hosts",
+  "bridge.watch.state.write_failed": "WARN|path,reason",
+  "bridge.watch.state.update_failed": "WARN|path,reason",
+  "bridge.watch.retention.warning": "WARN|reason",
+  "bridge.watch.delegation_pause.warning": "WARN|reason",
+  "bridge.watch.version.changed": "WARN|version.start,version.current",
+  "bridge.watch.version.unreadable": "WARN|reason",
+  "bridge.watch.claims_seen.invalid": "WARN|path",
+  "bridge.watch.change.merged": "INFO|change.id,merge_request.url",
+  "bridge.watch.mr.status": "INFO|change.id,merge_request.url,merge_request.status",
+  "bridge.watch.refresh.warning": "WARN|change.id,reason",
+  "bridge.watch.change.delegated": "INFO|change.id,branch,harness.type",
+  "bridge.watch.change.skipped": "WARN|change.id,reason",
+  "bridge.watch.change.not_claimed": "WARN|change.id,reason",
+  "bridge.watch.change.waiting": "INFO|change.id,reason",
+  "bridge.watch.change.claim_stale": "WARN|change.id",
+  "bridge.watch.change.delegation_failed": "ERROR|change.id,reason",
+  "bridge.watch.change.space_warning": "WARN|change.id,reason",
+  "bridge.watch.change.branch_warning": "WARN|change.id,reason",
+  "bridge.watch.change.error": "ERROR|change.id,reason",
+  "bridge.watch.retrying": "WARN|reason,attempt,retry_after",
+  "bridge.watch.recovered": "INFO|attempts",
+  "bridge.watch.host.skipped": "WARN|change.id,host.name,reason",
+  "bridge.watch.review.started": "INFO|change.id,commit",
+  "bridge.watch.review.clean": "INFO|change.id,commit",
+  "bridge.watch.review.findings": "WARN|change.id,commit",
+  "bridge.watch.review.incomplete": "WARN|change.id,commit",
+  "bridge.watch.review.start_failed": "ERROR|change.id,commit,reason",
+  "bridge.watch.review.end_failed": "ERROR|change.id,commit,reason",
+  "bridge.watch.review.error": "ERROR|change.id,reason",
+  "bridge.watch.review.warning": "WARN|change.id,reason",
+  "bridge.watch.cleanup.done": "INFO|change.id,path",
+  "bridge.watch.cleanup.kept": "INFO|change.id,path,reason",
+  "bridge.watch.cleanup.kept_local": "WARN|change.id,branch,reason",
+  "bridge.watch.cleanup.skipped": "INFO|reason",
+  "bridge.watch.cleanup.warning": "WARN|change.id,reason",
+};
+
+test("every event of Bridge 3.6.0 is still listed with the same severity and attributes", () => {
+  const described = new Map(describeEvents().map((entry) => [entry.name, entry]));
+  for (const [name, expected] of Object.entries(EVENTS_3_6_0)) {
+    const entry = described.get(name);
+    assert.ok(entry, name);
+    assert.equal(`${entry.severity}|${entry.attributes.join(",")}`, expected, name);
+  }
 });

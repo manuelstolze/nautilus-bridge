@@ -357,19 +357,20 @@ async function documentLinks(
   logbook: Logbook,
   changeId: string,
   template: string,
-): Promise<{ section: string; warning?: string }> {
+): Promise<{ section: string; warning?: string; readWarnings: string[] }> {
   const shown = await logbook.show(changeId);
-  if (!shown.ok) return { section: "", warning: `${shown.error.replace(/\.$/, "")}, ${NO_DOCUMENT_LINKS}.` };
+  const readWarnings = shown.warnings;
+  if (!shown.ok) return { section: "", warning: `${shown.error.replace(/\.$/, "")}, ${NO_DOCUMENT_LINKS}.`, readWarnings };
   const location = shown.value.remoteLocation;
-  if (!location) return { section: "" };
+  if (!location) return { section: "", readWarnings };
   const link = (name: LogbookDocumentName) => documentLink(location.remote, location.commit, location.paths[name]);
   const spec = link("spec");
   const plan = link("plan");
   const tasks = link("tasks");
   if (!spec || !plan || !tasks) {
-    return { section: "", warning: `The Logbook volume remote ${location.remote} has a form the Bridge cannot read, ${NO_DOCUMENT_LINKS}.` };
+    return { section: "", warning: `The Logbook volume remote ${location.remote} has a form the Bridge cannot read, ${NO_DOCUMENT_LINKS}.`, readWarnings };
   }
-  return { section: documentLinksSection(template, changeId, { spec, plan, tasks }) };
+  return { section: documentLinksSection(template, changeId, { spec, plan, tasks }), readWarnings };
 }
 
 // The constitution instruction applies only when the target repository has a
@@ -490,6 +491,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     // A failed read stops here, so a resume never falls back to Pi in place
     // of the recorded harness type.
     const showResult = await dependencies.logbook.show(options.changeId);
+    addWarnings(baseDetails, showResult.warnings);
     if (!showResult.ok) return stop(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
     const change = showResult.value;
     if (!options.harnessTypeGiven && change.harnessType !== null) {
@@ -513,6 +515,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     if (!name.ok) return stop("usage", name.error, baseDetails);
     machine = name.name;
     const specification = await dependencies.logbook.document(options.changeId, "spec");
+    addWarnings(baseDetails, specification.warnings);
     if (!specification.ok) return stop(specification.failure?.code ?? "external", specification.error, { ...baseDetails, ...specification.failure?.details });
     if (specification.value.status !== "approved") {
       return stop("not-approved", "spec.md must be approved before delegation.", { ...baseDetails, documents: ["spec"] });
@@ -525,7 +528,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     ? recordedChange.harnessModel
     : "default");
   const modelList = harnessModels(environment, homeDirectory);
-  if (modelList.warnings.length > 0) baseDetails.warnings = modelList.warnings;
+  addWarnings(baseDetails, modelList.warnings);
   if (!isKnownModel(options.harnessType, harnessModel, modelList.models)) {
     return stop(
       "usage",
@@ -540,7 +543,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
   if (!repository.ok) return stop(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
   const repositoryPath = repository.path;
-  if (repository.warning) baseDetails.warnings = [...(baseDetails.warnings ?? []), repository.warning];
+  if (repository.warning) addWarnings(baseDetails, [repository.warning]);
   if (recordedChange) {
     const mismatch = ticketMismatch({ ticket: recordedChange.ticket, ticketKey: repository.ticketKey });
     if (mismatch) return stop("ticket-mismatch", mismatch, baseDetails);
@@ -640,17 +643,18 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   const warnings = [...(baseDetails.warnings ?? [])];
+  if (warning) warnings.push(warning.trim());
 
   // A resume stays on the backend that started the change, and stops before
   // the claim when that is the other one (D3).
   if (options.resume) {
     const other = otherBackend(runner, backend, options.changeId, "No prompt was sent.");
-    if (other) return stop("refused", other, baseDetails);
+    if (other) return stop("refused", other, keeping(baseDetails, warnings));
   }
 
   if (!options.resume) {
     const existing = await dependencies.agentPane.existingWorktree(repositoryPath, options.branch);
-    if (!existing.ok) return stop("external", existing.message, { ...baseDetails, ...existing.details });
+    if (!existing.ok) return stop("external", existing.message, { ...keeping(baseDetails, warnings), ...existing.details });
     if (existing.path) {
       const recorded = recordedChange?.harnessType;
       const known = options.harnessTypeGiven ? options.harnessType : recorded && isHarnessType(recorded) ? recorded : undefined;
@@ -658,7 +662,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       return stop(
         "worktree-exists",
         `A worktree for ${options.branch} exists at ${existing.path}. Resume with ${resumeCommand}.`,
-        { ...baseDetails, worktree: existing.path, resume_command: resumeCommand },
+        { ...keeping(baseDetails, warnings), worktree: existing.path, resume_command: resumeCommand },
       );
     }
   }
@@ -676,7 +680,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   let harness = options.harnessType;
   if (options.resume) {
     const resumed = await resumeHarness(dependencies.agentPane, repositoryPath, options, recordedChange);
-    if (!resumed.ok) return stop("usage", resumed.error, baseDetails);
+    if (!resumed.ok) return stop("usage", resumed.error, keeping(baseDetails, warnings));
     const liveResumeAgent = resumed.live;
     if (!options.harnessTypeGiven) harness = resumed.harness;
     if (liveResumeAgent && harnessModel !== "default") {
@@ -691,7 +695,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     : undefined;
   if (!options.harnessChecked) {
     const checked = harnessCheck(runner, harness);
-    if (!checked.ok) return stop("external", `${checked.problem} Nothing was delegated.`, { ...baseDetails, agent: harness });
+    if (!checked.ok) return stop("external", `${checked.problem} Nothing was delegated.`, { ...keeping(baseDetails, warnings), agent: harness });
     harnessProgram = { harness, path: checked.program };
   }
 
@@ -722,7 +726,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const claimed = await dependencies.logbook.claim(options.changeId, trackable && !addRemote
       ? { machine, remote: origin, branch: options.branch }
       : { machine });
-    if (!claimed.ok) return stop(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...claimed.failure?.details });
+    if (!claimed.ok) return stop(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...keeping(baseDetails, warnings), ...claimed.failure?.details });
     baseDetails.claimed = true;
     warnings.push(...claimed.warnings);
     // Read before the record below: a successful claim is pushed, but the
@@ -731,6 +735,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     // request to link from.
     if (origin !== undefined) {
       const links = await documentLinks(dependencies.logbook, options.changeId, template);
+      warnings.push(...links.readWarnings.filter((text) => !warnings.includes(text)));
       if (links.warning) warnings.push(links.warning);
       promptValues.document_links = links.section;
       promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin), promptValues);
@@ -740,7 +745,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         remote: origin,
         ...(recordedBranch === undefined ? { branch: options.branch } : {}),
       });
-      if (!recorded.ok) return stop(recorded.failure?.code ?? "external", recorded.error, { ...baseDetails, ...recorded.failure?.details });
+      if (!recorded.ok) return stop(recorded.failure?.code ?? "external", recorded.error, { ...keeping(baseDetails, warnings), ...recorded.failure?.details });
       warnings.push(...recorded.warnings);
     }
   }
@@ -776,7 +781,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     } : {}),
   };
   const prepared = await dependencies.agentPane.prepare(paneOptions);
-  if (!prepared.ok) return stop("external", prepared.message, { ...baseDetails, ...prepared.details });
+  if (!prepared.ok) return stop("external", prepared.message, { ...keeping(baseDetails, warnings), ...prepared.details });
   const { ready } = prepared;
   warnings.push(...(ready.warnings ?? []));
   if (warnings.length) baseDetails.warnings = warnings;
@@ -790,11 +795,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       worktree_path: ready.worktreePath,
     });
   } catch (error) {
-    return stop("external", error instanceof Error ? error.message : String(error), { ...baseDetails, ...paneDetails });
+    return stop("external", error instanceof Error ? error.message : String(error), { ...keeping(baseDetails, warnings), ...paneDetails });
   }
 
   const sent = await ready.send(oneLinePrompt(rendered));
-  if (!sent.ok) return stop("external", sent.message, { ...baseDetails, ...sent.details });
+  if (!sent.ok) return stop("external", sent.message, { ...keeping(baseDetails, warnings), ...sent.details });
 
   return reportStatus(ready.mode, `${ready.mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent."}${warning}`, {
     ...baseDetails,
@@ -802,6 +807,18 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     worktree: ready.worktreePath,
     agent_status: sent.status,
   });
+}
+
+// Adds warnings to the report details, each text once.
+function addWarnings(details: Partial<Report>, texts: string[]): void {
+  const merged = [...new Set([...(details.warnings ?? []), ...texts])];
+  if (merged.length > 0) details.warnings = merged;
+}
+
+// The details of a stop after the checks: the warnings gathered so far stay
+// in the report, and a stop without warnings has no `warnings` field.
+function keeping(details: Partial<Report>, warnings: string[]): Partial<Report> {
+  return warnings.length > 0 ? { ...details, warnings: [...warnings] } : details;
 }
 
 // Why the base names no commit: an empty repository gets the steps to fix

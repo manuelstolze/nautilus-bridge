@@ -126,3 +126,17 @@ test("the result names the previous and new link and status, and the sync warnin
   assert.equal(result.status, "merged");
   assert.deepEqual(result.warnings, ["push failed", "push failed again"]);
 });
+
+test("the warnings of the refresh's own show are in the result, also when the show fails", async () => {
+  const listed = change({ mergeRequest: URL_ONE, mergeRequestStatus: "merged" });
+  const done = { ...listed, documents: { ...listed.documents, spec: "done" } };
+  const warned = createInMemoryLogbook({ changes: [done], readWarnings: { show: ["Y"] } });
+  const result = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), warned, listed);
+  assert.equal(result.outcome, "unchanged");
+  assert.deepEqual(result.warnings, ["Y"]);
+
+  const failing = createInMemoryLogbook({ changes: [listed], readWarnings: { show: ["Y"] }, failures: { show: "Logbook show failed: broken" } });
+  const failed = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), failing, listed);
+  assert.equal(failed.outcome, "error");
+  assert.deepEqual(failed.warnings, ["Y"]);
+});

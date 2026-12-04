@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseJson, record } from "../../shared/json.ts";
+import { outputExcerpt } from "../../shared/output-excerpt.ts";
 import type { JsonRecord, Runner } from "../../shared/types.ts";
 import { supportsVersion } from "../../shared/versions.ts";
 import type { PaneState } from "../../shared/review-report.ts";
@@ -80,9 +81,17 @@ function labelArguments(labels: Labels): string[] {
 }
 
 function hcAnswer(output: string, label: string): JsonRecord {
-  const parsed = record(parseJson(output, label));
-  if (!parsed) throw new Error(`${label} returned an invalid response`);
+  const parsed = record(parsedOutput(output, label));
+  if (!parsed) throw new Error(`${label} returned an invalid response: ${outputExcerpt(output)}`);
   return parsed;
+}
+
+function parsedOutput(output: string, label: string): unknown {
+  try {
+    return parseJson(output, label);
+  } catch {
+    throw new Error(`${label} returned invalid JSON: ${outputExcerpt(output)}`);
+  }
 }
 
 // The addresses of the terminals that carry all the labels: live ones, or
@@ -194,8 +203,9 @@ export function hcTerminal(runner: Runner, address: string): HcTerminalState {
       ? value
       : "unknown";
     return { status, labels };
-  } catch {
-    return { status: "unknown", labels: {}, error: "hc returned invalid terminal details" };
+  } catch (error) {
+    const detail = error instanceof Error && error.message.includes("returned") ? error.message : outputExcerpt(got.stdout);
+    return { status: "unknown", labels: {}, error: `hc returned invalid terminal details: ${detail}` };
   }
 }
 

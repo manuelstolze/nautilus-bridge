@@ -1526,6 +1526,48 @@ test("a host recovers once its call succeeds, and logs it once", async () => {
   });
 });
 
+function watcherLines(run: Run): string[] {
+  return run.lines.filter((line) => line.split(" ")[1] === "watch").map((line) => line.split(" ").slice(2).join(" "));
+}
+
+test("a Logbook list warning is logged without a change, once over polls, and again after a poll without it", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("OPEN")]);
+    fixture.logbook.readWarnings.list = ["X"];
+    let sleeps = 0;
+    const run = await watch(fixture, [], 7, {}, clock("2026-11-17T10:00:00Z", () => {
+      sleeps += 1;
+      fixture.logbook.readWarnings.list = sleeps === 5 ? [] : ["X"];
+    }));
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(watcherLines(run).filter((line) => line === "warning: X").length, 2);
+    assert.equal(run.lines.filter((line) => line.includes("warning: X") && line.split(" ")[1] !== "watch").length, 0);
+  });
+});
+
+test("a failing Logbook list that wrote a warning logs the warning and the error", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.logbook.failures.list = "Logbook list failed: broken";
+    fixture.logbook.readWarnings.list = ["X"];
+    const run = await watch(fixture, [], 1);
+    assert.equal(run.code, 0, run.stderr);
+    const lines = watcherLines(run);
+    assert.ok(lines.includes("warning: X"), lines.join("\n"));
+    assert.ok(lines.some((line) => line.startsWith("retrying: Logbook list failed: broken")), lines.join("\n"));
+  });
+});
+
+test("a refresh show warning is logged for its change", async () => {
+  const merged = change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" });
+  await withFixture([merged], async (fixture) => {
+    fixture.runner.host.set(BRANCH, [gh("MERGED")]);
+    fixture.logbook.readWarnings.show = ["Y"];
+    const run = await watch(fixture, [], 1);
+    assert.equal(run.code, 0, run.stderr);
+    assert.ok(changeLines(run, "NBR-0006").includes("warning: Y"), run.lines.join("\n"));
+  });
+});
+
 test("a failing logbook list is retried with backoff, and the state file's watcher entry clears on recovery", async () => {
   await withFixture([change()], async (fixture) => {
     fixture.runner.host.set(BRANCH, [gh("OPEN")]);
@@ -2737,6 +2779,99 @@ test("logs a repeated default-branch warning for each successful delegation", as
   });
 });
 
+test("logs every delegate report warning before a successful delegation", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const run = await watch(fixture, [], 1, fakeDelegate([], { ok: true, message: "Delegation prompt sent.", warnings: ["A", "B"] }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      "warning: A",
+      "warning: B",
+      "delegated feat/NBR-0006-sample with harness type pi",
+    ]);
+  });
+});
+
+test("logs the report warnings of a delegation that fails after the claim", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const run = await watch(fixture, [], 1, fakeDelegate([], { ok: false, message: "Could not send the prompt.", warnings: ["A"] }));
+
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], "warning: A");
+    assert.match(lines[1], /^error: delegation failed after the claim, which is kept: Could not send the prompt\./);
+  });
+});
+
+test("logs the report warnings of a delegation that fails before the claim", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const run = await watch(fixture, [], 1, fakeDelegate([], {
+      ok: false, message: "herdr failed", code: "external", claimed: false, warnings: ["A"],
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines[0], "warning: A");
+    assert.match(lines[1], /^retrying: herdr failed/);
+  });
+});
+
+test("logs the default branch warning once, even when the report lists it", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const warning = "kept local main: the main checkout has uncommitted changes";
+    const run = await watch(fixture, [], 1, fakeDelegate([], {
+      ok: true, message: "Delegation prompt sent.", default_branch_warning: warning, warnings: [warning],
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [warning, "delegated feat/NBR-0006-sample with harness type pi"]);
+  });
+});
+
+test("logs the harness model config warning for a change with a model", async () => {
+  await withFixture([queued({ harnessModel: "x/y" })], async (fixture) => {
+    charted(fixture);
+    const configHome = join(fixture.root, "invalid-config");
+    mkdirSync(join(configHome, "nautilus-bridge"), { recursive: true });
+    writeFileSync(join(configHome, "nautilus-bridge", "harness-models.json"), "not json");
+    const previous = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = configHome;
+    try {
+      const run = await watch(fixture, [], 2, fakeDelegate([]));
+      assert.equal(run.code, 0, run.stderr);
+      const lines = changeLines(run, "NBR-0006");
+      assert.equal(lines.length, 2, lines.join("\n"));
+      assert.match(lines[0], /^warning: Harness model config .*harness-models\.json is invalid/);
+      assert.equal(lines[1], "skipped: unknown harness model x/y for pi");
+    } finally {
+      if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = previous;
+    }
+  });
+});
+
+test("logs a task list read warning once over polls, and again after a poll without it", async () => {
+  await withFixture([queued({ harnessModel: "x/y" })], async (fixture) => {
+    charted(fixture);
+    approvedTasks(fixture, "NBR-0006", "2026-11-01");
+    fixture.logbook.readWarnings.document = ["sync is slow"];
+    let sleeps = 0;
+    const run = await withPiDefaultOnly(fixture.root, () => watch(fixture, [], 7, fakeDelegate([]), clock("2026-11-17T10:00:00Z", () => {
+      sleeps += 1;
+      // The sixth poll reads without the warning; the seventh with it again.
+      fixture.logbook.readWarnings.document = sleeps === 5 ? [] : ["sync is slow"];
+    })));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(changeLines(run, "NBR-0006").filter((line) => line === "warning: sync is slow").length, 2);
+  });
+});
+
 test("the base falls back to origin/HEAD, then main", async () => {
   for (const [head, base] of [["origin/trunk", "trunk"], [undefined, "main"]] as const) {
     await withFixture([queued()], async (fixture) => {
@@ -3263,6 +3398,36 @@ test("delegate claims after its checks and before creating a Herdr worktree", as
     assert.equal(fixture.logbook.calls.some(({ operation }) => (operation as string) === "release"), false);
     assert.equal(existsSync(lockPath(fixture)), false);
     assert.match(run.lines.at(-1)!, / watch stopped$/);
+  });
+});
+
+test("a delegation failing after the claim on unparsable Herdr output logs its excerpt", async () => {
+  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  await withFixture([queued()], async (fixture) => {
+    const path = charted(fixture);
+    fixture.runner.override = (command, args) => {
+      if (command === "git" && args[2] === "rev-parse") return ok(`${path}\n`);
+      if (command === "git" && args[2] === "remote") return ok(`${GITHUB}\n`);
+      if (command === "herdr" && args[0] === "worktree" && args[1] === "create") return ok("not json at all\nsecond line");
+      return undefined;
+    };
+    const environment = {
+      HERDR_ENV: "1",
+      NAUTILUS_HOME: fixture.root,
+      NAUTILUS_LOGBOOK: fixture.logbookPath,
+      NAUTILUS_CHARTS: fixture.chartsPath,
+      NAUTILUS_MACHINE: "laptop-1",
+    };
+    const run = await watch(fixture, [], 1, {
+      environment,
+      delegate: (request, logbook) => delegateQueued(request, logbook, {
+        runner: fixture.runner, environment, homeDirectory: fixture.root, runtime: { now: () => 0, sleep: async () => {} },
+      }),
+    });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^error: delegation failed after the claim, which is kept: .*returned invalid JSON: not json at all second line/);
   });
 });
 
@@ -4413,6 +4578,29 @@ test("a failed start is logged once and the next change still starts", async () 
     ]);
     assert.deepEqual(reviewLines(run, "NBR-0007"), ["review started 0123456"]);
     assert.deepEqual(reviews.requests.map(({ changeId }) => changeId), ["NBR-0006", "NBR-0007", "NBR-0006"]);
+  });
+});
+
+test("a review report warning is logged whether the review started or not", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    const review = reviews.dependencies.review!;
+    reviews.dependencies.review = async (request, logbook) => ({ ...await review(request, logbook), warnings: ["A"] });
+    const started = await watch(fixture, [], 1, reviews.dependencies);
+    assert.equal(started.code, 0, started.stderr);
+    assert.deepEqual(changeLines(started, "NBR-0006"), ["warning: A", "review started 0123456"]);
+    assert.deepEqual(recordsNamed(fixture, "bridge.watch.review.warning"), [["WARN", 13, "A"]]);
+  });
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const run = await watch(fixture, [], 1, {
+      review: async () => ({ ok: false, message: "no tabs", warnings: ["A"] }),
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["warning: A", "error: review of 0123456 not started: no tabs"]);
   });
 });
 

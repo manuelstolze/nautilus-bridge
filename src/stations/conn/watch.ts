@@ -958,6 +958,8 @@ function refreshesHere(change: Change, machine: string): boolean {
 
 async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
+  // Also when the list failed: the warning says why.
+  for (const warning of listed.warnings) context.note(watchEvent.logbookWarning("watcher", warning), `${WATCH} list warning ${warning}`);
   if (!listed.ok) throw new WatchStop(WATCH, listed.error, listed.failure);
   // Changes on the host of a missing tool are skipped without a line.
   const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));

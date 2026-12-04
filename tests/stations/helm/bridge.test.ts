@@ -3497,6 +3497,54 @@ test("a failed read after the claim delegates without document links and warns",
   });
 });
 
+test("the report lists the origin remote warning, with the message unchanged", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "/srv/git/x.git";
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(result.warnings, [
+      "The origin remote /srv/git/x.git has a form the Logbook cannot record, so no branch was recorded and the watcher cannot find the merge request.",
+    ]);
+    assert.match(result.message, /^Delegation prompt sent\. The origin remote \/srv\/git\/x\.git has a form/);
+  });
+});
+
+test("the report lists the warnings of its own Logbook reads", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "before", paths: VOLUME_PATHS });
+    logbookFor(runner).readWarnings.show = ["Z"];
+    logbookFor(runner).readWarnings.document = ["D"];
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(result.warnings, ["Z", "D"]);
+  });
+});
+
+test("a stop after the claim keeps the warnings gathered so far", async () => {
+  await withFixture(async (fixture) => {
+    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "before", paths: VOLUME_PATHS });
+    const logbook = logbookFor(runner);
+    logbook.syncWarnings.claim = ["claim sync"];
+    logbook.readWarnings.show = ["Z"];
+    paneFor(runner).prepareFailure = { ok: false, message: "no space left", details: {} };
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, false);
+    assert.equal(result.claimed, true);
+    assert.deepEqual(result.warnings, ["Z", "claim sync"]);
+  });
+});
+
+test("a delegation without warnings has no warnings field", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.origin = "https://github.com/example/demo.git";
+    const result = await delegate(options(), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal("warnings" in result, false);
+  });
+});
+
 test("a failed claim reads the change only once", async () => {
   await withFixture(async (fixture) => {
     const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "abc", paths: VOLUME_PATHS });

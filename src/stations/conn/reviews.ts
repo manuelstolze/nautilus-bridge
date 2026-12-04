@@ -28,6 +28,7 @@ export type WatchReviewResult = {
   error?: BridgeError;
   // The report folder, once review.json is written.
   report?: string;
+  warnings?: string[];
 };
 export type WatchReview = (request: WatchReviewRequest, logbook: Logbook) => Promise<WatchReviewResult>;
 
@@ -125,6 +126,7 @@ export async function startReviews(context: ReviewContext, changes: Change[], ru
       } catch (error) {
         result = { ok: false, message: errorMessage(error) };
       }
+      for (const text of result.warnings ?? []) context.note(watchEvent.reviewWarning(id, text), `${id} review warning ${text}`);
       // A review whose report folder was written has started, even when a
       // tab failed; its end check ends it.
       if (result.report === undefined) {

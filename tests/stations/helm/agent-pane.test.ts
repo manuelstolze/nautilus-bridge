@@ -11,6 +11,7 @@ import {
   type Runtime,
 } from "../../../src/stations/helm/agent-pane.ts";
 import { InMemoryHerdr, PICKER_OUTPUT, lineLimitRefusal, type HerdrPane, type NewPane } from "./in-memory-herdr.ts";
+import type { Runner } from "../../../src/shared/types.ts";
 
 const REPOSITORY = "/repositories/demo";
 const BRANCH = "feat/NBR-0006-sample";
@@ -895,4 +896,32 @@ test("a Claude review agent that asks about trust is reported as blocked", async
   assert.equal(sent.ok, false);
   assert.match((sent as PaneFailure).message, /became 'blocked' before the prompt was sent\. No prompt was sent\. The agent's screen ends with:\n {4}.*starting claude\n/s);
   assert.ok((sent as PaneFailure).message.endsWith(`\n${CLAUDE_HINT}`));
+});
+
+// Herdr answers a command with output that is not JSON.
+function answering(herdr: InMemoryHerdr, group: string, action: string, stdout: string): Runner {
+  return {
+    run: (command, args) => command === "herdr" && args[0] === group && args[1] === action
+      ? { code: 0, stdout, stderr: "" }
+      : herdr.run(command, args),
+  };
+}
+
+test("unparsable Herdr output shows a one-line excerpt in the failure message", async () => {
+  const cases: Array<[string, string]> = [
+    [`not json ${"word ".repeat(100)}`, "…"],
+    ["not json\nsecond line", "not json second line"],
+    ["", "(empty output)"],
+  ];
+  for (const [output, expected] of cases) {
+    const { herdr, runtime } = setup();
+    const result = await createAgentPane({ runner: answering(herdr, "worktree", "create", output), runtime })
+      .prepare(options());
+    assert.equal(result.ok, false);
+    const message = (result as PaneFailure).message;
+    assert.match(message, /returned invalid JSON: /);
+    assert.ok(message.includes(expected), message);
+    assert.ok(!message.includes("\n"));
+    assert.ok(message.length < 300, message);
+  }
 });
