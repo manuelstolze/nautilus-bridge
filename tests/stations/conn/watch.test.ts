@@ -2737,6 +2737,99 @@ test("logs a repeated default-branch warning for each successful delegation", as
   });
 });
 
+test("logs every delegate report warning before a successful delegation", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const run = await watch(fixture, [], 1, fakeDelegate([], { ok: true, message: "Delegation prompt sent.", warnings: ["A", "B"] }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      "warning: A",
+      "warning: B",
+      "delegated feat/NBR-0006-sample with harness type pi",
+    ]);
+  });
+});
+
+test("logs the report warnings of a delegation that fails after the claim", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const run = await watch(fixture, [], 1, fakeDelegate([], { ok: false, message: "Could not send the prompt.", warnings: ["A"] }));
+
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], "warning: A");
+    assert.match(lines[1], /^error: delegation failed after the claim, which is kept: Could not send the prompt\./);
+  });
+});
+
+test("logs the report warnings of a delegation that fails before the claim", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const run = await watch(fixture, [], 1, fakeDelegate([], {
+      ok: false, message: "herdr failed", code: "external", claimed: false, warnings: ["A"],
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.equal(lines[0], "warning: A");
+    assert.match(lines[1], /^retrying: herdr failed/);
+  });
+});
+
+test("logs the default branch warning once, even when the report lists it", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const warning = "kept local main: the main checkout has uncommitted changes";
+    const run = await watch(fixture, [], 1, fakeDelegate([], {
+      ok: true, message: "Delegation prompt sent.", default_branch_warning: warning, warnings: [warning],
+    }));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [warning, "delegated feat/NBR-0006-sample with harness type pi"]);
+  });
+});
+
+test("logs the harness model config warning for a change with a model", async () => {
+  await withFixture([queued({ harnessModel: "x/y" })], async (fixture) => {
+    charted(fixture);
+    const configHome = join(fixture.root, "invalid-config");
+    mkdirSync(join(configHome, "nautilus-bridge"), { recursive: true });
+    writeFileSync(join(configHome, "nautilus-bridge", "harness-models.json"), "not json");
+    const previous = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = configHome;
+    try {
+      const run = await watch(fixture, [], 2, fakeDelegate([]));
+      assert.equal(run.code, 0, run.stderr);
+      const lines = changeLines(run, "NBR-0006");
+      assert.equal(lines.length, 2, lines.join("\n"));
+      assert.match(lines[0], /^warning: Harness model config .*harness-models\.json is invalid/);
+      assert.equal(lines[1], "skipped: unknown harness model x/y for pi");
+    } finally {
+      if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = previous;
+    }
+  });
+});
+
+test("logs a task list read warning once over polls, and again after a poll without it", async () => {
+  await withFixture([queued({ harnessModel: "x/y" })], async (fixture) => {
+    charted(fixture);
+    approvedTasks(fixture, "NBR-0006", "2026-11-01");
+    fixture.logbook.readWarnings.document = ["sync is slow"];
+    let sleeps = 0;
+    const run = await withPiDefaultOnly(fixture.root, () => watch(fixture, [], 7, fakeDelegate([]), clock("2026-11-17T10:00:00Z", () => {
+      sleeps += 1;
+      // The sixth poll reads without the warning; the seventh with it again.
+      fixture.logbook.readWarnings.document = sleeps === 5 ? [] : ["sync is slow"];
+    })));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(changeLines(run, "NBR-0006").filter((line) => line === "warning: sync is slow").length, 2);
+  });
+});
+
 test("the base falls back to origin/HEAD, then main", async () => {
   for (const [head, base] of [["origin/trunk", "trunk"], [undefined, "main"]] as const) {
     await withFixture([queued()], async (fixture) => {

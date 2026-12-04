@@ -44,6 +44,7 @@ export type WatchDelegateResult = {
   worktree?: string;
   resume_command?: string;
   default_branch_warning?: string;
+  warnings?: string[];
 };
 export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<WatchDelegateResult>;
 
@@ -150,6 +151,7 @@ function repository(context: DelegationContext, change: ChangeSummary): Reposito
 // The `approved` date of the change's task list, or undefined without one.
 async function tasksApproved(context: DelegationContext, change: ChangeSummary): Promise<string | undefined> {
   const tasks = await context.logbook.document(change.id, "tasks");
+  noteWarnings(context, change.id, tasks.warnings, (id, text) => watchEvent.logbookWarning({ change: id }, text));
   if (!tasks.ok) throw new WatchStop(change.id, tasks.error, tasks.failure);
   const approved = tasks.value.frontmatter.approved;
   return typeof approved === "string" && approved.trim() ? approved.trim() : undefined;
@@ -197,6 +199,7 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
   if (held >= context.maxAgents) return;
   const ready = readyChanges(changes);
   if (ready.length === 0) return;
+  const modelList = harnessModels();
   for (const change of await inOrder(context, ready)) {
     if (held >= context.maxAgents) return;
     await yieldToEvents();
@@ -210,7 +213,8 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       context.note(watchEvent.changeSkipped(id, `queued for ${change.targetMachine}`), key);
       continue;
     }
-    if (model && isHarnessType(harnessType) && !isKnownModel(harnessType as HarnessType, model, harnessModels().models)) {
+    if (model) noteWarnings(context, id, modelList.warnings, watchEvent.delegationWarning);
+    if (model && isHarnessType(harnessType) && !isKnownModel(harnessType as HarnessType, model, modelList.models)) {
       context.note(watchEvent.changeSkipped(id, `unknown harness model ${model} for ${harnessType}`), key);
       continue;
     }
@@ -270,6 +274,12 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       const message = error instanceof Error ? error.message : String(error);
       result = { ok: false, message, code: "external", claimed: false, error: bridgeError("external", message) };
     }
+    noteWarnings(
+      context,
+      id,
+      (result.warnings ?? []).filter((text) => text !== result.default_branch_warning),
+      watchEvent.delegationWarning,
+    );
     if (!result.ok && result.code === "worktree-exists") {
       const worktree = result.worktree ?? result.error?.details.worktree;
       const resumeCommand = result.resume_command ?? result.error?.details.resume_command;
@@ -308,6 +318,17 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     context.log(watchEvent.delegated(id, branch, harnessType));
     held += 1;
   }
+}
+
+// Notes each warning of a step for the change: once, until its text changes
+// or a poll goes without it.
+function noteWarnings(
+  context: DelegationContext,
+  id: string,
+  warnings: string[],
+  eventFor: (change: string, reason: string) => WatchEvent,
+): void {
+  for (const text of warnings) context.note(eventFor(id, text), `${id} warning ${text}`);
 }
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
