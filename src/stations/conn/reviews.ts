@@ -10,6 +10,7 @@ import {
 } from "../../shared/review-report.ts";
 import { findMergeRequest } from "../radio/refresh.ts";
 import { findChangeWorktree, newPollCache, type CleanupContext } from "./cleanup.ts";
+import { watchEvent, type WatchEvent } from "./watch-events.ts";
 
 // The watcher's review step (ADR 0022, ADR 0027): it ends the watcher reviews whose
 // agents have finished, then starts a review of each new head commit of a
@@ -39,7 +40,7 @@ export type ReviewContext = Omit<CleanupContext, "cache"> & {
   // The agent status of a review pane, read from Herdr.
   paneState(pane: string): PaneState;
   now(): Date;
-  note(subject: string, text: string, key?: string): void;
+  note(event: WatchEvent, key?: string): void;
   stopping(): boolean;
   // Whether the change is waiting for its backoff after a failure.
   due(changeId: string): boolean;
@@ -48,10 +49,6 @@ export type ReviewContext = Omit<CleanupContext, "cache"> & {
 };
 
 const OPEN_MERGE_REQUEST = new Set(["draft", "open"]);
-
-function shortCommit(commit: string): string {
-  return commit.slice(0, 7);
-}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -78,11 +75,11 @@ export function endReviews(context: ReviewContext): Review[] {
     if (!written.ok) {
       // Without its end in review.json the review still counts as running,
       // and the end is tried again on the next poll.
-      context.note(change, `error: cannot end the review of ${shortCommit(commit)}: ${written.error}`, `${change} review end`);
+      context.note(watchEvent.reviewEndFailed(change, commit, written.error), `${change} review end`);
       running.push(review);
       continue;
     }
-    context.log(change, `review ${verdict} ${shortCommit(commit)}`);
+    context.log(watchEvent.reviewEnded(change, verdict, commit));
   }
   return running;
 }
@@ -131,14 +128,14 @@ export async function startReviews(context: ReviewContext, changes: Change[], ru
       // A review whose report folder was written has started, even when a
       // tab failed; its end check ends it.
       if (result.report === undefined) {
-        context.note(id, `error: review of ${shortCommit(commit)} not started: ${result.message}`, key);
+        context.note(watchEvent.reviewStartFailed(id, commit, result.message), key);
         continue;
       }
-      context.log(id, `review started ${shortCommit(commit)}`);
-      if (!result.ok) context.log(id, `warning: ${result.message}`);
+      context.log(watchEvent.reviewStarted(id, commit));
+      if (!result.ok) context.log(watchEvent.reviewWarning(id, result.message));
       running += 1;
     } catch (error) {
-      context.note(id, `error: review not started: ${errorMessage(error)}`, key);
+      context.note(watchEvent.reviewError(id, errorMessage(error)), key);
     }
   }
 }

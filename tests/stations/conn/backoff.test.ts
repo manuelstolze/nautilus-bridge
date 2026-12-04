@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BACKOFF_CAP_MS, backoffWait, createBackoff, formatDuration } from "../../../src/stations/conn/backoff.ts";
+import { watchEvent } from "../../../src/stations/conn/watch-events.ts";
 
 const MINUTE = 60 * 1000;
 const INTERVAL = 5 * MINUTE;
@@ -35,7 +36,8 @@ test("with a fake clock, a key is retried at 1, 2, 4 … intervals, capped, with
   const waits: number[] = [];
   for (let attempt = 1; attempt <= 25; attempt += 1) {
     assert.equal(backoff.due("change:NBR-0006", new Date(now)), true, `attempt ${attempt} is due`);
-    lines.push(backoff.fail("change:NBR-0006", "gh pr list failed: timeout", new Date(now)));
+    const failed = backoff.fail("change:NBR-0006", "gh pr list failed: timeout", new Date(now));
+    lines.push(watchEvent.retrying({ change: "NBR-0006" }, failed.reason, failed.attempts, failed.waitMs, failed.nextTry).body);
     const next = backoff.get("change:NBR-0006")!.nextTry.getTime();
     waits.push((next - now) / MINUTE);
     assert.equal(backoff.due("change:NBR-0006", new Date(next - 1)), false);
@@ -50,7 +52,7 @@ test("with a fake clock, a key is retried at 1, 2, 4 … intervals, capped, with
   assert.equal(backoff.get("change:NBR-0006")!.attempts, 25);
   assert.equal(backoff.get("change:NBR-0006")!.since.toISOString(), "2026-11-17T10:00:00.000Z");
 
-  assert.equal(backoff.succeed("change:NBR-0006"), "recovered after 25 attempts");
+  assert.equal(backoff.succeed("change:NBR-0006"), 25);
   assert.equal(backoff.succeed("change:NBR-0006"), undefined);
   assert.equal(backoff.get("change:NBR-0006"), undefined);
 });
@@ -66,6 +68,6 @@ test("keys keep their own entries, and a key without failures is due and recover
   assert.equal(backoff.get("host:github.com")!.attempts, 1);
   assert.equal(backoff.get("watcher")!.attempts, 2);
   assert.equal(backoff.get("watcher")!.reason, "Logbook list failed: still broken");
-  assert.equal(backoff.succeed("host:github.com"), "recovered after 1 attempt");
+  assert.equal(backoff.succeed("host:github.com"), 1);
   assert.deepEqual(backoff.entries().map(([key]) => key), ["watcher"]);
 });

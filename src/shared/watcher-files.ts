@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { record } from "./json.ts";
 import type { Environment } from "./types.ts";
 
-const DAILY_LOG_PATTERN = /^watch-(\d{4}-\d{2}-\d{2})\.log$/;
+// A daily log file; `.log` days are the plain-text files of Bridge 3.5 and
+// earlier, kept only until retention deletes them.
+const DAILY_LOG_PATTERN = /^watch-(\d{4}-\d{2}-\d{2})\.jsonl$/;
+const EXPIRING_LOG_PATTERN = /^watch-(\d{4}-\d{2}-\d{2})\.(?:jsonl|log)$/;
 const TIMESTAMP_PATTERN = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)(?:\s|$)/;
 
 export function stateDirectory(environment: Environment, homeDirectory: string): string {
@@ -107,7 +110,7 @@ export function processIsAlive(processId: number): boolean {
 }
 
 export function logFileName(date: Date): string {
-  return `watch-${date.toISOString().slice(0, 10)}.log`;
+  return `watch-${date.toISOString().slice(0, 10)}.jsonl`;
 }
 
 function validUtcDate(value: string): boolean {
@@ -135,7 +138,7 @@ export function expiredLogFiles(names: string[], today: Date, days = 14): string
     .toISOString()
     .slice(0, 10);
   return names.flatMap((name) => {
-    const date = DAILY_LOG_PATTERN.exec(name)?.[1];
+    const date = EXPIRING_LOG_PATTERN.exec(name)?.[1];
     return date && validUtcDate(date) && date < cutoff ? [name] : [];
   });
 }

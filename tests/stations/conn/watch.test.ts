@@ -12,6 +12,7 @@ import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
 import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
+import { toLine, type LogRecord } from "../../../src/stations/conn/watch-events.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
 import {
   axisFile,
@@ -347,7 +348,24 @@ function lockPath(fixture: Fixture): string {
 }
 
 function dailyLogPath(fixture: Fixture, date = "2026-11-17"): string {
-  return join(fixture.state, `watch-${date}.log`);
+  return join(fixture.state, `watch-${date}.jsonl`);
+}
+
+// The records of a daily file.
+function logRecords(fixture: Fixture, date = "2026-11-17"): LogRecord[] {
+  return readFileSync(dailyLogPath(fixture, date), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as LogRecord);
+}
+
+// The severity and body of every record with the event name.
+function recordsNamed(fixture: Fixture, name: string, date = "2026-11-17"): Array<[string, number, string]> {
+  return logRecords(fixture, date)
+    .filter((record) => record.Attributes["event.name"] === name)
+    .map((record) => [record.SeverityText, record.SeverityNumber, record.Body]);
+}
+
+// The records of a daily file as the readable lines of standard output.
+function readableLog(fixture: Fixture, date = "2026-11-17"): string[] {
+  return logRecords(fixture, date).map((record) => toLine(record).trimEnd());
 }
 
 function changeLines(run: Run, id: string): string[] {
@@ -394,6 +412,9 @@ test("the interval defaults to 300 seconds and accepts 60", async () => {
 
 test("--pause and --resume work without Herdr and log only state changes", async () => {
   await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    const expired = join(fixture.state, "watch-2026-10-01.jsonl");
+    writeFileSync(expired, "old\n");
     const paused = await watch(fixture, ["--pause"]);
     const repeatedPause = await watch(fixture, ["--pause"]);
     const resumed = await watch(fixture, ["--resume"]);
@@ -409,10 +430,15 @@ test("--pause and --resume work without Herdr and log only state changes", async
     assert.equal(resumed.stdout, "delegation resumed\n");
     assert.equal(repeatedResume.code, 0, repeatedResume.stderr);
     assert.equal(repeatedResume.stdout, "delegation is not paused\n");
-    assert.deepEqual(readFileSync(dailyLogPath(fixture), "utf8").split("\n").filter(Boolean), [
+    assert.deepEqual(readableLog(fixture), [
       "2026-11-17T10:05:00Z watch delegation paused",
       "2026-11-17T10:05:00Z watch delegation resumed",
     ]);
+    assert.deepEqual(logRecords(fixture).map((record) => record.Attributes), [
+      { "event.name": "bridge.watch.delegation.paused" },
+      { "event.name": "bridge.watch.delegation.resumed" },
+    ]);
+    assert.equal(existsSync(expired), true);
     assert.equal(existsSync(lockPath(fixture)), false);
     assert.deepEqual(fixture.runner.calls, []);
   });
@@ -642,7 +668,7 @@ test("--stop logs the request, sends SIGTERM once, and waits until the watcher i
     let loggedBeforeSignal = false;
     const run = await watch(fixture, ["--stop"], Number.POSITIVE_INFINITY, {
       kill: (processId, signal) => {
-        loggedBeforeSignal = readFileSync(dailyLogPath(fixture), "utf8").includes("watch stop requested (pid 4242)");
+        loggedBeforeSignal = readableLog(fixture).includes("2026-11-17T10:05:00Z watch stop requested (pid 4242)");
         signals.kill(processId, signal);
       },
       isAlive: (processId) => {
@@ -655,9 +681,10 @@ test("--stop logs the request, sends SIGTERM once, and waits until the watcher i
     assert.equal(run.stdout, "watcher stopped\n");
     assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
     assert.equal(loggedBeforeSignal, true);
-    assert.deepEqual(readFileSync(dailyLogPath(fixture), "utf8").split("\n").filter(Boolean), [
+    assert.deepEqual(readableLog(fixture), [
       "2026-11-17T10:05:00Z watch stop requested (pid 4242)",
     ]);
+    assert.deepEqual(logRecords(fixture)[0].Attributes, { "event.name": "bridge.watch.stop.requested", "process.pid": 4242 });
     assert.deepEqual(fixture.runner.calls, []);
   });
 });
@@ -897,7 +924,7 @@ test("starts with one tool missing and logs one warning after the started line",
       assert.match(run.lines[0], / watch started, /);
       assert.equal(run.lines[1].split(" ").slice(1).join(" "), warning);
       assert.equal(run.lines.filter((line) => line.includes(" warning: ")).length, 1);
-      assert.deepEqual(readFileSync(dailyLogPath(fixture), "utf8").split("\n").filter(Boolean), run.lines);
+      assert.deepEqual(readableLog(fixture), run.lines);
     });
   }
 });
@@ -1033,26 +1060,28 @@ test("every line has the log format, and the log file holds the pane's lines", a
     assert.ok(run.lines.length >= 3);
     for (const line of run.lines) assert.match(line, LINE);
     assert.equal(run.lines[1], `2026-11-17T10:05:00Z NBR-0006 open ${URL_ONE}`);
-    assert.equal(readFileSync(dailyLogPath(fixture), "utf8"), run.stdout);
+    assert.deepEqual(readableLog(fixture), run.lines);
   });
 });
 
-test("start cleanup keeps the 14 newest daily logs and leaves unrelated files", async () => {
+test("start cleanup keeps the 14 newest days of .jsonl and .log files and leaves unrelated files", async () => {
   await withFixture([], async (fixture) => {
     mkdirSync(fixture.state, { recursive: true });
     const names = Array.from({ length: 20 }, (_, index) => {
       const date = new Date(Date.UTC(2026, 10, 17 - index)).toISOString().slice(0, 10);
-      return `watch-${date}.log`;
+      return [`watch-${date}.jsonl`, `watch-${date}.log`];
     });
-    for (const name of names) writeFileSync(join(fixture.state, name), "old log\n");
+    for (const name of names.flat()) writeFileSync(join(fixture.state, name), "old log\n");
     writeFileSync(join(fixture.state, "notes.txt"), "keep\n");
+    writeFileSync(join(fixture.state, "watch.log"), "2026-10-01T00:00:00Z watch started\n");
 
     const run = await watch(fixture);
 
     assert.equal(run.code, 0, run.stderr);
-    const remaining = readdirSync(fixture.state).filter((name) => /^watch-\d{4}-\d{2}-\d{2}\.log$/.test(name)).sort();
-    assert.deepEqual(remaining, names.slice(0, 14).sort());
+    const remaining = readdirSync(fixture.state).filter((name) => /^watch-\d{4}-\d{2}-\d{2}\.(jsonl|log)$/.test(name)).sort();
+    assert.deepEqual(remaining, names.slice(0, 14).flat().sort());
     assert.equal(readFileSync(join(fixture.state, "notes.txt"), "utf8"), "keep\n");
+    assert.equal(readFileSync(join(fixture.state, "watch.log"), "utf8"), "2026-10-01T00:00:00Z watch started\n");
   });
 });
 
@@ -1077,8 +1106,8 @@ test("the watcher switches daily logs at UTC midnight and deletes the newly expi
     const run = await watch(fixture, [], 1, { now: () => times[Math.min(index++, times.length - 1)] });
 
     assert.equal(run.code, 0, run.stderr);
-    const yesterday = readFileSync(dailyLogPath(fixture, "2026-11-20"), "utf8");
-    const today = readFileSync(dailyLogPath(fixture, "2026-11-21"), "utf8");
+    const yesterday = readableLog(fixture, "2026-11-20").join("\n");
+    const today = readableLog(fixture, "2026-11-21").join("\n");
     assert.match(yesterday, /2026-11-20T23:59:58Z watch started/);
     assert.match(yesterday, /2026-11-20T23:59:59Z NBR-0006 open/);
     assert.match(today, /2026-11-21T00:00:00Z NBR-0007 open/);
@@ -1098,95 +1127,9 @@ test("a failed daily-log deletion is logged as a warning and polling continues",
     });
 
     assert.equal(run.code, 0, run.stderr);
-    assert.equal(run.lines.filter((line) => line.includes("warning: cannot delete expired log watch-2026-11-01.log")).length, 1);
+    assert.equal(run.lines.filter((line) => line.includes("warning: cannot delete expired log watch-2026-11-01.jsonl")).length, 1);
     assert.equal(fixture.runner.commands("gh", "pr").length, 2);
     assert.equal(existsSync(expired), true);
-  });
-});
-
-test("watch.log is renamed once using its last timestamped line", async () => {
-  await withFixture([], async (fixture) => {
-    mkdirSync(fixture.state, { recursive: true });
-    const legacy = join(fixture.state, "watch.log");
-    writeFileSync(legacy, [
-      "2026-11-09T23:59:59Z watch started",
-      "plain warning without a timestamp",
-      "2026-11-10T00:00:00Z NBR-0001 update",
-      "trailing text",
-      "",
-    ].join("\n"));
-
-    const first = await watch(fixture);
-
-    assert.equal(first.code, 0, first.stderr);
-    assert.equal(existsSync(legacy), false);
-    assert.match(readFileSync(dailyLogPath(fixture, "2026-11-10"), "utf8"), /2026-11-10T00:00:00Z NBR-0001 update/);
-    const second = await watch(fixture);
-    assert.equal(second.code, 0, second.stderr);
-    assert.equal(second.lines.some((line) => line.includes("cannot rename watch.log")), false);
-  });
-});
-
-test("an empty watch.log uses its modification date", async () => {
-  await withFixture([], async (fixture) => {
-    mkdirSync(fixture.state, { recursive: true });
-    const legacy = join(fixture.state, "watch.log");
-    writeFileSync(legacy, "");
-    const modified = new Date("2026-11-10T02:00:00Z");
-    utimesSync(legacy, modified.getTime() / 1000, modified.getTime() / 1000);
-
-    const run = await watch(fixture);
-
-    assert.equal(run.code, 0, run.stderr);
-    assert.equal(existsSync(legacy), false);
-    assert.equal(existsSync(dailyLogPath(fixture, "2026-11-10")), true);
-  });
-});
-
-test("a taken legacy-log name leaves watch.log and records a warning", async () => {
-  await withFixture([], async (fixture) => {
-    mkdirSync(fixture.state, { recursive: true });
-    const legacy = join(fixture.state, "watch.log");
-    const target = dailyLogPath(fixture, "2026-11-10");
-    writeFileSync(legacy, "2026-11-10T00:00:00Z watch started\n");
-    writeFileSync(target, "keep existing log\n");
-
-    const run = await watch(fixture);
-
-    assert.equal(run.code, 0, run.stderr);
-    assert.equal(readFileSync(legacy, "utf8"), "2026-11-10T00:00:00Z watch started\n");
-    assert.equal(readFileSync(target, "utf8"), "keep existing log\n");
-    assert.ok(run.lines.some((line) => line.includes("warning: cannot rename watch.log") && line.includes("watch-2026-11-10.log")));
-  });
-});
-
-test("a failed legacy-log rename is a warning and does not stop the watcher", async () => {
-  await withFixture([], async (fixture) => {
-    mkdirSync(fixture.state, { recursive: true });
-    const legacy = join(fixture.state, "watch.log");
-    writeFileSync(legacy, "2026-11-10T00:00:00Z watch started\n");
-
-    const run = await watch(fixture, [], 1, {
-      renameFile: () => { throw new Error("permission denied"); },
-    });
-
-    assert.equal(run.code, 0, run.stderr);
-    assert.equal(existsSync(legacy), true);
-    assert.ok(run.lines.some((line) => line.includes("warning: cannot rename watch.log") && line.includes("permission denied")));
-  });
-});
-
-test("a renamed legacy log older than 14 days is removed during start cleanup", async () => {
-  await withFixture([], async (fixture) => {
-    mkdirSync(fixture.state, { recursive: true });
-    const legacy = join(fixture.state, "watch.log");
-    writeFileSync(legacy, "2026-10-01T00:00:00Z watch started\n");
-
-    const run = await watch(fixture);
-
-    assert.equal(run.code, 0, run.stderr);
-    assert.equal(existsSync(legacy), false);
-    assert.equal(existsSync(dailyLogPath(fixture, "2026-10-01")), false);
   });
 });
 
@@ -2232,6 +2175,26 @@ test("a failing write to the daily log stops the watcher with code 1 and removes
   });
 });
 
+test("a failing write to the daily log during a poll stops the watcher on an error", async () => {
+  await withFixture([change()], async (fixture) => {
+    fixture.runner.host.set("feat/NBR-0006-sample", [gh("OPEN")]);
+    const printed: string[] = [];
+    const run = await runWatchWith(fixture, {
+      stdout: (text) => {
+        printed.push(text);
+        // The start line was written; break the log before the refresh line.
+        if (printed.length === 2) rmSync(dailyLogPath(fixture));
+        if (printed.length === 2) mkdirSync(dailyLogPath(fixture));
+      },
+    });
+    assert.equal(run.code, 4);
+    assert.match(run.stderr, /cannot write the log/);
+    assert.match(printed[1], / NBR-0006 open /);
+    assert.equal(printed.at(-1), "2026-11-17T10:05:00Z watch stopped on an error\n");
+    assert.equal(existsSync(lockPath(fixture)), false);
+  });
+});
+
 async function runWatchWith(
   fixture: Fixture,
   overrides: Partial<Parameters<typeof runWatch>[1]>,
@@ -2464,6 +2427,38 @@ test("a blocked change does not prevent delegation of a ready change", async () 
     assert.deepEqual(delegated.map(({ changeId }) => changeId), [ready.id]);
     assert.equal(fixture.logbook.changes[0].queued, true);
     assert.equal(fixture.logbook.changes[0].claimedBy, null);
+  });
+});
+
+test("a poll that delegates writes only OpenTelemetry records to watch-<today>.jsonl", async () => {
+  const ready = queued({ id: "NBR-0008", branch: "feat/NBR-0008-sample" });
+  await withFixture([ready], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated));
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(readdirSync(fixture.state).filter((name) => name.startsWith("watch-")), ["watch-2026-11-17.jsonl"]);
+    const lines = readFileSync(dailyLogPath(fixture), "utf8").split("\n").filter(Boolean);
+    assert.equal(lines.length, run.lines.length);
+    for (const line of lines) {
+      const record = JSON.parse(line) as LogRecord;
+      assert.equal(record.Timestamp, "2026-11-17T10:05:00Z");
+      assert.ok(["INFO", "WARN", "ERROR"].includes(record.SeverityText));
+      assert.equal(typeof record.SeverityNumber, "number");
+      assert.equal(typeof record.Body, "string");
+      assert.match(record.Attributes["event.name"], /^bridge\.watch\./);
+    }
+    const record = logRecords(fixture).find((item) => item.Attributes["event.name"] === "bridge.watch.change.delegated")!;
+    assert.deepEqual(record.Attributes, {
+      "event.name": "bridge.watch.change.delegated",
+      "change.id": "NBR-0008",
+      branch: "feat/NBR-0008-sample",
+      "harness.type": "pi",
+    });
+    assert.deepEqual([record.SeverityText, record.SeverityNumber], ["INFO", 9]);
+    assert.deepEqual(changeLines(run, "NBR-0008"), [record.Body]);
+    assert.deepEqual(readableLog(fixture), run.lines);
   });
 });
 
@@ -3701,7 +3696,7 @@ test("--once marks a merged change done in one poll and delegates nothing", asyn
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(seen(fixture), {});
     assert.equal(fixture.runner.commands("gh", "pr").length, 3);
-    assert.deepEqual(readFileSync(join(fixture.state, "watch-2026-11-19.log"), "utf8").split("\n").filter(Boolean), run.lines);
+    assert.deepEqual(readableLog(fixture, "2026-11-19"), run.lines);
     assert.equal(existsSync(lockPath(fixture)), false);
   });
 });
@@ -4189,6 +4184,8 @@ test("a labelled held change gets one review per head commit", async () => {
     assert.equal(second.code, 0, second.stderr);
     assert.deepEqual(reviews.requests.map(({ commit }) => commit), [SHA, OTHER_SHA]);
     assert.deepEqual(reviewLines(second, "NBR-0006"), ["review clean 0123456", "review started 89abcde"]);
+    assert.deepEqual(recordsNamed(fixture, "bridge.watch.review.clean"), [["INFO", 9, "review clean 0123456"]]);
+    assert.deepEqual(recordsNamed(fixture, "bridge.watch.review.started").map(([severity]) => severity), ["INFO", "INFO"]);
   });
 });
 
@@ -4365,6 +4362,7 @@ test("with --max-reviews 1 a second change waits until the first review ends", a
     const second = await watch(fixture, ["--max-reviews", "1"], 1, reviews.dependencies);
     assert.deepEqual(reviews.requests.map(({ changeId }) => changeId), ["NBR-0006", "NBR-0007"]);
     assert.deepEqual(reviewLines(second, "NBR-0006"), ["review findings 0123456"]);
+    assert.deepEqual(recordsNamed(fixture, "bridge.watch.review.findings"), [["WARN", 13, "review findings 0123456"]]);
     assert.deepEqual(reviewLines(second, "NBR-0007"), ["review started 0123456"]);
   });
 });
@@ -4448,6 +4446,7 @@ test("a watcher review ends once, incomplete when an axis agent stops without it
     reviews.panes.set(paneName("NBR-0006", SHA, "standards"), "idle");
     const ended = await watch(fixture, [], 2, reviews.dependencies);
     assert.deepEqual(reviewLines(ended, "NBR-0006"), ["review incomplete 0123456"]);
+    assert.deepEqual(recordsNamed(fixture, "bridge.watch.review.incomplete"), [["WARN", 13, "review incomplete 0123456"]]);
     assert.equal(readReviewRecord(reportFolder(fixture, "NBR-0006"))?.ended?.verdict, "incomplete");
 
     const later = await watch(fixture, [], 2, reviews.dependencies);

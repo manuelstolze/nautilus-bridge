@@ -34,11 +34,11 @@ export function formatDuration(milliseconds: number): string {
 }
 
 export type Backoff = {
-  // Records a failure and returns its `retrying: …` text.
-  fail(key: BackoffKey, reason: string, now: Date): string;
-  // Clears the entry and returns the `recovered after …` text when the key
+  // Records a failure and returns its entry and the wait until its next try.
+  fail(key: BackoffKey, reason: string, now: Date): BackoffEntry & { waitMs: number };
+  // Clears the entry and returns its number of failed attempts when the key
   // was failing.
-  succeed(key: BackoffKey): string | undefined;
+  succeed(key: BackoffKey): number | undefined;
   // Whether the key may be tried again: it is not failing, or its next try
   // has come.
   due(key: BackoffKey, now: Date): boolean;
@@ -53,19 +53,20 @@ export function createBackoff(intervalMs: number): Backoff {
       const previous = table.get(key);
       const attempts = (previous?.attempts ?? 0) + 1;
       const wait = backoffWait(intervalMs, attempts);
-      table.set(key, {
+      const entry = {
         reason,
         since: previous?.since ?? now,
         attempts,
         nextTry: new Date(now.getTime() + wait),
-      });
-      return `retrying: ${reason} (attempt ${attempts}, next in ${formatDuration(wait)})`;
+      };
+      table.set(key, entry);
+      return { ...entry, waitMs: wait };
     },
     succeed(key) {
       const previous = table.get(key);
       if (!previous) return undefined;
       table.delete(key);
-      return `recovered after ${previous.attempts} attempt${previous.attempts === 1 ? "" : "s"}`;
+      return previous.attempts;
     },
     due(key, now) {
       const entry = table.get(key);
