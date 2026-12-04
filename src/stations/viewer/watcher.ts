@@ -3,15 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   emptyWatcherState,
-  logFileName,
-  parseLogRecord,
   processIsAlive,
   readWatcherState,
   watcherRunning as lockHasLiveWatcher,
-  type LogRecord,
   type WatcherState as WatcherFailures,
 } from "../../shared/watcher-files.ts";
-import { toLine } from "../../shared/watch-events.ts";
+import { parseLogRecord, type LogRecord } from "../../shared/log-record.ts";
+import { logFileName } from "../../shared/daily-log.ts";
+import { toLine, WATCHER_LOG } from "../../shared/watch-events.ts";
 
 export type WatcherChild = {
   pid?: number;
@@ -96,7 +95,7 @@ function readOwnErrorLine(directory: string, date: Date, processId: number): str
 function readLogRecords(directory: string, date: Date): LogRecord[] {
   let text: string;
   try {
-    text = readFileSync(join(directory, logFileName(date)), "utf8");
+    text = readFileSync(join(directory, logFileName(WATCHER_LOG, date)), "utf8");
   } catch {
     return [];
   }

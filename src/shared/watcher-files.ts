@@ -1,12 +1,7 @@
-import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { record } from "./json.ts";
 import type { Environment } from "./types.ts";
-
-// A daily log file; `.log` days are the plain-text files of Bridge 3.5 and
-// earlier, kept only until retention deletes them.
-const DAILY_LOG_PATTERN = /^watch-(\d{4}-\d{2}-\d{2})\.jsonl$/;
-const EXPIRING_LOG_PATTERN = /^watch-(\d{4}-\d{2}-\d{2})\.(?:jsonl|log)$/;
 
 export function stateDirectory(environment: Environment, homeDirectory: string): string {
   const base = environment.XDG_STATE_HOME?.trim() || join(homeDirectory, ".local", "state");
@@ -106,69 +101,6 @@ export function processIsAlive(processId: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
-}
-
-export function logFileName(date: Date): string {
-  return `watch-${date.toISOString().slice(0, 10)}.jsonl`;
-}
-
-function validUtcDate(value: string): boolean {
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
-export function listLogDays(directory: string): string[] {
-  let names: string[];
-  try {
-    names = readdirSync(directory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-  return names.flatMap((name) => {
-    const date = DAILY_LOG_PATTERN.exec(name)?.[1];
-    return date && validUtcDate(date) ? [date] : [];
-  }).sort();
-}
-
-export function expiredLogFiles(names: string[], today: Date, days = 14): string[] {
-  if (!Number.isSafeInteger(days) || days < 1) throw new RangeError("days must be a whole number of at least 1");
-  const cutoff = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - days + 1))
-    .toISOString()
-    .slice(0, 10);
-  return names.flatMap((name) => {
-    const date = EXPIRING_LOG_PATTERN.exec(name)?.[1];
-    return date && validUtcDate(date) && date < cutoff ? [name] : [];
-  });
-}
-
-// One line of a daily file: an event in the OpenTelemetry logs data model
-// (ADR 0037).
-export type LogAttributeValue = string | number | boolean | null;
-export type LogRecord = {
-  Timestamp: string;
-  SeverityText: string;
-  SeverityNumber: number;
-  Body: string;
-  Attributes: Record<string, LogAttributeValue> & { "event.name": string };
-};
-
-// The record of a daily-file line, or `unreadable` when the line is not a
-// JSON object with the record fields.
-export function parseLogRecord(line: string): LogRecord | "unreadable" {
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return "unreadable";
-  }
-  const item = record(value);
-  const attributes = record(item?.Attributes);
-  if (!item || !attributes) return "unreadable";
-  if (typeof item.Timestamp !== "string" || !Number.isFinite(Date.parse(item.Timestamp))) return "unreadable";
-  if (typeof item.SeverityText !== "string" || typeof item.SeverityNumber !== "number") return "unreadable";
-  if (typeof item.Body !== "string" || typeof attributes["event.name"] !== "string") return "unreadable";
-  return value as LogRecord;
 }
 
 // A failure the watcher retries with backoff (ADR 0021). Times are ISO 8601.

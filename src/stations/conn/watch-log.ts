@@ -1,7 +1,8 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { logFileName, parseLogRecord } from "../../shared/watcher-files.ts";
-import { toLine } from "../../shared/watch-events.ts";
+import { parseLogRecord } from "../../shared/log-record.ts";
+import { logFileName } from "../../shared/daily-log.ts";
+import { toLine, WATCHER_LOG } from "../../shared/watch-events.ts";
 
 // `bridge watch --log` (ADR 0037): prints a daily watcher log as the readable
 // lines of the watcher's standard output, or its stored JSON records. It
@@ -51,7 +52,7 @@ function utcDay(date: Date): string {
 }
 
 function dayPath(directory: string, day: string): string {
-  return join(directory, logFileName(new Date(`${day}T00:00:00Z`)));
+  return join(directory, logFileName(WATCHER_LOG, new Date(`${day}T00:00:00Z`)));
 }
 
 // Where the reader stands in a day's file: the bytes it has read, the start

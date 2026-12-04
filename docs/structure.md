@@ -64,12 +64,14 @@ nautilus-bridge/
 │   ├── shared/
 │   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── commands.ts          # command schemas and descriptions
+│   │   ├── daily-log.ts         # daily JSONL logs: writing, file names, retention
 │   │   ├── default-branch.ts    # default branch and its fast-forward
 │   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── failure-class.ts     # watcher failure classes and login failures
 │   │   ├── frontmatter.ts
 │   │   ├── harness-models.ts    # this machine's harness model list
 │   │   ├── json.ts
+│   │   ├── log-record.ts        # the log record format (ADR 0037)
 │   │   ├── logbook.ts           # the only Logbook interface
 │   │   ├── machine.ts           # machine name for claims
 │   │   ├── modules.ts           # module commands and their overrides
@@ -81,7 +83,7 @@ nautilus-bridge/
 │   │   ├── scope.ts
 │   │   ├── types.ts
 │   │   ├── versions.ts          # supported module version ranges
-│   │   └── watcher-files.ts     # watcher lock, daily log, and state files
+│   │   └── watcher-files.ts     # watcher lock, delegation pause, and state files
 │   └── stations/
 │       ├── chart-table/         # repository lookup for specifying
 │       │   └── prepare.ts       # bridge prepare
@@ -165,7 +167,7 @@ The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in
 
 Agent readiness is not a Bridge station: the Lookout module checks and shows it ([ADR 0035](adr/0035-agent-readiness-moves-to-the-lookout.md)).
 
-Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, daily-log, and watcher state file rules used by the Conn and viewer stations. `src/shared/failure-class.ts` sorts a failure into retry, stop, or skip for the Conn and tells a login failure of `gh`, `glab`, or `git` for the radio and helm ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). `src/shared/review-report.ts` holds the review report's folder, format, and verdict, which the helm writes and the viewer reads. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
+Code used by more than one station lives in `src/shared/`. `src/shared/watcher-files.ts` holds the state-directory, lock, delegation pause, and watcher state file rules used by the Conn and viewer stations. `src/shared/daily-log.ts` writes and expires each daily log, such as the watcher log, and `src/shared/log-record.ts` holds their record format. `src/shared/failure-class.ts` sorts a failure into retry, stop, or skip for the Conn and tells a login failure of `gh`, `glab`, or `git` for the radio and helm ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). `src/shared/review-report.ts` holds the review report's folder, format, and verdict, which the helm writes and the viewer reads. `src/shared/remote.ts` splits a remote into host and path and picks `gh` or `glab` for the radio, and builds the helm's [document links](delegate.md#document-links) for the merge request body ([ADR 0018](adr/0018-merge-requests-link-the-approved-documents.md)). A station can import shared code, Node modules, and packages declared in `package.json` `dependencies`, but it does not import another station or an undeclared package. The only exceptions are the Conn's imports of the helm and the radio. `scripts/bridge.ts` passes each command to its station. `bridge watch` lives in the Conn station with its refresh, cleanup, and queued delegation: the Conn asks the radio for merge requests, has the helm inspect and remove worktrees, and makes every decision itself ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
 ## Other modules
 

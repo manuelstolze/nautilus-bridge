@@ -16,7 +16,9 @@ import { bridgeError, errorExitCode, type BridgeError } from "../../../shared/er
 import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
-import { listLogDays, logFileName, readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
+import { listLogDays, logFileName } from "../../../shared/daily-log.ts";
+import { WATCHER_LOG } from "../../../shared/watch-events.ts";
+import { readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
 import { createDelegationPauseController } from "../delegation-pause.ts";
 import {
   addViewerNotice,
@@ -94,7 +96,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
   const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
     try {
-      return await readFile(join(logDirectory, logFileName(date)), "utf8");
+      return await readFile(join(logDirectory, logFileName(WATCHER_LOG, date)), "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
@@ -284,7 +286,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         const currentName = day === "today" ? todayName : day;
         let days: string[];
         try {
-          days = listLogDays(logDirectory).filter((value) => value < todayName);
+          days = listLogDays(logDirectory, WATCHER_LOG).filter((value) => value < todayName);
         } catch (error) {
           viewState = { ...viewState, logError: errorMessage(error) };
           return;
