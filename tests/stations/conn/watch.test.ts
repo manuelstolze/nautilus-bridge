@@ -4581,6 +4581,29 @@ test("a failed start is logged once and the next change still starts", async () 
   });
 });
 
+test("a review report warning is logged whether the review started or not", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    const review = reviews.dependencies.review!;
+    reviews.dependencies.review = async (request, logbook) => ({ ...await review(request, logbook), warnings: ["A"] });
+    const started = await watch(fixture, [], 1, reviews.dependencies);
+    assert.equal(started.code, 0, started.stderr);
+    assert.deepEqual(changeLines(started, "NBR-0006"), ["warning: A", "review started 0123456"]);
+    assert.deepEqual(recordsNamed(fixture, "bridge.watch.review.warning"), [["WARN", 13, "A"]]);
+  });
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const run = await watch(fixture, [], 1, {
+      review: async () => ({ ok: false, message: "no tabs", warnings: ["A"] }),
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), ["warning: A", "error: review of 0123456 not started: no tabs"]);
+  });
+});
+
 test("removing the label keeps the running review and starts none for a later commit", async () => {
   await withFixture([heldForReview()], async (fixture) => {
     worktreeHere(fixture);
