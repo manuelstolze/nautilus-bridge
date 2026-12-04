@@ -506,7 +506,8 @@ test("--help lists --status, --json, and --stop", async () => {
     assert.equal(run.code, 0);
     assert.match(run.stdout, /bridge watch --status \[--json\]/);
     assert.match(run.stdout, /^  --status +Show whether this machine's watcher runs/m);
-    assert.match(run.stdout, /^  --json +With --status, print one JSON object\./m);
+    assert.match(run.stdout, /^  --json +With --status, print one JSON object; with --log, the stored records\./m);
+    for (const option of ["--log", "--date <YYYY-MM-DD>", "--follow"]) assert.match(run.stdout, new RegExp(`^  ${option} `, "m"));
     assert.match(run.stdout, /^  --stop +Stop this machine's running watcher/m);
   });
 });
@@ -542,7 +543,7 @@ test("--status, --stop, and --json reject every other combination", async () => 
       assert.equal(run.stdout, "", args.join(" "));
     }
     const jsonRun = await watch(fixture, ["--stop", "--json"]);
-    assert.match(jsonRun.stderr, /--json can only be used with --status/);
+    assert.match(jsonRun.stderr, /--json can only be used with --status or --log/);
     assert.equal(existsSync(fixture.state), false);
     assert.deepEqual(fixture.runner.calls, []);
   });

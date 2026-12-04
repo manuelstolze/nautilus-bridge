@@ -40,6 +40,7 @@ import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
+import { printWatchLog, type WatchLogOptions } from "./watch-log.ts";
 import { toLine, toRecord, watchEvent, WATCHER_SUBJECT, type LogRecord, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
 
 export type WatchDependencies = {
@@ -102,6 +103,7 @@ function usage(): string {
     "       bridge watch --once",
     "       bridge watch --pause | --resume | --stop",
     "       bridge watch --status [--json]",
+    "       bridge watch --log [--date <YYYY-MM-DD> | --follow] [--json]",
     "",
     "Runs in the foreground, in a Herdr TUI pane or a herdr-core terminal, until it is",
     "interrupted. On every poll it",
@@ -138,6 +140,11 @@ function usage(): string {
     "to this machine's running watcher, wherever it was started, and waits up to 10",
     "seconds until it has exited; with no watcher running it succeeds.",
     "",
+    "--log prints today's daily file as the lines the watcher prints, or with --json the",
+    "stored JSON records unchanged. --date prints a kept earlier UTC day; --follow keeps",
+    "printing new events, also past UTC midnight, until it is interrupted. A broken line",
+    "prints as <unreadable line N>. It needs no lock, Herdr, Logbook, Charts, gh, or glab.",
+    "",
     "Options:",
     `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
     `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
@@ -147,8 +154,11 @@ function usage(): string {
     "  --pause               Pause this machine's queued delegation.",
     "  --resume              Resume this machine's queued delegation.",
     "  --status              Show whether this machine's watcher runs and delegation is paused.",
-    "  --json                With --status, print one JSON object.",
+    "  --json                With --status, print one JSON object; with --log, the stored records.",
     "  --stop                Stop this machine's running watcher and wait until it has exited.",
+    "  --log                 Print today's watcher log.",
+    "  --date <YYYY-MM-DD>   With --log, print this kept UTC day.",
+    "  --follow              With --log, keep printing new events until interrupted.",
     "  -h, --help            Show this help.",
   ].join("\n");
 }
@@ -156,9 +166,11 @@ function usage(): string {
 type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean; backend?: Backend };
 type WatchToggle = { toggle: "pause" | "resume" | "status" | "stop"; json: boolean };
 const TOGGLES = { "--pause": "pause", "--resume": "resume", "--status": "status", "--stop": "stop" } as const;
-const JSON_ONLY_WITH_STATUS = "--json can only be used with --status";
+const JSON_ONLY_WITH_STATUS = "--json can only be used with --status or --log";
 
-function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: true } | { error: string } {
+function parseArguments(args: string[]): WatchArguments | WatchToggle | { log: WatchLogOptions } | { help: true } | { error: string } {
+  if (args.includes("--log")) return parseLogArguments(args);
+  if (args.includes("--date") || args.includes("--follow")) return { error: "--date and --follow can only be used with --log" };
   const toggle = args.find((argument): argument is keyof typeof TOGGLES => Object.hasOwn(TOGGLES, argument));
   const json = args.includes("--json");
   if (toggle) {
@@ -212,6 +224,32 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { help: 
   }
   if (once && polling) return { error: "--once cannot be combined with --interval, --max-agents, or --max-reviews" };
   return { interval, maxAgents, maxReviews, once, backend };
+}
+
+// --log takes only --date, --follow, and --json; --date and --follow
+// exclude each other.
+function parseLogArguments(args: string[]): { log: WatchLogOptions } | { error: string } {
+  const options: WatchLogOptions = { follow: false, json: false };
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--log") continue;
+    if (argument === "--follow") options.follow = true;
+    else if (argument === "--json") options.json = true;
+    else if (argument === "--date") {
+      const value = args[index + 1];
+      if (value === undefined || !validDay(value)) return { error: "--date needs a UTC day as YYYY-MM-DD" };
+      options.date = value;
+      index += 1;
+    } else return { error: "--log takes only --date, --follow, and --json" };
+  }
+  if (options.date !== undefined && options.follow) return { error: "--date and --follow cannot be combined" };
+  return { log: options };
+}
+
+function validDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function defaultSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
@@ -359,6 +397,20 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     stderr(`bridge watch: ${message}\n`);
     return errorExitCode(error);
   };
+
+  if ("log" in parsed) {
+    const result = await printWatchLog(parsed.log, {
+      directory: dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory),
+      now: dependencies.now ?? (() => new Date()),
+      stdout,
+      stderr,
+      sleep: dependencies.sleep ?? defaultSleep,
+      onSignal: dependencies.onSignal ?? defaultOnSignal,
+    });
+    if ("usage" in result) return refuse("usage", result.usage);
+    if ("external" in result) return refuse("external", result.external);
+    return 0;
+  }
 
   if ("toggle" in parsed) {
     const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
