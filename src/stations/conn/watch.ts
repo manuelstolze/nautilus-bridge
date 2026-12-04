@@ -539,6 +539,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   let stopping = false;
   const temporaryDirectory = dependencies.temporaryDirectory ?? tmpdir();
   const chartsModule = modules.charts.available ? modules.charts : undefined;
+  const chartsUnavailableReason = modules.charts.available ? undefined : modules.charts.unavailableReason;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   // A once run does not retry; it notes each failure and exits with code 4.
   const backoff = parsed.once ? undefined : createBackoff(parsed.interval * 1000);
@@ -581,6 +582,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     backend,
     logbook,
     chartsModule,
+    ...(chartsUnavailableReason ? { chartsUnavailableReason } : {}),
     available,
     machine: machine.name,
     maxAgents: parsed.maxAgents,
@@ -860,6 +862,8 @@ type PollContext = {
   backend: Backend;
   logbook: Logbook;
   chartsModule?: ModuleLocation;
+  // Why Charts is unavailable, for the cleanup, review, and delegation notes.
+  chartsUnavailableReason?: string;
   // The host tools that passed the start check.
   available: ReadonlySet<HostTool>;
   machine: string;

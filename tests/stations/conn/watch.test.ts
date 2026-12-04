@@ -7,6 +7,7 @@ import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Environment, Runner } from "../../../src/shared/types.ts";
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
+import { chartsSkipped } from "../../../src/stations/conn/cleanup.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
 import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
@@ -4657,6 +4658,41 @@ test("inside herdr-core cleanup without a Charts path skips with a note and asks
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
     assertNoHerdrCall(fixture.runner.calls);
   });
+});
+
+// Charts answers its version with the given one; other commands keep the
+// fixture's override.
+function chartsReports(fixture: Fixture, version: string): void {
+  const previous = fixture.runner.override;
+  fixture.runner.override = (command, args) =>
+    command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version"
+      ? ok(JSON.stringify({ module: "charts", version }))
+      : previous?.(command, args);
+}
+
+test("inside herdr-core cleanup with Charts outside its range notes the reason, not a missing local path", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
+    hcCleanup(fixture, hc, "answers");
+    chartsReports(fixture, "3.0.0");
+    const run = await watch(fixture, ["--backend", "hc"], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.0.0 is outside supported range ^4.0."]);
+    assert.ok(lines.every((line) => !/no local path/.test(line)));
+    assert.equal(live.state, "live");
+    assertKept(fixture);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
+  });
+});
+
+test("the Charts-unavailable note falls back to a missing command when no reason is known", () => {
+  assert.equal(chartsSkipped({}), "Charts was skipped because command was not found.");
+  assert.equal(
+    chartsSkipped({ chartsUnavailableReason: "version 5.0.0 is outside supported range ^4.0" }),
+    "Charts was skipped because version 5.0.0 is outside supported range ^4.0.",
+  );
 });
 
 const NO_BACKEND = { HERDR_ENV: undefined };
