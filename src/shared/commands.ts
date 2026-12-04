@@ -10,11 +10,14 @@ export type BridgeCommand = {
   summary: string;
   arguments: Record<string, unknown>;
   options: Record<string, unknown>;
-  output?: { type: string; fields: Record<string, string> };
+  output: { type: string; fields: Record<string, string> };
   // The log events of the command: name, severity, and attribute keys.
   events?: ReturnType<typeof describeEvents>;
   errors: string[];
 };
+
+// A command as describe --json prints it: its usage forms in one help line.
+export type DescribedCommand = Omit<BridgeCommand, "usage"> & { usage: string };
 
 const noArguments = {
   type: "array",
@@ -37,9 +40,10 @@ const changeIdArguments = {
   maxItems: 1,
 };
 
+// --help and -h are global, so no options schema lists them.
 const jsonObject = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object",
-  properties: { help: { type: "boolean", description: "show this help" }, ...properties },
+  properties,
   required,
   additionalProperties: false,
 });
@@ -57,6 +61,12 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       interval: { type: "integer", minimum: 60, description: "seconds between watcher polls" },
       "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
     }),
+    output: {
+      type: "object",
+      fields: {
+        error: "the view prints nothing on standard output and takes no --json; an error's message goes to standard error",
+      },
+    },
     errors: ["usage", "refused", "external", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
   },
   {
@@ -331,10 +341,10 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "describe",
-    usage: ["--json"],
-    summary: "Describes the module, its error codes, and its commands; use --json.",
+    usage: ["[--json]"],
+    summary: "Describes the module, its error codes, and its commands, as prose or with --json as JSON.",
     arguments: noArguments,
-    options: jsonObject({ json: { type: "boolean", description: "print the description as JSON" } }, ["json"]),
+    options: jsonObject({ json: { type: "boolean", description: "print the description as JSON" } }),
     output: {
       type: "object",
       fields: {
@@ -358,7 +368,7 @@ export function describeBridge(
   module: string;
   version: string;
   errors: Array<{ code: string; category: string; exit_code: number; meaning: string }>;
-  commands: Array<Omit<BridgeCommand, "usage">>;
+  commands: DescribedCommand[];
   harness_models: ReturnType<typeof harnessModels>["models"];
   warnings: string[];
 } {
@@ -372,8 +382,43 @@ export function describeBridge(
       exit_code: value.exitCode,
       meaning: value.meaning,
     })),
-    commands: BRIDGE_COMMANDS.map(({ usage: _usage, ...command }) => command),
+    commands: BRIDGE_COMMANDS.map(describeCommand),
     harness_models: modelList.models,
     warnings: modelList.warnings,
   };
+}
+
+// The same description as prose: each command with its usage forms, then the
+// error codes, the harness models, and any warnings.
+export function describeBridgeText(description: ReturnType<typeof describeBridge>): string {
+  const lines = [`${description.module} ${description.version}`, "", "Commands:"];
+  for (const command of description.commands) lines.push("", ...describeCommandText(description.module, command));
+  lines.push("", "Errors:");
+  for (const error of description.errors) {
+    lines.push(`  ${error.code} (${error.category}, exit ${error.exit_code}): ${error.meaning}`);
+  }
+  lines.push("", "Harness models:");
+  for (const [harness, models] of Object.entries(description.harness_models)) lines.push(`  ${harness}: ${models.join(", ")}`);
+  for (const warning of description.warnings) lines.push(`warning: ${warning}`);
+  return `${lines.join("\n")}\n`;
+}
+
+// Joins the usage forms with " | " and puts usage right after the name.
+function describeCommand({ name, usage, ...rest }: BridgeCommand): DescribedCommand {
+  return { name, usage: usage.join(" | "), ...rest };
+}
+
+function describeCommandText(module: string, command: DescribedCommand): string[] {
+  const forms = BRIDGE_COMMANDS.find((item) => item.name === command.name)?.usage ?? [command.usage];
+  const options = Object.keys((command.options.properties ?? {}) as Record<string, unknown>).map((option) => `--${option}`);
+  const lines = [
+    `  ${command.name}: ${command.summary}`,
+    ...forms.map((form, index) => `    ${index === 0 ? "Usage:" : "      "} ${module} ${command.name}${form ? ` ${form}` : ""}`),
+  ];
+  if (options.length > 0) lines.push(`    Options: ${options.join(", ")}`);
+  lines.push(`    Output (${command.output.type}):`);
+  for (const [field, meaning] of Object.entries(command.output.fields)) lines.push(`      ${field}: ${meaning}`);
+  if (command.events) lines.push(`    Events: ${command.events.map((event) => event.name).join(", ")}`);
+  lines.push(`    Errors: ${command.errors.join(", ")}`);
+  return lines;
 }

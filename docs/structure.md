@@ -191,7 +191,7 @@ The Bridge reaches other modules only through their commands, with text in and o
 
 ### Command errors
 
-A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `unauthenticated`, an external failure with exit code 4, means a tool's login is missing or was rejected, such as `gh` exiting with code 4 or a known login message from `glab` or `git`; the watcher stops on it ([Errors](watch.md#errors)). `bridge describe --json` lists the commands and error codes; this table gives every code it lists. A code passed through from the Logbook keeps the Logbook's meaning and exit code.
+A failed command with `--json` returns an error object, for example `{"error":{"code":"change-not-found","message":"Change not found: NBR-0006","details":{"change":"NBR-0006"}}}`. Without `--json`, it writes the message to standard error. Exit codes are 1 for usage errors, 2 for not found, 3 for refusals, and 4 for external failures. `unauthenticated`, an external failure with exit code 4, means a tool's login is missing or was rejected, such as `gh` exiting with code 4 or a known login message from `glab` or `git`; the watcher stops on it ([Errors](watch.md#errors)). `bridge describe --json` lists the error codes and each command's usage, options, output, and error codes; this table gives every code it lists. A code passed through from the Logbook keeps the Logbook's meaning and exit code.
 
 | Code | Exit code | Meaning |
 | --- | --- | --- |
@@ -329,7 +329,7 @@ The command references live in their own documents:
 - [docs/watch.md](watch.md): `watch` and `watch --once`.
 - [docs/view.md](view.md): `view`, including the `w` key on the watcher log screen.
 - [Specify sessions](#specify-sessions): `specify`.
-- `bridge describe --json`: command schemas and error codes.
+- `bridge describe --json`: each command's `usage`, argument and option schemas, `output` fields, and error codes; `bridge describe` prints the same as prose.
 
 ## Not in version 1
 

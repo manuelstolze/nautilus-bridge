@@ -41,7 +41,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Latest tagged release `v4.0.0` |
 | `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals, kept in volumes such as `work` and `private`. | Latest tagged release `v2.0.0` |
 | `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Latest tagged release `v1.0.1` |
-| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.8.3` |
+| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.9.1` |
 | `nautilus-lookout` | Lookout | **Agent readiness.** Checks repositories listed by Charts and saves the latest readiness report. | Latest tagged release `v1.2.0` |
 
 Each released module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design. The modules stay in separate repositories so that Nautilus meets the same multi-repository work it supports. See [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md). At Nautilus's first public release, the modules move into one monorepo, and modules then call each other's public package API in process; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
@@ -121,7 +121,7 @@ lookout suggest nautilus-charts --json
 Every module command follows the same contract, which other modules and agents rely on ([ADR 0017](adr/0017-module-commands-are-versioned-commands-on-path.md)):
 
 - **A versioned command on `PATH`.** The command is named after its module, such as `logbook`, and the module's version follows `major.minor.patch`: a removed or changed command, option, output field, or error code is a major increase, an added one a minor increase.
-- **`<module> describe --json`** lists every command with its arguments, options, output fields, and error codes.
+- **`<module> describe --json`** lists every command with its usage, arguments, options, output fields, and error codes; without `--json`, it prints the same as prose.
 - **`<module> --version --json`** prints the module and its version, for example `{"module":"logbook","version":"1.2.0"}`.
 - **`--json`** makes a command print JSON instead of text, on every command that supports it.
 - **The error object.** A failed command with `--json` prints `{"error":{"code":"<code>","message":"<text>","details":{}}}`. Callers choose a branch by `error.code`, never by the message.
