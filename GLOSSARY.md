@@ -39,7 +39,7 @@ The tracker key Charts resolves for tickets in a repository, using the repositor
 _Avoid_: Project key, repository key
 
 **Scope**:
-The value used in commit headers and suggested branch names for a recorded change. It is the ticket when set; otherwise `<ticket key>-0` when the repository has a ticket key, or the change ID. For an unrecorded change's branch, it is the ticket named by the change owner, else `<ticket key>-0`, else `<repository key>-0`. Commit headers of unrecorded changes do not use this scope.
+The value used in commit headers and suggested branch names for a recorded change. It is the ticket when set; otherwise `<ticket key>-0` when the repository has a ticket key, or the change ID. For an unrecorded change's branch, it is the ticket named by the change owner, else `<ticket key>-0`, else `<repository key>-0`. Commit headers outside a recorded change follow the same order as the branch and never use the module name.
 _Avoid_: Ticket number, branch name
 
 **Unrecorded change**:
@@ -260,6 +260,10 @@ The change owner's explicit confirmation of a document in the current session. O
 **Constitution**:
 The mandatory rules of one repository, which every change to that repository must follow. Each module has its own, and a target repository may have one.
 _Avoid_: Charter, principles, rules file
+
+**Shared conventions**:
+The rules in `docs/conventions.md` that every Nautilus module follows, such as branches, commits, versions, the toolchain, and the command-line contract. The Bridge holds the source, and each module carries an unchanged copy.
+_Avoid_: Module conventions, house rules
 
 ## Modules and catalogs
 
