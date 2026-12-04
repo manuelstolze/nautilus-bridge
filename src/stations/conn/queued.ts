@@ -10,7 +10,7 @@ import { blockingPrerequisites } from "../../shared/prerequisites.ts";
 import { defaultBranchOf } from "../../shared/default-branch.ts";
 import { ticketKeyOf, ticketMismatch } from "../../shared/scope.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
-import { WatchStop } from "./cleanup.ts";
+import { chartsSkipped, WatchStop } from "./cleanup.ts";
 import type { Backend } from "../helm/backend.ts";
 import { ensureRepositorySpace } from "../helm/hc-agent-pane.ts";
 import { harnessCheck } from "../helm/harness-check.ts";
@@ -50,6 +50,8 @@ export type DelegationContext = {
   runner: Runner;
   logbook: Logbook;
   chartsModule?: ModuleLocation;
+  // Why Charts is unavailable, such as a version outside the supported range.
+  chartsUnavailableReason?: string;
   backend: Backend;
   machine: string;
   maxAgents: number;
@@ -114,6 +116,7 @@ export function noteWaiting(context: DelegationContext, changes: ChangeSummary[]
 
 type Repository = { path: string; base: string; ticketKey: string | null };
 type RepositoryLookup =
+  | { kind: "charts-unavailable" }
   | { kind: "not-listed" }
   | { kind: "no-path" }
   | { kind: "found"; repository: Repository };
@@ -130,6 +133,7 @@ function chartsEntry(context: DelegationContext, change: ChangeSummary): ChartLo
 
 // The Charts local path with status ok, and the default branch as the base.
 function repository(context: DelegationContext, change: ChangeSummary): RepositoryLookup {
+  if (!context.chartsModule) return { kind: "charts-unavailable" };
   const chart = chartsEntry(context, change);
   if (chart && !chart.listed) return { kind: "not-listed" };
   const entry = chart?.listed ? chart.entry : undefined;
@@ -212,6 +216,10 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     let target: Repository;
     try {
       const lookup = repository(context, change);
+      if (lookup.kind === "charts-unavailable") {
+        context.note(id, `skipped: ${chartsSkipped(context)}`, key);
+        continue;
+      }
       if (lookup.kind === "not-listed") {
         context.note(id, `skipped: Charts does not list ${change.repository}`, key);
         continue;

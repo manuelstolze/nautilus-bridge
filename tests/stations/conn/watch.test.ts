@@ -2977,12 +2977,42 @@ test("a ticket key added in Charts applies to a queued change on the next poll",
 
 test("a repository without an ok local path is not claimed and is logged once", async () => {
   await withFixture([queued()], async (fixture) => {
+    makeChartsAvailable(fixture);
     fixture.runner.charts.set("demo", { local_path: "/nowhere", local_path_status: "missing" });
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 2, fakeDelegate(delegated));
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: the repository demo has no local path on this machine"]);
+  });
+});
+
+test("on herdr-core with Charts outside its range a queued change notes the reason, not a missing local path", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const repository = charted(fixture);
+    const hc = new InMemoryHc(() => 0);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") {
+        if (args[0] === "--version") return ok("hc 0.1.22\n");
+        if (args[0] === "server" && args[1] === "status") return ok(JSON.stringify({ version: "0.1.22" }));
+        return hc.run(command, args);
+      }
+      if (command === "git" && args[2] === "rev-parse") return ok(`${repository}\n`);
+      return undefined;
+    };
+    chartsReports(fixture, "3.0.0");
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, ["--backend", "hc"], 2, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+      ...fakeDelegate(delegated),
+    });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.0.0 is outside supported range ^4.0."]);
+    assert.ok(lines.every((line) => !/no local path/.test(line)));
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assertNoHerdrCall(fixture.runner.calls);
   });
 });
 
