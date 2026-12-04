@@ -13,7 +13,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 
 ## Shared conventions
 
-The skill layout and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change. All other rules are in this guide; every module's `CONTRIBUTING.md` aligns with its branch, commit, version, tooling, repository-file, and check rules.
+The skill layout and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. The Bridge owns its copy of `docs/conventions.md`, as every module owns its own: a change to it may start in any module, and the same change follows in every other module's copy in that module's own change. All other rules are in this guide; every module's `CONTRIBUTING.md` aligns with its branch, commit, version, tooling, repository-file, and check rules.
 
 ## Tooling
 
@@ -118,11 +118,11 @@ These rules cover commits in this repository. Commits that a module's commands m
 
 ## Workflow
 
-Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [docs/delegate.md](./docs/delegate.md) for the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When a Logbook template changes, update the section lists for unrecorded changes in the skills to match it.
+Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [docs/delegate.md](./docs/delegate.md) for the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When the sections that `logbook new` creates change, update the section lists for unrecorded changes in the skills to match them.
 
 ## Skills
 
-The Bridge's `.agents/skills/engineering/` is the source of the engineering skills that the other modules copy; the [shared skill layout](./docs/conventions.md#skill-layout) holds the copy commands.
+The Bridge owns its copy of the engineering skills in `.agents/skills/engineering/`; the [shared skill layout](./docs/conventions.md#skill-layout) says how a change to them follows in every other module.
 
 `grill-me` and `grill-with-docs` are shortcuts for the change owner: `grill-me` calls `grilling`, and `grill-with-docs` calls `grilling` with `domain-modeling`. Agents cannot invoke them, so `bridge-specify` loads `grilling` and `domain-modeling` by path.
 
@@ -143,7 +143,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/operations.md](./docs/operations.md) | Running the Bridge, for the change owner | The environment variables the Bridge reads, the state directory's files, updating with the watcher restart, uninstalling, removing the leftover `readiness.json`, and troubleshooting |
 | [docs/adr/README.md](./docs/adr/README.md) | Architecture decisions, for contributors | When to write an ADR, how to change a decision, and the list of records with their statuses |
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
-| [`.agents/skills/engineering/`](./.agents/skills/engineering/) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, and `update-constitution`; the source that other modules copy |
+| [`.agents/skills/engineering/`](./.agents/skills/engineering/) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, and `update-constitution`; the Bridge's own copy |
 | [templates/herdr-plus-worktree.toml](./templates/herdr-plus-worktree.toml) | An example Herdr Plus worktree layout, for the change owner | The layout that starts the harness picker in a new worktree; see [Herdr Plus](./docs/herdr-setup.md#herdr-plus) |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
 | [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the `bridge prepare` setup with its `needs_owner` actions, the Charts handoff, the exploration and tasks subagents, and the ticket question in `bridge-specify`, the `Files:` line in `bridge-tasks`, updating repository entries and adding handed-off ones with `charts add` and `charts set` in `bridge-charts` without replacing a key, gathering, confirming, and handing off a new entry in `bridge-charts-onboard`, handing systems and externals to Charts' own skill, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
