@@ -264,3 +264,50 @@ test("source files follow the station import rules", async () => {
   const files = await readTypeScriptFiles(sourceRoot);
   assert.deepEqual(importViolations(files, sourceRoot, declaredDependencies), []);
 });
+
+// Only these source files may start processes directly; every other file
+// reaches them through an injected port (testing-boundaries skill).
+const BOUNDARY_FILES: readonly string[] = ["src/shared/processes.ts"];
+const BOUNDARY_SKILL = ".agents/skills/engineering/testing-boundaries/SKILL.md";
+
+function boundaryViolations(files: SourceFile[], boundaryFiles: readonly string[] = BOUNDARY_FILES): string[] {
+  const violations: string[] = [];
+  for (const file of files) {
+    const path = relative(repositoryRoot, file.path).split(sep).join("/");
+    if (!path.startsWith("src/") || boundaryFiles.includes(path)) continue;
+    if (importSpecifiers(file.text).some((specifier) => specifier === "node:child_process" || specifier === "child_process")) {
+      violations.push(`${path} imports node:child_process but is not a boundary file; inject a port instead, as ${BOUNDARY_SKILL} says`);
+    }
+  }
+  return violations;
+}
+
+const repositoryFixtures = (files: Array<{ path: string; text: string }>): SourceFile[] =>
+  files.map((file) => ({ path: join(repositoryRoot, file.path), text: file.text }));
+
+test("a source file outside the boundary files may not import node:child_process", () => {
+  const violations = boundaryViolations(repositoryFixtures([
+    { path: "src/stations/viewer/view.ts", text: 'import { spawn } from "node:child_process";' },
+    { path: "src/shared/json.ts", text: 'const { execFile } = await import("child_process");' },
+  ]));
+  assert.equal(violations.length, 2);
+  assert.match(violations[0], /src\/stations\/viewer\/view\.ts imports node:child_process/);
+  assert.match(violations[0], /\.agents\/skills\/engineering\/testing-boundaries\/SKILL\.md/);
+  assert.match(violations[1], /src\/shared\/json\.ts/);
+});
+
+test("boundary files, tests, scripts, and bin may import node:child_process", () => {
+  const text = 'import { spawn } from "node:child_process";';
+  assert.deepEqual(boundaryViolations(repositoryFixtures([
+    { path: "src/shared/processes.ts", text },
+    { path: "tests/stations/viewer/view.test.ts", text },
+    { path: "scripts/bridge.ts", text },
+    { path: "bin/bridge.js", text },
+  ])), []);
+});
+
+test("source files reach processes only through boundary files", async () => {
+  const files = await readTypeScriptFiles(sourceRoot);
+  const violations = boundaryViolations(files);
+  assert.deepEqual(violations, [], violations.join("\n"));
+});
