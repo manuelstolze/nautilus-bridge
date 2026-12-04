@@ -1,6 +1,6 @@
 ---
 name: bridge-delegate
-description: Use only when the change owner directly asks to delegate or resume an approved change.
+description: Delegate an approved change to an implementation agent in a worktree inside Herdr, resume a delegation, or recover a change that the watcher marked as needing the change owner. Use only when the change owner directly asks to delegate, resume, or recover a change.
 ---
 
 # Delegate an approved change

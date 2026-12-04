@@ -8,7 +8,7 @@ For an unrecorded change `<repository-id>/<slug>`, use the folder `${TMPDIR:-/tm
 
 ## Draft the task list
 
-For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections `Task list` and `Verification`. They match the Logbook template. Start each task with `- [ ] **T<nn>** — <outcome>`, numbered from `T01`, where the outcome is the observable result in one or two sentences, as in "Draft and review tasks" in `SKILL.md`. Give each task a `Covers:` line with the requirement and acceptance criterion IDs it covers, a `Plan:` line with the plan section, affected area, or `D<n>` decision IDs it follows, a `Files:` line with the paths or globs from the plan's affected files, or `None`, and a `Check:` line. Put them in the order `Covers:`, `Plan:`, `Files:`, `Check:`.
+For an unrecorded change, do not copy a template or run `logbook check`. Write `tasks.md` in the change folder, starting with `status: draft` frontmatter like `spec.md`, titled `# Tasks: <title>`, with the sections `Task list` and `Verification`. They match the Logbook template. Start each task with `- [ ] **T<nn>** — <outcome>`, numbered from `T01`. Write the outcome and the `Covers:`, `Plan:`, `Files:`, and `Check:` lines as "Draft and review tasks" in `SKILL.md` says, and run its coverage check. Then ask for approval as "Ask for approval" in `SKILL.md` says.
 
 ## Record approval
 
@@ -16,4 +16,4 @@ Only after the change owner clearly approves `tasks.md` in this session, set its
 
 ## Changes after approval
 
-If an approved unrecorded `tasks.md` needs a change that changes its meaning, stop and ask the change owner before editing it. Then set it back to `status: draft`, remove its `approved` date, and ask the change owner to approve it again.
+If an approved unrecorded `tasks.md` needs a change that changes its meaning, stop and ask the change owner before editing it. Then set it back to `status: draft`, remove its `approved` date, and ask for approval again as "Ask for approval" in `SKILL.md` says.
