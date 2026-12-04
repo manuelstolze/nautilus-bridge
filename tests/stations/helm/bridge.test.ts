@@ -4154,3 +4154,84 @@ test("on herdr-core an unsupported hc version stops delegate before any other co
     assert.deepEqual(hc.calls.map((call) => call.args), [["--version"]]);
   });
 });
+
+// The command log: failed module calls of the one-shot commands.
+
+// A runner whose module commands answer `--version` and fail everything else.
+function failingModules(fixture: Fixture, failing: Array<"logbook" | "charts">): Runner {
+  const versions = { logbook: "2.0.0", charts: "4.0.0" };
+  return {
+    run(command, args) {
+      if (command === "git" && args[0] === "check-ref-format") return { code: 0, stdout: `${args[1]}\n`, stderr: "" };
+      const module = command === process.execPath
+        ? (["logbook", "charts"] as const).find((name) => args[0] === join(fixture[name], "bin", `${name}.js`))
+        : undefined;
+      if (!module) return { code: 2, stdout: "", stderr: "unexpected command" };
+      if (args[1] === "--version") return { code: 0, stdout: JSON.stringify({ module, version: versions[module] }), stderr: "" };
+      if (!failing.includes(module)) return { code: 0, stdout: "{}", stderr: "" };
+      return { code: 1, stdout: JSON.stringify({ error: { code: "external", message: `${module} is down` } }), stderr: "" };
+    },
+  };
+}
+
+async function commandLogRecords(stateHome: string): Promise<Array<{ SeverityText: string; Body: string; Attributes: Record<string, unknown> }>> {
+  const directory = join(stateHome, "nautilus-bridge");
+  const { readdir } = await import("node:fs/promises");
+  const names = (await readdir(directory).catch(() => [] as string[])).filter((name) => name.startsWith("commands-"));
+  const lines = (await Promise.all(names.map((name) => readFile(join(directory, name), "utf8")))).join("").split("\n").filter(Boolean);
+  return lines.map((line) => JSON.parse(line));
+}
+
+test("a one-shot command records a failed Logbook call and keeps its output and exit code", async () => {
+  await withFixture(async (fixture) => {
+    const runner = failingModules(fixture, ["logbook"]);
+    const environmentWith = (stateHome: string) => ({ ...environment(fixture), XDG_STATE_HOME: stateHome });
+    const unwritable = join(fixture.root, "state-is-a-file");
+    await writeFile(unwritable, "");
+    const args = ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"];
+
+    const without = await captureStreams(() => main(args, runner, environmentWith(unwritable)));
+    const stateHome = join(fixture.root, "state");
+    const recorded = await captureStreams(() => main(args, runner, environmentWith(stateHome)));
+
+    assert.notEqual(recorded.code, 0);
+    assert.equal(recorded.code, without.code);
+    assert.equal(recorded.stdout, without.stdout);
+    assert.equal(recorded.stderr, "");
+    const records = await commandLogRecords(stateHome);
+    assert.ok(records.length >= 1);
+    const [first] = records;
+    assert.equal(first!.SeverityText, "WARN");
+    assert.equal(first!.Attributes["event.name"], "bridge.command.module_failed");
+    assert.equal(first!.Attributes["bridge.command"], "delegate");
+    assert.equal(first!.Attributes.module, "logbook");
+    assert.match(String(first!.Attributes["module.args"]), /^show NBR-0006/);
+    assert.equal(first!.Attributes["change.id"], "NBR-0006");
+    assert.equal(first!.Attributes["error.code"], "external");
+    assert.equal(first!.Attributes["process.pid"], process.pid);
+
+    // AC7: the unwritable state directory warns once and changes nothing else.
+    assert.equal(without.stderr.split("\n").filter((line) => line.startsWith("bridge: warning:")).length, 1);
+    assert.match(without.stderr, /state-is-a-file/);
+  });
+});
+
+test("prepare and queue record their failed module calls", async () => {
+  await withFixture(async (fixture) => {
+    const stateHome = join(fixture.root, "state");
+    const env = { ...environment(fixture), XDG_STATE_HOME: stateHome };
+    await captureStreams(() => main(["prepare", "demo", "--json"], failingModules(fixture, ["charts"]), env));
+    await captureStreams(() => main(["queue", "NBR-0006", "--branch", "feat/NBR-0006-x", "--json"], failingModules(fixture, ["logbook"]), env));
+    const records = await commandLogRecords(stateHome);
+    assert.ok(records.some((record) => record.Attributes["bridge.command"] === "prepare" && record.Attributes.module === "charts"));
+    assert.ok(records.some((record) => record.Attributes["bridge.command"] === "queue" && record.Attributes.module === "logbook"));
+  });
+});
+
+test("a one-shot command whose module calls succeed creates no command log file", async () => {
+  await withFixture(async (fixture) => {
+    const stateHome = join(fixture.root, "state");
+    await captureStreams(() => main(["queue", "NBR-0006", "--branch", "feat/NBR-0006-x", "--json"], failingModules(fixture, []), { ...environment(fixture), XDG_STATE_HOME: stateHome }));
+    assert.deepEqual(await commandLogRecords(stateHome), []);
+  });
+});

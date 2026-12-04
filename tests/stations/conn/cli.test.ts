@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import "../../shared/temporary-state.ts";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { main } from "../../../scripts/bridge.ts";
 import type { Runner } from "../../../src/shared/types.ts";
@@ -68,5 +71,28 @@ test("unknown commands use the usage error code", async () => {
     assert.equal(result.code, 1, args.join(" "));
     assert.equal(result.stdout, "");
     assert.equal(result.stderr, "unknown command: merge-request\n");
+  }
+});
+
+test("bridge watch --once with a failing module writes no command log", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bridge-watch-log-"));
+  try {
+    const logbook = join(root, "logbook");
+    mkdirSync(join(logbook, "bin"), { recursive: true });
+    writeFileSync(join(logbook, "bin", "logbook.js"), "process.exit(0);\n");
+    const stateHome = join(root, "state");
+    const failing: Runner = { run: () => ({ code: 1, stdout: "", stderr: "logbook is down" }) };
+    const result = await capture(() => main(["watch", "--once"], failing, { NAUTILUS_LOGBOOK: logbook, XDG_STATE_HOME: stateHome, PATH: "" }));
+    assert.notEqual(result.code, 0);
+    const files = (() => {
+      try {
+        return readdirSync(join(stateHome, "nautilus-bridge"));
+      } catch {
+        return [];
+      }
+    })();
+    assert.deepEqual(files.filter((name) => name.startsWith("commands-")), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
