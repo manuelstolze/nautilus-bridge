@@ -74,12 +74,16 @@ _Avoid_: Auto-delegation off, watcher pause, paused queue
 The record of one machine's watcher events, one structured record per event with an event name and a severity, each about the watcher itself, a host, or one change. It is kept as one daily log per day, and only the recent days are kept.
 _Avoid_: Watch log, radio log
 
+**Command log**:
+The daily log of one machine's one-shot Bridge commands, with one record for each failed call to another module.
+_Avoid_: Error log, audit log, command history
+
 **Daily log**:
 One day's file of a Bridge log in the state directory, with one record per line in the format of the watcher log. Each log keeps only its own recent days.
 _Avoid_: Log file, day file
 
 **Event name**:
-The stable name of one kind of watcher event, such as `bridge.watch.change.delegated`. Readers of the watcher log tell events apart by it, not by their wording.
+The stable name of one kind of event of the watcher log or the command log, such as `bridge.watch.change.delegated` or `bridge.command.module_failed`. Readers of a log tell events apart by it, not by their wording.
 _Avoid_: Event code, event type, phrase
 
 **Viewer notice**:
@@ -94,7 +98,7 @@ The name of one of the change owner's machines in claims and target machines. It
 _Avoid_: Host name, machine ID
 
 **State directory**:
-The folder on one machine where the Bridge keeps the watcher's lock, log, and state, and the delegation pause.
+The folder on one machine where the Bridge keeps the watcher's lock and state, the delegation pause, and the daily logs of the watcher log and the command log.
 _Avoid_: Cache, data folder
 
 **Claim**:

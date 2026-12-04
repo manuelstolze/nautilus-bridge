@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { ERROR_CODES } from "./errors.ts";
 import { harnessModels } from "./harness-models.ts";
+import { describeCommandEvents } from "./command-log.ts";
 import { describeEvents } from "./watch-events.ts";
 
 export type BridgeCommand = {
@@ -10,7 +11,7 @@ export type BridgeCommand = {
   arguments: Record<string, unknown>;
   options: Record<string, unknown>;
   output?: { type: string; fields: Record<string, string> };
-  // The watcher's log events: name, severity, and attribute keys.
+  // The log events of the command: name, severity, and attribute keys.
   events?: ReturnType<typeof describeEvents>;
   errors: string[];
 };
@@ -138,6 +139,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         warnings: "non-blocking warnings",
       },
     },
+    events: describeCommandEvents(),
     errors: [
       "usage", "not-found", "volume-not-found", "change-not-found", "unrecorded-change-not-found", "refused",
       "not-approved", "prerequisites-open", "branch-mismatch", "worktree-exists", "ticket-mismatch", "external",
@@ -192,6 +194,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         warnings: "non-blocking warnings",
       },
     },
+    events: describeCommandEvents(),
     errors: [
       "usage", "not-found", "volume-not-found", "change-not-found", "unrecorded-change-not-found", "refused",
       "branch-mismatch", "external", "logbook-unavailable", "module-version-unsupported", "repository-unavailable",
@@ -229,6 +232,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         needs_owner: "items that need a change owner, each with a code, message, and details",
       },
     },
+    events: describeCommandEvents(),
     errors: ["usage", "external", "module-version-unsupported"],
   },
   {
@@ -260,6 +264,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         space: "the herdr-app space on herdr-core, or the Herdr TUI workspace ID",
       },
     },
+    events: describeCommandEvents(),
     errors: [
       "usage", "unknown-repository", "repository-unavailable", "external", "not-in-herdr", "unsupported-runtime",
     ],
@@ -294,6 +299,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         target_machine: "the target machine, or null",
       },
     },
+    events: describeCommandEvents(),
     errors: [
       "usage", "not-found", "volume-not-found", "change-not-found", "refused", "external",
       "logbook-unavailable", "module-version-unsupported", "unsupported-runtime", "not-approved",
@@ -316,6 +322,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         queued: "whether the change is queued",
       },
     },
+    events: describeCommandEvents(),
     errors: [
       "usage", "not-found", "volume-not-found", "change-not-found", "refused", "external",
       "logbook-unavailable", "module-version-unsupported", "unsupported-runtime", "claim-held",

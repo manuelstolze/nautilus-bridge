@@ -22,12 +22,13 @@ The Bridge also reads `PATH` to find module commands and harnesses, `SHELL` for 
 
 ## State directory
 
-The state directory is `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/`, one per machine. The watcher creates it. It holds:
+The state directory is `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/`, one per machine. The watcher or the first failed module call of a one-shot command creates it. It holds:
 
 | File | Holds |
 | --- | --- |
 | `watch.lock` | The process ID of the running watcher; see [Lock](watch.md#lock). |
 | `watch-YYYY-MM-DD.jsonl` | One UTC day of the [watcher log](watch.md#log): one OpenTelemetry log record per line, with `Timestamp`, `SeverityText`, `SeverityNumber`, `Body`, and `Attributes` holding `event.name`. Read it with `bridge watch --log`. The watcher keeps 14 days and removes older ones, also older plain-text `watch-YYYY-MM-DD.log` days. |
+| `commands-YYYY-MM-DD.jsonl` | One UTC day of the [command log](../GLOSSARY.md): one record per line, in the format of the watcher log, for each failed Logbook or Charts call of `delegate`, `review`, `prepare`, `specify`, `queue`, and `unqueue` (event `bridge.command.module_failed`, [ADR 0038](adr/0038-one-shot-commands-record-failed-module-calls.md)). No file exists for a day without a failure. Read it with `jq . commands-YYYY-MM-DD.jsonl`. The commands keep 14 days and remove older `commands-` days, never `watch-` days. |
 | `watcher-state.json` | Failures and changes that need the change owner, for the viewer; see [State file](watch.md#state-file). |
 | `claims-seen.json` | When the watcher first saw each claim of this machine without a merge request; see [Delegation](watch.md#delegation). |
 | `delegation-paused` | The time the [delegation pause](watch.md#delegation-pause) started. A missing file means delegation is on. |

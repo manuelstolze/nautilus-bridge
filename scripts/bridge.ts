@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { bridgeError, bridgeErrorOutput, errorExitCode } from "../src/shared/errors.ts";
 import { BRIDGE_COMMANDS, describeBridge, DESCRIBE_OPTIONS } from "../src/shared/commands.ts";
 import type { BridgeError } from "../src/shared/errors.ts";
+import { recordingRunner } from "../src/shared/command-log.ts";
 import { discoverModules } from "../src/shared/modules.ts";
 import { stateDirectory } from "../src/shared/watcher-files.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
@@ -89,6 +90,29 @@ export function watcherLaunch(interval?: number, maxAgents?: number): { command:
   return { command: process.execPath, args: [...process.execArgv, ...args] };
 }
 
+const ONE_SHOT_COMMANDS = ["delegate", "review", "prepare", "specify", "queue", "unqueue"];
+
+function isOneShot(command: string | undefined): command is string {
+  return command !== undefined && ONE_SHOT_COMMANDS.includes(command);
+}
+
+// The runner of a one-shot command: it records each failed module call in the
+// command log and warns once on standard error when the log cannot be written.
+function commandLogRunner(command: string, args: string[], runner: Runner, environment: Environment): Runner {
+  return recordingRunner(
+    runner,
+    discoverModules(environment, homedir()),
+    {
+      directory: stateDirectory(environment, homedir()),
+      command,
+      ...(args[0] !== undefined ? { firstArgument: args[0] } : {}),
+      processId: process.pid,
+      now: () => new Date(),
+    },
+    (line) => process.stderr.write(`${line}\n`),
+  );
+}
+
 export async function main(
   argv = process.argv.slice(2),
   runner: Runner = systemRunner,
@@ -157,6 +181,7 @@ export async function main(
       renderError: (error) => renderError(error, false),
     });
   }
+  if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {
     const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review.ts");
     const result = await runReviewCommand(args, runner, environment, { ...(logbook ? { logbook } : {}), ...(reviewTabs ? { reviewTabs } : {}) });

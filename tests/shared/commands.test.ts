@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
@@ -298,5 +299,23 @@ test("describe shows a key of 3 to 5 characters in every change ID pattern", () 
     const recorded = new RegExp(pattern);
     for (const changeId of REJECTED_CHANGE_IDS) assert.equal(recorded.test(changeId), false, `${name} ${changeId}`);
     for (const changeId of ACCEPTED_CHANGE_IDS) assert.equal(recorded.test(changeId), true, `${name} ${changeId}`);
+  }
+});
+
+test("describe lists the command log's events under the one-shot commands only", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  for (const name of ["delegate", "review", "prepare", "specify", "queue", "unqueue"]) {
+    const event = description.commands.find((command) => command.name === name)?.events
+      ?.find((candidate) => candidate.name === "bridge.command.module_failed");
+    assert.deepEqual(event, {
+      name: "bridge.command.module_failed",
+      severity: "WARN",
+      attributes: ["bridge.command", "module", "module.args", "process.exit.code", "error.code", "reason", "process.pid"],
+      optional_attributes: ["change.id"],
+    }, name);
+  }
+  for (const name of ["watch", "view"]) {
+    const events = description.commands.find((command) => command.name === name)?.events ?? [];
+    assert.equal(events.some((event) => event.name.startsWith("bridge.command.")), false, name);
   }
 });
