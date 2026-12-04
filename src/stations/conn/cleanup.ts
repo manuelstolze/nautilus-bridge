@@ -75,7 +75,7 @@ export type CleanupContext = {
   // The watcher's backend; Herdr TUI when unset.
   backend?: Backend;
   // The resolved Charts command, when Charts is available.
-  chartsModule?: ModuleLocation;
+  chartsModule?: ModuleLocation | undefined;
   // Why Charts is unavailable, such as a version outside the supported range.
   chartsUnavailableReason?: string;
   log(event: WatchEvent): void;

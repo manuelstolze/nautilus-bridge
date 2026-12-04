@@ -13,10 +13,10 @@ const BRANCH = "feat/NBR-0006-sample";
 
 class FakeRunner implements Runner {
   readonly calls: Array<{ command: string; args: string[] }> = [];
-  origin?: string = ORIGIN;
+  origin?: string | undefined = ORIGIN;
   ticketKey: string | null = null;
   // The output of `git rev-list -n 1 --all`, or undefined when the check fails.
-  firstCommit?: string;
+  firstCommit?: string | undefined;
   logbookVersion = "2.0.0";
   chartsVersion = "4.0.0";
   private readonly repository: string;

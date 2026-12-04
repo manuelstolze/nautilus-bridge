@@ -42,34 +42,34 @@ export type DelegateOptions = {
   changeId: string;
   branch: string;
   base: string;
-  repoPath?: string;
+  repoPath?: string | undefined;
   harnessType: HarnessType;
   harnessTypeGiven: boolean;
-  model?: string;
+  model?: string | undefined;
   resume: boolean;
   timeoutMs: number;
   json: boolean;
-  unrecorded?: boolean;
+  unrecorded?: boolean | undefined;
   // The implementation agent gives the merge request the review label.
-  review?: boolean;
+  review?: boolean | undefined;
   // The resumed agent gets the change's latest review report.
-  withReview?: boolean;
+  withReview?: boolean | undefined;
   // The watcher made sure of the repository space before its claim.
-  repositorySpaceChecked?: boolean;
+  repositorySpaceChecked?: boolean | undefined;
   // The watcher ran the harness check before its claim.
-  harnessChecked?: boolean;
+  harnessChecked?: boolean | undefined;
   // The absolute path that the watcher's harness check found.
-  harnessProgram?: string;
+  harnessProgram?: string | undefined;
 };
 type Report = {
   ok: boolean;
   outcome?: "delegated" | "resumed";
   message: string;
   error?: BridgeError;
-  code?: string;
+  code?: string | undefined;
   claimed?: boolean;
   change?: string;
-  workspace?: string;
+  workspace?: string | undefined;
   worktree?: string;
   branch?: string;
   base?: string;
@@ -89,15 +89,15 @@ export type Dependencies = {
   environment: Environment;
   homeDirectory: string;
   templatePath: string;
-  template?: string;
+  template?: string | undefined;
   runtime: Runtime;
   logbook: Logbook;
   agentPane: AgentPane;
-  temporaryDirectory?: string;
-  backend?: Backend;
-  modules?: ModuleDiscovery;
+  temporaryDirectory?: string | undefined;
+  backend?: Backend | undefined;
+  modules?: ModuleDiscovery | undefined;
   // The host name for the machine name; the system's by default.
-  hostname?: () => string;
+  hostname?: (() => string) | undefined;
 };
 
 const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-prompt.md");
@@ -889,7 +889,7 @@ export type QueuedContext = {
   homeDirectory: string;
   runtime?: Runtime;
   templatePath?: string;
-  template?: string;
+  template?: string | undefined;
   agentPane?: AgentPane;
   backend?: Backend;
   hostname?: () => string;
@@ -901,7 +901,7 @@ export async function delegateQueued(
   request: QueuedRequest,
   logbook: Logbook,
   context: QueuedContext,
-): Promise<Report & { code?: string; claimed: boolean }> {
+): Promise<Report & { code?: string | undefined; claimed: boolean }> {
   if (!isHarnessType(request.harnessType)) {
     const report = stop("usage", `the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
       change: request.changeId,

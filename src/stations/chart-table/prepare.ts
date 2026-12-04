@@ -11,13 +11,13 @@ import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from
 
 export const PREPARE_OPTIONS = ["--unrecorded", "--repo-path", "--json", "--help", "-h"] as const;
 
-type PrepareArgs = { repository: string; unrecorded: boolean; repoPath?: string; json: boolean };
+type PrepareArgs = { repository: string; unrecorded: boolean; repoPath?: string | undefined; json: boolean };
 type PrepareDependencies = {
   runner: Runner;
   environment: Environment;
   homeDirectory?: string;
   modules?: ModuleDiscovery;
-  logbook?: Logbook;
+  logbook?: Logbook | undefined;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   renderError?: (error: BridgeError, json: boolean) => number;
@@ -215,7 +215,7 @@ function suggestedId(text: string): string | undefined {
 async function checkChartsVersion(
   runner: Runner,
   location: ModuleLocation,
-): Promise<{ location: ModuleLocation; reason?: string }> {
+): Promise<{ location: ModuleLocation; reason?: string | undefined }> {
   if (!location.available) return { location, reason: location.unavailableReason ?? "command was not found" };
   const version = await checkModuleVersion(location, "charts", (command, args) => runner.run(command, args));
   return version.supported

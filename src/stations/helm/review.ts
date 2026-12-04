@@ -89,8 +89,8 @@ export type ReviewOptions = {
   unrecorded: boolean;
   branch?: string;
   base?: string;
-  repoPath?: string;
-  harnessType?: HarnessType;
+  repoPath?: string | undefined;
+  harnessType?: HarnessType | undefined;
   json: boolean;
   // Who starts the review; the command unless the watcher says so. No
   // command-line option sets it.
@@ -139,12 +139,12 @@ export type ReviewDependencies = {
   environment: Environment;
   homeDirectory: string;
   templatePath: string;
-  template?: string;
+  template?: string | undefined;
   temporaryDirectory: string;
   logbook: Logbook;
   reviewTabs: ReviewTabs;
-  backend?: Backend;
-  modules?: ModuleDiscovery;
+  backend?: Backend | undefined;
+  modules?: ModuleDiscovery | undefined;
   now?: () => Date;
   timeoutMs?: number;
 };
@@ -515,10 +515,10 @@ export type WatcherReviewContext = {
   homeDirectory: string;
   temporaryDirectory: string;
   templatePath?: string;
-  template?: string;
+  template?: string | undefined;
   reviewTabs?: ReviewTabs;
   backend?: Backend;
-  modules?: ModuleDiscovery;
+  modules?: ModuleDiscovery | undefined;
 };
 
 // Starts a review of a recorded change for the watcher, as `bridge review`

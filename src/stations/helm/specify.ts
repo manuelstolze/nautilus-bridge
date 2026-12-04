@@ -302,7 +302,7 @@ export async function runSpecifyCommand(args: string[], dependencies: SpecifyDep
 }
 
 // The four fields of R4 for --json.
-export function specifyJson(report: SpecifyReport): { repository?: string; backend?: Backend; harness_type?: HarnessType; space?: string } {
+export function specifyJson(report: SpecifyReport): { repository?: string | undefined; backend?: Backend | undefined; harness_type?: HarnessType | undefined; space?: string | undefined } {
   return { repository: report.repository, backend: report.backend, harness_type: report.harness_type, space: report.space };
 }
 

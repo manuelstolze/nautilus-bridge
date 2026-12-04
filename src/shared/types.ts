@@ -11,7 +11,7 @@ export type ModuleLocation = {
   args: string[];
   available: boolean;
   overridden: boolean;
-  unavailableReason?: string;
+  unavailableReason?: string | undefined;
 };
 export type ModuleDiscovery = {
   logbook: ModuleLocation;

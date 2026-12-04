@@ -64,7 +64,7 @@ type Intercept = (command: string, args: string[], options?: RunOptions) => Comm
 
 class GitRunner implements Runner {
   readonly calls: Call[] = [];
-  private readonly intercept?: Intercept;
+  private readonly intercept?: Intercept | undefined;
 
   constructor(intercept?: Intercept) {
     this.intercept = intercept;

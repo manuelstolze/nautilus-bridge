@@ -50,7 +50,7 @@ function joinItems(items: string[]): string {
 
 export function syncItems(
   volumes: LogbookVolume[],
-  options: { color: boolean; width: number; syncing?: boolean },
+  options: { color: boolean; width: number; syncing?: boolean | undefined },
 ): string {
   const width = Math.max(0, Math.floor(options.width));
   if (options.syncing) return visibleWidth("syncing…") <= width ? "syncing…" : "";

@@ -23,7 +23,7 @@ export type QueueDependencies = {
   runner: Runner;
   environment: Environment;
   homeDirectory?: string;
-  logbook?: Logbook;
+  logbook?: Logbook | undefined;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   renderError?: (error: BridgeError, json: boolean) => number;
@@ -84,9 +84,9 @@ type ParsedQueue = {
   branch: string;
   harnessType?: string;
   model?: string;
-  reviewRequest?: boolean;
+  reviewRequest?: boolean | undefined;
   machine?: string;
-  repoPath?: string;
+  repoPath?: string | undefined;
   json: boolean;
 };
 

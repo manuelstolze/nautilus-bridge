@@ -8,6 +8,7 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": true,
     "allowJs": true,
     "checkJs": true,
     "erasableSyntaxOnly": true,

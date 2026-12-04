@@ -10,7 +10,7 @@ export const MODULE_VERSION_RANGES = {
 } as const;
 
 export type ModuleName = keyof typeof MODULE_VERSION_RANGES;
-export type ModuleVersionCheck = { supported: boolean; version?: string; reason?: string };
+export type ModuleVersionCheck = { supported: boolean; version?: string | undefined; reason?: string };
 export type BridgeVersion = { version: string } | { error: string };
 type Version = { major: number; minor: number; patch: number };
 

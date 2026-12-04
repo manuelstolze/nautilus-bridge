@@ -42,7 +42,7 @@ function chartsCommand(command: string, args: string[]): boolean {
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 const failed = (stderr: string): CommandResult => ({ code: 1, stdout: "", stderr });
 
-type Worktree = { branch: string; path: string; linked: boolean; workspace?: string };
+type Worktree = { branch: string; path: string; linked: boolean; workspace?: string | undefined };
 
 // Answers every command the watcher runs. Tests change the maps, or set
 // `override` for a single command.
@@ -4138,7 +4138,7 @@ test("--help describes --once", async () => {
   });
 });
 
-function recorded(fixture: Fixture): { mergeRequest: string | null; mergeRequestStatus: string | null; spec?: string } {
+function recorded(fixture: Fixture): { mergeRequest: string | null; mergeRequestStatus: string | null; spec?: string | undefined } {
   const { mergeRequest, mergeRequestStatus, documents } = fixture.logbook.changes[0];
   return { mergeRequest, mergeRequestStatus, spec: documents.spec };
 }
@@ -4257,7 +4257,7 @@ test("--once after a failing done call uses the external exit code and can run a
     assert.deepEqual(changeLines(failedRun, "NBR-0006"), ["error: Logbook done failed: cannot mark NBR-0006 done"]);
     assert.deepEqual(writes(fixture), ["record", "done"]);
 
-    fixture.logbook.failures.done = undefined;
+    delete fixture.logbook.failures.done;
     const retry = await once(fixture);
     assert.equal(retry.code, 0, retry.stderr);
     assert.deepEqual(writes(fixture), ["record", "done", "done"]);

@@ -207,7 +207,7 @@ type SendResult = Awaited<ReturnType<ReadyPane["send"]>>;
 // An agent pane with fixed results. It records what delegate() asks of it.
 class FakeAgentPane implements AgentPane {
   readonly worktreeLookups: Array<{ repositoryPath: string; branch: string }> = [];
-  readonly harnessLookups: Array<{ repositoryPath: string; branch: string; changeId?: string }> = [];
+  readonly harnessLookups: Array<{ repositoryPath: string; branch: string; changeId?: string | undefined }> = [];
   // The harness the existing worktree's agent names, read before a resume's claim.
   existingAgent?: ReadyPane["harnessType"];
   readonly prepared: PrepareOptions[] = [];

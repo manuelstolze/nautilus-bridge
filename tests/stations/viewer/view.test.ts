@@ -2282,7 +2282,7 @@ test("a failing or invalid Logbook list keeps the last rows, shows the error, an
   assert.deepEqual(ids(current), ["NBR-0001", "demo/draft", "demo/later"]);
   assert.match(current.error ?? "", /Logbook list returned invalid JSON/);
 
-  logbook.failures.list = undefined;
+  delete logbook.failures.list;
   logbook.changes.push(listed("NBR-0002", "demo", "second"));
   current = await refresh(current);
   assert.deepEqual(ids(current), ["NBR-0001", "NBR-0002", "demo/draft", "demo/later"]);
@@ -2317,7 +2317,7 @@ test("refresh keeps read warnings and prior sync items when volumes fails", asyn
   assert.deepEqual(current.syncVolumes, previous);
   assert.equal(current.warning, "Logbook volumes failed: unavailable");
 
-  logbook.failures.volumes = undefined;
+  delete logbook.failures.volumes;
   const recoveredRows = await loadRows(source, current.records);
   const recoveredVolumes = await loadVolumes(logbook, current.syncVolumes ?? []);
   current = applySyncRefresh(applyLoad(current, recoveredRows), recoveredRows.warnings, recoveredVolumes);
@@ -2430,7 +2430,8 @@ test("the unrecorded loader skips folders and documents of another user", async 
     process.getuid = () => user + 1;
     assert.deepEqual(await loadUnrecorded(temporary), []);
   } finally {
-    process.getuid = getuid;
+    if (getuid) process.getuid = getuid;
+    else delete process.getuid;
     await rm(temporary, { recursive: true, force: true });
   }
 });
@@ -2478,7 +2479,7 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("2");
     assert.match(shown(), /Error: Logbook show --document failed: plan read failed/);
     assert.match(current.error ?? "", /plan read failed/);
-    logbook.failures.document = undefined;
+    delete logbook.failures.document;
 
     await open("q");
     await open("j");

@@ -38,7 +38,7 @@ export type QueuedDelegation = {
 export type WatchDelegateResult = {
   ok: boolean;
   message: string;
-  code?: string;
+  code?: string | undefined;
   claimed: boolean;
   error?: BridgeError;
   worktree?: string;
@@ -51,7 +51,7 @@ export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Pro
 export type DelegationContext = {
   runner: Runner;
   logbook: Logbook;
-  chartsModule?: ModuleLocation;
+  chartsModule?: ModuleLocation | undefined;
   // Why Charts is unavailable, such as a version outside the supported range.
   chartsUnavailableReason?: string;
   backend: Backend;

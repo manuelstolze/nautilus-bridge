@@ -79,7 +79,7 @@ export type ChangeRow = {
 // The latest review's verdict, commit, and report folder.
 export type ReviewSummary = { verdict: Verdict; commit: string; folder: string };
 
-export type DocumentResult = { text: string | null; error?: string; warnings?: string[] };
+export type DocumentResult = { text: string | null; error?: string | undefined; warnings?: string[] | undefined };
 
 export type RecordedRows = { records: ChangeRow[]; warnings: string[]; error?: string };
 
@@ -111,9 +111,9 @@ export type ViewState = {
   width: number;
   height: number;
   color: boolean;
-  syncVolumes?: LogbookVolume[];
-  syncing?: boolean;
-  warning?: string;
+  syncVolumes?: LogbookVolume[] | undefined;
+  syncing?: boolean | undefined;
+  warning?: string | undefined;
   watcher: WatcherState;
   delegationPaused: boolean;
   delegationPauseRunning: boolean;
@@ -129,9 +129,9 @@ export type ViewState = {
   logExists: boolean;
   logReturn: "list" | "reader";
   logScroll: number;
-  logNotice?: string;
-  logError?: string;
-  error?: string;
+  logNotice?: string | undefined;
+  logError?: string | undefined;
+  error?: string | undefined;
 };
 
 export type ViewEffect =
@@ -921,9 +921,9 @@ function helpLine(
   action = "l log",
   options: {
     color: boolean;
-    volumes?: LogbookVolume[];
-    syncing?: boolean;
-    failures?: WatcherFailures;
+    volumes?: LogbookVolume[] | undefined;
+    syncing?: boolean | undefined;
+    failures?: WatcherFailures | undefined;
     delegationPaused?: boolean;
   } = { color: true },
 ): string {
@@ -1194,7 +1194,7 @@ export function warningMessage(state: Pick<ViewState, "warning">): string | unde
   return state.warning ? printable(errorMessage(state.warning)) : undefined;
 }
 
-export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
+export type TerminalKey = { name?: string | undefined; ctrl?: boolean; shift?: boolean };
 
 export function terminalKey(text: string | undefined, key: TerminalKey): string {
   if (key.ctrl && key.name === "c") return "ctrl-c";

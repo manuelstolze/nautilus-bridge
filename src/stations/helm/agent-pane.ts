@@ -27,17 +27,17 @@ export type PrepareOptions = {
   herdrName: string;
   // The change ID that herdr-core terminals are labelled with; Herdr TUI
   // does not use it.
-  changeId?: string;
+  changeId?: string | undefined;
   // The absolute path the harness check found for a harness. herdr-core
   // starts that harness by it; Herdr TUI starts the harness by name.
-  harnessProgram?: { harness: HarnessType; path: string };
+  harnessProgram?: { harness: HarnessType; path: string } | undefined;
 };
 
 // The report fields a failure knows. `agent` is the worktree's agent once a
 // resume finds it.
 export type PaneDetails = {
-  agent?: string;
-  workspace?: string;
+  agent?: string | undefined;
+  workspace?: string | undefined;
   worktree?: string;
   agent_status?: AgentStatus;
 };
@@ -47,11 +47,11 @@ export type ReadyPane = {
   mode: "delegated" | "resumed";
   harnessType: HarnessType;
   worktreePath: string;
-  workspace?: string;
+  workspace?: string | undefined;
   status: AgentStatus;
   warnings?: string[];
   // Sends the one-line prompt and reads the final status.
-  send(prompt: string): Promise<{ ok: true; workspace?: string; status: AgentStatus } | PaneFailure>;
+  send(prompt: string): Promise<{ ok: true; workspace?: string | undefined; status: AgentStatus } | PaneFailure>;
 };
 
 export type ExistingWorktreeResult = { ok: true; path?: string } | PaneFailure;
@@ -301,10 +301,10 @@ export type ReviewTabOptions = {
   label: string;
   // Answers the picker with this harness type; without one the picker stays
   // open for the change owner.
-  harnessType?: HarnessType;
+  harnessType?: HarnessType | undefined;
   // The absolute path the harness check found for harnessType; herdr-core
   // starts the review agent by it.
-  harnessProgram?: string;
+  harnessProgram?: string | undefined;
   timeoutMs: number;
   // A Herdr agent name, used only when the agent must be started in a plain
   // shell.
@@ -317,7 +317,7 @@ export type ReviewTabOptions = {
 };
 
 export type ReviewTab = {
-  tab?: string;
+  tab?: string | undefined;
   pane: string;
   workspace: string;
   // Waits for an idle agent in the tab, then sends the one-line prompt.
@@ -346,7 +346,7 @@ async function startPicker(
   paneId: string,
   pickerPath: string,
   timeoutMs: number,
-): Promise<{ status: AgentStatus; agent?: string; workspace?: string; error?: string }> {
+): Promise<{ status: AgentStatus; agent?: string | undefined; workspace?: string | undefined; error?: string | undefined }> {
   const deadline = runtime.now() + timeoutMs;
   let started = false;
   while (true) {
@@ -499,7 +499,7 @@ function parsedOutput(output: string, label: string): unknown {
 }
 
 // `herdr worktree create` and `herdr worktree open` answer in the same shape.
-function openedWorktree(output: string, label: string): { paneId?: string; worktreePath?: string; workspace?: string } {
+function openedWorktree(output: string, label: string): { paneId?: string | undefined; worktreePath?: string | undefined; workspace?: string | undefined } {
   const result = herdrResult(output, label);
   const rootPane = record(result.root_pane);
   const worktree = record(result.worktree);
@@ -522,7 +522,7 @@ function extractPane(value: unknown): JsonRecord | undefined {
 function getPaneStatus(
   runner: Runner,
   paneId: string,
-): { status: AgentStatus; agent?: string; hasAgent?: boolean; workspace?: string; error?: string } {
+): { status: AgentStatus; agent?: string | undefined; hasAgent?: boolean | undefined; workspace?: string | undefined; error?: string | undefined } {
   const result = runner.run("herdr", ["pane", "get", paneId]);
   if (result.code !== 0) return { status: "unknown", error: "could not read the Herdr pane status" };
   try {
@@ -562,7 +562,7 @@ function findPane(
   runner: Runner,
   worktree: JsonRecord,
   worktreePath: string,
-): { paneId?: string; status: AgentStatus; agent?: string; hasAgent?: boolean; workspace?: string; error?: string } {
+): { paneId?: string | undefined; status: AgentStatus; agent?: string | undefined; hasAgent?: boolean | undefined; workspace?: string | undefined; error?: string | undefined } {
   const workspaceId = typeof worktree.open_workspace_id === "string"
     ? worktree.open_workspace_id
     : undefined;
@@ -621,7 +621,7 @@ async function waitForAgent(
   paneId: string,
   timeoutMs: number,
   runtime: Runtime,
-): Promise<{ status: AgentStatus; workspace?: string; timedOut: boolean }> {
+): Promise<{ status: AgentStatus; workspace?: string | undefined; timedOut: boolean }> {
   const deadline = runtime.now() + timeoutMs;
   while (true) {
     const current = getPaneStatus(runner, paneId);
@@ -637,7 +637,7 @@ async function waitForAgent(
 
 type PromptSendResult =
   | { sent: true }
-  | { sent: false; message: string; workspace?: string; status?: AgentStatus };
+  | { sent: false; message: string; workspace?: string | undefined; status?: AgentStatus | undefined };
 
 type PromptSendOptions = {
   runner: Runner;
@@ -645,7 +645,7 @@ type PromptSendOptions = {
   agent: HarnessType;
   prompt: string;
   deadline: number;
-  workspace?: string;
+  workspace?: string | undefined;
   runtime: Runtime;
 };
 
@@ -733,7 +733,7 @@ function checkForegroundAgent(
   runner: Runner,
   paneId: string,
   agent: HarnessType,
-): { inForeground: boolean; reason?: string } {
+): { inForeground: boolean; reason?: string | undefined } {
   const { info, reason } = readPaneProcessInfo(runner, paneId);
   if (!info) return { inForeground: false, reason };
   if (!Array.isArray(info.foreground_processes)) {
@@ -774,7 +774,7 @@ async function prepareAgent(
   herdrName: string,
   timeoutMs: number,
   runtime: Runtime,
-): Promise<{ status: AgentStatus; workspace?: string; error?: string }> {
+): Promise<{ status: AgentStatus; workspace?: string | undefined; error?: string | undefined }> {
   const start = runtime.now();
   const deadline = start + timeoutMs;
   const gracePeriod = Math.min(GRACE_PERIOD_MS, timeoutMs / 2);
