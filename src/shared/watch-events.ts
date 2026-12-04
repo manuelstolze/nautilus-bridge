@@ -58,8 +58,10 @@ export const WATCH_EVENTS = {
   "bridge.watch.change.delegation_failed": { severity: "ERROR", subject: "change", label: "error", prefix: "error", attributes: ["reason"] },
   "bridge.watch.change.space_warning": { severity: "WARN", subject: "change", label: "warning", prefix: "warning", attributes: ["reason"] },
   "bridge.watch.change.branch_warning": { severity: "WARN", subject: "change", label: "kept local", attributes: ["reason"] },
+  "bridge.watch.change.delegation_warning": { severity: "WARN", subject: "change", label: "warning", prefix: "warning", attributes: ["reason"] },
   "bridge.watch.change.error": { severity: "ERROR", subject: "change", label: "error", prefix: "error", attributes: ["reason"] },
 
+  "bridge.watch.logbook.warning": { severity: "WARN", subject: "any", label: "warning", prefix: "warning", attributes: ["reason"] },
   "bridge.watch.retrying": { severity: "WARN", subject: "any", label: "retrying", attributes: ["reason", "attempt", "retry_after"] },
   "bridge.watch.recovered": { severity: "INFO", subject: "any", label: "recovered", accent: "success", attributes: ["attempts"] },
   "bridge.watch.host.skipped": { severity: "WARN", subject: "change and host", label: "skipped", attributes: ["reason"] },
@@ -253,9 +255,15 @@ export const watchEvent = {
   // The default branch warning of a delegation, which reads `kept local …`.
   branchWarning: (change: string, text: string): WatchEvent =>
     event("bridge.watch.change.branch_warning", text, { "change.id": change, reason: text }),
+  // A warning in the report of a delegation, other than the default branch one.
+  delegationWarning: (change: string, reason: string): WatchEvent =>
+    event("bridge.watch.change.delegation_warning", reason, { "change.id": change, reason }),
   changeError: (change: string, reason: string): WatchEvent =>
     event("bridge.watch.change.error", reason, { "change.id": change, reason }),
 
+  // A warning of a Logbook read, about a change or, for the poll, the watcher.
+  logbookWarning: (subject: Subject, reason: string): WatchEvent =>
+    event("bridge.watch.logbook.warning", reason, { ...about(subject), reason }),
   retrying: (subject: Subject, reason: string, attempt: number, waitMs: number, nextTry: Date): WatchEvent => event(
     "bridge.watch.retrying",
     `retrying: ${reason} (attempt ${attempt}, next in ${formatDuration(waitMs)})`,
