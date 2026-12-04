@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ import {
   type PaneState,
   type ReviewRecord,
 } from "../../../src/shared/review-report.ts";
-import { bridgeError } from "../../../src/shared/errors.ts";
+import { bridgeError, moduleError } from "../../../src/shared/errors.ts";
 import type { WatcherState } from "../../../src/shared/watcher-files.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { assertNoHerdrCall } from "../helm/herdr-spy.ts";
@@ -42,7 +42,7 @@ function chartsCommand(command: string, args: string[]): boolean {
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 const failed = (stderr: string): CommandResult => ({ code: 1, stdout: "", stderr });
 
-type Worktree = { branch: string; path: string; linked: boolean; workspace?: string };
+type Worktree = { branch: string; path: string; linked: boolean; workspace?: string | undefined };
 
 // Answers every command the watcher runs. Tests change the maps, or set
 // `override` for a single command.
@@ -1393,7 +1393,7 @@ function failRecord(fixture: Fixture, id: string, failure: { error: string; code
     fixture.logbook.calls.push({ operation: "record", changeId, fields });
     return {
       ok: false, error: failure.error, warnings: [],
-      ...(failure.code ? { failure: bridgeError(failure.code, failure.error) } : {}),
+      ...(failure.code ? { failure: moduleError(failure.code, failure.error) } : {}),
     };
   };
 }
@@ -3564,7 +3564,7 @@ test("approval, prerequisites, and ticket changes stop delegate before claiming"
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   for (const reason of ["prerequisites", "approval", "ticket"] as const) {
     await withFixture([queued()], async (fixture) => {
-      const path = charted(fixture, { resolved_ticket_key: "ABC" });
+      charted(fixture, { resolved_ticket_key: "ABC" });
       const environment = {
         HERDR_ENV: "1",
         NAUTILUS_HOME: fixture.root,
@@ -4138,7 +4138,7 @@ test("--help describes --once", async () => {
   });
 });
 
-function recorded(fixture: Fixture): { mergeRequest: string | null; mergeRequestStatus: string | null; spec?: string } {
+function recorded(fixture: Fixture): { mergeRequest: string | null; mergeRequestStatus: string | null; spec?: string | undefined } {
   const { mergeRequest, mergeRequestStatus, documents } = fixture.logbook.changes[0];
   return { mergeRequest, mergeRequestStatus, spec: documents.spec };
 }
@@ -4257,7 +4257,7 @@ test("--once after a failing done call uses the external exit code and can run a
     assert.deepEqual(changeLines(failedRun, "NBR-0006"), ["error: Logbook done failed: cannot mark NBR-0006 done"]);
     assert.deepEqual(writes(fixture), ["record", "done"]);
 
-    fixture.logbook.failures.done = undefined;
+    delete fixture.logbook.failures.done;
     const retry = await once(fixture);
     assert.equal(retry.code, 0, retry.stderr);
     assert.deepEqual(writes(fixture), ["record", "done", "done"]);

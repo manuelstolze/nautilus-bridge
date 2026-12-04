@@ -31,7 +31,7 @@ const failed = (stderr: string, code = 1): CommandResult => ({ code, stdout: "",
 class Machine implements Runner {
   readonly herdr = new InMemoryHerdr(() => 0);
   readonly git = new Map<string, CommandResult>();
-  readonly gitCalls: Array<{ args: string[]; timeoutMs?: number }> = [];
+  readonly gitCalls: Array<{ args: string[]; timeoutMs?: number | undefined }> = [];
 
   run(command: string, args: string[], options?: { timeoutMs?: number }): CommandResult {
     if (command !== "git") return this.herdr.run(command, args);

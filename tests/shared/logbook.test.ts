@@ -331,7 +331,7 @@ test("addKey runs key add with the repository and optional volume and parses the
 });
 
 test("list forces the Logbook sync interval only when requested", async () => {
-  const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
+  const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv | undefined }> = [];
   const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args, env) => {
     calls.push({ args, env });
     return { code: 0, stdout: "[]", stderr: "" };
@@ -362,7 +362,7 @@ test("read warnings come from WARNING lines on stderr on success and failure", a
 });
 
 test("the module transport forwards optional environment values", async () => {
-  const calls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
+  const calls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv | undefined }> = [];
   const transport = moduleTransport(async (command, args, env) => {
     calls.push({ command, args, env });
     return { code: 0, stdout: "[]", stderr: "" };

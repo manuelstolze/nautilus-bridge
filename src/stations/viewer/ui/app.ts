@@ -26,7 +26,6 @@ import {
   applyLoad,
   applyLog,
   applySyncRefresh,
-  commandRunner,
   errorMessage,
   handleKey,
   layoutFor,
@@ -60,7 +59,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   }
 
   const commands = new AbortController();
-  const run = options.run ?? commandRunner(commands.signal);
+  const run = options.run ?? options.processes.commandRunner(commands.signal);
   if (!options.logbookApi && options.logbook.available) {
     const version = await checkModuleVersion(options.logbook, "logbook", run);
     if (!version.supported) {
@@ -87,9 +86,13 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   ]);
   const now = options.now ?? (() => new Date());
   const watcher = options.startWatcher
-    ? createWatcherController({ ...options.startWatcher, now: options.startWatcher.now ?? now })
+    ? createWatcherController({
+      spawn: options.processes.start,
+      ...options.startWatcher,
+      now: options.startWatcher.now ?? now,
+    })
     : undefined;
-  const delegationPause = createDelegationPauseController(options.delegationPause);
+  const delegationPause = createDelegationPauseController({ spawn: options.processes.start, ...options.delegationPause });
   const bridgeStateDirectory = stateDirectory(process.env, homedir());
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
   const readDelegationPaused = options.readDelegationPaused ?? (() => readDelegationPause(logDirectory).paused);

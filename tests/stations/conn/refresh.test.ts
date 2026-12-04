@@ -55,14 +55,6 @@ function gh(state: string): Record<string, unknown> {
   };
 }
 
-function glab(state: string): Record<string, unknown> {
-  return {
-    web_url: "https://gitlab.example/group/demo/-/merge_requests/3", state, draft: false,
-    created_at: "2026-11-12T10:00:00Z", source_project_id: 5, target_project_id: 5,
-    sha: SHA, target_branch: "develop",
-  };
-}
-
 test("a failing host call is a host error", async () => {
   const logbook = createInMemoryLogbook({ changes: [change()] });
   const result = await refreshChange(new FakeRunner(() => failed("gh: not logged in")), logbook, change());

@@ -29,7 +29,7 @@ export type HerdrPane = {
   foregroundCwd?: string;
   content: PaneContent;
   // The agent Herdr names on the pane, and its session.
-  agent?: string;
+  agent?: string | undefined;
   agentSession?: Record<string, unknown>;
   // The agent_status that `pane get` reports.
   status: string;
@@ -53,15 +53,15 @@ export type HerdrPane = {
 export type HerdrWorktree = {
   branch: string;
   path: string;
-  workspaceId?: string;
+  workspaceId?: string | undefined;
   parentWorkspaceId?: string;
   linked?: boolean;
-  repoRoot?: string;
+  repoRoot?: string | undefined;
 };
 type RepositoryWorkspace = { workspaceId: string; cwd: string };
 
 export type NewPane = Partial<Omit<HerdrPane, "workspaceId" | "sent" | "keys">> & {
-  workspaceId?: string;
+  workspaceId?: string | undefined;
 };
 
 export type HerdrCommand =
@@ -94,7 +94,7 @@ export class InMemoryHerdr implements Runner {
   // The root pane of the next created tab: a plain shell, as without a layout.
   newTabPane: NewPane = { content: "shell" };
   // Tabs that `tab create` opened, with their workspace and root pane.
-  readonly tabs: Array<{ id: string; workspaceId: string; label?: string; paneId: string }> = [];
+  readonly tabs: Array<{ id: string; workspaceId: string; label?: string | undefined; paneId: string }> = [];
   private nextId = 1;
   private readonly now: () => number;
   // Where `worktree create` puts a new worktree.

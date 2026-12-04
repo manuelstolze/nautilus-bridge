@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
-import { createGitWorktree, herdrStylePath } from "../../../src/stations/helm/git-worktree.ts";
+import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId, startHcAgent } from "../../../src/stations/helm/hc-agent-pane.ts";
 import type { Runner } from "../../../src/shared/types.ts";
 import { InMemoryHc, type HcTerminal } from "./in-memory-hc.ts";

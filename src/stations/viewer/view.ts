@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { bridgeError } from "../../shared/errors.ts";
@@ -12,7 +11,7 @@ import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../..
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { latestReview, REVIEWS_FOLDER, type Review, type Verdict } from "../../shared/review-report.ts";
-import type { ModuleLocation } from "../../shared/types.ts";
+import type { ModuleLocation, ProcessStarter } from "../../shared/types.ts";
 import { getColorDepth, paint, type Token, type Tone } from "./ui/palette.ts";
 import {
   cardText,
@@ -79,7 +78,7 @@ export type ChangeRow = {
 // The latest review's verdict, commit, and report folder.
 export type ReviewSummary = { verdict: Verdict; commit: string; folder: string };
 
-export type DocumentResult = { text: string | null; error?: string; warnings?: string[] };
+export type DocumentResult = { text: string | null; error?: string | undefined; warnings?: string[] | undefined };
 
 export type RecordedRows = { records: ChangeRow[]; warnings: string[]; error?: string };
 
@@ -111,9 +110,9 @@ export type ViewState = {
   width: number;
   height: number;
   color: boolean;
-  syncVolumes?: LogbookVolume[];
-  syncing?: boolean;
-  warning?: string;
+  syncVolumes?: LogbookVolume[] | undefined;
+  syncing?: boolean | undefined;
+  warning?: string | undefined;
   watcher: WatcherState;
   delegationPaused: boolean;
   delegationPauseRunning: boolean;
@@ -129,9 +128,9 @@ export type ViewState = {
   logExists: boolean;
   logReturn: "list" | "reader";
   logScroll: number;
-  logNotice?: string;
-  logError?: string;
-  error?: string;
+  logNotice?: string | undefined;
+  logError?: string | undefined;
+  error?: string | undefined;
 };
 
 export type ViewEffect =
@@ -921,9 +920,9 @@ function helpLine(
   action = "l log",
   options: {
     color: boolean;
-    volumes?: LogbookVolume[];
-    syncing?: boolean;
-    failures?: WatcherFailures;
+    volumes?: LogbookVolume[] | undefined;
+    syncing?: boolean | undefined;
+    failures?: WatcherFailures | undefined;
     delegationPaused?: boolean;
   } = { color: true },
 ): string {
@@ -1194,13 +1193,13 @@ export function warningMessage(state: Pick<ViewState, "warning">): string | unde
   return state.warning ? printable(errorMessage(state.warning)) : undefined;
 }
 
-export type TerminalKey = { name?: string; ctrl?: boolean; shift?: boolean };
+export type TerminalKey = { name?: string | undefined; ctrl?: boolean; shift?: boolean };
 
 export function terminalKey(text: string | undefined, key: TerminalKey): string {
   if (key.ctrl && key.name === "c") return "ctrl-c";
   if (key.name === "tab") return key.shift ? "shift-tab" : "tab";
   if (key.name === "left" || key.name === "right") return key.name;
-  switch (key.name) {
+  switch (key.name ?? "") {
     case "up":
     case "down":
     case "pageup":
@@ -1208,32 +1207,10 @@ export function terminalKey(text: string | undefined, key: TerminalKey): string 
     case "escape":
     case "return":
     case "backspace":
-      return key.name === "return" ? "enter" : key.name;
+      return key.name === "return" ? "enter" : key.name ?? "";
     default:
       return text || key.name || "";
   }
-}
-
-const COMMAND_TIMEOUT_MS = 30_000;
-
-// Runs a command without blocking the screen while the viewer waits for it.
-// The signal stops a running command when the viewer quits; the timeout ends
-// a hanging one, so later refreshes run again.
-export function commandRunner(signal?: AbortSignal): LogbookRunner {
-  return (command, args, env) =>
-    new Promise((resolveResult) => {
-      const options = {
-        encoding: "utf8" as const,
-        maxBuffer: 64 * 1024 * 1024,
-        env: { ...process.env, ...env },
-        timeout: COMMAND_TIMEOUT_MS,
-        signal,
-      };
-      execFile(command, args, options, (error, stdout, stderr) => {
-        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-        resolveResult({ code, stdout, stderr: error && !stderr ? error.message : stderr });
-      });
-    });
 }
 
 function recordedRow(item: ChangeSummary): ChangeRow | undefined {
@@ -1519,12 +1496,23 @@ export async function readDocument(source: ViewSource, state: ViewState): Promis
   return source.readDocument(record, state.documentKind);
 }
 
+type Optional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+// The viewer's process ports. scripts/bridge.ts passes the real ones from
+// src/shared/processes.ts; tests pass fakes.
+export type ViewerProcesses = {
+  start: ProcessStarter;
+  commandRunner(signal: AbortSignal): LogbookRunner;
+};
+
 export type ViewerOptions = {
   logbook: ModuleLocation;
+  processes: ViewerProcesses;
   temporaryDirectory: string;
   logbookApi?: Logbook;
   run?: LogbookRunner;
-  startWatcher?: WatcherControllerOptions;
+  // A `spawn` here replaces processes.start for the watcher.
+  startWatcher?: Optional<WatcherControllerOptions, "spawn">;
   now?: () => Date;
   readWatcherLog?: (date: Date) => Promise<string | undefined>;
   renderError?: (error: BridgeError) => number;
@@ -1532,7 +1520,7 @@ export type ViewerOptions = {
   // lock names a live watcher.
   readWatcherFailures?: () => WatcherFailures;
   readDelegationPaused?: () => boolean;
-  delegationPause?: DelegationPauseControllerOptions;
+  delegationPause?: Optional<DelegationPauseControllerOptions, "spawn">;
 };
 
 export type ParsedViewArguments = {

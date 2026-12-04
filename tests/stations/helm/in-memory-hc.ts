@@ -19,13 +19,13 @@ function appOf(program: string): string {
 
 export type HcTerminal = {
   address: string;
-  name?: string;
+  name?: string | undefined;
   cwd: string;
   argv: string[];
   labels: Record<string, string>;
   state: "live" | "finished";
   // The agent status hc reports as `status.state`; none for a plain program.
-  status?: string;
+  status?: string | undefined;
   // Status changes, and the program's end, once the clock reaches `at`.
   changes: Array<{ at: number; status?: string; finished?: boolean }>;
   // Text `send` pasted.
@@ -99,7 +99,7 @@ export class InMemoryHc implements Runner {
   newTerminal: NewTerminal = { status: "idle" };
   private nextId = 1;
   private readonly now: () => number;
-  private readonly fallback?: Runner;
+  private readonly fallback?: Runner | undefined;
 
   constructor(now: () => number, fallback?: Runner) {
     this.now = now;

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bridgeError, errorExitCode, type BridgeError } from "../../shared/errors.ts";
+import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
@@ -89,8 +89,8 @@ export type ReviewOptions = {
   unrecorded: boolean;
   branch?: string;
   base?: string;
-  repoPath?: string;
-  harnessType?: HarnessType;
+  repoPath?: string | undefined;
+  harnessType?: HarnessType | undefined;
   json: boolean;
   // Who starts the review; the command unless the watcher says so. No
   // command-line option sets it.
@@ -139,12 +139,12 @@ export type ReviewDependencies = {
   environment: Environment;
   homeDirectory: string;
   templatePath: string;
-  template?: string;
+  template?: string | undefined;
   temporaryDirectory: string;
   logbook: Logbook;
   reviewTabs: ReviewTabs;
-  backend?: Backend;
-  modules?: ModuleDiscovery;
+  backend?: Backend | undefined;
+  modules?: ModuleDiscovery | undefined;
   now?: () => Date;
   timeoutMs?: number;
 };
@@ -225,8 +225,13 @@ export function parseReviewOptions(args: string[]): ReviewOptions | "help" {
   };
 }
 
-function stop(code: string, message: string, details: Partial<ReviewReport> = {}): ReviewReport {
+function stop(code: ErrorCode, message: string, details: Partial<ReviewReport> = {}): ReviewReport {
   return { ok: false, message, error: bridgeError(code, message, details), ...details };
+}
+
+// Stops with a code that another module returned.
+function forward(code: string, message: string, details: Partial<ReviewReport> = {}): ReviewReport {
+  return { ok: false, message, error: moduleError(code, message, details), ...details };
 }
 
 function git(runner: Runner, worktree: string, args: string[]): { ok: true; output: string } | { ok: false; error: string } {
@@ -291,7 +296,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       return stop("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", details);
     }
     const shown = await dependencies.logbook.show(options.changeId);
-    if (!shown.ok) return stop(shown.failure?.code ?? "external", shown.error, { ...details, ...shown.failure?.details });
+    if (!shown.ok) return forward(shown.failure?.code ?? "external", shown.error, { ...details, ...shown.failure?.details });
     const change = shown.value;
     repositoryId = change.repository.trim();
     changeKey = options.changeId;
@@ -330,7 +335,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
-  if (!repository.ok) return stop(repository.failure?.code ?? "repository-unavailable", repository.error, { ...details, ...repository.failure?.details });
+  if (!repository.ok) return forward(repository.failure?.code ?? "repository-unavailable", repository.error, { ...details, ...repository.failure?.details });
   details.repository = repositoryId;
   const warnings = repository.warning ? [repository.warning] : [];
   if (warnings.length) details.warnings = warnings;
@@ -370,7 +375,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
     }
   } catch (error) {
     const failure = error instanceof WorktreeError ? error.failure : undefined;
-    return stop(failure?.code ?? "external", error instanceof Error ? error.message : String(error), details);
+    return forward(failure?.code ?? "external", error instanceof Error ? error.message : String(error), details);
   }
 
   // The reviewed commit range: the branch head against its merge base with
@@ -515,10 +520,10 @@ export type WatcherReviewContext = {
   homeDirectory: string;
   temporaryDirectory: string;
   templatePath?: string;
-  template?: string;
+  template?: string | undefined;
   reviewTabs?: ReviewTabs;
   backend?: Backend;
-  modules?: ModuleDiscovery;
+  modules?: ModuleDiscovery | undefined;
 };
 
 // Starts a review of a recorded change for the watcher, as `bridge review`

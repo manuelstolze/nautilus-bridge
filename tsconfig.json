@@ -4,6 +4,11 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": true,
     "allowJs": true,
     "checkJs": true,
     "erasableSyntaxOnly": true,
@@ -12,5 +17,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["bin/**/*.js", "scripts/**/*.ts", "tests/**/*.ts"]
+  "include": ["bin/**/*.js", "scripts/**/*.ts", "src/**/*.ts", "tests/**/*.ts"]
 }

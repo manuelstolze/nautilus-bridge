@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChartCommandError } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
-import type { BridgeError } from "../../shared/errors.ts";
+import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { classifyFailure, type FailureClass } from "../../shared/failure-class.ts";
 import { createLogbook, type Change, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
@@ -47,7 +47,7 @@ export type WatchDependencies = {
   runner: Runner;
   environment: Environment;
   homeDirectory: string;
-  logbook?: Logbook;
+  logbook?: Logbook | undefined;
   now?: () => Date;
   // Waits the interval, or less when the signal aborts.
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
@@ -165,7 +165,7 @@ function usage(): string {
   ].join("\n");
 }
 
-type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean; backend?: Backend };
+type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean; backend?: Backend | undefined };
 type WatchToggle = { toggle: "pause" | "resume" | "status" | "stop"; json: boolean };
 const TOGGLES = { "--pause": "pause", "--resume": "resume", "--status": "status", "--stop": "stop" } as const;
 const JSON_ONLY_WITH_STATUS = "--json can only be used with --status or --log";
@@ -301,7 +301,7 @@ function appendSideEvent(directory: string, event: WatchEvent, date: Date, stder
   if (warning !== undefined) stderr(`bridge watch: warning: ${warning}\n`);
 }
 
-type Lock = { path: string; processId: number; takenOver?: number };
+type Lock = { path: string; processId: number; takenOver?: number | undefined };
 // `owner` is set only when a live watcher holds the lock.
 type LockRefusal = { refused: string; code: "refused" | "external"; owner?: number };
 
@@ -379,7 +379,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     else stderr(`${usage()}\n`);
     return code;
   }
-  const refuse = (code: string, message: string, details: object = {}): number => {
+  const refuse = (code: ErrorCode, message: string, details: object = {}): number => {
     const error = bridgeError(code, message, details);
     if (dependencies.renderError) return dependencies.renderError(error);
     stderr(`bridge watch: ${message}\n`);
@@ -808,7 +808,7 @@ async function stopWatcher(
   dependencies: WatchDependencies,
   stdout: (text: string) => void,
   stderr: (text: string) => void,
-  refuse: (code: string, message: string, details?: object) => number,
+  refuse: (code: ErrorCode, message: string, details?: object) => number,
 ): Promise<number> {
   const isAlive = dependencies.isAlive ?? processIsAlive;
   const owner = watcherLockOwner(directory, isAlive);
@@ -881,7 +881,7 @@ type PollContext = {
   // The watcher's backend, for cleanup and the end of reviews.
   backend: Backend;
   logbook: Logbook;
-  chartsModule?: ModuleLocation;
+  chartsModule?: ModuleLocation | undefined;
   // Why Charts is unavailable, for the cleanup, review, and delegation notes.
   chartsUnavailableReason?: string;
   // The host tools that passed the start check.
@@ -935,7 +935,9 @@ function logRefresh(context: PollContext, result: RefreshResult, host: string | 
     case "recorded":
       context.log(watchEvent.mergeRequestStatus(id, String(result.url), String(result.status)));
       return;
-    default:
+    case "none":
+    case "unchanged":
+      return;
   }
 }
 
@@ -1131,7 +1133,7 @@ function createFailures(options: {
   log(event: WatchEvent): void;
   note(event: WatchEvent, key?: string): void;
   now(): Date;
-  backoff?: Backoff;
+  backoff?: Backoff | undefined;
   needsOwner: Record<string, NeedsOwner>;
 }): Failures {
   const { log, note, now, backoff } = options;

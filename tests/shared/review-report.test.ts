@@ -186,7 +186,8 @@ test("a folder of another user in the report path is rejected before anything is
     assert.equal(result.ok, false);
     assert.match((result as { error: string }).error, /belongs to another user/);
   } finally {
-    process.getuid = getuid;
+    if (getuid) process.getuid = getuid;
+    else delete process.getuid;
     assert.equal(existsSync(join(root, "nautilus-bridge", "reviews")), false);
     rmSync(root, { recursive: true, force: true });
   }

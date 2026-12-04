@@ -21,7 +21,7 @@ export type RefreshResult = {
   warnings: string[];
   errorKind?: RefreshErrorKind;
   message?: string;
-  failure?: BridgeError;
+  failure?: BridgeError | undefined;
 };
 
 const APPROVED_DOCUMENTS = ["spec", "plan", "tasks"] as const;
@@ -36,7 +36,7 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
   const result = (
     outcome: RefreshOutcome,
     found?: FoundMergeRequest,
-    problem?: { kind: RefreshErrorKind; message: string; failure?: BridgeError },
+    problem?: { kind: RefreshErrorKind; message: string; failure?: BridgeError | undefined },
   ): RefreshResult => ({
     change: id,
     outcome,

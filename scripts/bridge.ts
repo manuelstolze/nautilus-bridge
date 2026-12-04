@@ -149,6 +149,7 @@ export async function main(
   if (command === "view") {
     const { parseViewArguments, viewUsage } = await import("../src/stations/viewer/view.ts");
     const { runViewer } = await import("../src/stations/viewer/ui/app.ts");
+    const { commandRunner, startProcess } = await import("../src/shared/processes.ts");
     const parsed = parseViewArguments(args);
     if ("help" in parsed) {
       process.stdout.write(`${viewUsage()}\n`);
@@ -163,6 +164,7 @@ export async function main(
     return runViewer({
       logbook: discoverModules(environment, homedir()).logbook,
       temporaryDirectory: tmpdir(),
+      processes: { start: startProcess, commandRunner },
       startWatcher: {
         ...launch,
         directory: stateDirectory(environment, homedir()),

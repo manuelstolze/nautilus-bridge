@@ -9,7 +9,7 @@ const CLASS_DEFINITION = /^\s*classDef\s+([A-Za-z_][\w-]*)\b/gm;
 const CLASS_STATEMENT = /^\s*class\s+([\w,\s-]+?)\s+([A-Za-z_][\w-]*)\s*;?\s*$/gm;
 
 export type DiagramResult =
-  | { ok: true; lines: string[]; legend?: string }
+  | { ok: true; lines: string[]; legend?: string | undefined }
   | { ok: false; reason: string; source: string[] };
 
 type DiagramRenderer = (source: string, options: AsciiRenderOptions) => string;

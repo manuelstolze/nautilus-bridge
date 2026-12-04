@@ -1,4 +1,3 @@
-import { spawn as nodeSpawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,14 +10,9 @@ import {
 import { parseLogRecord, type LogRecord } from "../../shared/log-record.ts";
 import { logFileName } from "../../shared/daily-log.ts";
 import { toLine, WATCHER_LOG } from "../../shared/watch-events.ts";
+import type { ProcessHandle } from "../../shared/types.ts";
 
-export type WatcherChild = {
-  pid?: number;
-  stderr: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown } | null;
-  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
-  once(event: "error", listener: (error: Error) => void): unknown;
-  kill(signal: "SIGTERM"): boolean;
-};
+export type WatcherChild = ProcessHandle;
 
 export type WatcherSpawnOptions = {
   stdio: ["ignore", "ignore", "pipe"];
@@ -47,7 +41,7 @@ export type WatcherControllerOptions = {
   args: string[];
   directory: string;
   enabled?: boolean;
-  spawn?: (command: string, args: string[], options: WatcherSpawnOptions) => WatcherChild;
+  spawn: (command: string, args: string[], options: WatcherSpawnOptions) => WatcherChild;
   watcherRunning?: (directory: string, isAlive: (processId: number) => boolean) => boolean;
   isAlive?: (processId: number) => boolean;
   kill?: (child: WatcherChild, signal: "SIGTERM") => void;
@@ -56,10 +50,6 @@ export type WatcherControllerOptions = {
 };
 
 const MAX_ERROR_OUTPUT = 64 * 1024;
-
-function defaultSpawn(command: string, args: string[], options: WatcherSpawnOptions): WatcherChild {
-  return nodeSpawn(command, args, options) as WatcherChild;
-}
 
 // The failures of the watcher on this machine, read from its state file only
 // while the lock names a live watcher; a stale file of a watcher that was
@@ -142,7 +132,7 @@ export function createWatcherController(options: WatcherControllerOptions): Watc
   const hasLiveWatcher = options.watcherRunning ?? lockHasLiveWatcher;
   const now = options.now ?? (() => new Date());
   const readOwnError = options.lastLogLine ?? readOwnErrorLine;
-  const spawn = options.spawn ?? defaultSpawn;
+  const spawn = options.spawn;
   const kill = options.kill ?? ((child, signal) => { child.kill(signal); });
   let started = false;
   let reused = false;

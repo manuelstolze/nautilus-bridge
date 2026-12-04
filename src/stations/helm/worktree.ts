@@ -30,13 +30,13 @@ export function commandError(command: string, result: CommandResult, message: st
     : new WorktreeError(message);
 }
 
-export type Worktree = { path: string; branch: string; linked: boolean; workspace?: string };
+export type Worktree = { path: string; branch: string; linked: boolean; workspace?: string | undefined };
 
 // Herdr's answers that stay the same until a worktree is removed, so that the
 // caller does not ask Herdr again for every change.
 export type WorktreeCache = {
   worktrees: Map<string, Worktree[]>;
-  linkedRoots?: string[];
+  linkedRoots?: string[] | undefined;
 };
 
 function message(error: unknown): string {

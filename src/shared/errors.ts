@@ -37,6 +37,9 @@ export const ERROR_CODES = {
 }>;
 
 export type ErrorCategory = "usage" | "not-found" | "refused" | "external";
+export type ErrorCode = keyof typeof ERROR_CODES;
+// `code` stays a string: a code forwarded from another module reaches the
+// output unchanged.
 export type BridgeError = {
   code: string;
   category: ErrorCategory;
@@ -44,14 +47,15 @@ export type BridgeError = {
   details: JsonRecord;
 };
 
-export function bridgeError(code: string, message: string, details: unknown = {}): BridgeError {
-  const known = ERROR_CODES[code as keyof typeof ERROR_CODES];
-  return {
-    code,
-    category: known?.category ?? "external",
-    message,
-    details: record(details) ?? {},
-  };
+export function bridgeError(code: ErrorCode, message: string, details: unknown = {}): BridgeError {
+  return { code, category: ERROR_CODES[code].category, message, details: record(details) ?? {} };
+}
+
+// Forwards a code that another module returned. A code the Bridge lists
+// keeps its category; any other code is external.
+export function moduleError(code: string, message: string, details: unknown = {}): BridgeError {
+  const category = Object.hasOwn(ERROR_CODES, code) ? ERROR_CODES[code as ErrorCode].category : "external";
+  return { code, category, message, details: record(details) ?? {} };
 }
 
 export function bridgeErrorOutput(error: Pick<BridgeError, "code" | "message" | "details">): {
@@ -60,11 +64,7 @@ export function bridgeErrorOutput(error: Pick<BridgeError, "code" | "message" | 
   return { error: { code: error.code, message: error.message, details: error.details } };
 }
 
+// Each category is also a code, so its exit code comes from ERROR_CODES.
 export function errorExitCode(error: Pick<BridgeError, "category">): number {
-  switch (error.category) {
-    case "usage": return 1;
-    case "not-found": return 2;
-    case "refused": return 3;
-    case "external": return 4;
-  }
+  return ERROR_CODES[error.category].exitCode;
 }

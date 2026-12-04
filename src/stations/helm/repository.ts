@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { gitError } from "../../shared/default-branch.ts";
 import type { Runner } from "../../shared/types.ts";
 

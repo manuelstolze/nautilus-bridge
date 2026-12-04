@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
-import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
-import fs from "node:fs";
-import fsPromises from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -36,6 +32,7 @@ import {
   viewUsage,
   type ChangeRow,
   type ViewerOptions,
+  type ViewerProcesses,
   type ViewSource,
   type ViewState,
 } from "../../../src/stations/viewer/view.ts";
@@ -53,8 +50,6 @@ import { ReaderScreen } from "../../../src/stations/viewer/ui/screens/reader.ts"
 import { LogScreen } from "../../../src/stations/viewer/ui/screens/log.ts";
 import { ViewerScreen } from "../../../src/stations/viewer/ui/screens/viewer.ts";
 import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
-
-const LOGBOOK = "/work/nautilus-logbook";
 
 // Colour tests read palette colours at 24-bit depth unless they set another.
 let previousDepth: ReturnType<typeof setColorDepth>;
@@ -169,13 +164,6 @@ const renderSplit = screen(SplitScreen);
 const renderList = screen(ListScreen);
 const renderReader = screen(ReaderScreen);
 const renderLog = screen(LogScreen);
-
-const BORDER = "╭╮╰╯│─";
-
-// A focused panel's border is green and bold.
-function isFocus(styles: ReadonlySet<number | string> | undefined): boolean {
-  return Boolean(styles?.has(1) && styles.has("32"));
-}
 
 // Draws the screen for the state: the log, split, list, or reader.
 const render = screen(ViewerScreen);
@@ -2291,7 +2279,7 @@ test("a failing or invalid Logbook list keeps the last rows, shows the error, an
   assert.deepEqual(ids(current), ["NBR-0001", "demo/draft", "demo/later"]);
   assert.match(current.error ?? "", /Logbook list returned invalid JSON/);
 
-  logbook.failures.list = undefined;
+  delete logbook.failures.list;
   logbook.changes.push(listed("NBR-0002", "demo", "second"));
   current = await refresh(current);
   assert.deepEqual(ids(current), ["NBR-0001", "NBR-0002", "demo/draft", "demo/later"]);
@@ -2326,7 +2314,7 @@ test("refresh keeps read warnings and prior sync items when volumes fails", asyn
   assert.deepEqual(current.syncVolumes, previous);
   assert.equal(current.warning, "Logbook volumes failed: unavailable");
 
-  logbook.failures.volumes = undefined;
+  delete logbook.failures.volumes;
   const recoveredRows = await loadRows(source, current.records);
   const recoveredVolumes = await loadVolumes(logbook, current.syncVolumes ?? []);
   current = applySyncRefresh(applyLoad(current, recoveredRows), recoveredRows.warnings, recoveredVolumes);
@@ -2439,7 +2427,8 @@ test("the unrecorded loader skips folders and documents of another user", async 
     process.getuid = () => user + 1;
     assert.deepEqual(await loadUnrecorded(temporary), []);
   } finally {
-    process.getuid = getuid;
+    if (getuid) process.getuid = getuid;
+    else delete process.getuid;
     await rm(temporary, { recursive: true, force: true });
   }
 });
@@ -2487,7 +2476,7 @@ test("the reader opens recorded and unrecorded documents with the same keys", as
     await open("2");
     assert.match(shown(), /Error: Logbook show --document failed: plan read failed/);
     assert.match(current.error ?? "", /plan read failed/);
-    logbook.failures.document = undefined;
+    delete logbook.failures.document;
 
     await open("q");
     await open("j");
@@ -2691,7 +2680,24 @@ test("a failing read of a recorded plan listed as draft still shows the Logbook'
 // screen before quitting.
 let writtenSoFar = (): string => "";
 
-async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
+type TerminalOptions = Omit<ViewerOptions, "processes"> & { processes?: ViewerProcesses };
+
+// Process ports that start nothing: each start or command is recorded and
+// fails, so a test sees any process the viewer tries to reach.
+function refusingProcesses(starts: string[] = []): ViewerProcesses {
+  return {
+    start: (command, args) => {
+      starts.push([command, ...args].join(" "));
+      throw new Error("the viewer must not start a process here");
+    },
+    commandRunner: () => async (command, args) => {
+      starts.push([command, ...args].join(" "));
+      return { code: 1, stdout: "", stderr: "the viewer must not run a command here" };
+    },
+  };
+}
+
+async function runInTerminal(options: TerminalOptions, onRawMode?: () => void): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
   const saved = {
     inputTTY: process.stdin.isTTY,
     outputTTY: process.stdout.isTTY,
@@ -2725,7 +2731,7 @@ async function runInTerminal(options: ViewerOptions, onRawMode?: () => void): Pr
     return true;
   }) as typeof process.stderr.write;
   try {
-    const code = await runViewer(options);
+    const code = await runViewer({ processes: refusingProcesses(), ...options });
     return { code, stdout, stderr, raw };
   } finally {
     process.stdin.isTTY = saved.inputTTY;
@@ -2955,39 +2961,11 @@ test("the viewer neither reads a stored readiness.json nor starts a readiness ch
   await writeFile(stored, JSON.stringify({ checked_at: "2026-11-24T09:00:00.000Z", totals: {}, repositories: [] }));
   const previousStateHome = process.env.XDG_STATE_HOME;
   process.env.XDG_STATE_HOME = stateHome;
-  const reads: string[] = [];
-  const spawns: string[] = [];
-  const original = {
-    readFileSync: fs.readFileSync,
-    openSync: fs.openSync,
-    readFile: fsPromises.readFile,
-    spawn: childProcess.spawn,
-    execFile: childProcess.execFile,
-  };
-  fs.readFileSync = ((path: Parameters<typeof fs.readFileSync>[0], ...rest: unknown[]) => {
-    reads.push(String(path));
-    return (original.readFileSync as (...args: unknown[]) => unknown)(path, ...rest);
-  }) as typeof fs.readFileSync;
-  fs.openSync = ((path: Parameters<typeof fs.openSync>[0], ...rest: unknown[]) => {
-    reads.push(String(path));
-    return (original.openSync as (...args: unknown[]) => number)(path, ...rest);
-  }) as typeof fs.openSync;
-  fsPromises.readFile = ((path: Parameters<typeof fsPromises.readFile>[0], ...rest: unknown[]) => {
-    reads.push(String(path));
-    return (original.readFile as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
-  }) as typeof fsPromises.readFile;
-  childProcess.spawn = ((command: string, args?: readonly string[]) => {
-    spawns.push([command, ...(args ?? [])].join(" "));
-    throw new Error("the viewer must not spawn a child here");
-  }) as unknown as typeof childProcess.spawn;
-  childProcess.execFile = ((command: string, args?: readonly string[]) => {
-    spawns.push([command, ...(args ?? [])].join(" "));
-    throw new Error("the viewer must not spawn a child here");
-  }) as unknown as typeof childProcess.execFile;
-  syncBuiltinESMExports();
+  const starts: string[] = [];
   try {
     const result = await runInTerminal({
       logbook: { command: "logbook", args: [], available: true, overridden: false },
+      processes: refusingProcesses(starts),
       temporaryDirectory: "/nowhere/tmp",
       logbookApi: createInMemoryLogbook(),
       now: () => new Date("2026-11-24T10:00:00.000Z"),
@@ -2998,15 +2976,14 @@ test("the viewer neither reads a stored readiness.json nor starts a readiness ch
     }, 0));
 
     assert.equal(result.code, 0);
-    assert.ok(reads.some((path) => path.startsWith(directory)), "the spy sees the viewer's state folder reads");
-    assert.deepEqual(reads.filter((path) => path.endsWith("readiness.json")), []);
-    assert.deepEqual(spawns, []);
+    assert.deepEqual(starts, []);
     assert.doesNotMatch(plain(result.stdout), /readiness/i);
+    const sources = await readdir(new URL("../../../src/", import.meta.url), { recursive: true });
+    for (const source of sources.filter((name) => name.endsWith(".ts"))) {
+      const text = await readFile(new URL(`../../../src/${source}`, import.meta.url), "utf8");
+      assert.doesNotMatch(text, /readiness\.json/, `${source} names readiness.json`);
+    }
   } finally {
-    Object.assign(fs, { readFileSync: original.readFileSync, openSync: original.openSync });
-    fsPromises.readFile = original.readFile;
-    Object.assign(childProcess, { spawn: original.spawn, execFile: original.execFile });
-    syncBuiltinESMExports();
     if (previousStateHome === undefined) delete process.env.XDG_STATE_HOME;
     else process.env.XDG_STATE_HOME = previousStateHome;
     await rm(stateHome, { recursive: true, force: true });
@@ -3351,7 +3328,7 @@ test("quitting waits for the watcher and ignores another quit key and SIGHUP", a
 
 // Runs the viewer with a fake watcher child. The child's SIGTERM records
 // what the viewer had written by then, and the child exits soon after.
-async function runWithChild(options: Partial<ViewerOptions>, onStart: () => void) {
+async function runWithChild(options: Partial<TerminalOptions>, onStart: () => void) {
   class Child extends EventEmitter {
     readonly stderr = new EventEmitter();
   }

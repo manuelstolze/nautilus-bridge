@@ -63,23 +63,23 @@ export type Change = ChangeSummary & {
 export type VolumeSyncState = "none" | "synced" | "ahead" | "behind" | "diverged" | "off";
 export type VolumeSync = {
   state: VolumeSyncState;
-  ahead?: number;
-  behind?: number;
-  lastFetchSecondsAgo?: number;
+  ahead?: number | undefined;
+  behind?: number | undefined;
+  lastFetchSecondsAgo?: number | undefined;
 };
 export type LogbookVolume = { name: string; sync?: VolumeSync };
 // A repository's key record: its current key and the change-number ranges
 // each key covers, with last null for the open range.
 export type LogbookKeyRange = { key: string; first: number; last: number | null };
 export type LogbookKeyRecord = { repository: string; volume: string; key: string; ranges: LogbookKeyRange[] };
-export type LogbookCheck = { ok?: boolean; errors: string[]; warnings: string[] };
-export type LogbookWriteResult = { id?: string };
+export type LogbookCheck = { ok?: boolean | undefined; errors: string[]; warnings: string[] };
+export type LogbookWriteResult = { id?: string | undefined };
 // A claim the Logbook refused: another machine holds the change, or no claim
 // was made because the push was rejected or the remote cannot be reached.
 // Any other failure is a hard error with refused false.
 export type ClaimResult =
   | { ok: true; value: LogbookWriteResult; warnings: string[] }
-  | { ok: false; error: string; refused: boolean; failure?: BridgeError; warnings: [] };
+  | { ok: false; error: string; refused: boolean; failure?: BridgeError | undefined; warnings: [] };
 export type ClaimFields = { machine: string; remote?: string; branch?: string };
 export type LogbookTransport = (module: ModuleLocation, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
 export type LogbookRunner = ModuleRunner<Promise<CommandResult>>;

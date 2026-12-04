@@ -22,17 +22,17 @@ type BoundaryProps = { onError: (error: unknown) => void; children?: React.React
 // Catches an error thrown while a screen is drawn, so the viewer can stop
 // its children and restore the terminal before it reports the error.
 class DrawErrorBoundary extends React.Component<BoundaryProps, { failed: boolean }> {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
 
-  componentDidCatch(error: unknown): void {
+  override componentDidCatch(error: unknown): void {
     this.props.onError(error);
   }
 
-  render(): React.ReactNode {
+  override render(): React.ReactNode {
     return this.state.failed ? null : this.props.children;
   }
 }

@@ -4,7 +4,7 @@ These are the shared conventions that every Nautilus module follows: the Bridge,
 
 ## Skill layout
 
-Skills live in `.agents/skills/` so that they work with any coding agent, and `.claude/skills/` holds one symbolic link per skill. The engineering skills live in `.agents/skills/engineering/`. Each module owns its copy of that folder, as it does of this document: a change to an engineering skill may start in any module, and the same change follows in every other module's copy, in that module's own change. A module that does not yet have `newspaper-code-structure` adopts it in its own change and links it from its `CONTRIBUTING.md`.
+Skills live in `.agents/skills/` so that they work with any coding agent, and `.claude/skills/` holds one symbolic link per skill. The engineering skills live in `.agents/skills/engineering/`. Each module owns its copy of that folder, as it does of this document: a change to an engineering skill may start in any module, and the same change follows in every other module's copy, in that module's own change. A module that does not yet have `newspaper-code-structure` or `testing-boundaries` adopts each in its own change and links it from its `CONTRIBUTING.md`; for `testing-boundaries`, that `CONTRIBUTING.md` also names the module's boundary files.
 
 ## Command-line contract
 

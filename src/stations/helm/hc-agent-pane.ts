@@ -240,7 +240,7 @@ export function hcBlocked(runner: Runner, status: AgentStatus, address: string, 
 // repository space.
 export function startHcAgent(
   runner: Runner,
-  options: { cwd: string; agent: HarnessType; labels: Labels; space?: string; name?: string; program?: string; model?: string },
+  options: { cwd: string; agent: HarnessType; labels: Labels; space?: string | undefined; name?: string | undefined; program?: string | undefined; model?: string | undefined },
 ): { ok: true; address: string } | { ok: false; error: string } {
   const changeId = options.labels[CHANGE_LABEL];
   const space = changeId ? herdrSpaceId(changeId) : options.space;

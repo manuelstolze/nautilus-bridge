@@ -36,6 +36,7 @@ nautilus-bridge/
 │       ├── grill-with-docs/
 │       ├── grilling/
 │       ├── newspaper-code-structure/
+│       ├── testing-boundaries/  # fakes, injected ports, and boundary files
 │       └── update-constitution/
 ├── .claude/skills/              # tracked relative symlinks to .agents/skills/ for Claude Code
 ├── .github/workflows/
@@ -78,11 +79,12 @@ nautilus-bridge/
 │   │   ├── modules.ts           # module commands and their overrides
 │   │   ├── paths.ts
 │   │   ├── prerequisites.ts
+│   │   ├── processes.ts         # boundary file: starts processes and runs commands without blocking
 │   │   ├── remote.ts            # remote parsing and document links
 │   │   ├── repository.ts        # target repository lookup and constitution detection
 │   │   ├── review-report.ts     # review report folder, axis files, and verdict
 │   │   ├── scope.ts
-│   │   ├── types.ts
+│   │   ├── types.ts             # shared types and the runner and process starter ports
 │   │   ├── versions.ts          # supported module version ranges
 │   │   └── watcher-files.ts     # watcher lock, delegation pause, and state files
 │   └── stations/
@@ -142,19 +144,19 @@ nautilus-bridge/
 │   ├── shared/
 │   └── stations/                # chart-table/, conn/, helm/, radio/, and viewer/
 ├── .gitignore
+├── .oxlintrc.json               # Oxlint rules, run type-aware (ADR 0041)
 ├── AGENTS.md                    # entry point for agents
 ├── CLAUDE.md                    # symlink to AGENTS.md
 ├── CONSTITUTION.md
 ├── CONTRIBUTING.md
 ├── GLOSSARY.md
 ├── README.md
-├── eslint.config.js
 ├── package-lock.json
 ├── package.json
 └── tsconfig.json
 ```
 
-The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (ESLint), the relative Markdown link and anchor check, the type check, and the tests, in that order.
+The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (Oxlint, type-aware), the relative Markdown link and anchor check, the type check, and the tests, in that order. `src/shared/processes.ts` is the only boundary file in `src`: the viewer gets its process starter and its non-blocking command runner injected from it through `scripts/bridge.ts`, as the [testing boundaries convention](../.agents/skills/engineering/testing-boundaries/SKILL.md) requires.
 
 ## Stations
 
