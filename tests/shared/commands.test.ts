@@ -257,12 +257,22 @@ test("describe and prepare help name no removed key codes and the Logbook as the
   assert.match(JSON.stringify(prepare?.output), /key from its Logbook key record/);
 });
 
-test("describe requires JSON output and rejects unknown options", async () => {
-  const missingJson = await capture(() => main(["describe"], noCommands, {}));
-  assert.equal(missingJson.code, 1);
-  assert.equal(missingJson.stdout, "");
-  assert.equal(missingJson.stderr, "describe requires --json\n");
+test("describe without --json prints each command's usage as prose", async () => {
+  const result = await capture(() => main(["describe"], noCommands, {}));
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.match(result.stdout, /^bridge \d+\.\d+\.\d+\n/);
+  const lines = result.stdout.split("\n").map((line) => line.trim());
+  for (const command of BRIDGE_COMMANDS) {
+    for (const form of command.usage) {
+      assert.ok(lines.some((line) => line.replace(/^Usage: /, "") === `bridge ${command.name}${form ? ` ${form}` : ""}`), `${command.name} ${form}`);
+    }
+    assert.ok(lines.includes(`${command.name}: ${command.summary}`), command.name);
+  }
+  for (const code of Object.keys(ERROR_CODES)) assert.ok(lines.some((line) => line.startsWith(`${code} (`)), code);
+});
 
+test("describe rejects unknown options", async () => {
   const unknownOption = await capture(() => main(["describe", "--json", "--bogus"], noCommands, {}));
   assert.equal(unknownOption.code, 1);
   assert.equal(unknownOption.stdout, "");

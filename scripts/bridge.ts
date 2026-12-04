@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bridgeError, bridgeErrorOutput, errorExitCode } from "../src/shared/errors.ts";
-import { BRIDGE_COMMANDS, describeBridge, DESCRIBE_OPTIONS } from "../src/shared/commands.ts";
+import { BRIDGE_COMMANDS, describeBridge, describeBridgeText, DESCRIBE_OPTIONS } from "../src/shared/commands.ts";
 import type { BridgeError } from "../src/shared/errors.ts";
 import { recordingRunner } from "../src/shared/command-log.ts";
 import { discoverModules } from "../src/shared/modules.ts";
@@ -130,17 +130,16 @@ export async function main(
     return 0;
   }
   if (command === "describe") {
-    const describeUsage = "Usage: bridge describe --json\n";
+    const describeUsage = "Usage: bridge describe [--json]\n";
     if (args.includes("--help") || args.includes("-h")) {
       process.stdout.write(describeUsage);
       return 0;
     }
     const unknown = args.find((argument) => !DESCRIBE_OPTIONS.includes(argument as typeof DESCRIBE_OPTIONS[number]));
-    if (unknown || !args.includes("--json")) {
-      return renderError(bridgeError("usage", unknown ? `unknown option: ${unknown}` : "describe requires --json"), false);
-    }
+    if (unknown) return renderError(bridgeError("usage", `unknown option: ${unknown}`), false);
     const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string };
-    process.stdout.write(`${JSON.stringify(describeBridge(manifest.version))}\n`);
+    const description = describeBridge(manifest.version);
+    process.stdout.write(args.includes("--json") ? `${JSON.stringify(description)}\n` : describeBridgeText(description));
     return 0;
   }
   if (command === "--help" || command === "-h" || command === "help") {

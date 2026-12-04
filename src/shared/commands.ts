@@ -341,10 +341,10 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "describe",
-    usage: ["--json"],
-    summary: "Describes the module, its error codes, and its commands; use --json.",
+    usage: ["[--json]"],
+    summary: "Describes the module, its error codes, and its commands, as prose or with --json as JSON.",
     arguments: noArguments,
-    options: jsonObject({ json: { type: "boolean", description: "print the description as JSON" } }, ["json"]),
+    options: jsonObject({ json: { type: "boolean", description: "print the description as JSON" } }),
     output: {
       type: "object",
       fields: {
@@ -388,7 +388,37 @@ export function describeBridge(
   };
 }
 
+// The same description as prose: each command with its usage forms, then the
+// error codes, the harness models, and any warnings.
+export function describeBridgeText(description: ReturnType<typeof describeBridge>): string {
+  const lines = [`${description.module} ${description.version}`, "", "Commands:"];
+  for (const command of description.commands) lines.push("", ...describeCommandText(description.module, command));
+  lines.push("", "Errors:");
+  for (const error of description.errors) {
+    lines.push(`  ${error.code} (${error.category}, exit ${error.exit_code}): ${error.meaning}`);
+  }
+  lines.push("", "Harness models:");
+  for (const [harness, models] of Object.entries(description.harness_models)) lines.push(`  ${harness}: ${models.join(", ")}`);
+  for (const warning of description.warnings) lines.push(`warning: ${warning}`);
+  return `${lines.join("\n")}\n`;
+}
+
 // Joins the usage forms with " | " and puts usage right after the name.
 function describeCommand({ name, usage, ...rest }: BridgeCommand): DescribedCommand {
   return { name, usage: usage.join(" | "), ...rest };
+}
+
+function describeCommandText(module: string, command: DescribedCommand): string[] {
+  const forms = BRIDGE_COMMANDS.find((item) => item.name === command.name)?.usage ?? [command.usage];
+  const options = Object.keys((command.options.properties ?? {}) as Record<string, unknown>).map((option) => `--${option}`);
+  const lines = [
+    `  ${command.name}: ${command.summary}`,
+    ...forms.map((form, index) => `    ${index === 0 ? "Usage:" : "      "} ${module} ${command.name}${form ? ` ${form}` : ""}`),
+  ];
+  if (options.length > 0) lines.push(`    Options: ${options.join(", ")}`);
+  lines.push(`    Output (${command.output.type}):`);
+  for (const [field, meaning] of Object.entries(command.output.fields)) lines.push(`      ${field}: ${meaning}`);
+  if (command.events) lines.push(`    Events: ${command.events.map((event) => event.name).join(", ")}`);
+  lines.push(`    Errors: ${command.errors.join(", ")}`);
+  return lines;
 }
