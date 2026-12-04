@@ -5,7 +5,7 @@ Without asking, edit files only in this worktree, run checks, and commit locally
 
 {{document_reading}}
 
-Implement {{remaining}} in order, reading before each only the files its `Files:` line names, never the documents again. Never change the documents.
+Implement {{remaining}} in order. Before each, read the files its `Files:` line names first, and read another file only after a search shows the task needs it; never read the documents again. Never change the documents. Changing another file within the specification's scope, such as a test, a caller, or an entry point, is not a plan deviation.
 {{resume_review}}
 Install dependencies as the repository describes (or report that it names none), run the checks the plan and tasks name, and commit in small steps.
 {{commits}}
@@ -14,7 +14,7 @@ Deviate from the plan without asking only if requirements and scope stay, you ad
 
 Before pushing, pair each acceptance criterion with evidence: a check, test, or commit, or `needs change owner` for a manual check you cannot run. Missing evidence fails like a check: push nothing, open no merge request, ask the change owner.
 
-Report changed files, checks passed, failed, or skipped, this acceptance trace, and "Deviations from the plan" with reasons and commits, or "None". {{review}}
+Report changed files, marking each that no task's `Files:` line names with one reason, checks passed, failed, or skipped, this acceptance trace, and "Deviations from the plan" with reasons and commits, or "None". {{review}}
 
 {{merge_request}}
 

@@ -445,16 +445,19 @@ function assertAcceptanceTracePrompt(prompt: string): void {
   assert.match(text, /a check, test, or commit/);
   assert.match(text, /`needs change owner` for a manual check you cannot run/);
   assert.match(text, /Missing evidence fails like a check: push nothing, open no merge request, ask the change owner\./);
-  assert.match(prompt, /Report changed files, checks passed, failed, or skipped, this acceptance trace/);
+  assert.match(prompt, /Report changed files, marking each that no task's `Files:` line names with one reason, checks passed, failed, or skipped, this acceptance trace/);
   const step = [MERGE_REQUEST_STEP, NO_REMOTE_STEP].map((marker) => prompt.indexOf(marker)).find((index) => index >= 0);
   assert.ok(step !== undefined && trace < step, "the trace comes before the merge request step");
 }
 
-// The reading rule (R2, R3): the documents once, then per task only its
-// `Files:`, and no status check.
+// The reading rule (R2, R3): the documents once, then per task its `Files:`
+// first and other files only after a search, and no status check. Changing
+// another file within scope is not a plan deviation (NBR-0121).
 function assertReadingPrompt(prompt: string): void {
   assert.match(prompt, /Read the specification(?:, plan, and task list| `[^`]+`, plan `[^`]+`, and task list `[^`]+`) once\b/);
-  assert.match(prompt, /in order, reading before each only the files its `Files:` line names, never the documents again\./);
+  assert.match(prompt, /in order\. Before each, read the files its `Files:` line names first, and read another file only after a search shows the task needs it; never read the documents again\./);
+  assert.match(prompt, /Changing another file within the specification's scope, such as a test, a caller, or an entry point, is not a plan deviation\./);
+  assert.doesNotMatch(prompt, /only the files its `Files:` line names/);
   assert.match(prompt, /Never change the documents\./);
   assert.doesNotMatch(prompt, /Covers:|requirements, acceptance criteria, plan sections/);
   assert.equal(prompt.includes("frontmatter.status"), false);
