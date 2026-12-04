@@ -41,7 +41,8 @@ import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
 import { printWatchLog, type WatchLogOptions } from "./watch-log.ts";
-import { toLine, toRecord, watchEvent, WATCHER_SUBJECT, type LogRecord, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
+import type { LogRecord } from "../../shared/log-record.ts";
+import { toLine, toRecord, watchEvent, WATCHER_SUBJECT, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
 
 export type WatchDependencies = {
   runner: Runner;

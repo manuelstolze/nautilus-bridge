@@ -1,6 +1,7 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { logFileName, parseLogRecord } from "../../shared/watcher-files.ts";
+import { parseLogRecord } from "../../shared/log-record.ts";
+import { logFileName } from "../../shared/watcher-files.ts";
 import { toLine } from "../../shared/watch-events.ts";
 
 // `bridge watch --log` (ADR 0037): prints a daily watcher log as the readable

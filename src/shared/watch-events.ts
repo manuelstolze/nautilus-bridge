@@ -1,16 +1,9 @@
-import type { LogAttributeValue, LogRecord } from "./watcher-files.ts";
-
-export type { LogRecord };
+import { logRecord, timestamp, type LogAttributeValue, type LogRecord, type Severity } from "./log-record.ts";
 
 // The watcher's event catalog (ADR 0037). It is the only source of the event
 // names, their severity, and their attribute keys. Each event is written to
 // the daily log file as one record of the OpenTelemetry logs data model, and
 // to standard output as the readable line the watcher has always printed.
-
-export type Severity = "INFO" | "WARN" | "ERROR";
-
-// The OpenTelemetry severity numbers of INFO, WARN, and ERROR.
-export const SEVERITY_NUMBERS: Record<Severity, number> = { INFO: 9, WARN: 13, ERROR: 17 };
 
 // Who an event is about: a change (`change.id`), a host (`host.name`), both
 // for a change skipped because its host fails, or the watcher itself.
@@ -105,14 +98,7 @@ export const WATCHER_SUBJECT = "watch";
 
 // The record of an event at a time, with the time to the second in UTC.
 export function toRecord(event: WatchEvent, time: Date): LogRecord {
-  const severity = WATCH_EVENTS[event.name].severity;
-  return {
-    Timestamp: timestamp(time),
-    SeverityText: severity,
-    SeverityNumber: SEVERITY_NUMBERS[severity],
-    Body: oneLine(event.body),
-    Attributes: { "event.name": event.name, ...event.attributes },
-  };
+  return logRecord(event.name, WATCH_EVENTS[event.name].severity, event.body, event.attributes, time);
 }
 
 // The readable line of a record, as the watcher prints it on standard output:
@@ -140,14 +126,6 @@ export function describeEvents(): Array<{ name: string; severity: Severity; attr
     attributes: [...subjectKeys(spec.subject), ...spec.attributes],
     optional_attributes: spec.subject === "any" ? ["change.id", "host.name"] : [],
   }));
-}
-
-export function timestamp(time: Date): string {
-  return time.toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-function oneLine(text: string): string {
-  return text.replace(/\s*\r?\n\s*/g, " ");
 }
 
 function textValue(value: AttributeValue | undefined): string | undefined {

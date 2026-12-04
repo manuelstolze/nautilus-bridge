@@ -10,7 +10,6 @@ import {
   expiredLogFiles,
   listLogDays,
   logFileName,
-  parseLogRecord,
   pauseDelegation,
   processIsAlive,
   readDelegationPause,
@@ -145,28 +144,6 @@ test("expiredLogFiles keeps 14 UTC days of .jsonl and .log files and ignores oth
     "claims-seen.json",
   ];
   assert.deepEqual(expiredLogFiles(names, today), days.slice(14).flatMap((date) => [`watch-${date}.jsonl`, `watch-${date}.log`]));
-});
-
-test("parseLogRecord returns a record, or unreadable for a broken line", () => {
-  const line = JSON.stringify({
-    Timestamp: "2026-12-04T09:00:15Z",
-    SeverityText: "INFO",
-    SeverityNumber: 9,
-    Body: "delegated b with harness type claude",
-    Attributes: { "event.name": "bridge.watch.change.delegated", "change.id": "NBR-0117" },
-  });
-  assert.deepEqual(parseLogRecord(line), JSON.parse(line));
-  for (const broken of [
-    "",
-    "2026-12-04T09:00:15Z watch started",
-    "{\"Timestamp\":",
-    "[]",
-    JSON.stringify({ Timestamp: "later", SeverityText: "INFO", SeverityNumber: 9, Body: "x", Attributes: { "event.name": "x" } }),
-    JSON.stringify({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "INFO", SeverityNumber: 9, Body: "x", Attributes: {} }),
-    JSON.stringify({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "INFO", Body: "x", Attributes: { "event.name": "x" } }),
-  ]) {
-    assert.equal(parseLogRecord(broken), "unreadable", broken);
-  }
 });
 
 const STATE: WatcherState = {

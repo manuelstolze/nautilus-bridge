@@ -142,35 +142,6 @@ export function expiredLogFiles(names: string[], today: Date, days = 14): string
   });
 }
 
-// One line of a daily file: an event in the OpenTelemetry logs data model
-// (ADR 0037).
-export type LogAttributeValue = string | number | boolean | null;
-export type LogRecord = {
-  Timestamp: string;
-  SeverityText: string;
-  SeverityNumber: number;
-  Body: string;
-  Attributes: Record<string, LogAttributeValue> & { "event.name": string };
-};
-
-// The record of a daily-file line, or `unreadable` when the line is not a
-// JSON object with the record fields.
-export function parseLogRecord(line: string): LogRecord | "unreadable" {
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return "unreadable";
-  }
-  const item = record(value);
-  const attributes = record(item?.Attributes);
-  if (!item || !attributes) return "unreadable";
-  if (typeof item.Timestamp !== "string" || !Number.isFinite(Date.parse(item.Timestamp))) return "unreadable";
-  if (typeof item.SeverityText !== "string" || typeof item.SeverityNumber !== "number") return "unreadable";
-  if (typeof item.Body !== "string" || typeof attributes["event.name"] !== "string") return "unreadable";
-  return value as LogRecord;
-}
-
 // A failure the watcher retries with backoff (ADR 0021). Times are ISO 8601.
 export type RetriedFailure = {
   class: "retry";

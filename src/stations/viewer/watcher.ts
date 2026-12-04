@@ -4,13 +4,12 @@ import { join } from "node:path";
 import {
   emptyWatcherState,
   logFileName,
-  parseLogRecord,
   processIsAlive,
   readWatcherState,
   watcherRunning as lockHasLiveWatcher,
-  type LogRecord,
   type WatcherState as WatcherFailures,
 } from "../../shared/watcher-files.ts";
+import { parseLogRecord, type LogRecord } from "../../shared/log-record.ts";
 import { toLine } from "../../shared/watch-events.ts";
 
 export type WatcherChild = {

@@ -12,7 +12,8 @@ import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
 import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
-import { toLine, type LogRecord } from "../../../src/shared/watch-events.ts";
+import type { LogRecord } from "../../../src/shared/log-record.ts";
+import { toLine } from "../../../src/shared/watch-events.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
 import {
   axisFile,

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   describeEvents,
-  SEVERITY_NUMBERS,
   toLine,
   toRecord,
   WATCH_EVENTS,
@@ -10,6 +9,7 @@ import {
   type EventName,
   type WatchEvent,
 } from "../../src/shared/watch-events.ts";
+import { SEVERITY_NUMBERS } from "../../src/shared/log-record.ts";
 
 const TIME = new Date("2026-12-04T09:00:15.123Z");
 const SHA = "0123456789abcdef0123456789abcdef01234567";
