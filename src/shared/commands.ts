@@ -16,6 +16,9 @@ export type BridgeCommand = {
   errors: string[];
 };
 
+// A command as describe --json prints it: its usage forms in one help line.
+export type DescribedCommand = Omit<BridgeCommand, "usage"> & { usage: string };
+
 const noArguments = {
   type: "array",
   prefixItems: [],
@@ -358,7 +361,7 @@ export function describeBridge(
   module: string;
   version: string;
   errors: Array<{ code: string; category: string; exit_code: number; meaning: string }>;
-  commands: Array<Omit<BridgeCommand, "usage">>;
+  commands: DescribedCommand[];
   harness_models: ReturnType<typeof harnessModels>["models"];
   warnings: string[];
 } {
@@ -372,8 +375,13 @@ export function describeBridge(
       exit_code: value.exitCode,
       meaning: value.meaning,
     })),
-    commands: BRIDGE_COMMANDS.map(({ usage: _usage, ...command }) => command),
+    commands: BRIDGE_COMMANDS.map(describeCommand),
     harness_models: modelList.models,
     warnings: modelList.warnings,
   };
+}
+
+// Joins the usage forms with " | " and puts usage right after the name.
+function describeCommand({ name, usage, ...rest }: BridgeCommand): DescribedCommand {
+  return { name, usage: usage.join(" | "), ...rest };
 }

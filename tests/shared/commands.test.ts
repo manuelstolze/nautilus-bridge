@@ -90,8 +90,23 @@ test("describes each command with summary, schemas, output fields, and error cod
     assert.equal(command.options.type, "object", `${command.name} has no option schema`);
     assert.ok(command.errors.length > 0, `${command.name} has no error codes`);
     assert.ok(command.errors.every((code) => Object.hasOwn(ERROR_CODES, code)), `${command.name} lists an unknown error code`);
-    assert.equal("usage" in command, false, `${command.name} must not expose internal help data`);
   }
+});
+
+test("every command has its usage forms from the command table in one string joined by ' | '", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  for (const command of description.commands) {
+    assert.equal(typeof command.usage, "string", `${command.name} has no usage string`);
+    assert.ok(command.usage.trim(), `${command.name} has an empty usage`);
+    const forms = BRIDGE_COMMANDS.find((item) => item.name === command.name)?.usage ?? [];
+    assert.equal(command.usage, forms.join(" | "), command.name);
+  }
+  const watch = description.commands.find((command) => command.name === "watch");
+  assert.ok(watch);
+  const watchForms = BRIDGE_COMMANDS.find((command) => command.name === "watch")?.usage ?? [];
+  assert.ok(watchForms.length > 1);
+  for (const form of watchForms) assert.ok(watch.usage.includes(form), form);
+  assert.equal(watch.usage, watchForms.join(" | "));
 });
 
 test("the watch entry lists --status, --json, and --stop and the status output fields", () => {
