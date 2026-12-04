@@ -1883,10 +1883,47 @@ test("a change marked done in a poll is cleaned up in the same poll", async () =
   await withFixture([change({ claimedBy: "laptop-1" })], async (fixture) => {
     local(fixture);
     const run = await watch(fixture);
-    assert.deepEqual(changeLines(run, "NBR-0006"), [`merged ${URL_ONE}, marked done`, `cleaned up ${WORKTREE}`]);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      `merged ${URL_ONE}, marked done`,
+      "token usage unavailable: no harness session folders were found",
+      `cleaned up ${WORKTREE}`,
+    ]);
     assert.equal(removals(fixture).length, 1);
     assert.equal(fixture.runner.commands("gh", "pr").length, 2);
   });
+});
+
+test("usage is logged after merged and before cleanup only for this machine's claim", async () => {
+  for (const once of [false, true]) {
+    for (const claimer of ["laptop-1", "laptop-2"]) {
+      await withFixture([change({ claimedBy: claimer, harnessType: "claude" })], async (fixture) => {
+        local(fixture);
+        const reads: Array<{ path: string; changeId: string; home: string; harness: string }> = [];
+        const run = await watch(fixture, once ? ["--once"] : [], 1, {
+          readUsage: async (path, changeId, home, harness) => {
+            reads.push({ path, changeId, home, harness });
+            return {
+              harnessType: "claude", sessions: 1, status: "complete", inputTokens: 2, outputTokens: 3,
+              cacheReadInputTokens: 4, cacheCreationInputTokens: 5,
+            };
+          },
+        });
+        assert.equal(run.code, 0, `${once ? "once" : "loop"}, ${claimer}: ${run.stderr}`);
+        const records = logRecords(fixture).map((record) => record.Attributes["event.name"]);
+        const usageIndex = records.indexOf("bridge.watch.change.usage");
+        if (claimer === "laptop-1") {
+          assert.equal(reads.length, 1);
+          assert.deepEqual(reads[0], { path: WORKTREE, changeId: "NBR-0006", home: fixture.root, harness: "claude" });
+          assert.ok(records.indexOf("bridge.watch.change.merged") < usageIndex);
+          assert.ok(usageIndex < records.indexOf("bridge.watch.cleanup.done"));
+          assert.deepEqual(recordsNamed(fixture, "bridge.watch.change.usage"), [["INFO", 9, "used 14 tokens in 1 sessions (claude)"]]);
+        } else {
+          assert.equal(reads.length, 0);
+          assert.equal(usageIndex, -1);
+        }
+      });
+    }
+  }
 });
 
 test("uncommitted changes or an untracked file keep the worktree, logged once over two polls", async () => {

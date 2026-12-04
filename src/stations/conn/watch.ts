@@ -34,7 +34,8 @@ import { hcVersionProblem } from "../helm/hc-agent-pane.ts";
 import type { PaneState } from "../../shared/review-report.ts";
 import { HOST_TIMEOUT_MS, RefreshError } from "../radio/refresh.ts";
 import { createBackoff, type Backoff, type BackoffEntry, type BackoffKey } from "./backoff.ts";
-import { cleanUp, newPollCache, WatchStop } from "./cleanup.ts";
+import { cleanUp, findChangeWorktree, newPollCache, WatchStop } from "./cleanup.ts";
+import { readDelegationUsage, type DelegationUsage } from "./usage.ts";
 import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
@@ -64,6 +65,8 @@ export type WatchDependencies = {
   readTemplates?: () => { delegate: string; review: string };
   // Reads the Bridge version at startup and before each poll.
   bridgeVersion?: () => BridgeVersion;
+  // Reads harness token usage for a change that this machine marked done.
+  readUsage?: (worktreePath: string, changeId: string, homeDirectory: string, harnessType: string) => Promise<DelegationUsage>;
   // The host name for the machine name; the system's by default.
   hostname?: () => string;
   // Delegates a claimed change as `bridge delegate` would; the helm's
@@ -604,6 +607,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     runner,
     backend,
     logbook,
+    homeDirectory,
+    readUsage: dependencies.readUsage ?? readDelegationUsage,
     chartsModule,
     ...(chartsUnavailableReason ? { chartsUnavailableReason } : {}),
     available,
@@ -871,6 +876,8 @@ function noteBridgeVersion(
 
 type PollContext = {
   runner: Runner;
+  homeDirectory: string;
+  readUsage(worktreePath: string, changeId: string, homeDirectory: string, harnessType: string): Promise<DelegationUsage>;
   // The watcher's backend, for cleanup and the end of reviews.
   backend: Backend;
   logbook: Logbook;
@@ -969,6 +976,7 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const refreshable = tracked.filter((item) => item.documents.spec === "approved" &&
     (!steps.ownClaimsOnly || refreshesHere(item, context.machine)));
   const { failures } = context;
+  const cache = newPollCache();
   for (const change of refreshable) {
     await yieldToEvents();
     if (context.stopping()) return;
@@ -988,13 +996,13 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
     if (result.outcome === "done") {
       merged.push({ ...change, mergeRequestStatus: "merged" });
       current.set(change.id, { ...change, mergeRequestStatus: "merged", documents: { ...change.documents, spec: "done" } });
+      if (change.claimedBy === context.machine) await logChangeUsage(context, cache, change);
     } else if (result.outcome === "recorded" && result.status) {
       current.set(change.id, { ...change, mergeRequest: result.url ?? change.mergeRequest, mergeRequestStatus: result.status });
     }
   }
   if (steps.cleanup && merged.length > 0 && (steps.cleanupLock?.take() ?? true)) {
     try {
-      const cache = newPollCache();
       for (const change of merged) {
         await yieldToEvents();
         if (context.stopping()) return;
@@ -1023,6 +1031,47 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   await yieldToEvents();
   if (context.stopping()) return;
   await reviewStep({ ...context, reachable: (change) => reachable(context, change) }, [...current.values()]);
+}
+
+async function logChangeUsage(context: PollContext, cache: ReturnType<typeof newPollCache>, change: Change): Promise<void> {
+  let worktreePath: string | undefined;
+  try {
+    worktreePath = findChangeWorktree({ ...context, cache }, change)?.worktree.path;
+  } catch {
+    // The fallback path lets usage collection stay independent of cleanup lookup failures.
+  }
+  worktreePath ??= join(
+    context.homeDirectory,
+    ".herdr",
+    "worktrees",
+    change.repository,
+    change.branch?.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase() ?? "unknown",
+  );
+  let usage: DelegationUsage;
+  try {
+    usage = await context.readUsage(worktreePath, change.id, context.homeDirectory, change.harnessType ?? "unknown");
+  } catch (error) {
+    usage = {
+      harnessType: change.harnessType ?? "unknown",
+      sessions: 0,
+      status: "unavailable",
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadInputTokens: null,
+      cacheCreationInputTokens: null,
+      reason: errorMessage(error),
+    };
+  }
+  context.log(watchEvent.usage(change.id, {
+    harnessType: usage.harnessType,
+    sessions: usage.sessions,
+    status: usage.status,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    cacheReadInputTokens: usage.cacheReadInputTokens,
+    cacheCreationInputTokens: usage.cacheCreationInputTokens,
+    ...(usage.reason ? { reason: usage.reason } : {}),
+  }));
 }
 
 // Failures
