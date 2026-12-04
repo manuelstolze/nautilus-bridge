@@ -41,7 +41,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Latest tagged release `v4.0.0` |
 | `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals, kept in volumes such as `work` and `private`. | Latest tagged release `v2.0.0` |
 | `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Latest tagged release `v1.0.1` |
-| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.9.0` |
+| `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.9.1` |
 | `nautilus-lookout` | Lookout | **Agent readiness.** Checks repositories listed by Charts and saves the latest readiness report. | Latest tagged release `v1.2.0` |
 
 Each released module has its own Git repository, README, `CONTRIBUTING.md`, `CONSTITUTION.md` with its mandatory rules, and, once designed, `docs/structure.md` with the full design. The modules stay in separate repositories so that Nautilus meets the same multi-repository work it supports. See [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md). At Nautilus's first public release, the modules move into one monorepo, and modules then call each other's public package API in process; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
@@ -146,7 +146,7 @@ Each consumer checks the version of each provider it calls before relying on it.
 | Bridge | Lookout | `^2.0` | `MODULE_VERSION_RANGES.lookout` in `nautilus-bridge/src/shared/versions.ts` |
 | Bridge | Herdr TUI (`herdr`) | `^0.9.5` | `HERDR_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/worktree.ts` |
 | Bridge | herdr-core (`hc`) | `^0.1.22` | `HC_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/hc-agent-pane.ts` |
-| Lookout | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-lookout/src/readiness/versions.ts` |
+| Lookout | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts`, in the Lookout |
 
 A `^` range accepts later minor and patch releases of the same major version; for a `0.x` version, it accepts only later patch releases of the same minor version. Change a range in its code constant and in this table in the same change.
 
@@ -209,7 +209,7 @@ At the end of specifying, the Bridge offers to hand knowledge found along the wa
 | `typescript` | `^7.0.2` |
 | `@types/node` | `^26.6.6` |
 
-Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires.
+Every Nautilus module with a `package.json` declares these versions. A toolchain change may start in any module, and the same change follows in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires.
 
 ## Getting started
 

@@ -1,6 +1,6 @@
 # Nautilus Bridge
 
-The Bridge is the Nautilus module that takes a change from the first idea to a delegated implementation. This glossary covers the terms of the Bridge and of Nautilus as a whole. Other modules' terms live in their own glossaries and are only linked here.
+The Bridge is the Nautilus module that takes a change from the first idea to a delegated implementation. This glossary covers the terms of the Bridge and of Nautilus as a whole. Terms from other modules that the Bridge uses are defined here in the Bridge's own words.
 
 ## Language
 
@@ -17,10 +17,10 @@ The Bridge's read-only terminal view that lists the changes in the Logbook, toge
 _Avoid_: Logbook viewer, dashboard, TUI
 
 **Agent readiness**:
-Defined in the [Lookout glossary](https://github.com/manuelstolze/nautilus-lookout/blob/main/GLOSSARY.md).
+How well a repository supports an implementation agent: whether it has the instructions, checks, and structure that an agent needs to change it safely. The Lookout checks it for the repositories in Charts and saves the latest result as a readiness report, which `bridge-specify` may read to suggest a readiness request.
 
 **Lookout**:
-Defined in the [Lookout glossary](https://github.com/manuelstolze/nautilus-lookout/blob/main/GLOSSARY.md).
+The Nautilus workflow module that checks the agent readiness of the repositories in Charts, reads them without changing them, and saves the latest readiness report. Its commands are `lookout check`, `lookout view`, `lookout show`, and `lookout suggest`, and its view can open a specify session with `bridge specify`.
 
 **Harness check**:
 A check, before a claim or a review, that the harness on this machine can run a turn: it is installed, can be found, and is logged in to a model.
@@ -262,7 +262,7 @@ The mandatory rules of one repository, which every change to that repository mus
 _Avoid_: Charter, principles, rules file
 
 **Shared conventions**:
-The command-line contract and skill layout in `docs/conventions.md` that every Nautilus module follows. The Bridge holds the source, and each module carries an unchanged copy. Other contributing rules, such as branches, commits, and checks, are in each module's `CONTRIBUTING.md`.
+The command-line contract and skill layout in `docs/conventions.md` that every Nautilus module follows. Each module owns its copy: a change may start in any module, and the same change follows in every other module's copy. Other contributing rules, such as branches, commits, and checks, are in each module's `CONTRIBUTING.md`.
 _Avoid_: Module conventions, house rules
 
 ## Modules and catalogs

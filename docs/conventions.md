@@ -1,26 +1,14 @@
 # Shared Nautilus conventions
 
-> This document is copied unchanged into every Nautilus module. Change it in [nautilus-bridge](https://github.com/manuelstolze/nautilus-bridge/blob/main/docs/conventions.md) first, then copy it into each other module in that module's own change. Do not edit a copy.
-
-These are the shared conventions that every Nautilus module follows: the Bridge, Charts, the Library, the Logbook, and the Lookout. They hold what the modules rely on from each other: the skill layout and the command-line contract. Each module's `CONSTITUTION.md` makes them binding. All other contributing rules, such as branches, commits, versions, the toolchain, repository files, and checks, are in each module's `CONTRIBUTING.md`, aligned across the modules. Why the conventions are copied and not linked is in [Bridge ADR 0039](https://github.com/manuelstolze/nautilus-bridge/blob/main/docs/adr/0039-shared-conventions-are-copied-from-the-bridge.md).
+These are the shared conventions that every Nautilus module follows: the Bridge, Charts, the Library, the Logbook, and the Lookout. They hold what the modules rely on from each other: the skill layout and the command-line contract. Each module's `CONSTITUTION.md` makes them binding. All other contributing rules, such as branches, commits, versions, the toolchain, repository files, and checks, are in each module's `CONTRIBUTING.md`, aligned across the modules. Each module owns its copy of this document. A change to it may start in any module, and the same change follows in every other module's copy, in that module's own change. Why each module keeps its own copy instead of linking to another module's is in [ADR 0040](adr/0040-module-documentation-is-self-contained.md).
 
 ## Skill layout
 
-Skills live in `.agents/skills/` so that they work with any coding agent, and `.claude/skills/` holds one symbolic link per skill. The engineering skills live in `.agents/skills/engineering/`. The Bridge's copy is their source: change them in the Bridge first, then copy the folder unchanged into each module:
-
-```bash
-rsync -a --delete .agents/skills/engineering/ "$NAUTILUS_HOME/nautilus-<module>/.agents/skills/engineering/"
-```
-
-Each module adopts `newspaper-code-structure` in its own change by copying the folder unchanged and linking the skill from its `CONTRIBUTING.md`. Until then, copy the other skills without it:
-
-```bash
-rsync -a --delete --exclude newspaper-code-structure .agents/skills/engineering/ "$NAUTILUS_HOME/nautilus-<module>/.agents/skills/engineering/"
-```
+Skills live in `.agents/skills/` so that they work with any coding agent, and `.claude/skills/` holds one symbolic link per skill. The engineering skills live in `.agents/skills/engineering/`. Each module owns its copy of that folder, as it does of this document: a change to an engineering skill may start in any module, and the same change follows in every other module's copy, in that module's own change. A module that does not yet have `newspaper-code-structure` adopts it in its own change and links it from its `CONTRIBUTING.md`.
 
 ## Command-line contract
 
-Every module's command follows this contract. Callers branch on the error code, never on the message ([Bridge ADR 0017](https://github.com/manuelstolze/nautilus-bridge/blob/main/docs/adr/0017-module-commands-are-versioned-commands-on-path.md)).
+Every module's command follows this contract. Callers branch on the error code, never on the message ([ADR 0017](adr/0017-module-commands-are-versioned-commands-on-path.md)).
 
 ### Node check
 

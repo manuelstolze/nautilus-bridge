@@ -1,28 +1,33 @@
 <!--
 Sync Impact Report
 
-9.3.0 (2026-12-04)
-- Version: 9.2.0 → 9.3.0
-- Changed rules: VI added. Every change follows docs/conventions.md, the
-  shared skill layout and command-line contract, and a change that
-  departs from it changes that document first, in the Bridge (ADR 0039).
-  The preamble keeps CONTRIBUTING.md for the other conventions, such as
-  branch names, commit messages, and checks, and points to rule VI for
-  the shared conventions. No other rule changes. Module-owner approval
-  came through the change owner's approval of the NBR-0122
-  specification.
+9.4.0 (2026-12-04)
+- Version: 9.3.0 → 9.4.0
+- Changed rules: VII added. The Bridge's documentation never mentions
+  another Nautilus module's documentation and restates what it needs
+  (ADR 0040). VI now says each module owns its copy of
+  docs/conventions.md: a departure changes the Bridge's copy, and the
+  same change follows in every other module's copy, starting in any
+  module (ADR 0040 partly supersedes ADR 0039). IV describes the
+  sections that `logbook new` creates instead of naming the Logbook's
+  documents. Module-owner approval came through the change owner's
+  approval of the NBR-0124 specification.
 - Affected guidance: docs/constitution-history.md, docs/conventions.md,
   docs/adr/0039-shared-conventions-are-copied-from-the-bridge.md,
-  docs/adr/README.md, AGENTS.md, CONTRIBUTING.md, GLOSSARY.md, and
+  docs/adr/0040-module-documentation-is-self-contained.md,
+  docs/adr/README.md, docs/overview.md, docs/structure.md, AGENTS.md,
+  CONTRIBUTING.md, GLOSSARY.md, the skill bridge-charts-onboard, and
   package.json.
-- Open follow-up: Charts, the Library, the Logbook, and the Lookout copy
-  docs/conventions.md and add the same rule to their own constitutions in
-  their own changes. (open)
+- Open follow-up: Charts, the Library, the Logbook, and the Lookout add
+  the same rule to their own constitutions, own their copies of
+  docs/conventions.md, and restate what they now cite from Bridge
+  documents, in their own changes (NCH, NLI, NLK, and NLO follow-ups
+  of NBR-0124). (open)
 -->
 
 # nautilus-bridge Constitution
 
-Version 9.3.0
+Version 9.4.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Other conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md). The shared skill layout and command-line contract are in the shared conventions that [rule VI](#vi-every-change-follows-the-shared-conventions) binds every change to.
 
@@ -71,7 +76,7 @@ The Bridge is responsible for:
 
 The Bridge is not responsible for:
 
-- Storing specifications, plans, and task lists, or defining their format. The Logbook does both. The Bridge keeps unrecorded changes only in the temporary folder, and their section lists follow the Logbook's templates.
+- Storing specifications, plans, and task lists, or defining their format. The Logbook does both. The Bridge keeps unrecorded changes only in the temporary folder, and their documents have the same sections that `logbook new` creates.
 - The system catalog, which is Charts, or storing knowledge, which is the Library.
 - Contacting a ticket tracker. A ticket is only an optional reference on a change (ADR 0003).
 - Merging, approving, or marking a merge request ready. The change owner does this on the host.
@@ -85,7 +90,13 @@ When the target repository has a `CONSTITUTION.md`, the Bridge checks the specif
 
 ### VI. Every change follows the shared conventions
 
-Every change to this repository follows the [shared Nautilus conventions](docs/conventions.md): the skill layout and the command-line contract. A change that departs from them changes `docs/conventions.md` first, in the Bridge, and the other modules copy it unchanged in their own changes (ADR 0039). The conventions' content stays in that document; this rule holds only the obligation.
+Every change to this repository follows the [shared Nautilus conventions](docs/conventions.md): the skill layout and the command-line contract. Each module owns its copy of `docs/conventions.md`. A change that departs from them changes this module's own `docs/conventions.md`, and the same change follows in every other module's copy in that module's own change; such a change may start in any module (ADR 0039, ADR 0040). The conventions' content stays in that document; this rule holds only the obligation.
+
+### VII. The documentation is self-contained
+
+The Bridge's documentation never mentions another Nautilus module's documentation. This covers links, file paths into another module, source paths included, plain-text citations of another module's ADRs by name or number, and pointers to another module's README, glossary, skills, or other documents. The Bridge restates in its own words what it needs. It may name another module, its commands, and its skills, and may link to a repository's root (ADR 0040).
+
+Existing ADRs and the entries in `docs/constitution-history.md` stay as written. Logbook change documents are not covered.
 
 ## Governance
 
