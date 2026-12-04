@@ -57,7 +57,7 @@ export async function readDelegationUsage(
       }
 
       for (const file of files) {
-        if (!file.isFile() || !file.name.endsWith(".jsonl")) continue;
+        if (!file.name.endsWith(".jsonl")) continue;
         let session: SessionRead;
         try {
           session = await readSession(join(directory.path, file.name), directory.harness, changeId);
