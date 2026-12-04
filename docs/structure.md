@@ -58,7 +58,6 @@ nautilus-bridge/
 ├── scripts/
 │   ├── bridge.ts                # command entry
 │   ├── check-links.mjs          # relative Markdown link and anchor check
-│   ├── migrate-repository-keys.ts # one-time key migration into the Logbook
 │   ├── start-agent.sh           # harness picker
 │   └── tag-version.mjs          # the tag-version workflow's tag step
 ├── src/
@@ -85,7 +84,6 @@ nautilus-bridge/
 │   │   └── watcher-files.ts     # watcher lock, daily log, and state files
 │   └── stations/
 │       ├── chart-table/         # repository lookup for specifying
-│       │   ├── key-migration.ts # plan and run the key migration
 │       │   └── prepare.ts       # bridge prepare
 │       ├── conn/                # the watcher
 │       │   ├── backoff.ts       # retry waits per change, host, and poll
@@ -283,7 +281,7 @@ The `needs_owner` codes:
 
 [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on each code as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md#needs-owner) says.
 
-The Logbook enforces a key's form and uniqueness ([ADR 0003](adr/0003-change-ids-use-a-repository-key.md)), so `prepare` does not check either. Keys that Charts held move once into Logbook key records with `npm run migrate-keys -- --map <catalog>=<volume>,... [--apply]` (`scripts/migrate-repository-keys.ts`, chart table `src/stations/chart-table/key-migration.ts`). It is not a `bridge` command and calls only `charts` and `logbook` commands. It adds the key that a repository's change folders use, in their volume, and reports a different Charts key as a mismatch; it adds the Charts key of a repository without changes in the volume mapped from its catalog; it reports a Charts key that another repository holds as a conflict and skips it; and it skips a repository with a key record, so a second run adds nothing. Without `--apply` it prints the plan and writes nothing. It refuses before any write when a catalog that holds a key to add has no mapping. It exits with 0 when everything is fine, 1 for a usage error or a refused plan, 3 when an add failed, and 4 when Charts or the Logbook cannot be read.
+The Logbook enforces a key's form and uniqueness ([ADR 0003](adr/0003-change-ids-use-a-repository-key.md)), so `prepare` does not check either.
 
 ## Specify and plan
 
