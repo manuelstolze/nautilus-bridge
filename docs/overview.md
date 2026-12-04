@@ -203,13 +203,7 @@ At the end of specifying, the Bridge offers to hand knowledge found along the wa
 
 ## Toolchain
 
-| Tool | Version |
-| --- | --- |
-| Node | `>=26` |
-| `typescript` | `^7.0.2` |
-| `@types/node` | `^26.6.6` |
-
-Every Nautilus module with a `package.json` declares these versions. Change the toolchain in the Bridge first, then make one change in every other module, as [ADR 0007](adr/0007-modules-stay-in-separate-repositories.md) requires.
+The shared toolchain versions, and how to change them, are in [the shared conventions](conventions.md#toolchain).
 
 ## Getting started
 

@@ -154,7 +154,7 @@ nautilus-bridge/
 └── tsconfig.json
 ```
 
-The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (ESLint), the relative Markdown link and anchor check, the type check, and the tests, in that order.
+The tooling follows the [shared toolchain](conventions.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (ESLint), the relative Markdown link and anchor check, the type check, and the tests, in that order.
 
 ## Stations
 
