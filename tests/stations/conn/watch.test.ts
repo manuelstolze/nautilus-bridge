@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -3564,7 +3564,7 @@ test("approval, prerequisites, and ticket changes stop delegate before claiming"
   const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
   for (const reason of ["prerequisites", "approval", "ticket"] as const) {
     await withFixture([queued()], async (fixture) => {
-      const path = charted(fixture, { resolved_ticket_key: "ABC" });
+      charted(fixture, { resolved_ticket_key: "ABC" });
       const environment = {
         HERDR_ENV: "1",
         NAUTILUS_HOME: fixture.root,

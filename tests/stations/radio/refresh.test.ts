@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Logbook } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { hostTool } from "../../../src/shared/remote.ts";
 import { findMergeRequest, RefreshError } from "../../../src/stations/radio/refresh.ts";
@@ -88,16 +87,6 @@ test("findMergeRequest rejects a missing or invalid target branch as data error"
 });
 
 test("finding a merge request returns link, status, head commit, and target branch without a Logbook call", () => {
-  const logbookCalls: string[] = [];
-  // A Logbook that fails on any call.
-  const _logbook = new Proxy({} as Logbook, {
-    get(_target, name) {
-      return () => {
-        logbookCalls.push(String(name));
-        throw new Error(`unexpected Logbook call: ${String(name)}`);
-      };
-    },
-  });
   const runner = new FakeRunner(() => ok([gh("MERGED")]));
   const found = findMergeRequest(runner, GITHUB, "feat/x", { headSha: true });
   assert.equal(found?.url, URL_ONE);
@@ -105,7 +94,6 @@ test("finding a merge request returns link, status, head commit, and target bran
   assert.equal(found?.headSha, SHA);
   assert.equal(found?.targetBranch, "main");
   assert.deepEqual(runner.calls.map(({ command }) => command), ["gh"]);
-  assert.deepEqual(logbookCalls, []);
 });
 
 test("findMergeRequest returns the label names from gh and glab output", () => {

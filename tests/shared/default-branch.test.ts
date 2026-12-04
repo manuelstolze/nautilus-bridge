@@ -223,7 +223,7 @@ test("fastForwardDefaultBranch keeps the branch after a fetch failure and strips
   await withFixture(async (value) => {
     await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
     const before = await snapshot(value);
-    const runner = fastForwardRunner((commandName, args, options) => commandName === "git" && args.includes("fetch")
+    const runner = fastForwardRunner((commandName, args) => commandName === "git" && args.includes("fetch")
       ? { code: 128, stdout: "", stderr: "fatal: https://user:secret@example.invalid/repo.git unavailable" }
       : undefined);
 

@@ -22,7 +22,7 @@ import {
 import type { AgentPane, PaneFailure, PrepareOptions, ReadyPane } from "../../../src/stations/helm/agent-pane.ts";
 import { HERDR_AGENT_NAME } from "../../../src/stations/helm/harness-types.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
-import { createLogbook, type Change, type LogbookDocument } from "../../../src/shared/logbook.ts";
+import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 import { axisFile, prepareReviewFolder } from "../../../src/shared/review-report.ts";
 import { herdrStylePath } from "../../../src/stations/helm/git-worktree.ts";
@@ -4104,7 +4104,7 @@ function unlabelledWorktree(fixture: Fixture): { fake: FakeRunner; hc: InMemoryH
 
 test("on herdr-core an unlabelled branch worktree stops delegate with worktree-exists without naming Herdr TUI", async () => {
   await withFixture(async (fixture) => {
-    const { fake, hc, herdr, runner } = unlabelledWorktree(fixture);
+    const { fake, hc, runner } = unlabelledWorktree(fixture);
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
     ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
@@ -4120,7 +4120,7 @@ test("on herdr-core an unlabelled branch worktree stops delegate with worktree-e
 
 test("on herdr-core --resume of an unlabelled branch worktree goes ahead without naming Herdr TUI or calling Herdr", async () => {
   await withFixture(async (fixture) => {
-    const { fake, hc, herdr, runner } = unlabelledWorktree(fixture);
+    const { fake, hc, runner } = unlabelledWorktree(fixture);
     const { code, output } = await captureStdout(() => main([
       "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--resume", "--json",
     ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));

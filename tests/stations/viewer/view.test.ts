@@ -54,8 +54,6 @@ import { LogScreen } from "../../../src/stations/viewer/ui/screens/log.ts";
 import { ViewerScreen } from "../../../src/stations/viewer/ui/screens/viewer.ts";
 import { renderLines, styledChars, stylesAt } from "./ui/render-lines.ts";
 
-const LOGBOOK = "/work/nautilus-logbook";
-
 // Colour tests read palette colours at 24-bit depth unless they set another.
 let previousDepth: ReturnType<typeof setColorDepth>;
 before(() => {
@@ -169,13 +167,6 @@ const renderSplit = screen(SplitScreen);
 const renderList = screen(ListScreen);
 const renderReader = screen(ReaderScreen);
 const renderLog = screen(LogScreen);
-
-const BORDER = "╭╮╰╯│─";
-
-// A focused panel's border is green and bold.
-function isFocus(styles: ReadonlySet<number | string> | undefined): boolean {
-  return Boolean(styles?.has(1) && styles.has("32"));
-}
 
 // Draws the screen for the state: the log, split, list, or reader.
 const render = screen(ViewerScreen);
