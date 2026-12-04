@@ -7,6 +7,7 @@ import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, Environment, Runner } from "../../../src/shared/types.ts";
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
+import { chartsSkipped } from "../../../src/stations/conn/cleanup.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
 import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
@@ -88,7 +89,7 @@ class FakeRunner implements Runner {
       return ok(JSON.stringify({ module: "logbook", version: "2.0.0" }));
     }
     if (command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version") {
-      return ok(JSON.stringify({ module: "charts", version: "3.0.0" }));
+      return ok(JSON.stringify({ module: "charts", version: "4.0.0" }));
     }
     if (command === "herdr") {
       if (args[0] === "--version") return ok(`herdr ${this.herdrVersion}\n`);
@@ -2976,12 +2977,42 @@ test("a ticket key added in Charts applies to a queued change on the next poll",
 
 test("a repository without an ok local path is not claimed and is logged once", async () => {
   await withFixture([queued()], async (fixture) => {
+    makeChartsAvailable(fixture);
     fixture.runner.charts.set("demo", { local_path: "/nowhere", local_path_status: "missing" });
     const delegated: Delegated[] = [];
     const run = await watch(fixture, [], 2, fakeDelegate(delegated));
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(changeLines(run, "NBR-0006"), ["skipped: the repository demo has no local path on this machine"]);
+  });
+});
+
+test("on herdr-core with Charts outside its range a queued change notes the reason, not a missing local path", async () => {
+  await withFixture([queued()], async (fixture) => {
+    const repository = charted(fixture);
+    const hc = new InMemoryHc(() => 0);
+    fixture.runner.override = (command, args) => {
+      if (command === "hc") {
+        if (args[0] === "--version") return ok("hc 0.1.22\n");
+        if (args[0] === "server" && args[1] === "status") return ok(JSON.stringify({ version: "0.1.22" }));
+        return hc.run(command, args);
+      }
+      if (command === "git" && args[2] === "rev-parse") return ok(`${repository}\n`);
+      return undefined;
+    };
+    chartsReports(fixture, "3.0.0");
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, ["--backend", "hc"], 2, {
+      environment: { HC_TERMINAL_ID: undefined, HERDR_ENV: undefined },
+      ...fakeDelegate(delegated),
+    });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.0.0 is outside supported range ^4.0."]);
+    assert.ok(lines.every((line) => !/no local path/.test(line)));
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assertNoHerdrCall(fixture.runner.calls);
   });
 });
 
@@ -4657,6 +4688,41 @@ test("inside herdr-core cleanup without a Charts path skips with a note and asks
     assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
     assertNoHerdrCall(fixture.runner.calls);
   });
+});
+
+// Charts answers its version with the given one; other commands keep the
+// fixture's override.
+function chartsReports(fixture: Fixture, version: string): void {
+  const previous = fixture.runner.override;
+  fixture.runner.override = (command, args) =>
+    command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version"
+      ? ok(JSON.stringify({ module: "charts", version }))
+      : previous?.(command, args);
+}
+
+test("inside herdr-core cleanup with Charts outside its range notes the reason, not a missing local path", async () => {
+  await withFixture([doneChange()], async (fixture) => {
+    const hc = new InMemoryHc(() => 0);
+    const live = hc.addTerminal({ argv: ["claude"], status: "idle", labels: LABELS });
+    hcCleanup(fixture, hc, "answers");
+    chartsReports(fixture, "3.0.0");
+    const run = await watch(fixture, ["--backend", "hc"], 1, { environment: HC_ENVIRONMENT });
+    assert.equal(run.code, 0, run.stderr);
+    const lines = changeLines(run, "NBR-0006");
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.0.0 is outside supported range ^4.0."]);
+    assert.ok(lines.every((line) => !/no local path/.test(line)));
+    assert.equal(live.state, "live");
+    assertKept(fixture);
+    assert.deepEqual(fixture.runner.commands("git", "-C", REPO, "worktree", "remove"), []);
+  });
+});
+
+test("the Charts-unavailable note falls back to a missing command when no reason is known", () => {
+  assert.equal(chartsSkipped({}), "Charts was skipped because command was not found.");
+  assert.equal(
+    chartsSkipped({ chartsUnavailableReason: "version 5.0.0 is outside supported range ^4.0" }),
+    "Charts was skipped because version 5.0.0 is outside supported range ^4.0.",
+  );
 });
 
 const NO_BACKEND = { HERDR_ENV: undefined };

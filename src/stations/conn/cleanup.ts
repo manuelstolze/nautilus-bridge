@@ -74,6 +74,8 @@ export type CleanupContext = {
   backend?: Backend;
   // The resolved Charts command, when Charts is available.
   chartsModule?: ModuleLocation;
+  // Why Charts is unavailable, such as a version outside the supported range.
+  chartsUnavailableReason?: string;
   log(subject: string, text: string): void;
   // Logs a kept or skipped reason only when it differs from the last one for
   // the same change.
@@ -151,7 +153,8 @@ export type ChangeWorktree = {
 // The change's worktree on this machine: in the repository at its Charts
 // path, or else, inside Herdr TUI, in the repository Herdr knows for its
 // branch. Inside herdr-core, Git lists the worktrees and Herdr is never asked
-// (ADR 0032), so a repository without a Charts path is noted as skipped.
+// (ADR 0032), so a repository without a Charts path is noted as skipped, and
+// an unavailable Charts is noted with its reason.
 // Undefined without a branch, repository, or worktree; a repository that
 // Charts does not list is noted as skipped.
 export function findChangeWorktree(context: CleanupContext, change: Change): ChangeWorktree | undefined {
@@ -164,6 +167,10 @@ export function findChangeWorktree(context: CleanupContext, change: Change): Cha
     return undefined;
   }
   const onHc = context.backend === "hc";
+  if (onHc && !context.chartsModule) {
+    context.note(id, `skipped: ${chartsSkipped(context)}`);
+    return undefined;
+  }
   if (onHc && !chartsAnswer?.path) {
     context.note(id, `skipped: Charts gives no local path for ${change.repository} on this machine`);
     return undefined;
@@ -174,6 +181,11 @@ export function findChangeWorktree(context: CleanupContext, change: Change): Cha
     .find((item) => item.branch === branch);
   if (!worktree) return undefined;
   return { ...(chartsAnswer ? { chartsAnswer } : {}), repository, worktree };
+}
+
+// The note for an unavailable Charts, worded like the module warnings.
+export function chartsSkipped(context: { chartsUnavailableReason?: string }): string {
+  return `Charts was skipped because ${context.chartsUnavailableReason ?? "command was not found"}.`;
 }
 
 // Where a merged change's worktree is removed: on the backend that started
