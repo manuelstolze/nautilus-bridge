@@ -445,7 +445,7 @@ function assertAcceptanceTracePrompt(prompt: string): void {
   assert.match(text, /a check, test, or commit/);
   assert.match(text, /`needs change owner` for a manual check you cannot run/);
   assert.match(text, /Missing evidence fails like a check: push nothing, open no merge request, ask the change owner\./);
-  assert.match(prompt, /Report changed files, checks passed, failed, or skipped, this acceptance trace/);
+  assert.match(prompt, /Report changed files, marking each that no task's `Files:` line names with one reason, checks passed, failed, or skipped, this acceptance trace/);
   const step = [MERGE_REQUEST_STEP, NO_REMOTE_STEP].map((marker) => prompt.indexOf(marker)).find((index) => index >= 0);
   assert.ok(step !== undefined && trace < step, "the trace comes before the merge request step");
 }

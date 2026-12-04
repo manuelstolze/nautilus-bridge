@@ -14,7 +14,7 @@ Deviate from the plan without asking only if requirements and scope stay, you ad
 
 Before pushing, pair each acceptance criterion with evidence: a check, test, or commit, or `needs change owner` for a manual check you cannot run. Missing evidence fails like a check: push nothing, open no merge request, ask the change owner.
 
-Report changed files, checks passed, failed, or skipped, this acceptance trace, and "Deviations from the plan" with reasons and commits, or "None". {{review}}
+Report changed files, marking each that no task's `Files:` line names with one reason, checks passed, failed, or skipped, this acceptance trace, and "Deviations from the plan" with reasons and commits, or "None". {{review}}
 
 {{merge_request}}
 
