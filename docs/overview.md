@@ -38,7 +38,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 
 | Module | Ship part | Responsible for | State |
 | --- | --- | --- | --- |
-| `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Latest tagged release `v3.0.0` |
+| `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Latest tagged release `v4.0.0` |
 | `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals, kept in volumes such as `work` and `private`. | Latest tagged release `v2.0.0` |
 | `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Latest tagged release `v1.0.1` |
 | `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.4.0` |
@@ -129,7 +129,7 @@ Every module command follows the same contract, which other modules and agents r
 
 A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules. The boundary has three reasons: each module alone defines and writes its format; a person can install some modules without the others, and the Bridge keeps working without the Logbook, Charts, the Library, and the Lookout; and the commands save tokens with `--json`, `--section`, compact output, and `describe --json`. See [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md). npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
 
-Before `watch`, `view`, `prepare`, `delegate`, `review`, `queue`, `unqueue`, and `specify` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^2.0` for Logbook, `^3.0` for Charts, and `^2.0` for Lookout. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. `bridge-specify` reads the Lookout's version the same way before `lookout suggest`, only for a readiness request; an old or missing Lookout makes it unavailable for that request, and nothing else stops. No Bridge command runs `lookout`. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
+Before `watch`, `view`, `prepare`, `delegate`, `review`, `queue`, `unqueue`, and `specify` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^2.0` for Logbook, `^4.0` for Charts, and `^2.0` for Lookout. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. `bridge-specify` reads the Lookout's version the same way before `lookout suggest`, only for a readiness request; an old or missing Lookout makes it unavailable for that request, and nothing else stops. No Bridge command runs `lookout`. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
 
 The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts-onboard` skill guides a new Charts entry and hands it off; `bridge-charts` updates repository entries and adds handed-off ones. Systems and externals go to Charts' own `charts` skill.
 
@@ -140,11 +140,11 @@ Each consumer checks the version of each provider it calls before relying on it.
 | Consumer | Provider | Supported range | Code constant |
 | --- | --- | --- | --- |
 | Bridge | Logbook | `^2.0` | `MODULE_VERSION_RANGES.logbook` in `nautilus-bridge/src/shared/versions.ts` |
-| Bridge | Charts | `^3.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-bridge/src/shared/versions.ts` |
+| Bridge | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-bridge/src/shared/versions.ts` |
 | Bridge | Lookout | `^2.0` | `MODULE_VERSION_RANGES.lookout` in `nautilus-bridge/src/shared/versions.ts` |
 | Bridge | Herdr TUI (`herdr`) | `^0.9.5` | `HERDR_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/worktree.ts` |
 | Bridge | herdr-core (`hc`) | `^0.1.22` | `HC_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/hc-agent-pane.ts` |
-| Lookout | Charts | `^3.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-lookout/src/readiness/versions.ts` |
+| Lookout | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-lookout/src/readiness/versions.ts` |
 
 A `^` range accepts later minor and patch releases of the same major version; for a `0.x` version, it accepts only later patch releases of the same minor version. Change a range in its code constant and in this table in the same change.
 
