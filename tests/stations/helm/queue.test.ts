@@ -290,7 +290,7 @@ test("queue does not write when the target machine and values are unchanged", as
 test("queue checks the Logbook version before its first Logbook call", async () => {
   const result = await run("queue", queueArgs(), [change()], (runner) => {
     runner.logbookVersion = "1.3.0";
-    runner.chartsVersion = "2.0.0";
+    runner.chartsVersion = "4.0.0";
   }, false);
 
   assert.equal(result.code, 4);

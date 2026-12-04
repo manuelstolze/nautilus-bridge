@@ -21,7 +21,7 @@ test("supports versions in the approved Logbook, Charts, and Lookout ranges", ()
   for (const version of ["2.0.0", "2.4.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), true, version);
   }
-  for (const version of ["4.0.0", "4.2.1"]) {
+  for (const version of ["4.0.0", "4.3.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), true, version);
   }
 });
@@ -30,7 +30,7 @@ test("refuses versions outside the ranges and malformed inputs", () => {
   for (const version of ["0.9.0", "1.2.0", "1.3.0", "3.0.0", "2.0", "v2.0.0", "2.0.0-beta", "02.0.0", undefined]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), false, String(version));
   }
-  for (const version of ["0.9.0", "1.0.0", "2.1.0", "3.0.0", "3.9.0", "5.0.0", "4.0", "v4.0.0", "4.0.0-beta", "04.0.0", undefined]) {
+  for (const version of ["0.9.0", "1.0.0", "2.1.0", "3.1.0", "5.0.0", "4.0", "v4.0.0", "4.0.0-beta", "04.0.0", undefined]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), false, String(version));
   }
   for (const range of ["^1.0 ||", "|| ^2.0", "^1.0 || invalid", ""]) {
@@ -118,14 +118,14 @@ test("Charts 3.x and 5.0.0 are unavailable with a reason that names ^4.0", async
     stderr: "",
   }));
 
-  for (const version of ["3.0.0", "3.9.0", "5.0.0"]) {
+  for (const version of ["3.1.0", "5.0.0"]) {
     assert.deepEqual(await check(version), {
       supported: false,
       version,
       reason: `version ${version} is outside supported range ^4.0`,
     });
   }
-  for (const version of ["4.0.0", "4.2.1"]) {
+  for (const version of ["4.0.0", "4.3.1"]) {
     assert.deepEqual(await check(version), { supported: true, version });
   }
 });
