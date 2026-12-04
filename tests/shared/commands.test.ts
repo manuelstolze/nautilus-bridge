@@ -109,6 +109,19 @@ test("every command has its usage forms from the command table in one string joi
   assert.equal(watch.usage, watchForms.join(" | "));
 });
 
+test("every command has an output with a type and described fields; view's names the error", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  for (const command of description.commands) {
+    assert.ok(["object", "array"].includes(command.output.type), `${command.name} has no output type`);
+    const fields = Object.entries(command.output.fields);
+    assert.ok(fields.length > 0, `${command.name} has no output fields`);
+    for (const [field, meaning] of fields) assert.ok(meaning.trim(), `${command.name} ${field}`);
+  }
+  const view = description.commands.find((command) => command.name === "view");
+  assert.deepEqual(Object.keys(view?.output.fields ?? {}), ["error"]);
+  assert.match(view?.output.fields.error ?? "", /nothing on standard output/);
+});
+
 test("the watch entry lists --status, --json, and --stop and the status output fields", () => {
   const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
   const watch = description.commands.find((command) => command.name === "watch");

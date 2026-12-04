@@ -10,7 +10,7 @@ export type BridgeCommand = {
   summary: string;
   arguments: Record<string, unknown>;
   options: Record<string, unknown>;
-  output?: { type: string; fields: Record<string, string> };
+  output: { type: string; fields: Record<string, string> };
   // The log events of the command: name, severity, and attribute keys.
   events?: ReturnType<typeof describeEvents>;
   errors: string[];
@@ -60,6 +60,12 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       interval: { type: "integer", minimum: 60, description: "seconds between watcher polls" },
       "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
     }),
+    output: {
+      type: "object",
+      fields: {
+        error: "the view prints nothing on standard output and takes no --json; an error's message goes to standard error",
+      },
+    },
     errors: ["usage", "refused", "external", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
   },
   {
