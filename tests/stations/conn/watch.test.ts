@@ -1926,6 +1926,42 @@ test("usage is logged after merged and before cleanup only for this machine's cl
   }
 });
 
+test("usage read failures do not stop cleanup, other changes, polling, or --once", async () => {
+  for (const once of [false, true]) {
+    const second = change({ id: "NBR-0007", branch: "feat/NBR-0007-other", claimedBy: "laptop-1" });
+    await withFixture([change({ claimedBy: "laptop-1" }), second], async (fixture) => {
+      local(fixture);
+      fixture.runner.worktrees.get(REPO)!.push({
+        branch: second.branch!, path: `${WORKTREE}-two`, linked: true, workspace: "wK2",
+      });
+      fixture.runner.host.set(second.branch!, [gh("MERGED")]);
+      let reads = 0;
+      const run = await watch(fixture, once ? ["--once"] : [], once ? 1 : 2, {
+        readUsage: async () => {
+          reads += 1;
+          throw new Error("simulated session read failure");
+        },
+      });
+
+      assert.equal(run.code, 0, `${once ? "once" : "loop"}: ${run.stderr}`);
+      assert.equal(reads, 2);
+      assert.deepEqual(writes(fixture), ["record", "done", "record", "done"]);
+      assert.equal(fixture.logbook.changes.every((item) => item.documents.spec === "done"), true);
+      for (const id of ["NBR-0006", "NBR-0007"]) {
+        assert.ok(changeLines(run, id).includes("token usage unavailable: simulated session read failure"), id);
+        assert.ok(changeLines(run, id).some((line) => line.startsWith("merged ")), id);
+        assert.ok(changeLines(run, id).some((line) => line.startsWith("cleaned up ")), id);
+      }
+      assert.equal(recordsNamed(fixture, "bridge.watch.change.error").length, 0);
+      assert.equal(recordsNamed(fixture, "bridge.watch.change.usage").length, 2);
+      assert.ok(logRecords(fixture)
+        .filter((record) => record.Attributes["event.name"] === "bridge.watch.change.usage")
+        .every((record) => record.Attributes["gen_ai.usage.input_tokens"] === null));
+      assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, once ? 1 : 2);
+    });
+  }
+});
+
 test("uncommitted changes or an untracked file keep the worktree, logged once over two polls", async () => {
   for (const status of [" M src/index.ts", "?? notes.txt"]) {
     await withFixture([doneChange()], async (fixture) => {
