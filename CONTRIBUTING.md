@@ -21,7 +21,7 @@ The Bridge uses the [shared Nautilus toolchain](./docs/overview.md#toolchain) an
 
 ## Repository files
 
-Every Nautilus module has these files at its root. The Bridge does not have `LICENSE`, `SECURITY.md`, and `CODE_OF_CONDUCT.md` yet; a later change adds them.
+Every Nautilus module has these files at its root.
 
 | File | Holds |
 | --- | --- |
