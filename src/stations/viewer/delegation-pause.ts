@@ -1,11 +1,6 @@
-import { spawn as nodeSpawn } from "node:child_process";
+import type { ProcessHandle } from "../../shared/types.ts";
 
-export type DelegationPauseChild = {
-  stderr: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown } | null;
-  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
-  once(event: "error", listener: (error: Error) => void): unknown;
-  kill(signal: "SIGTERM"): boolean;
-};
+export type DelegationPauseChild = ProcessHandle;
 
 export type DelegationPauseSpawnOptions = { stdio: ["ignore", "ignore", "pipe"] };
 export type DelegationPauseState =
@@ -13,7 +8,7 @@ export type DelegationPauseState =
   | { status: "error"; reason: string };
 export type DelegationPauseControllerOptions = {
   command?: string;
-  spawn?: (command: string, args: string[], options: DelegationPauseSpawnOptions) => DelegationPauseChild;
+  spawn: (command: string, args: string[], options: DelegationPauseSpawnOptions) => DelegationPauseChild;
   kill?: (child: DelegationPauseChild, signal: "SIGTERM") => void;
 };
 export type DelegationPauseController = {
@@ -24,19 +19,15 @@ export type DelegationPauseController = {
 
 const MAX_ERROR_OUTPUT = 64 * 1024;
 
-function defaultSpawn(command: string, args: string[], options: DelegationPauseSpawnOptions): DelegationPauseChild {
-  return nodeSpawn(command, args, options) as DelegationPauseChild;
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 export function createDelegationPauseController(
-  options: DelegationPauseControllerOptions = {},
+  options: DelegationPauseControllerOptions,
 ): DelegationPauseController {
   const command = options.command ?? "bridge";
-  const spawn = options.spawn ?? defaultSpawn;
+  const spawn = options.spawn;
   const kill = options.kill ?? ((child, signal) => { child.kill(signal); });
   let currentState: DelegationPauseState = { status: "idle" };
   let child: DelegationPauseChild | undefined;

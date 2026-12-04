@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { bridgeError } from "../../shared/errors.ts";
@@ -12,7 +11,7 @@ import type { ChangeSummary, Logbook, LogbookRunner, LogbookVolume } from "../..
 import { blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import { latestReview, REVIEWS_FOLDER, type Review, type Verdict } from "../../shared/review-report.ts";
-import type { ModuleLocation } from "../../shared/types.ts";
+import type { ModuleLocation, ProcessStarter } from "../../shared/types.ts";
 import { getColorDepth, paint, type Token, type Tone } from "./ui/palette.ts";
 import {
   cardText,
@@ -1214,28 +1213,6 @@ export function terminalKey(text: string | undefined, key: TerminalKey): string 
   }
 }
 
-const COMMAND_TIMEOUT_MS = 30_000;
-
-// Runs a command without blocking the screen while the viewer waits for it.
-// The signal stops a running command when the viewer quits; the timeout ends
-// a hanging one, so later refreshes run again.
-export function commandRunner(signal?: AbortSignal): LogbookRunner {
-  return (command, args, env) =>
-    new Promise((resolveResult) => {
-      const options = {
-        encoding: "utf8" as const,
-        maxBuffer: 64 * 1024 * 1024,
-        env: { ...process.env, ...env },
-        timeout: COMMAND_TIMEOUT_MS,
-        signal,
-      };
-      execFile(command, args, options, (error, stdout, stderr) => {
-        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-        resolveResult({ code, stdout, stderr: error && !stderr ? error.message : stderr });
-      });
-    });
-}
-
 function recordedRow(item: ChangeSummary): ChangeRow | undefined {
   const statuses = {} as Record<DocumentKind, string>;
   for (const kind of DOCUMENT_KINDS) {
@@ -1519,12 +1496,23 @@ export async function readDocument(source: ViewSource, state: ViewState): Promis
   return source.readDocument(record, state.documentKind);
 }
 
+type Optional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+// The viewer's process ports. scripts/bridge.ts passes the real ones from
+// src/shared/processes.ts; tests pass fakes.
+export type ViewerProcesses = {
+  start: ProcessStarter;
+  commandRunner(signal: AbortSignal): LogbookRunner;
+};
+
 export type ViewerOptions = {
   logbook: ModuleLocation;
+  processes: ViewerProcesses;
   temporaryDirectory: string;
   logbookApi?: Logbook;
   run?: LogbookRunner;
-  startWatcher?: WatcherControllerOptions;
+  // A `spawn` here replaces processes.start for the watcher.
+  startWatcher?: Optional<WatcherControllerOptions, "spawn">;
   now?: () => Date;
   readWatcherLog?: (date: Date) => Promise<string | undefined>;
   renderError?: (error: BridgeError) => number;
@@ -1532,7 +1520,7 @@ export type ViewerOptions = {
   // lock names a live watcher.
   readWatcherFailures?: () => WatcherFailures;
   readDelegationPaused?: () => boolean;
-  delegationPause?: DelegationPauseControllerOptions;
+  delegationPause?: Optional<DelegationPauseControllerOptions, "spawn">;
 };
 
 export type ParsedViewArguments = {
