@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";

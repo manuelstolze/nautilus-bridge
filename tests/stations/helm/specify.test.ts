@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "../../shared/temporary-state.ts";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

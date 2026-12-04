@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "../../shared/temporary-state.ts";
 import test from "node:test";
 import { main } from "../../../scripts/bridge.ts";
 import type { Runner } from "../../../src/shared/types.ts";

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "../../shared/temporary-state.ts";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
