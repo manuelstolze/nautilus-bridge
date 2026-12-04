@@ -291,6 +291,14 @@ _Avoid_: Host client, merge request station
 The Bridge station that resolves repository facts before a change is specified.
 _Avoid_: Prepare station, lookup
 
+**Boundary file**:
+A source file allowed to reach the outside world directly, such as by starting a process. Each module's `CONTRIBUTING.md` names its boundary files; every other source file gets an injected port.
+_Avoid_: Adapter file, I/O file
+
+**Fake**:
+An in-memory stand-in for a module, tool, or process, tested against the contract it replaces.
+_Avoid_: Mock, stub, double
+
 **Record module**:
 A module that keeps only its own data and knows no other module: Charts, the Logbook, and the Library.
 _Avoid_: Catalog module, data module

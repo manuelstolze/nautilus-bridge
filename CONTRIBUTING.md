@@ -10,6 +10,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 - Check changes with commands or examples suited to the files changed.
 - Do not commit credentials, secrets, personal settings, or machine-specific paths.
 - Changes to TypeScript code follow the [newspaper code structure convention](./.agents/skills/engineering/newspaper-code-structure/SKILL.md).
+- Tests and process calls follow the [testing boundaries convention](./.agents/skills/engineering/testing-boundaries/SKILL.md). The Bridge's only boundary file is `src/shared/processes.ts`: it starts the processes the viewer runs and runs module commands without blocking the viewer. No other file in `src` imports `node:child_process`; the real synchronous runner lives in `scripts/bridge.ts`, which is the entry point and is not bound. `tests/shared/import-rules.test.ts` enforces the list.
 
 ## Shared conventions
 
@@ -17,7 +18,7 @@ The skill layout and the command-line contract follow [the shared conventions](.
 
 ## Tooling
 
-The Bridge uses the [shared Nautilus toolchain](./docs/overview.md#toolchain) and ESLint. All tooling is TypeScript that Node runs directly: `tsconfig.json` sets `erasableSyntaxOnly`, the type check is `tsc --noEmit`, and tests use `node:test`. Add a runtime dependency only when the standard library is not enough. `bin/bridge.js` is the `bridge` command; it checks Node before it loads the Bridge.
+The Bridge uses the [shared Nautilus toolchain](./docs/overview.md#toolchain) and Oxlint. All tooling is TypeScript that Node runs directly: `tsconfig.json` sets `erasableSyntaxOnly`, the type check is `tsc --noEmit`, and tests use `node:test`. Beyond `strict`, `tsconfig.json` sets `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `noImplicitOverride`, and `exactOptionalPropertyTypes`, and it includes `src`. Oxlint runs type-aware with `oxlint-tsgolint`, configured in `.oxlintrc.json`: `no-floating-promises`, `no-misused-promises`, `switch-exhaustiveness-check`, and the rules of ESLint's recommended set that Oxlint offers ([ADR 0041](./docs/adr/0041-oxlint-type-aware-linting-replaces-eslint.md)). Add a runtime dependency only when the standard library is not enough. `bin/bridge.js` is the `bridge` command; it checks Node before it loads the Bridge.
 
 ## Repository files
 
@@ -124,6 +125,8 @@ Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [do
 
 The Bridge owns its copy of the engineering skills in `.agents/skills/engineering/`; the [shared skill layout](./docs/conventions.md#skill-layout) says how a change to them follows in every other module.
 
+`newspaper-code-structure` and `testing-boundaries` hold the code conventions that every change to TypeScript code and tests follows; `testing-boundaries` leaves the boundary files to each module's `CONTRIBUTING.md`, which for the Bridge is [Scope and change discipline](#scope-and-change-discipline).
+
 `grill-me` and `grill-with-docs` are shortcuts for the change owner: `grill-me` calls `grilling`, and `grill-with-docs` calls `grilling` with `domain-modeling`. Agents cannot invoke them, so `bridge-specify` loads `grilling` and `domain-modeling` by path.
 
 ## Documentation
@@ -143,7 +146,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/operations.md](./docs/operations.md) | Running the Bridge, for the change owner | The environment variables the Bridge reads, the state directory's files, updating with the watcher restart, uninstalling, removing the leftover `readiness.json`, and troubleshooting |
 | [docs/adr/README.md](./docs/adr/README.md) | Architecture decisions, for contributors | When to write an ADR, how to change a decision, and the list of records with their statuses |
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
-| [`.agents/skills/engineering/`](./.agents/skills/engineering/) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, and `update-constitution`; the Bridge's own copy |
+| [`.agents/skills/engineering/`](./.agents/skills/engineering/) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, `testing-boundaries`, and `update-constitution`; the Bridge's own copy |
 | [templates/herdr-plus-worktree.toml](./templates/herdr-plus-worktree.toml) | An example Herdr Plus worktree layout, for the change owner | The layout that starts the harness picker in a new worktree; see [Herdr Plus](./docs/herdr-setup.md#herdr-plus) |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
 | [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the `bridge prepare` setup with its `needs_owner` actions, the Charts handoff, the exploration and tasks subagents, and the ticket question in `bridge-specify`, the `Files:` line in `bridge-tasks`, updating repository entries and adding handed-off ones with `charts add` and `charts set` in `bridge-charts` without replacing a key, gathering, confirming, and handing off a new entry in `bridge-charts-onboard`, handing systems and externals to Charts' own skill, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
@@ -152,7 +155,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
 | [AGENTS.md](./AGENTS.md) | Entry point, for any agent working in this repository; `CLAUDE.md` links to it | The Nautilus command reference: what each tool holds and how to list its scopes |
-| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline, the tooling, repository files, versions, branches and merge requests, commit messages, skill notes, the workflow, checks and testing, the merge request checklist, and this map |
+| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline with the boundary files, the tooling with the compiler flags and the linter, repository files, versions, branches and merge requests, commit messages, skill notes, the workflow, checks and testing, the merge request checklist, and this map |
 
 Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills and finding a module in four.
 
@@ -160,14 +163,14 @@ Some steps are copied between skills on purpose, so each skill works when loaded
 
 Install dependencies with `npm ci`. Every Nautilus module has a `typecheck` script (`tsc --noEmit`), a `test` script (`node --test "tests/**/*.test.ts"`), and a `check` script that runs, and stops at the first failure:
 
-1. Any lint steps, such as ESLint or a link check.
+1. Any lint steps, such as Oxlint or a link check.
 2. The type check.
 3. The tests, with the glob `tests/**/*.test.ts`.
 4. The module's own command check, when it has one, such as `logbook check`.
 
 No test asserts a fixed version of the module. Tests read the expected version from `package.json`, so a version bump needs no test change.
 
-In the Bridge, `npm run check` runs ESLint, the link check, the type check, and the tests. Before review, run:
+In the Bridge, `npm run check` runs Oxlint, the link check, the type check, and the tests. Before review, run:
 
 ```bash
 npm run check
