@@ -1,6 +1,6 @@
 ---
 name: grilling
-description: Use when the owner asks to stress-test a plan, decision, or idea before work begins.
+description: Stress-test a plan, decision, or idea by asking one decision per question, with 2–4 choices and a recommendation, until the owner can state a clear, testable decision. Use when the owner asks to grill, stress-test, challenge, or poke holes in a plan before work begins.
 ---
 
 # Grill a plan or idea

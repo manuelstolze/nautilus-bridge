@@ -5,7 +5,7 @@ description: Update one repository entry in Nautilus Charts, or add one handed o
 
 # Add or update a repository entry
 
-The Logbook, not Charts, records repository keys: `bridge-specify` adds one at the repository's first recorded change ([ADR 0003](../../../docs/adr/0003-change-ids-use-a-repository-key.md)). This skill never asks for, checks, adds, or shows one.
+The Logbook, not Charts, records repository keys: `bridge-specify` adds one at the repository's first recorded change ([ADR 0003](../../../docs/adr/0003-change-ids-use-a-repository-key.md)). This skill never asks for, checks, adds, changes, or shows one. When a request names a repository key, say so and run no command for it.
 
 Use this skill only for repository entries: to update an existing entry, or to add one that `bridge-specify` or [`bridge-charts-onboard`](../bridge-charts-onboard/SKILL.md) hands off. When the change owner asks directly for a new entry, use `bridge-charts-onboard` instead. If the change owner asks for a system or external service, stop and tell them to use Charts' own `charts` skill in the Charts repository. Make no changes or writes. For a direct update request or an agreed handoff from `bridge-specify` or `bridge-charts-onboard`, the request is approval to add or update the entry. Do not ask for a second general confirmation. Ask only for missing details, a possible name match, confirmation of a repository remote, or which repository to handle first when several are named.
 
@@ -29,11 +29,11 @@ Use this skill only for repository entries: to update an existing entry, or to a
 
 ## Gather and check details
 
-1. Get an explicit lowercase kebab-case repository ID and a description from the change owner. Ask for either value when it is missing. Never make up a repository ID or derive one from a name or path. For a handoff from `bridge-specify` or `bridge-charts-onboard`, reuse the values that the change owner confirmed there. An ID suggested from the last path folder counts as explicit after the change owner confirms it.
-2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, `depends-on` (each dependency has an `id` and optional `via`), and `ticket-key`. Include `ticket-key` only when the change owner provides or confirms it. A local path is optional and is passed as `--local-path`, not in the JSON data.
-3. `ticket-key` names the tracker project key; include it only when the change owner provides or confirms it, skip uniqueness checks against Charts and the Logbook because keys may be shared, and let `charts add --catalog <name>` check its form; report any rejection as a failure.
+1. Get an explicit lowercase kebab-case repository ID and a description from the change owner. Ask for either value when it is missing. Never make up a repository ID or derive one from a name or path. For a handoff from `bridge-specify` or `bridge-charts-onboard`, reuse the repository ID, local path, and other values that the change owner confirmed there. An ID suggested from the last path folder counts as explicit after the change owner confirms it.
+2. Gather only fields that the change owner provides or confirms. Do not send an `id` field in the JSON data. `description` is required. Supported repository fields are `name`, `description`, `system`, `status`, `owner`, `tags`, `remote`, `default-branch`, `depends-on` (each dependency has an `id` and optional `via`), and `ticket-key`. A local path is optional and is passed as `--local-path`, not in the JSON data.
+3. `ticket-key` names the tracker project key; skip uniqueness checks against Charts and the Logbook because keys may be shared, and let `charts add --catalog <name>` check its form; report any rejection as a failure.
 4. A repository's local path is optional. Before `charts add --catalog <name>`, expand a leading `~` to the change owner's home folder and resolve a relative path against the directory they mean, not the Charts folder. If that directory is unclear, ask. Resolve the path to an absolute path before running the Charts command, and pass only that absolute path as `--local-path`.
-5. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Include tags only when the change owner provides or confirms them. Do not keep a fixed tag list in this skill. `charts add --catalog <name>` validates tags; if it rejects a tag, report failure and stop. Do not add a dependency unless the change owner confirms the dependency and its ID.
+5. Use only these status values: `planned`, `active`, `deprecated`, or `archived`. Do not keep a fixed tag list in this skill. `charts add --catalog <name>` validates tags; if it rejects a tag, report failure and stop. Do not add a dependency unless the change owner confirms the dependency and its ID.
 6. Search for the ID and the intended name in every catalog before adding. Run each `find` once per catalog:
 
    ```sh
@@ -52,22 +52,20 @@ Use this skill only for repository entries: to update an existing entry, or to a
 
 ## Add and report
 
-1. For a handoff from `bridge-specify` or `bridge-charts-onboard`, use the already confirmed repository ID, local path, and other values. Do not ask for the same general approval again.
-2. Build the JSON object only from supported fields and values the change owner provides or confirms. Pass the selected `--catalog` name. Pass a repository's local path with `--local-path` only when the change owner provides or confirms it. Example:
+1. Build the JSON object from the gathered fields. Pass the selected `--catalog` name, and the absolute local path with `--local-path` when one was gathered. Example:
 
    ```sh
    charts add repository "$ID" --catalog "$CATALOG" \
      --data '{"description":"Purpose of this repository."}' \
      --local-path "$LOCAL_PATH" --json
    ```
-3. Check the `charts add --catalog "$CATALOG"` exit status and result. If it fails, report the error as a failure and stop. After success, run `charts check --catalog "$CATALOG" --json`. If the check fails, report the add result and check errors, then stop without claiming overall success. If it passes, run `charts show <id> --json`. If `show` fails or does not return the added ID and type, report failure and stop. On success, report `repository <id>` and its validation result. If `resolved_ticket_key` from `charts show --json` is not `null`, also report `ticket key <resolved_ticket_key> (from <ticket_key_source>)`, for example `ticket key ABC (from system)`. If `--local-path` was passed, report that absolute local path separately. If no local path was passed, say that no local path was set. Do not edit catalog files to repair a failed command.
+2. Check the `charts add --catalog "$CATALOG"` exit status and result. If it fails, report the error as a failure and stop. After success, run `charts check --catalog "$CATALOG" --json`. If the check fails, report the add result and check errors, then stop without claiming overall success. If it passes, run `charts show <id> --json`. If `show` fails or does not return the added ID and type, report failure and stop. On success, report `repository <id>` and its validation result. If `resolved_ticket_key` from `charts show --json` is not `null`, also report `ticket key <resolved_ticket_key> (from <ticket_key_source>)`, for example `ticket key ABC (from system)`. If `--local-path` was passed, report that absolute local path separately. If no local path was passed, say that no local path was set. Do not edit catalog files to repair a failed command.
 
 ## Update an entry
 
 1. Handle one repository per request. When the request names several repositories, ask which one to update first and wait. Run `charts catalog list --json`, then search the chosen ID once in each catalog with `charts find <id> --catalog <name> --json`. Use the matching catalog for the update and run `charts show <id> --json`. If Charts has no entry with that ID, stop. If the ID names a system or external service, stop and direct the change owner to Charts' own `charts` skill. Stop for any other non-repository entry.
-2. Change only fields the change owner names or confirms, and the local path. Follow the relevant rules in **Gather and check details** (steps 2, 4, 5, and 7): use confirmed dependency IDs and allowed status values, include tags only when provided or confirmed, check and confirm a remote before using it, keep credentials out, and resolve a provided local path to an absolute path. Do not rename IDs or remove fields or entries; direct those requests to Charts' own `charts` skill. Do not ask for another general confirmation.
-3. The Logbook, not Charts, records repository keys: `bridge-specify` adds one at the repository's first recorded change ([ADR 0003](../../../docs/adr/0003-change-ids-use-a-repository-key.md)). This skill never asks for, checks, adds, changes, or shows one. When the request names a repository key, say so and run no set command for it.
-4. Build the `--data` JSON from only the confirmed fields to change. Pass a confirmed absolute local path with `--local-path`. Run these commands in order:
+2. Change only fields the change owner names or confirms, and the local path, by the rules in **Gather and check details** (steps 2, 4, 5, and 7). Do not rename IDs or remove fields or entries; direct those requests to Charts' own `charts` skill.
+3. Build the `--data` JSON from only the confirmed fields to change. Pass a confirmed absolute local path with `--local-path`. Run these commands in order:
 
    ```sh
    charts set <id> --catalog "$CATALOG" --data '<JSON>' [--local-path <path>] --json
@@ -75,4 +73,4 @@ Use this skill only for repository entries: to update an existing entry, or to a
    charts show <id> --json
    ```
 
-5. Check each command's exit status and result. If `set` fails, report the error and stop. If `check` fails, report the `set` result and validation errors, then stop without claiming success. If the final `show` fails or does not return the same repository ID and type, report failure and stop. On success, report the fields in `changed` from the `set` result, or that nothing changed, and its `validation` result. Report the absolute local path separately when one was set. Never edit catalog files to repair a failed command.
+4. Check each command's exit status and result. If `set` fails, report the error and stop. If `check` fails, report the `set` result and validation errors, then stop without claiming success. If the final `show` fails or does not return the same repository ID and type, report failure and stop. On success, report the fields in `changed` from the `set` result, or that nothing changed, and its `validation` result. Report the absolute local path separately when one was set. Never edit catalog files to repair a failed command.

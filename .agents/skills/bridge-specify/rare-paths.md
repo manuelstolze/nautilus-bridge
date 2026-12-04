@@ -48,7 +48,7 @@ There is no template to copy, and you do not run `logbook next` or `logbook chec
 
    The specification states what and why. The plan states how, affected areas, checks, risks, and assumptions.
 5. Keep both documents at `status: draft`. Do not add approval dates.
-6. Show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval. Do not print the document bodies. If you rewrite a document for feedback, show only a short list of what changed, then ask for approval again. Do not approve the documents yourself.
+6. Ask for approval as "Ask for approval" in `SKILL.md` says.
 
 ### Record approval
 
@@ -56,4 +56,4 @@ Only after the change owner clearly approves both documents in this session, set
 
 ### Changes after approval
 
-Set the document to `status: draft`, remove its `approved` date, and ask the change owner to approve it again.
+Set the document to `status: draft`, remove its `approved` date, and ask for approval again as "Ask for approval" in `SKILL.md` says.

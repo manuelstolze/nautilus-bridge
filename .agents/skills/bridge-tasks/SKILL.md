@@ -1,6 +1,6 @@
 ---
 name: bridge-tasks
-description: Use when the change owner asks to draft tasks for a change with an approved specification and plan.
+description: Draft the ordered task list for a change with an approved specification and plan, record its approval, and queue the change for the watcher. Use when the change owner asks to draft or change tasks, or when bridge-specify hands over an approved change. Never implements.
 ---
 
 # Draft the task list
@@ -12,8 +12,8 @@ Started directly, this skill drafts inline. When `bridge-specify` starts it in a
 ## Choose the path
 
 1. Find the `logbook` command on `PATH`. When `NAUTILUS_LOGBOOK` names a checkout, use `node "$NAUTILUS_LOGBOOK/bin/logbook.js"` instead. A missing command means the Logbook is unavailable.
-2. For an unrecorded change the change owner asks for, read "Check the change" in `rare-paths.md` in this skill's folder, even when the Logbook is available.
-3. When the Logbook command is unavailable, tell the change owner and ask them to confirm an unrecorded change. If they confirm, read "Check the change" in `rare-paths.md`; otherwise stop.
+2. For an unrecorded change the change owner asks for, read [Check the change](rare-paths.md#check-the-change) in `rare-paths.md`, even when the Logbook is available.
+3. When the Logbook command is unavailable, tell the change owner and ask them to confirm an unrecorded change. If they confirm, read [Check the change](rare-paths.md#check-the-change); otherwise stop.
 4. When the Logbook is available and the change owner did not ask for an unrecorded change, take the recorded path. Never decide the path from the form of a change ID.
 
 ## Check the change
@@ -46,9 +46,13 @@ For a recorded change:
    ```
 2. Draft ordered tasks that together cover every acceptance criterion and follow the approved plan. Give each task an outcome as described above and an observable check. Include important failure and boundary cases.
 3. Write the task list with `logbook write <change-id> tasks --json`. Send the body on standard input, starting with `# Tasks: <title>` and using the `Task list` and `Verification` sections. Do not copy a template or add frontmatter; the Logbook creates and manages it. The `write` command checks the change and refuses a body that adds errors.
-4. Do not run `logbook check` or read the task list back after `write`. After a successful first write, show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval. Do not print the task-list body. After a rewrite for feedback, show only a short list of what changed, then ask for approval again. Do not approve the task list yourself.
+4. Do not run `logbook check` or read the task list back after `write`. After a successful write, [ask for approval](#ask-for-approval).
 
-For an unrecorded change, read "Draft the task list" in `rare-paths.md` in this skill's folder instead.
+For an unrecorded change, read [Draft the task list](rare-paths.md#draft-the-task-list) instead.
+
+## Ask for approval
+
+Show the change ID and every open question that needs the change owner's answer (or `None`), and ask for approval. Do not print the document bodies. After a rewrite for feedback, show only a short list of what changed, then ask again. Never approve a document yourself.
 
 ## Record approval
 
@@ -61,7 +65,7 @@ Only after the change owner clearly approves `tasks.md` in this session:
    ```
 2. Report the statuses and any sync warnings from the `approve` result. Do not run `logbook check` or read the task list back.
 
-For an unrecorded change, read "Record approval" in `rare-paths.md` in this skill's folder instead.
+For an unrecorded change, read [Record approval](rare-paths.md#record-approval) instead.
 
 If the approved specification or plan does not support a required task, stop and ask the change owner. Do not change approved documents as part of this stage.
 
@@ -92,6 +96,11 @@ This step is only for a recorded change. After the task list is approved, propos
 
 ## Changes after approval
 
-For a recorded task list, use `logbook write <change-id> tasks --fix "<what>"` for a small fix. It keeps every status and approval date. For a change that affects meaning, stop and ask the change owner. After the change owner agrees, draft the new task list, then write that body with `logbook write` without `--fix`. The Logbook resets the specification, plan, and task list to `draft`. Do not read the reset documents back just to show them. Show the change ID, every open question that needs the change owner's answer (or `None`), and ask for approval of the specification and plan without printing their bodies. Return to `bridge-specify` to get approval for the specification and plan. After they are approved, show the change ID and every open question that needs the change owner's answer (or `None`), and ask the change owner to approve the task list. Do not print its body. Only then run `logbook approve <change-id> tasks`.
+For a small fix to a recorded task list, use `logbook write <change-id> tasks --fix "<what>"`. It keeps every status and approval date. For a change that affects meaning:
 
-For an unrecorded change, read "Changes after approval" in `rare-paths.md` in this skill's folder instead.
+1. Stop and ask the change owner.
+2. After they agree, draft the new task list and write it with `logbook write` without `--fix`. The Logbook resets the specification, plan, and task list to `draft`. Do not read the reset documents back.
+3. Return to `bridge-specify` to get approval for the specification and plan. This skill never approves them.
+4. After they are approved, ask for approval of the task list. Only on its clear approval, run `logbook approve <change-id> tasks --json`.
+
+For an unrecorded change, read [Changes after approval](rare-paths.md#changes-after-approval) instead.
