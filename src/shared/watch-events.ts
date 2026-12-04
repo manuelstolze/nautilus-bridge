@@ -1,3 +1,4 @@
+import type { DailyLogName } from "./daily-log.ts";
 import { logRecord, timestamp, type LogAttributeValue, type LogRecord, type Severity } from "./log-record.ts";
 
 // The watcher's event catalog (ADR 0037). It is the only source of the event
@@ -95,6 +96,10 @@ export type WatchEvent = {
 export type Subject = { change: string } | { host: string } | "watcher";
 
 export const WATCHER_SUBJECT = "watch";
+
+// The watcher log as a daily log; `.log` days are the plain-text files of
+// Bridge 3.5 and earlier.
+export const WATCHER_LOG: DailyLogName = { prefix: "watch", retiredExtensions: ["log"] };
 
 // The record of an event at a time, with the time to the second in UTC.
 export function toRecord(event: WatchEvent, time: Date): LogRecord {

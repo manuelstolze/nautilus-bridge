@@ -12,8 +12,6 @@ import { bridgeVersion as readBridgeVersion, checkModuleVersion, logbookVersionM
 import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts";
 import {
   delegationPausePath,
-  expiredLogFiles,
-  logFileName,
   pauseDelegation,
   processIsAlive,
   readDelegationPause,
@@ -41,8 +39,9 @@ import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
 import { printWatchLog, type WatchLogOptions } from "./watch-log.ts";
+import { expiredLogFiles, logFileName } from "../../shared/daily-log.ts";
 import type { LogRecord } from "../../shared/log-record.ts";
-import { toLine, toRecord, watchEvent, WATCHER_SUBJECT, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
+import { toLine, toRecord, watchEvent, WATCHER_LOG, WATCHER_SUBJECT, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -306,7 +305,7 @@ function appendEvent(directory: string, event: WatchEvent, date: Date, stderr: (
 // Appends a record as one JSON line to the daily file of its UTC date, and
 // throws with the path when it cannot.
 function appendRecord(directory: string, record: LogRecord, date: Date): void {
-  const path = join(directory, logFileName(date));
+  const path = join(directory, logFileName(WATCHER_LOG, date));
   try {
     appendFileSync(path, `${JSON.stringify(record)}\n`);
   } catch (error) {
@@ -511,7 +510,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   const now = dependencies.now ?? (() => new Date());
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
-  const startLogPath = join(directory, logFileName(now()));
+  const startLogPath = join(directory, logFileName(WATCHER_LOG, now()));
   try {
     mkdirSync(directory, { recursive: true });
     closeSync(openSync(startLogPath, "a"));
@@ -552,7 +551,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     if (day !== lastLogDate) {
       lastLogDate = day;
       try {
-        for (const name of expiredLogFiles(readdirSync(directory), date)) {
+        for (const name of expiredLogFiles(readdirSync(directory), WATCHER_LOG, date)) {
           try {
             deleteFile(join(directory, name));
           } catch (error) {
