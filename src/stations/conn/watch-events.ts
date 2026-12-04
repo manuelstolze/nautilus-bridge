@@ -1,4 +1,7 @@
+import type { LogAttributeValue, LogRecord } from "../../shared/watcher-files.ts";
 import { formatDuration } from "./backoff.ts";
+
+export type { LogRecord };
 
 // The watcher's event catalog (ADR 0037). It is the only source of the event
 // names, their severity, and their attribute keys. Each event is written to
@@ -86,7 +89,7 @@ export const WATCH_EVENTS = {
 
 export type EventName = keyof typeof WATCH_EVENTS;
 
-export type AttributeValue = string | number | boolean | null;
+export type AttributeValue = LogAttributeValue;
 
 // One event as the watcher logs it: its name, its readable body without a
 // `warning:` or `error:` prefix, and its attributes, which hold the subject.
@@ -94,15 +97,6 @@ export type WatchEvent = {
   name: EventName;
   body: string;
   attributes: Record<string, AttributeValue>;
-};
-
-// One line of the daily file: the OpenTelemetry logs data model as JSON.
-export type LogRecord = {
-  Timestamp: string;
-  SeverityText: Severity;
-  SeverityNumber: number;
-  Body: string;
-  Attributes: Record<string, AttributeValue> & { "event.name": string };
 };
 
 // Who the event is about, as the watcher names it on standard output.
