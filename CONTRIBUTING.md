@@ -13,7 +13,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 
 ## Shared conventions
 
-Versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change.
+The toolchain, repository files, checks and testing, skill layout, and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. `docs/conventions.md` starts in the Bridge: change it here first, then copy it unchanged into each other module in that module's own change. Branches, commits, and versions follow the sections below, which every module's `CONTRIBUTING.md` aligns with.
 
 ## Tooling
 
@@ -21,7 +21,19 @@ The Bridge uses the [shared toolchain](./docs/conventions.md#toolchain) and ESLi
 
 ## Versions
 
-The Bridge version follows [the shared version rules](./docs/conventions.md#versions). Check it with `bridge --version`. The Bridge checks the versions of the modules it calls before use; see [Calling modules](./docs/overview.md#calling-modules) for the supported ranges. After the bump commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview in a separate commit.
+The Bridge version describes its commands and their contract. Check it with `bridge --version`; use the `major.minor.patch` format. The Bridge checks the versions of the modules it calls before use; see [Calling modules](./docs/overview.md#calling-modules) for the supported ranges.
+
+- **Major:** a command, option, output field, or error code is removed or changes its meaning.
+- **Minor:** a command, option, output field, or error code is added.
+- **Patch:** a change callers cannot see, such as a fix or a documentation change.
+
+Set the version in the merge request. The bump is its own commit, which changes only `package.json` and `package-lock.json`:
+
+1. Edit `version` in `package.json`.
+2. Run `npm install --package-lock-only` so that `package-lock.json` carries the same version.
+3. Commit with `🔧 chore(<scope>): bump version to <x.y.z>`, with the scope from [Commit messages](#commit-messages).
+
+Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`; do not tag by hand.
 
 ## Branches and merge requests
 
@@ -85,7 +97,7 @@ The scope is the branch scope. For a recorded change, it is the change's scope f
 
 Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope, and body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why in the body when the subject does not make it clear. A commit made without delegation needs no `Task:` trailer. See [docs/delegate.md](docs/delegate.md#delegation-prompt) for delegated commit rules.
 
-These rules cover commits in this repository. Commits that a module's commands make in its data, such as a Logbook volume, follow that module's documentation. A version bump commit follows [the shared version rules](./docs/conventions.md#versions).
+These rules cover commits in this repository. Commits that a module's commands make in its data, such as a Logbook volume, follow that module's documentation. A version bump is its own commit, `🔧 chore(<scope>): bump version to <x.y.z>`, as [Versions](#versions) sets out.
 
 ## Workflow
 
@@ -93,7 +105,7 @@ Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [do
 
 ## Skills
 
-The Bridge's `.agents/skills/engineering/` is the source of the engineering skills that the other modules copy, as [the shared skill layout](./docs/conventions.md#skill-layout) sets out. Each module adopts `newspaper-code-structure` in its own change by copying the folder unchanged and linking the skill from its `CONTRIBUTING.md`; until then, copy the other skills with `--exclude newspaper-code-structure`.
+The Bridge's `.agents/skills/engineering/` is the source of the engineering skills that the other modules copy; the [shared skill layout](./docs/conventions.md#skill-layout) holds the copy commands.
 
 `grill-me` and `grill-with-docs` are shortcuts for the change owner: `grill-me` calls `grilling`, and `grill-with-docs` calls `grilling` with `domain-modeling`. Agents cannot invoke them, so `bridge-specify` loads `grilling` and `domain-modeling` by path.
 
@@ -105,7 +117,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | --- | --- | --- |
 | [README.md](./README.md) | Getting started with the Bridge, for a new user | How to ask for each stage and run each command, what the Bridge needs, and the Bridge's own setup |
 | [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, a link to the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
-| [docs/conventions.md](./docs/conventions.md) | Shared conventions of every Nautilus module, for contributors to any module; copied unchanged into the other modules | Versions, the toolchain, repository files, npm scripts and checks, skill layout, and the command-line contract |
+| [docs/conventions.md](./docs/conventions.md) | Shared implementation standards of every Nautilus module, for contributors to any module; copied unchanged into the other modules | The toolchain, repository files, checks and testing, skill layout, and the command-line contract |
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules and the Bridge's error codes; `bridge prepare` with its output fields and `needs_owner` codes; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
 | [docs/delegate.md](./docs/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what `delegate` fills into the delegation prompt and why |
 | [docs/review.md](./docs/review.md) | The `review` command, for contributors | Finding the worktree, the reviewed commit range, the review axes and their tabs, the review label, the review report folder and format, and the verdict |
@@ -123,7 +135,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
 | [AGENTS.md](./AGENTS.md) | Entry point, for any agent working in this repository; `CLAUDE.md` links to it | The Nautilus command reference: what each tool holds and how to list its scopes |
-| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline, branches and merge requests, commit messages, the Bridge's tooling, version, and skill notes, the workflow, validation, the merge request checklist, and this map |
+| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline, versions, branches and merge requests, commit messages, the Bridge's tooling and skill notes, the workflow, validation, the merge request checklist, and this map |
 
 Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills and finding a module in four.
 
