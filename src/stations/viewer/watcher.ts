@@ -4,11 +4,14 @@ import { join } from "node:path";
 import {
   emptyWatcherState,
   logFileName,
+  parseLogRecord,
   processIsAlive,
   readWatcherState,
   watcherRunning as lockHasLiveWatcher,
+  type LogRecord,
   type WatcherState as WatcherFailures,
 } from "../../shared/watcher-files.ts";
+import { toLine } from "../../shared/watch-events.ts";
 
 export type WatcherChild = {
   pid?: number;
@@ -73,44 +76,61 @@ export function liveWatcherFailures(
   }
 }
 
-const WATCHER_START_LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z\s+\S+\s+started(?: once)?\b.*\bprocess ID (\d+)\b/;
-const WATCHER_ERROR_LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z\s+(\S+)\s+(error:\s+.+)$/;
+// Finds the error stop of the watcher with the process ID by event name: the
+// last `bridge.watch.started` record of that process, today or on the day
+// before, and a `bridge.watch.stopped.error` record of the same run (ADR
+// 0037). The reason is the last error event before the stop, as the watcher
+// printed it, or else the stop's own reason.
+function readOwnErrorLine(directory: string, date: Date, processId: number): string | undefined {
+  const today = readLogRecords(directory, date);
+  const todayStart = lastStart(today, processId);
+  if (todayStart >= 0) return errorStopAfter(today, todayStart);
 
-function readLogLines(directory: string, date: Date): string[] {
+  const previousDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - 1));
+  const previous = readLogRecords(directory, previousDate);
+  const previousStart = lastStart(previous, processId);
+  if (previousStart < 0) return undefined;
+  return errorStopAfter([...previous.slice(previousStart), ...today], 0);
+}
+
+function readLogRecords(directory: string, date: Date): LogRecord[] {
+  let text: string;
   try {
-    return readFileSync(join(directory, logFileName(date)), "utf8").split(/\r?\n/);
+    text = readFileSync(join(directory, logFileName(date)), "utf8");
   } catch {
     return [];
   }
+  return text.split(/\r?\n/).flatMap((line) => {
+    const record = parseLogRecord(line);
+    return record === "unreadable" ? [] : [record];
+  });
 }
 
-function lastStartLine(lines: string[], processId: number): number {
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    if (WATCHER_START_LINE.exec(lines[index])?.[1] === String(processId)) return index;
+function eventName(record: LogRecord): string {
+  return record.Attributes["event.name"];
+}
+
+function lastStart(records: LogRecord[], processId: number): number {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (eventName(record) === "bridge.watch.started" && record.Attributes["process.pid"] === processId) return index;
   }
   return -1;
 }
 
-function errorAfterStart(lines: string[], start: number): string | undefined {
-  let reason: string | undefined;
-  for (let index = start + 1; index < lines.length; index += 1) {
-    if (WATCHER_START_LINE.test(lines[index])) break;
-    const match = WATCHER_ERROR_LINE.exec(lines[index]);
-    if (match) reason = `${match[1]} ${match[2]}`;
+function errorStopAfter(records: LogRecord[], start: number): string | undefined {
+  let lastError: LogRecord | undefined;
+  for (let index = start + 1; index < records.length; index += 1) {
+    const record = records[index];
+    const name = eventName(record);
+    if (name === "bridge.watch.started") return undefined;
+    if (name === "bridge.watch.stopped.error") {
+      if (lastError) return toLine(lastError).trimEnd().replace(/^\S+ /, "");
+      return `watch error: ${String(record.Attributes.reason ?? "unknown error")}`;
+    }
+    if (record.SeverityText === "ERROR") lastError = record;
   }
-  return reason;
-}
-
-function readOwnErrorLine(directory: string, date: Date, processId: number): string | undefined {
-  const today = readLogLines(directory, date);
-  const todayStart = lastStartLine(today, processId);
-  if (todayStart >= 0) return errorAfterStart(today, todayStart);
-
-  const previousDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - 1));
-  const previous = readLogLines(directory, previousDate);
-  const previousStart = lastStartLine(previous, processId);
-  if (previousStart < 0) return undefined;
-  return errorAfterStart([...previous.slice(previousStart), ...today], 0);
+  return undefined;
 }
 
 function refusalNamesAnotherWatcher(text: string): boolean {
