@@ -18,7 +18,7 @@ The worktree has uncommitted changes. Do not review them. Add a note that says t
 
 # Axis: spec
 
-Review the diff and its commit messages against the approved specification, plan, and task list named above, and nothing else. Check that every requirement and acceptance criterion the tasks cover is met, that the commits follow the commit rules in the documents, and that nothing outside the specification's scope was changed. A plan deviation is within the limits when the specification's requirements and scope stay the same, no dependency is added, and no rule or configuration that others rely on, such as compiler, lint, or CI settings, is changed. A departure from the plan within these limits is a note. Anything else that does not match the specification, plan, or task list is a finding.
+Review the diff and its commit messages against the approved specification, plan, and task list named above, and nothing else. Check that every requirement and acceptance criterion the tasks cover is met, that the commits follow the commit rules in the documents, and that nothing outside the specification's scope was changed. A plan deviation is within the limits when the specification's requirements and scope stay the same, no dependency is added, and no rule or configuration that others rely on, such as compiler, lint, or CI settings, is changed. A departure from the plan within these limits is a note. Anything else that does not match the specification, plan, or task list is a finding. A changed file that no task's `Files:` line names is not a finding while the change stays within the specification's scope; a change outside the scope is still a finding.
 
 # Axis: standards
 
