@@ -64,6 +64,8 @@ test("the Spec prompt names the specification, plan, and task list and the plan 
   assert.match(prompt, /Read the specification, plan, and task list once with these Logbook commands\./);
   assert.match(prompt, /requirements and scope stay the same, no dependency is added, and no rule or configuration that others rely on/);
   assert.match(prompt, /A departure from the plan within these limits is a note\. Anything else that does not match the specification, plan, or task list is a finding\./);
+  assert.match(prompt, /A changed file that no task's `Files:` line names is not a finding while the change stays within the specification's scope; a change outside the scope is still a finding\./);
+  assert.match(prompt, /nothing outside the specification's scope was changed/);
   assert.doesNotMatch(prompt, /CONTRIBUTING\.md/);
 });
 

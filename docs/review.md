@@ -37,7 +37,7 @@ The axes come from the `# Axis:` sections of [`src/stations/helm/review-prompt.m
 
 | Axis | Reviews | Against |
 | --- | --- | --- |
-| `spec` | The diff and its commit messages | The approved specification, plan, and task list. A departure from the plan within the plan deviation limits is a note; any other mismatch is a finding. |
+| `spec` | The diff and its commit messages | The approved specification, plan, and task list. A departure from the plan within the plan deviation limits is a note; any other mismatch is a finding. A changed file outside the tasks' `Files:` lines is no finding while it stays within the specification's scope. |
 | `standards` | The diff | The target repository's `CONSTITUTION.md`, `CONTRIBUTING.md`, and other documented coding standards, and no generic baseline. |
 
 Every prompt tells its review agent to change no file in the worktree, commit nothing, push nothing, and write only its own axis file. No harness enforces this.
