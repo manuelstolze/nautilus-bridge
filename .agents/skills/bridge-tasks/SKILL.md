@@ -100,7 +100,7 @@ For a small fix to a recorded task list, use `logbook write <change-id> tasks --
 
 1. Stop and ask the change owner.
 2. After they agree, draft the new task list and write it with `logbook write` without `--fix`. The Logbook resets the specification, plan, and task list to `draft`. Do not read the reset documents back.
-3. [Ask for approval](#ask-for-approval) of the specification and plan. Only on the change owner's clear approval, run `logbook approve <change-id> spec plan --json`.
-4. Then ask for approval of the task list. Only on its clear approval, run `logbook approve <change-id> tasks --json`.
+3. Return to `bridge-specify` to get approval for the specification and plan. This skill never approves them.
+4. After they are approved, ask for approval of the task list. Only on its clear approval, run `logbook approve <change-id> tasks --json`.
 
 For an unrecorded change, read [Changes after approval](rare-paths.md#changes-after-approval) instead.
