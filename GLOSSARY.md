@@ -216,7 +216,7 @@ The outcome of a review or of one review axis: `clean`, `findings`, or `incomple
 _Avoid_: Result, status, score
 
 **Plan deviation**:
-A difference between an implementation and its plan that the implementation agent chose without asking, while still meeting the specification. Each one is reported to the change owner.
+A difference between an implementation and its plan that the implementation agent chose without asking, while still meeting the specification. Each one is reported to the change owner. Changing a file that no task's `Files:` line names is not one while the change stays within the specification's scope.
 _Avoid_: Workaround, change of plan
 
 **Acceptance trace**:
