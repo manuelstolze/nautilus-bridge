@@ -935,7 +935,9 @@ function logRefresh(context: PollContext, result: RefreshResult, host: string | 
     case "recorded":
       context.log(watchEvent.mergeRequestStatus(id, String(result.url), String(result.status)));
       return;
-    default:
+    case "none":
+    case "unchanged":
+      return;
   }
 }
 

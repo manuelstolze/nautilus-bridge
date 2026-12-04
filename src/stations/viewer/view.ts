@@ -1199,7 +1199,7 @@ export function terminalKey(text: string | undefined, key: TerminalKey): string 
   if (key.ctrl && key.name === "c") return "ctrl-c";
   if (key.name === "tab") return key.shift ? "shift-tab" : "tab";
   if (key.name === "left" || key.name === "right") return key.name;
-  switch (key.name) {
+  switch (key.name ?? "") {
     case "up":
     case "down":
     case "pageup":
@@ -1207,7 +1207,7 @@ export function terminalKey(text: string | undefined, key: TerminalKey): string 
     case "escape":
     case "return":
     case "backspace":
-      return key.name === "return" ? "enter" : key.name;
+      return key.name === "return" ? "enter" : key.name ?? "";
     default:
       return text || key.name || "";
   }
