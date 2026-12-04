@@ -50,6 +50,13 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
   { event: watchEvent.versionUnreadable("no package.json"), line: "watch warning: cannot read the Bridge version: no package.json" },
   { event: watchEvent.claimsSeenInvalid("/s/claims-seen.json"), line: "watch warning: /s/claims-seen.json holds invalid entries; their first-seen times start again" },
   { event: watchEvent.changeMerged("NBR-0001", "https://x/pull/1"), line: "NBR-0001 merged https://x/pull/1, marked done" },
+  {
+    event: watchEvent.usage("NBR-0001", {
+      harnessType: "claude", sessions: 2, status: "complete", inputTokens: 10, outputTokens: 20,
+      cacheReadInputTokens: 30, cacheCreationInputTokens: 40,
+    }),
+    line: "NBR-0001 used 100 tokens in 2 sessions (claude)",
+  },
   { event: watchEvent.mergeRequestStatus("NBR-0001", "https://x/pull/1", "draft"), line: "NBR-0001 draft https://x/pull/1" },
   { event: watchEvent.refreshWarning("NBR-0001", "logbook warned"), line: "NBR-0001 warning: logbook warned" },
   { event: watchEvent.delegated("NBR-0001", "feat/NBR-0001_x", "claude"), line: "NBR-0001 delegated feat/NBR-0001_x with harness type claude" },
@@ -112,6 +119,7 @@ const SEVERITIES: Record<EventName, "INFO" | "WARN" | "ERROR"> = {
   "bridge.watch.version.unreadable": "WARN",
   "bridge.watch.claims_seen.invalid": "WARN",
   "bridge.watch.change.merged": "INFO",
+  "bridge.watch.change.usage": "INFO",
   "bridge.watch.mr.status": "INFO",
   "bridge.watch.refresh.warning": "WARN",
   "bridge.watch.change.delegated": "INFO",
@@ -218,6 +226,27 @@ test("an unknown event name reads without a prefix and with the watcher as subje
     toLine({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "WARN", SeverityNumber: 13, Body: "x", Attributes: { "event.name": "other" } }),
     "2026-12-04T09:00:15Z watch x\n",
   );
+});
+
+test("usage reports unavailable reasons and describes every token attribute", () => {
+  const described = new Map(describeEvents().map((entry) => [entry.name, entry]));
+  assert.deepEqual(described.get("bridge.watch.change.usage"), {
+    name: "bridge.watch.change.usage",
+    severity: "INFO",
+    attributes: [
+      "change.id", "harness.type", "sessions", "usage.status", "gen_ai.usage.input_tokens",
+      "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
+      "gen_ai.usage.cache_creation.input_tokens",
+    ],
+    optional_attributes: [],
+  });
+  const unavailable = watchEvent.usage("NBR-0001", {
+    harnessType: "pi", sessions: 0, status: "unavailable", inputTokens: null, outputTokens: null,
+    cacheReadInputTokens: null, cacheCreationInputTokens: null, reason: "session folder is missing",
+  });
+  assert.equal(unavailable.body, "token usage unavailable: session folder is missing");
+  assert.equal(unavailable.attributes["usage.status"], "unavailable");
+  assert.equal(unavailable.attributes["gen_ai.usage.input_tokens"], null);
 });
 
 test("the new warning events are listed with severity WARN and a reason", () => {
