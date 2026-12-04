@@ -5,7 +5,7 @@ Without asking, edit files only in this worktree, run checks, and commit locally
 
 {{document_reading}}
 
-Implement {{remaining}} in order, reading before each only the files its `Files:` line names, never the documents again. Never change the documents.
+Implement {{remaining}} in order. Before each, read the files its `Files:` line names first, and read another file only after a search shows the task needs it; never read the documents again. Never change the documents. Changing another file within the specification's scope, such as a test, a caller, or an entry point, is not a plan deviation.
 {{resume_review}}
 Install dependencies as the repository describes (or report that it names none), run the checks the plan and tasks name, and commit in small steps.
 {{commits}}
