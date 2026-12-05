@@ -249,7 +249,7 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
    Add `~/.local/bin` to `PATH` in your shell profile, then open a new shell. To test a Logbook, Charts, or Lookout checkout instead of the linked command, set `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, or `NAUTILUS_LOOKOUT` to its path; see [Finding modules](#finding-modules).
 6. Install at least one harness and log it in: Pi (`pi`) or Claude Code (`claude`). The [harness check](herdr-setup.md#the-harness-check) needs `claude auth status` to report `loggedIn: true`, or `pi --list-models` to list a model. For Pi models other than its default, list their IDs in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`, for example `{"pi":["openai/gpt-5"]}`; `bridge describe --json` then shows them under `harness_models`.
 7. Log in to the code host of your target repositories: `gh auth login` for GitHub, `glab auth login` for GitLab. The implementation agent opens merge requests with them, and the watcher finds them.
-8. Set up the record modules in this order. Each `<path>` is your choice and lies outside the module checkouts, for example `~/nautilus-data/logbook/private` (example only).
+8. Set up the record modules in this order. Each `<path>` is your choice and lies outside the module checkouts, for example `~/nautilus-data/logbook/team` (example only).
 
    1. A Logbook volume, for example `private`. There is no default volume.
 
