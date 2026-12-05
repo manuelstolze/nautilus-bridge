@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isMissingFile } from "./files.ts";
 import { record } from "./json.ts";
 import type { Environment } from "./types.ts";
 
@@ -28,7 +29,7 @@ export function readDelegationPause(directory: string): DelegationPause {
   try {
     value = readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { paused: false };
+    if (isMissingFile(error)) return { paused: false };
     return {
       paused: true,
       warning: `cannot read delegation pause state ${path}: ${error instanceof Error ? error.message : String(error)}`,
@@ -64,7 +65,7 @@ export function resumeDelegation(directory: string): boolean {
     rmSync(delegationPausePath(directory));
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if (isMissingFile(error)) return false;
     throw error;
   }
 }

@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bridgeError } from "../../shared/errors.ts";
+import { isMissingFile } from "../../shared/files.ts";
 import { harnessModels, isKnownModel, type HarnessType } from "../../shared/harness-models.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { ChartCommandError, showChart, type ChartLookup } from "../../shared/charts.ts";
@@ -347,7 +348,7 @@ function readSeen(context: StaleContext, path: string): Record<string, string> {
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if (isMissingFile(error)) return {};
     throw new WatchStop("watch", `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
   const seen = record((() => {

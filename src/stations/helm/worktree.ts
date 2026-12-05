@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fastForwardDefaultBranch, gitError } from "../../shared/default-branch.ts";
 import { bridgeError, type BridgeError } from "../../shared/errors.ts";
+import { isMissingFile } from "../../shared/files.ts";
 import { toolLoginFailure } from "../../shared/failure-class.ts";
 import { parseJson, record, successful } from "../../shared/json.ts";
 import type { CommandResult, JsonRecord, Runner } from "../../shared/types.ts";
@@ -114,7 +115,7 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
     listResult = runResult(runner, "herdr", ["workspace", "list"]);
   } catch (error) {
     const originalError = error instanceof WorktreeError ? error.originalError : undefined;
-    if (record(originalError)?.code === "ENOENT") {
+    if (isMissingFile(originalError)) {
       throw new HerdrUnavailableError(`Herdr CLI is unavailable: ${message(originalError)}`);
     }
     throw error;

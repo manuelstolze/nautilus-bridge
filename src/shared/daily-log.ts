@@ -1,5 +1,6 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { isMissingFile } from "./files.ts";
 import type { LogRecord } from "./log-record.ts";
 
 // A daily log is named by its file prefix, such as `watch`. `retiredExtensions`
@@ -95,7 +96,7 @@ export function listLogDays(directory: string, name: DailyLogName): string[] {
   try {
     names = readdirSync(directory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (isMissingFile(error)) return [];
     throw error;
   }
   return names.flatMap((fileName) => {

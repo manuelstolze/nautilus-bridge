@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { isMissingFile } from "../../shared/files.ts";
 
 export type TokenCounts = {
   inputTokens: number | null;
@@ -49,7 +50,7 @@ export async function readDelegationUsage(
         files = await readdir(directory.path, { withFileTypes: true });
         anyDirectoryFound = true;
       } catch (error) {
-        if (!isMissing(error)) {
+        if (!isMissingFile(error)) {
           partial = true;
           reasons.push(`${directory.harness} session folder: ${errorText(error)}`);
         }
@@ -207,10 +208,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function isTokenCount(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-function isMissing(error: unknown): boolean {
-  return isObject(error) && error.code === "ENOENT";
 }
 
 function errorText(error: unknown): string {

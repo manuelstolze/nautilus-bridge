@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 import type { Instance } from "ink";
 import { bridgeError, errorExitCode, type BridgeError } from "../../../shared/errors.ts";
+import { isMissingFile } from "../../../shared/files.ts";
 import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
@@ -101,7 +102,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     try {
       return await readFile(join(logDirectory, logFileName(WATCHER_LOG, date)), "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      if (isMissingFile(error)) return undefined;
       throw error;
     }
   });

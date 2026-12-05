@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
+import { isMissingFile } from "../../shared/files.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { parseLogRecord } from "../../shared/log-record.ts";
 import type { WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
@@ -1331,7 +1332,7 @@ export function viewSource(logbook: Logbook, temporaryDirectory: string): ViewSo
       try {
         return { text: await readFile(join(folder, `${documentKind}.md`), "utf8") };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { text: null };
+        if (isMissingFile(error)) return { text: null };
         return { text: null, error: errorMessage(error) };
       }
     },
