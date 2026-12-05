@@ -92,6 +92,7 @@ export async function checkModuleVersion(
   try {
     result = await moduleTransport(run)(location, ["--version"]);
   } catch {
+    // A module that cannot run is unsupported; the reason says so.
     return { supported: false, reason: `version could not be read; supported range is ${range}` };
   }
   const version = result.code === 0 ? moduleVersion(result.stdout, module) : undefined;

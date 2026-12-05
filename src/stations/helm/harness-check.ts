@@ -101,6 +101,7 @@ export function harnessProgram(runner: Runner, harness: HarnessType): string | u
   try {
     result = runner.run("sh", ["-c", 'command -v "$1"', "sh", harnessName(harness)]);
   } catch {
+    // A shell that cannot run finds no harness program either.
     return undefined;
   }
   const path = result.code === 0 ? result.stdout.split(/\r?\n/, 1)[0].trim() : "";

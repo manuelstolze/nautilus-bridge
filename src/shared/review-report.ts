@@ -355,6 +355,7 @@ export function latestReview(temporaryDirectory: string, repositoryId: string, c
   try {
     changeFolder = changeReviewsFolder(temporaryDirectory, repositoryId, change);
   } catch {
+    // An ID that is not one path segment can have no review.
     return undefined;
   }
   if (unsafeReviewPath(temporaryDirectory, changeFolder)) return undefined;

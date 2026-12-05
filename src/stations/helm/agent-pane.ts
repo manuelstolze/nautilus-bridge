@@ -95,6 +95,7 @@ export function createAgentPane({ runner, runtime }: { runner: Runner; runtime: 
         const pane = findPane(runner, existing[0], resolve(existing[0].path));
         return pane.agent && isHarnessType(pane.agent) ? pane.agent : undefined;
       } catch {
+        // The harness is only a hint; without Herdr's answer there is none.
         return undefined;
       }
     },

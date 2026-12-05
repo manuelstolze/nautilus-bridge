@@ -62,6 +62,7 @@ export function liveWatcherFailures(
   try {
     return lockHasLiveWatcher(directory, isAlive) ? readWatcherState(directory) : emptyWatcherState();
   } catch {
+    // The viewer only shows the failures; a state it cannot read shows none.
     return emptyWatcherState();
   }
 }
