@@ -479,13 +479,6 @@ test("queue refusals use category exit codes and write nothing", async () => {
       code: 1,
     },
     {
-      name: "a leading dash",
-      changes: [change()],
-      args: ["NBR-0006", "--branch", "-x", "--harness-type", "pi"],
-      message: /not a valid Git branch name/,
-      code: 1,
-    },
-    {
       name: "a different recorded branch",
       changes: [change({ branch: "feat/other" })],
       message: /already records branch feat\/other/,
@@ -499,6 +492,19 @@ test("queue refusals use category exit codes and write nothing", async () => {
     assert.match(result.stderr, item.message, item.name);
     assert.match(result.stderr, /Nothing was queued\./, item.name);
     assert.deepEqual(writes(result.logbook), [], item.name);
+  }
+});
+
+test("queue refuses --option=value and a value with a leading dash as usage errors and writes nothing", async () => {
+  for (const args of [
+    ["NBR-0001", "--branch=feat/x", "--json"],
+    ["NBR-0006", "--branch", "-x", "--harness-type", "pi", "--json"],
+  ]) {
+    const result = await run("queue", args, [change()]);
+    assert.equal(result.code, 1, args.join(" "));
+    const output = JSON.parse(result.stdout) as { error: { code: string } };
+    assert.equal(output.error.code, "usage", args.join(" "));
+    assert.deepEqual(writes(result.logbook), [], args.join(" "));
   }
 });
 
@@ -625,7 +631,7 @@ test("queue JSON failures include typed codes and details", async () => {
 test("queue with an unknown harness type is a usage error", async () => {
   const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--harness-type", "codex"], [change()]);
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /--harness-type must be one of: pi, claude/);
+  assert.match(result.stderr, /--harness-type must be one of pi, claude/);
   assert.deepEqual(result.logbook.calls, []);
 });
 

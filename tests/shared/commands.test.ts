@@ -6,7 +6,6 @@ import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
 import { BRIDGE_COMMANDS, DESCRIBE_OPTIONS, describeBridge } from "../../src/shared/commands.ts";
 import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
-import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
 import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
 import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
 import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
@@ -210,8 +209,6 @@ test("command option schemas match the options accepted by each station parser, 
     watch: WATCH_OPTIONS,
     delegate: DELEGATE_OPTIONS,
     review: REVIEW_OPTIONS,
-    queue: QUEUE_OPTIONS,
-    unqueue: UNQUEUE_OPTIONS,
     describe: DESCRIBE_OPTIONS,
   };
   for (const [command, options] of Object.entries(parserOptions)) {
@@ -391,7 +388,7 @@ const stopAfterParsing: Runner = {
 async function changeIdRejected(args: string[]): Promise<boolean> {
   try {
     const result = await capture(() => main(args, stopAfterParsing, {}));
-    return (result.stdout + result.stderr).includes("change ID must be <KEY>-<NNNN>");
+    return /change ID must be <KEY>-<NNNN>|<change-id> must match/.test(result.stdout + result.stderr);
   } catch {
     return false;
   }
