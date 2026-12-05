@@ -4059,7 +4059,7 @@ test("a startup problem returns before the viewer starts its watcher", async () 
     checkResult: {
       ok: true,
       errors: [],
-      warnings: ["no volumes are registered. Create one with: logbook init <name>"],
+      warnings: ["no volumes are registered. Create one with: logbook init <name> <path>"],
     },
   });
   let spawns = 0;
@@ -4087,7 +4087,7 @@ test("without a Logbook volume the viewer exits with code 3, names logbook init,
     checkResult: {
       ok: true,
       errors: [],
-      warnings: ["no volumes are registered. Create one with: logbook init <name>"],
+      warnings: ["no volumes are registered. Create one with: logbook init <name> <path>"],
     },
   });
   const result = await runInTerminal({
@@ -4096,7 +4096,7 @@ test("without a Logbook volume the viewer exits with code 3, names logbook init,
     logbookApi,
   });
   assert.equal(result.code, 3);
-  assert.equal(result.stderr, "The Logbook has no volume. Create one with `logbook init <name>`.\n");
+  assert.equal(result.stderr, "The Logbook has no volume. Create one with `logbook init <name> <path>`.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
   assert.deepEqual(

@@ -98,6 +98,6 @@ export async function startupProblem(location: ModuleLocation, logbook: Logbook)
   if (!result.ok) return undefined;
   const noVolume = result.value.warnings.some((warning) => warning.startsWith("no volumes are registered"));
   return noVolume
-    ? bridgeError("refused", "The Logbook has no volume. Create one with `logbook init <name>`.")
+    ? bridgeError("refused", "The Logbook has no volume. Create one with `logbook init <name> <path>`.")
     : undefined;
 }
