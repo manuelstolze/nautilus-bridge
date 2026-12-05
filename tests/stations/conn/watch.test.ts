@@ -10,7 +10,7 @@ import { readyChanges, type WatchDelegateResult } from "../../../src/stations/co
 import { chartsSkipped } from "../../../src/stations/conn/cleanup.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
-import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
+import { readReviewTemplate } from "../../../src/stations/helm/review-prompt.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
 import type { LogRecord } from "../../../src/shared/log-record.ts";
 import { toLine } from "../../../src/shared/watch-events.ts";

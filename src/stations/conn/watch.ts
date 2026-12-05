@@ -43,7 +43,9 @@ import {
 } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { delegateQueued, readDelegateTemplate } from "../helm/helm.ts";
-import { paneStateFor, readReviewTemplate, reviewForWatcher } from "../helm/review.ts";
+import { paneStateFor } from "../helm/review.ts";
+import { reviewForWatcher } from "../helm/review-watcher.ts";
+import { readReviewTemplate } from "../helm/review-prompt.ts";
 import { BACKEND_NAMES, detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
 import { hcVersionProblem } from "../helm/hc-agent-pane.ts";
 import type { PaneState } from "../../shared/review-report.ts";

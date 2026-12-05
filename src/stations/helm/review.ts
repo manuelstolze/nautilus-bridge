@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
-import { bridgeCommand } from "../../shared/commands.ts";
-import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
-import { createLogbook, type Logbook } from "../../shared/logbook.ts";
-import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
+import { join, resolve } from "node:path";
+import { bridgeError, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
+import type { Logbook } from "../../shared/logbook.ts";
+import { discoverModules, isDirectory } from "../../shared/modules.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
 import {
   axisFile,
@@ -17,7 +13,6 @@ import {
   type ReviewStarter,
 } from "../../shared/review-report.ts";
 import type { Environment, ModuleDiscovery, Runner } from "../../shared/types.ts";
-import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { findRepository } from "../../shared/repository.ts";
 import {
   createReviewTabs,
@@ -39,7 +34,8 @@ import {
   isHarnessType,
   type HarnessType,
 } from "./harness-types.ts";
-import { changeIdError, documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
+import { documentReading, oneLinePrompt } from "./helm.ts";
+import { renderReviewPrompt, reviewAxes } from "./review-prompt.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { invalidBranchName } from "./repository.ts";
 import { listWorktrees, openWorkspace, WorktreeError } from "./worktree.ts";
@@ -51,56 +47,7 @@ import { listWorktrees, openWorkspace, WorktreeError } from "./worktree.ts";
 // prompt. It never claims, writes the Logbook, or touches a merge request,
 // and it checks neither approval nor prerequisites.
 
-export const REVIEW_TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "review-prompt.md");
-
-const PROMPT_HEADING = "# Prompt";
-const UNCOMMITTED_HEADING = "# Uncommitted changes";
-const AXIS_HEADING = "# Axis: ";
 const DEFAULT_TIMEOUT_MS = 120_000;
-
-// The review axes, in template order: one `# Axis: <name>` section each. A
-// new axis is one more section, and its agent writes one more file.
-export function reviewAxes(template: string): string[] {
-  return template
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith(AXIS_HEADING))
-    .map((line) => line.slice(AXIS_HEADING.length).trim());
-}
-
-export type ReviewPromptValues = {
-  change: string;
-  worktree_path: string;
-  branch: string;
-  base: string;
-  commit: string;
-  merge_base: string;
-  document_reading: string;
-  axis_file: string;
-  uncommitted_changes: boolean;
-};
-
-function axisTitle(axis: string): string {
-  return `${axis.charAt(0).toUpperCase()}${axis.slice(1)}`;
-}
-
-// The prompt of one axis: the shared part with that axis's section.
-export function renderReviewPrompt(template: string, axis: string, values: ReviewPromptValues): string {
-  if (!reviewAxes(template).includes(axis)) throw new Error(`review prompt template has no section for axis '${axis}'`);
-  const shared = templateSection(template, PROMPT_HEADING);
-  if (!shared) throw new Error(`review prompt template has no content for '${PROMPT_HEADING}'`);
-  const uncommitted = templateSection(template, UNCOMMITTED_HEADING);
-  if (!uncommitted) throw new Error(`review prompt template has no content for '${UNCOMMITTED_HEADING}'`);
-  const instructions = templateSection(template, `${AXIS_HEADING}${axis}`);
-  if (!instructions) throw new Error(`review prompt template has no content for '${AXIS_HEADING}${axis}'`);
-  const { uncommitted_changes: hasUncommitted, ...rest } = values;
-  return fillTemplate(shared, {
-    ...rest,
-    axis,
-    axis_title: axisTitle(axis),
-    uncommitted: hasUncommitted ? uncommitted : "",
-    axis_instructions: instructions,
-  });
-}
 
 export type ReviewOptions = {
   changeId: string;
@@ -148,9 +95,6 @@ export type ReviewReport = {
   warnings?: string[];
 };
 
-export type ReviewCommandResult =
-  { kind: "help"; code: 0 } | { kind: "report"; code: number; report: ReviewReport; json: boolean };
-
 export type ReviewDependencies = {
   runner: Runner;
   environment: Environment;
@@ -165,51 +109,6 @@ export type ReviewDependencies = {
   now?: () => Date;
   timeoutMs?: number;
 };
-
-export function reviewUsage(): string {
-  return [
-    "Usage: bridge review <change-id> [options]",
-    "       bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]",
-    "",
-    "Starts an advisory review of a delegated change: one review agent per review",
-    "axis, each in its own Herdr tab or hc terminal in the change's worktree. The review never",
-    "approves, marks ready, or merges a merge request.",
-    "",
-    "Options:",
-    `  --harness-type <${HARNESS_TYPE_NAMES.join("|")}>  Harness for the review agents (default: the recorded one, else the picker;`,
-    "                         herdr-core has no picker).",
-    "  --repo-path <path>     Use this local repository path if Charts has no usable path.",
-    "  --branch <branch>      The change's branch when none is recorded.",
-    "  --base <ref>           Compare with this base (default: the repository's default branch).",
-    "  --unrecorded           Read an unrecorded change from the temporary folder, not the Logbook.",
-    "  --json                 Print the result as JSON.",
-    "  -h, --help             Show this help.",
-  ].join("\n");
-}
-
-export function parseReviewOptions(args: string[]): ReviewOptions | "help" | { error: string } {
-  const parsed = parseCommandArguments(bridgeCommand("review"), args);
-  if (!parsed.ok) return { error: parsed.message };
-  if (parsed.help) return "help";
-  const { options } = parsed;
-  const changeId = parsed.positionals[0];
-  const unrecorded = booleanOption(options, "unrecorded");
-  const idError = changeIdError(changeId, unrecorded);
-  if (idError) return { error: idError };
-  const harnessType = stringOption(options, "harness-type");
-  const branch = stringOption(options, "branch");
-  const base = stringOption(options, "base");
-  const repoPath = stringOption(options, "repo-path");
-  return {
-    changeId,
-    unrecorded,
-    ...(branch !== undefined ? { branch } : {}),
-    ...(base !== undefined ? { base } : {}),
-    repoPath: repoPath === undefined ? undefined : resolve(repoPath),
-    harnessType: harnessType !== undefined && isHarnessType(harnessType) ? harnessType : undefined,
-    json: booleanOption(options, "json"),
-  };
-}
 
 function stop(code: ErrorCode, message: string, details: Partial<ReviewReport> = {}): ReviewReport {
   return { ok: false, message, error: bridgeError(code, message, details), ...details };
@@ -535,15 +434,6 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   return { ok: true, message: `Review started in ${tabs.length} tabs.`, ...details };
 }
 
-export function readReviewTemplate(): string {
-  try {
-    return readFileSync(REVIEW_TEMPLATE_PATH, "utf8");
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`cannot read the prompt template ${REVIEW_TEMPLATE_PATH}: ${reason}`, { cause: error });
-  }
-}
-
 const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
@@ -561,115 +451,4 @@ export function reviewTabsFor(
 // The agent status of a review pane on the backend.
 export function paneStateFor(backend: Backend | undefined, runner: Runner, pane: string): PaneState {
   return backend === "hc" ? hcReviewPaneState(runner, pane) : reviewPaneState(runner, pane);
-}
-
-// What the watcher asks `review` to do for a change it holds.
-export type WatcherReviewRequest = { changeId: string; repoPath: string; commit: string };
-export type WatcherReviewContext = {
-  runner: Runner;
-  environment: Environment;
-  homeDirectory: string;
-  temporaryDirectory: string;
-  templatePath?: string;
-  template?: string | undefined;
-  reviewTabs?: ReviewTabs;
-  backend?: Backend;
-  modules?: ModuleDiscovery | undefined;
-};
-
-// Starts a review of a recorded change for the watcher, as `bridge review`
-// would, with the merge request's head commit and the watcher as starter.
-export async function reviewForWatcher(
-  request: WatcherReviewRequest,
-  logbook: Logbook,
-  context: WatcherReviewContext,
-): Promise<ReviewReport> {
-  return review(
-    {
-      changeId: request.changeId,
-      unrecorded: false,
-      repoPath: request.repoPath,
-      json: false,
-      startedBy: "watcher",
-      commit: request.commit,
-    },
-    {
-      runner: context.runner,
-      environment: context.environment,
-      homeDirectory: context.homeDirectory,
-      templatePath: context.templatePath ?? REVIEW_TEMPLATE_PATH,
-      template: context.template,
-      temporaryDirectory: context.temporaryDirectory,
-      logbook,
-      modules: context.modules,
-      backend: context.backend,
-      reviewTabs:
-        context.reviewTabs ?? reviewTabsFor(context.backend ?? detectBackend(context.environment), context.runner),
-    },
-  );
-}
-
-export async function runReviewCommand(
-  args: string[],
-  runner: Runner,
-  environment: Environment,
-  overrides: Partial<Pick<ReviewDependencies, "logbook" | "reviewTabs" | "modules" | "temporaryDirectory">> = {},
-): Promise<ReviewCommandResult> {
-  const options = parseReviewOptions(args);
-  if (typeof options === "object" && "error" in options) {
-    const report = stop("usage", options.error);
-    return { kind: "report", code: errorExitCode(report.error!), report, json: args.includes("--json") };
-  }
-  if (options === "help") return { kind: "help", code: 0 };
-
-  const modules = overrides.modules ?? discoverModules(environment, homedir());
-  const run = (command: string, commandArgs: string[]) => runner.run(command, commandArgs);
-  if (!options.unrecorded && modules.logbook.available) {
-    const version = await checkModuleVersion(modules.logbook, "logbook", run);
-    if (!version.supported) {
-      const report = stop("module-version-unsupported", logbookVersionMessage(version), {
-        change: options.changeId,
-      });
-      report.error!.details = {
-        ...report.error!.details,
-        module: "logbook",
-        version: version.version ?? "unknown",
-        supported_range: MODULE_VERSION_RANGES.logbook,
-      };
-      return { kind: "report", code: errorExitCode(report.error!), report, json: options.json };
-    }
-  }
-  if (modules.charts.available) {
-    const version = await checkModuleVersion(modules.charts, "charts", run);
-    if (!version.supported) modules.charts = { ...modules.charts, available: false, unavailableReason: version.reason };
-  }
-  const asyncRunner = (command: string, commandArgs: string[], env?: NodeJS.ProcessEnv) =>
-    Promise.resolve(runner.run(command, commandArgs, env ? { env } : undefined));
-  const logbook = overrides.logbook ?? createLogbook(modules.logbook, moduleTransport(asyncRunner));
-  const report = await review(options, {
-    runner,
-    environment,
-    homeDirectory: homedir(),
-    templatePath: REVIEW_TEMPLATE_PATH,
-    temporaryDirectory: overrides.temporaryDirectory ?? tmpdir(),
-    logbook,
-    modules,
-    reviewTabs: overrides.reviewTabs ?? reviewTabsFor(detectBackend(environment), runner),
-  });
-  return { kind: "report", code: report.ok ? 0 : errorExitCode(report.error!), report, json: options.json };
-}
-
-export function reviewText(report: ReviewReport): string {
-  const lines = [report.message];
-  if (report.change) lines.push(`change: ${report.change}`);
-  if (report.worktree) lines.push(`worktree: ${report.worktree}`);
-  if (report.commit) lines.push(`commit: ${report.commit} (merge base ${report.merge_base} with ${report.base})`);
-  if (report.uncommitted_changes) lines.push("uncommitted changes: present, not reviewed");
-  if (report.report) lines.push(`report: ${report.report}`);
-  for (const tab of report.tabs ?? []) {
-    const outcome = tab.ok ? `prompt sent to ${tab.harness_type}` : `failed: ${tab.message ?? "unknown"}`;
-    lines.push(`${tab.axis}: ${tab.tab ? `tab ${tab.tab}, ` : ""}${outcome}`);
-  }
-  for (const warning of report.warnings ?? []) lines.push(`warning: ${warning}`);
-  return `${lines.join("\n")}\n`;
 }

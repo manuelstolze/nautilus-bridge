@@ -4,7 +4,8 @@ import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
-import { BRIDGE_COMMANDS, describeBridge } from "../../src/shared/commands.ts";
+import { BRIDGE_COMMANDS } from "../../src/shared/commands.ts";
+import { describeBridge } from "../../src/shared/describe.ts";
 import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
 import type { Runner } from "../../src/shared/types.ts";
 

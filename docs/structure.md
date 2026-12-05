@@ -66,9 +66,10 @@ nautilus-bridge/
 │   │   ├── arguments.ts         # parses every command's arguments from its commands.ts entry
 │   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── command-log.ts       # command log: failed module calls of one-shot commands
-│   │   ├── commands.ts          # command schemas and descriptions
+│   │   ├── commands.ts          # command schemas: the BRIDGE_COMMANDS table
 │   │   ├── daily-log.ts         # daily JSONL logs: writing, file names, retention
 │   │   ├── default-branch.ts    # default branch and its fast-forward
+│   │   ├── describe.ts          # bridge describe output, as JSON or prose
 │   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── failure-class.ts     # watcher failure classes and login failures
 │   │   ├── files.ts             # isMissingFile: whether an error means a missing file
@@ -110,8 +111,11 @@ nautilus-bridge/
 │       │   ├── helm.ts
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
+│       │   ├── review-command.ts # bridge review: usage, arguments, and text output
 │       │   ├── review-prompt.md # one shared part and one section per review axis
-│       │   ├── review.ts        # bridge review
+│       │   ├── review-prompt.ts # reads the review template and fills one axis's prompt
+│       │   ├── review-watcher.ts # starts a review for the watcher
+│       │   ├── review.ts        # starts the review agents of a change
 │       │   ├── specify.ts       # bridge specify: opens a specify session
 │       │   └── worktree.ts      # find, inspect, and remove a worktree
 │       ├── radio/

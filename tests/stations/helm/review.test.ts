@@ -18,19 +18,20 @@ import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
 import { createReviewTabs, type Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import {
-  parseReviewOptions,
-  REVIEW_TEMPLATE_PATH,
-  renderReviewPrompt,
   review,
-  reviewAxes,
-  reviewForWatcher,
   hcReviewPaneState,
   reviewPaneState,
-  runReviewCommand,
   type ReviewDependencies,
   type ReviewOptions,
-  type ReviewPromptValues,
 } from "../../../src/stations/helm/review.ts";
+import { parseReviewOptions, runReviewCommand } from "../../../src/stations/helm/review-command.ts";
+import { reviewForWatcher } from "../../../src/stations/helm/review-watcher.ts";
+import {
+  REVIEW_TEMPLATE_PATH,
+  renderReviewPrompt,
+  reviewAxes,
+  type ReviewPromptValues,
+} from "../../../src/stations/helm/review-prompt.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { InMemoryHerdr } from "./in-memory-herdr.ts";
 import { HerdrSpy } from "./herdr-spy.ts";

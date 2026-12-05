@@ -7,7 +7,8 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bridgeError, bridgeErrorOutput, errorExitCode } from "../src/shared/errors.ts";
 import { booleanOption, parseCommandArguments } from "../src/shared/arguments.ts";
-import { BRIDGE_COMMANDS, bridgeCommand, describeBridge, describeBridgeText } from "../src/shared/commands.ts";
+import { BRIDGE_COMMANDS, bridgeCommand } from "../src/shared/commands.ts";
+import { describeBridge, describeBridgeText } from "../src/shared/describe.ts";
 import type { BridgeError } from "../src/shared/errors.ts";
 import { recordingRunner } from "../src/shared/command-log.ts";
 import { discoverModules } from "../src/shared/modules.ts";
@@ -194,7 +195,7 @@ export async function main(
   }
   if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {
-    const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review.ts");
+    const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review-command.ts");
     const result = await runReviewCommand(args, runner, environment, {
       ...(logbook ? { logbook } : {}),
       ...(reviewTabs ? { reviewTabs } : {}),
