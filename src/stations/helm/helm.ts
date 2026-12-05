@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { booleanOption, integerOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
+import { bridgeCommand } from "../../shared/commands.ts";
 import { bridgeError, errorExitCode, moduleError } from "../../shared/errors.ts";
 import { harnessModels, isKnownModel } from "../../shared/harness-models.ts";
 import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
@@ -120,116 +122,55 @@ export type Dependencies = {
 const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-prompt.md");
 const DEFAULT_TIMEOUT_MS = 120_000;
 
-export const DELEGATE_OPTIONS = [
-  "--branch",
-  "--base",
-  "--repo-path",
-  "--harness-type",
-  "--timeout",
-  "--resume",
-  "--model",
-  "--review",
-  "--with-review",
-  "--json",
-  "--unrecorded",
-  "--help",
-  "-h",
-] as const;
-const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout", "--model"] as const;
-
 const realRuntime: Runtime = {
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
 };
 
-function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
-  if (args.includes("--help") || args.includes("-h")) return "help";
-  const positional: string[] = [];
-  const values: Record<string, string> = {};
-  let resume = false;
-  let json = false;
-  let unrecorded = false;
-  let review = false;
-  let withReview = false;
-  const flags = new Set<string>(DELEGATE_VALUE_OPTIONS);
-
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument.startsWith("-") && !DELEGATE_OPTIONS.includes(argument as (typeof DELEGATE_OPTIONS)[number])) {
-      throw new Error(`unknown option: ${argument}`);
-    }
-    if (argument === "--resume") {
-      resume = true;
-      continue;
-    }
-    if (argument === "--json") {
-      json = true;
-      continue;
-    }
-    if (argument === "--unrecorded") {
-      unrecorded = true;
-      continue;
-    }
-    if (argument === "--review") {
-      review = true;
-      continue;
-    }
-    if (argument === "--with-review") {
-      withReview = true;
-      continue;
-    }
-    if (flags.has(argument)) {
-      const value = args[index + 1];
-      if (!value || value.startsWith("--")) throw new Error(`${argument} requires a value`);
-      values[argument] = value;
-      index += 1;
-      continue;
-    }
-    if (argument.startsWith("-")) throw new Error(`unknown option: ${argument}`);
-    positional.push(argument);
-  }
-
-  const idForm = unrecorded ? "<repository-id>/<slug>" : "<KEY>-<NNNN>";
-  if (positional.length !== 1) throw new Error(`delegate requires ${idForm}`);
-  const changeId = positional[0];
-  if (unrecorded) {
-    const match = /^[a-z0-9]+(?:-[a-z0-9]+)*\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(changeId);
-    if (!match || /^[0-9]{4}$/.test(match[1])) {
-      throw new Error(
-        "unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only",
-      );
-    }
-  } else if (!CHANGE_ID.test(changeId)) {
-    throw new Error("change ID must be <KEY>-<NNNN>, for example NBR-0006");
-  }
-  const branch = values["--branch"];
-  const base = values["--base"];
-  if (!branch) throw new Error("delegate requires --branch <branch>");
-  if (!base) throw new Error("delegate requires --base <ref>");
-  if (branch.startsWith("-") || base.startsWith("-")) throw new Error("branch and base must not start with '-'");
-  if (withReview && !resume) throw new Error("--with-review is valid only with --resume");
-  const harnessType = values["--harness-type"] ?? DEFAULT_HARNESS_TYPE;
-  if (!isHarnessType(harnessType)) throw new Error(`--harness-type must be one of: ${HARNESS_TYPE_NAMES.join(", ")}`);
-
-  const timeoutSeconds = values["--timeout"] === undefined ? DEFAULT_TIMEOUT_MS / 1000 : Number(values["--timeout"]);
-  if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds < 1) {
-    throw new Error("--timeout must be a positive whole number of seconds");
-  }
+function parseDelegateOptions(args: string[]): DelegateOptions | "help" | { error: string } {
+  const parsed = parseCommandArguments(bridgeCommand("delegate"), args);
+  if (!parsed.ok) return { error: parsed.message };
+  if (parsed.help) return "help";
+  const { options } = parsed;
+  const changeId = parsed.positionals[0];
+  const unrecorded = booleanOption(options, "unrecorded");
+  const idError = changeIdError(changeId, unrecorded);
+  if (idError) return { error: idError };
+  const resume = booleanOption(options, "resume");
+  const withReview = booleanOption(options, "with-review");
+  if (withReview && !resume) return { error: "--with-review is valid only with --resume" };
+  const givenHarnessType = stringOption(options, "harness-type");
+  const repoPath = stringOption(options, "repo-path");
   return {
     changeId,
-    branch,
-    base,
-    repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
-    harnessType,
-    harnessTypeGiven: values["--harness-type"] !== undefined,
-    model: values["--model"],
+    branch: stringOption(options, "branch") ?? "",
+    base: stringOption(options, "base") ?? "",
+    repoPath: repoPath === undefined ? undefined : resolve(repoPath),
+    harnessType:
+      givenHarnessType !== undefined && isHarnessType(givenHarnessType) ? givenHarnessType : DEFAULT_HARNESS_TYPE,
+    harnessTypeGiven: givenHarnessType !== undefined,
+    model: stringOption(options, "model"),
     resume,
-    timeoutMs: timeoutSeconds * 1000,
-    json,
+    timeoutMs: (integerOption(options, "timeout") ?? DEFAULT_TIMEOUT_MS / 1000) * 1000,
+    json: booleanOption(options, "json"),
     unrecorded,
-    review,
+    review: booleanOption(options, "review"),
     withReview,
   };
+}
+
+// The ID form rules the command table cannot express, shared with review:
+// --unrecorded takes only <repository-id>/<slug> with a slug that is not four
+// digits, and a recorded change only <KEY>-<NNNN>.
+export function changeIdError(changeId: string, unrecorded: boolean): string | undefined {
+  if (unrecorded) {
+    const match = /^[a-z0-9]+(?:-[a-z0-9]+)*\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(changeId);
+    if (!match || /^[0-9]{4}$/.test(match[1]))
+      return "unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only";
+    return undefined;
+  }
+  if (!CHANGE_ID.test(changeId)) return "change ID must be <KEY>-<NNNN>, for example NBR-0006";
+  return undefined;
 }
 
 function renderPrompt(template: string, mode: "delegate" | "resume", values: Record<string, string>): string {
@@ -1090,11 +1031,9 @@ export async function runDelegateCommand(
   logbookOverride?: Logbook,
   agentPaneOverride?: AgentPane,
 ): Promise<DelegateCommandResult> {
-  let options: DelegateOptions | "help";
-  try {
-    options = parseDelegateOptions(args);
-  } catch (error) {
-    const report: Report = stop("usage", error instanceof Error ? error.message : String(error), { claimed: false });
+  const options = parseDelegateOptions(args);
+  if (typeof options === "object" && "error" in options) {
+    const report: Report = stop("usage", options.error, { claimed: false });
     return { kind: "report", code: errorExitCode(report.error!), report, json: args.includes("--json") };
   }
   if (options === "help") return { kind: "help", code: 0 };

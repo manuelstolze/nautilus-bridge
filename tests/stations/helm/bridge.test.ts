@@ -2694,7 +2694,7 @@ test("rejects an unknown --harness-type before any command runs", async () => {
   const report = JSON.parse(output) as { error: { code: string; message: string; details: Record<string, unknown> } };
   assert.deepEqual(Object.keys(report), ["error"]);
   assert.equal(report.error.code, "usage");
-  assert.equal(report.error.message, "--harness-type must be one of: pi, claude");
+  assert.equal(report.error.message, "--harness-type must be one of pi, claude");
   assert.equal(runner.calls.length, 0);
 });
 
@@ -2792,6 +2792,18 @@ test("rejects a four-digit slug for an unrecorded change", async () => {
   assert.equal(result.calls, 0);
 });
 
+test("rejects a --branch value with a leading dash before any command runs", async () => {
+  const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
+  const { code, output } = await captureStdout(() =>
+    main(["delegate", "NBR-0001", "--branch", "-x", "--base", "main", "--json"], runner, { HERDR_ENV: "1" }),
+  );
+  assert.equal(code, 1);
+  const report = JSON.parse(output) as { error: { code: string; message: string } };
+  assert.equal(report.error.code, "usage");
+  assert.equal(report.error.message, "--branch needs a value, not -x");
+  assert.equal(runner.calls.length, 0);
+});
+
 test("rejects an unrecorded change without a slug", async () => {
   const result = await parseFailure(["demo", "--unrecorded", "--branch", "b", "--base", "main"]);
   assert.equal(result.code, 1);
@@ -2803,7 +2815,7 @@ test("rejects old or malformed recorded change IDs before any command runs", asy
   for (const changeId of ["demo/0001", "nbr-0006", "NBR-6"]) {
     const result = await parseFailure([changeId, "--branch", "b", "--base", "main"]);
     assert.equal(result.code, 1);
-    assert.match(result.message, /<KEY>-<NNNN>/);
+    assert.match(result.message, /<KEY>-<NNNN>|<change-id> must be a recorded change ID/);
     assert.equal(result.calls, 0);
   }
 });

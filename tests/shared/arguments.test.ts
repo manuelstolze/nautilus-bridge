@@ -12,7 +12,7 @@ const entry: BridgeCommand = {
   arguments: {
     type: "array",
     prefixItems: [
-      { type: "string", title: "change-id", pattern: "^[A-Z]{3}-[0-9]{4}$" },
+      { type: "string", title: "change-id", description: "a change ID", pattern: "^[A-Z]{3}-[0-9]{4}$" },
       { type: "string", title: "extra" },
     ],
     items: false,
@@ -125,7 +125,7 @@ test("a positional count below minItems or above maxItems fails", () => {
 });
 
 test("a positional that does not match its pattern fails", () => {
-  assert.equal(failure(parse("nbr-1", "--branch", "b")), "<change-id> must match ^[A-Z]{3}-[0-9]{4}$: nbr-1");
+  assert.equal(failure(parse("nbr-1", "--branch", "b")), "<change-id> must be a change ID: nbr-1");
 });
 
 test("--help and -h win over every other argument", () => {

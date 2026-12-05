@@ -16,7 +16,7 @@ import {
   type ReviewRecord,
   type ReviewStarter,
 } from "../../shared/review-report.ts";
-import { CHANGE_ID, type Environment, type ModuleDiscovery, type Runner } from "../../shared/types.ts";
+import type { Environment, ModuleDiscovery, Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { findRepository } from "../../shared/repository.ts";
 import {
@@ -39,7 +39,7 @@ import {
   isHarnessType,
   type HarnessType,
 } from "./harness-types.ts";
-import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
+import { changeIdError, documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { invalidBranchName } from "./repository.ts";
 import { listWorktrees, openWorkspace, WorktreeError } from "./worktree.ts";
@@ -209,20 +209,6 @@ export function parseReviewOptions(args: string[]): ReviewOptions | "help" | { e
     harnessType: harnessType !== undefined && isHarnessType(harnessType) ? harnessType : undefined,
     json: booleanOption(options, "json"),
   };
-}
-
-// The form rules the command table cannot express: --unrecorded takes only
-// <repository-id>/<slug> with a slug that is not four digits, and a recorded
-// change only <KEY>-<NNNN>.
-function changeIdError(changeId: string, unrecorded: boolean): string | undefined {
-  if (unrecorded) {
-    const match = /^[a-z0-9]+(?:-[a-z0-9]+)*\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(changeId);
-    if (!match || /^[0-9]{4}$/.test(match[1]))
-      return "unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only";
-    return undefined;
-  }
-  if (!CHANGE_ID.test(changeId)) return "change ID must be <KEY>-<NNNN>, for example NBR-0006";
-  return undefined;
 }
 
 function stop(code: ErrorCode, message: string, details: Partial<ReviewReport> = {}): ReviewReport {

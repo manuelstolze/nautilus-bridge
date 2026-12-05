@@ -60,7 +60,7 @@ type OptionSchema = {
   minimum?: number;
 };
 
-type PositionalSchema = { title?: string; pattern?: string };
+type PositionalSchema = { title?: string; description?: string; pattern?: string };
 
 type OptionToken = { name: string; rawName: string; value?: string | undefined; inlineValue?: boolean | undefined };
 
@@ -126,7 +126,7 @@ function checkPositionals(command: BridgeCommand, positionals: string[]): { ok: 
   for (const [index, value] of positionals.entries()) {
     const item = items[index];
     if (item?.pattern && !new RegExp(item.pattern).test(value))
-      return usage(`<${item.title ?? "argument"}> must match ${item.pattern}: ${value}`);
+      return usage(`<${item.title ?? "argument"}> must be ${item.description ?? `like ${item.pattern}`}: ${value}`);
   }
   return undefined;
 }
