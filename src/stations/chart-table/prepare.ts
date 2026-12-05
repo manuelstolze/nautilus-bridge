@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { bridgeError, bridgeErrorOutput, errorExitCode } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
+import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
+import { bridgeCommand } from "../../shared/commands.ts";
 import { ChartCommandError, findCharts, showChart } from "../../shared/charts.ts";
 import { createLogbook, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
@@ -14,8 +16,6 @@ import {
   type Runner,
 } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
-
-export const PREPARE_OPTIONS = ["--unrecorded", "--repo-path", "--json", "--help", "-h"] as const;
 
 type PrepareArgs = { repository: string; unrecorded: boolean; repoPath?: string | undefined; json: boolean };
 type PrepareDependencies = {
@@ -47,7 +47,7 @@ type PrepareReport = {
   volume?: string | null;
   logbook_check?: { warnings: string[] };
 };
-type ParsedPrepare = PrepareArgs | "help";
+type ParsedPrepare = PrepareArgs | "help" | { error: string };
 
 const EMPTY_INSTRUCTIONS: Instructions = { constitution: null, agents: null, claude: null };
 
@@ -67,37 +67,18 @@ function usage(): string {
 }
 
 export function parsePrepare(args: string[]): ParsedPrepare {
-  if (args.includes("--help") || args.includes("-h")) return "help";
-  const positional: string[] = [];
-  let repoPath: string | undefined;
-  let unrecorded = false;
-  let json = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === "--unrecorded") {
-      unrecorded = true;
-      continue;
-    }
-    if (argument === "--repo-path") {
-      const value = args[index + 1];
-      if (value === undefined || value.startsWith("--")) throw new Error("--repo-path requires a value");
-      repoPath = resolve(value);
-      index += 1;
-      continue;
-    }
-    if (argument === "--json") {
-      json = true;
-      continue;
-    }
-    if (argument.startsWith("-")) {
-      if (!PREPARE_OPTIONS.includes(argument as (typeof PREPARE_OPTIONS)[number]))
-        throw new Error(`unknown option: ${argument}`);
-      throw new Error(`unexpected option: ${argument}`);
-    }
-    positional.push(argument);
-  }
-  if (positional.length !== 1 || !positional[0].trim()) throw new Error("prepare requires <repository>");
-  return { repository: positional[0].trim(), unrecorded, repoPath, json };
+  const parsed = parseCommandArguments(bridgeCommand("prepare"), args);
+  if (!parsed.ok) return { error: parsed.message };
+  if (parsed.help) return "help";
+  const repository = parsed.positionals[0].trim();
+  if (!repository) return { error: "prepare requires <repository>" };
+  const repoPath = stringOption(parsed.options, "repo-path");
+  return {
+    repository,
+    unrecorded: booleanOption(parsed.options, "unrecorded"),
+    repoPath: repoPath === undefined ? undefined : resolve(repoPath),
+    json: booleanOption(parsed.options, "json"),
+  };
 }
 
 function addNeedsOwner(
@@ -262,12 +243,9 @@ function addRepositoryResolutionItem(report: PrepareReport, text: string): void 
 
 export async function runPrepare(args: string[], dependencies: PrepareDependencies): Promise<number> {
   const requestedJson = args.includes("--json");
-  let parsed: ParsedPrepare;
-  try {
-    parsed = parsePrepare(args);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const typed = bridgeError("usage", message);
+  const parsed = parsePrepare(args);
+  if (typeof parsed === "object" && "error" in parsed) {
+    const typed = bridgeError("usage", parsed.error);
     output(dependencies, requestedJson, { error: typed });
     if (!requestedJson) (dependencies.stderr ?? ((text: string) => void process.stderr.write(text)))(`${usage()}\n`);
     return errorExitCode(typed);

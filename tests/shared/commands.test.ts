@@ -11,7 +11,6 @@ import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
 import { SPECIFY_OPTIONS } from "../../src/stations/helm/specify.ts";
 import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
 import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
-import { PREPARE_OPTIONS } from "../../src/stations/chart-table/prepare.ts";
 import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
 import type { Runner } from "../../src/shared/types.ts";
 
@@ -214,7 +213,6 @@ test("command option schemas match the options accepted by each station parser, 
     review: REVIEW_OPTIONS,
     queue: QUEUE_OPTIONS,
     unqueue: UNQUEUE_OPTIONS,
-    prepare: PREPARE_OPTIONS,
     specify: SPECIFY_OPTIONS,
     describe: DESCRIBE_OPTIONS,
   };
