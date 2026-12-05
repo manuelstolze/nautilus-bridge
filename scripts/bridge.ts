@@ -77,7 +77,7 @@ export function renderError(error: BridgeError, json: boolean): number {
   return errorExitCode(error);
 }
 
-function printText(report: DelegateReport): string {
+export function printText(report: DelegateReport): string {
   const lines = [report.message];
   if (report.change) lines.push(`change: ${report.change}`);
   if (report.workspace) lines.push(`workspace: ${report.workspace}`);
@@ -85,6 +85,7 @@ function printText(report: DelegateReport): string {
   if (report.branch) lines.push(`branch: ${report.branch}${report.base ? ` (base ${report.base})` : ""}`);
   if (report.agent) lines.push(`agent: ${report.agent}`);
   if (report.agent_status) lines.push(`agent status: ${report.agent_status}`);
+  if (report.trusted_repository) lines.push(`trusted in Claude: ${report.trusted_repository}`);
   for (const warning of report.warnings ?? []) lines.push(`warning: ${warning}`);
   return `${lines.join("\n")}\n`;
 }
@@ -194,6 +195,29 @@ export async function main(
       homeDirectory: homedir(),
       renderError: (error) => renderError(error, false),
     });
+  }
+  if (command === "settings") {
+    const { runSettingsCommand, settingsText, settingsUsage } = await import("../src/shared/settings.ts");
+    const result = runSettingsCommand(args, environment, homedir());
+    if (result.kind === "help") {
+      process.stdout.write(`${settingsUsage()}\n`);
+      return 0;
+    }
+    if (result.kind === "error") return renderError(result.error, result.json);
+    process.stdout.write(result.json ? `${JSON.stringify(result.report)}\n` : settingsText(result.report));
+    return 0;
+  }
+  if (command === "trust") {
+    const { runTrustCommand, trustUsage } = await import("../src/stations/helm/trust-command.ts");
+    const { claudeTrustFiles } = await import("../src/stations/helm/claude-trust.ts");
+    const result = runTrustCommand(args, runner, claudeTrustFiles(environment.HOME || homedir()));
+    if (result.kind === "help") {
+      process.stdout.write(`${trustUsage()}\n`);
+      return 0;
+    }
+    if (result.kind === "error") return renderError(result.error, result.json);
+    process.stdout.write(result.json ? `${JSON.stringify(result.report)}\n` : `${result.report.message}\n`);
+    return 0;
   }
   if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {

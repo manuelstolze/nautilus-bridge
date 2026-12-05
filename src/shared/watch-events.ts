@@ -202,6 +202,19 @@ export const WATCH_EVENTS = {
     prefix: "warning",
     attributes: ["reason"],
   },
+  "bridge.watch.change.repository_trusted": {
+    severity: "INFO",
+    subject: "change",
+    label: "trusted",
+    attributes: ["path"],
+  },
+  "bridge.watch.change.trust_warning": {
+    severity: "WARN",
+    subject: "change",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
   "bridge.watch.change.branch_warning": {
     severity: "WARN",
     subject: "change",
@@ -553,6 +566,15 @@ export const watchEvent = {
       "change.id": change,
       reason,
     }),
+  // The main checkout whose Claude trust a delegation recorded.
+  repositoryTrusted: (change: string, path: string): WatchEvent =>
+    event("bridge.watch.change.repository_trusted", `recorded Claude's trust for ${path}`, {
+      "change.id": change,
+      path,
+    }),
+  // `reason` reads `could not record Claude's trust for <path>: …`.
+  trustWarning: (change: string, reason: string): WatchEvent =>
+    event("bridge.watch.change.trust_warning", reason, { "change.id": change, reason }),
   // The default branch warning of a delegation, which reads `kept local …`.
   branchWarning: (change: string, text: string): WatchEvent =>
     event("bridge.watch.change.branch_warning", text, { "change.id": change, reason: text }),

@@ -31,6 +31,7 @@ const expectedCodes = [
   "unauthenticated",
   "worktree-missing",
   "review-missing",
+  "not-a-repository",
 ];
 
 test("lists every Bridge error code with its category, exit code, and meaning", () => {

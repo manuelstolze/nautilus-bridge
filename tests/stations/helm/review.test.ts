@@ -24,7 +24,7 @@ import {
   type ReviewDependencies,
   type ReviewOptions,
 } from "../../../src/stations/helm/review.ts";
-import { parseReviewOptions, runReviewCommand } from "../../../src/stations/helm/review-command.ts";
+import { parseReviewOptions, reviewText, runReviewCommand } from "../../../src/stations/helm/review-command.ts";
 import { reviewForWatcher } from "../../../src/stations/helm/review-watcher.ts";
 import {
   REVIEW_TEMPLATE_PATH,
@@ -953,4 +953,106 @@ test("on herdr-core an unsupported hc version stops the review", async () => {
   } finally {
     world.cleanup();
   }
+});
+
+// Repository trust (NBR-0131): the settings live in the world's ~/.config,
+// and Claude's file is the world's ~/.claude.json.
+function writeTrustSetting(root: string, value: boolean): void {
+  mkdirSync(join(root, ".config", "nautilus-bridge"), { recursive: true });
+  writeFileSync(
+    join(root, ".config", "nautilus-bridge", "settings.json"),
+    JSON.stringify({ version: 1, trustRepository: value }),
+  );
+}
+
+function claudeTrusts(root: string, path: string): boolean {
+  const file = join(root, ".claude.json");
+  if (!existsSync(file)) return false;
+  const value = JSON.parse(readFileSync(file, "utf8")) as {
+    projects?: Record<string, { hasTrustDialogAccepted?: boolean }>;
+  };
+  return value.projects?.[path]?.hasTrustDialogAccepted === true;
+}
+
+// Asserts at every tab that opens that the trust flag is already written.
+function assertTrustBeforeTabs(dependencies: ReviewDependencies, root: string, path: string): { opened: number } {
+  const state = { opened: 0 };
+  const open = dependencies.reviewTabs.open.bind(dependencies.reviewTabs);
+  dependencies.reviewTabs = {
+    ...dependencies.reviewTabs,
+    open: async (...args) => {
+      assert.equal(claudeTrusts(root, path), true);
+      state.opened += 1;
+      return open(...args);
+    },
+  };
+  return state;
+}
+
+test("with the setting on, review on Herdr TUI records Claude's trust before its tabs, also for the picker", async () => {
+  for (const harnessType of ["claude", null] as const) {
+    await withWorld({ changes: [change({ harnessType })] }, async ({ repository, root, dependencies }) => {
+      writeTrustSetting(root, true);
+      const tabs = assertTrustBeforeTabs(dependencies, root, repository);
+
+      const report = await review(options({ repoPath: repository }), dependencies);
+
+      // With the picker, no one picks a harness here, so the tabs time out
+      // after the trust step.
+      if (harnessType === "claude") assert.equal(report.ok, true, report.message);
+      assert.ok(tabs.opened > 0);
+      assert.equal(report.trusted_repository, repository);
+      assert.ok(reviewText(report).includes(`trusted in Claude: ${repository}\n`));
+    });
+  }
+});
+
+test("with the setting on, review on herdr-core records Claude's trust for the main checkout", async () => {
+  const world = hcWorld();
+  try {
+    writeTrustSetting(world.root, true);
+    const tabs = assertTrustBeforeTabs(world.dependencies, world.root, world.repository);
+
+    const report = await review(options({ repoPath: world.worktree }), world.dependencies);
+
+    assert.equal(report.ok, true, report.message);
+    assert.ok(tabs.opened > 0);
+    assert.equal(report.trusted_repository, world.repository);
+    assert.equal(claudeTrusts(world.root, world.worktree), false);
+  } finally {
+    world.cleanup();
+  }
+});
+
+test("review writes no Claude trust for Pi or with the setting off", async () => {
+  for (const [harnessType, setting] of [
+    ["pi", true],
+    ["claude", false],
+  ] as const) {
+    await withWorld({ changes: [change({ harnessType })] }, async ({ repository, root, dependencies }) => {
+      writeTrustSetting(root, setting);
+
+      const report = await review(options({ repoPath: repository }), dependencies);
+
+      assert.equal(report.ok, true, report.message);
+      assert.equal(report.trusted_repository, undefined);
+      assert.equal(existsSync(join(root, ".claude.json")), false);
+      assert.equal(reviewText(report).includes("trusted in Claude"), false);
+    });
+  }
+});
+
+test("a failed trust write in review prints a warning and the review goes on", async () => {
+  await withWorld({}, async ({ repository, root, dependencies }) => {
+    writeTrustSetting(root, true);
+    // A folder where Claude's file should be: the read fails.
+    mkdirSync(join(root, ".claude.json"));
+
+    const report = await review(options({ repoPath: repository }), dependencies);
+
+    assert.equal(report.ok, true, report.message);
+    assert.equal(report.trusted_repository, undefined);
+    assert.ok(report.tabs?.every((tab) => tab.ok));
+    assert.match(reviewText(report), /\nwarning: could not record Claude's trust for .*repository: cannot read/);
+  });
 });

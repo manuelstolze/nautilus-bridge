@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import "../../shared/temporary-state.ts";
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { symlink } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { main, watcherLaunch } from "../../../scripts/bridge.ts";
+import { main, printText, watcherLaunch } from "../../../scripts/bridge.ts";
 import {
   HARNESS_TYPES,
   delegate,
@@ -18,6 +18,7 @@ import {
   type Runtime,
 } from "../../../src/stations/helm/helm.ts";
 import { runDelegateCommand } from "../../../src/stations/helm/delegate-command.ts";
+import { claudeTrustFor } from "../../../src/stations/helm/claude-trust.ts";
 import { delegateQueued } from "../../../src/stations/helm/delegate-queued.ts";
 import type { AgentPane, PaneFailure, PrepareOptions, ReadyPane } from "../../../src/stations/helm/agent-pane.ts";
 import { HERDR_AGENT_NAME } from "../../../src/stations/helm/harness-types.ts";
@@ -5230,5 +5231,201 @@ test("a one-shot command whose module calls succeed creates no command log file"
       }),
     );
     assert.deepEqual(await commandLogRecords(stateHome), []);
+  });
+});
+
+// Repository trust (NBR-0131): the settings live in the fixture's
+// ~/.config, and Claude's file is the fixture's ~/.claude.json.
+function writeTrustSetting(fixture: Fixture, value: boolean): void {
+  mkdirSync(join(fixture.root, ".config", "nautilus-bridge"), { recursive: true });
+  writeFileSync(
+    join(fixture.root, ".config", "nautilus-bridge", "settings.json"),
+    JSON.stringify({ version: 1, trustRepository: value }),
+  );
+}
+
+function claudeFile(fixture: Fixture): string {
+  return join(fixture.root, ".claude.json");
+}
+
+function claudeTrusts(fixture: Fixture, path: string): boolean {
+  if (!existsSync(claudeFile(fixture))) return false;
+  const value = JSON.parse(readFileSync(claudeFile(fixture), "utf8")) as {
+    projects?: Record<string, { hasTrustDialogAccepted?: boolean }>;
+  };
+  return value.projects?.[path]?.hasTrustDialogAccepted === true;
+}
+
+// Asserts at the claim that the trust flag is already written and no pane
+// has started.
+function assertTrustBeforeClaim(fixture: Fixture, runner: FakeRunner): { checked: boolean } {
+  const state = { checked: false };
+  const logbook = logbookFor(runner);
+  const claim = logbook.claim.bind(logbook);
+  logbook.claim = async (...args) => {
+    assert.equal(claudeTrusts(fixture, fixture.repository), true);
+    assert.equal(preparedPane(runner), false);
+    state.checked = true;
+    return claim(...args);
+  };
+  return state;
+}
+
+test("with the setting on, delegate and resume record Claude's trust before the claim on both backends", async () => {
+  for (const backend of ["herdr", "hc"] as const) {
+    for (const resume of [false, true]) {
+      await withFixture(async (fixture) => {
+        const runner = new FakeRunner(fixture);
+        writeTrustSetting(fixture, true);
+        if (resume) resumeExisting(runner, "claude");
+        const deps = dependencies(fixture, runner);
+        deps.backend = backend;
+        const claimed = assertTrustBeforeClaim(fixture, runner);
+
+        const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true, resume }), deps);
+
+        const label = `${backend} resume=${resume}`;
+        assert.equal(result.ok, true, `${label}: ${result.message}`);
+        assert.equal(claimed.checked, true, label);
+        assert.equal(result.trusted_repository, fixture.repository, label);
+        assert.equal(result.trust_warning, undefined, label);
+        assert.equal(sentPrompts(runner).length, 1, label);
+        assert.equal(claudeTrusts(fixture, fixture.repository), true, label);
+        assert.ok(printText(result).includes(`trusted in Claude: ${fixture.repository}\n`), label);
+      });
+    }
+  }
+});
+
+test("with the setting on, a watcher delegation records Claude's trust on both backends", async () => {
+  for (const backend of ["herdr", "hc"] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      writeTrustSetting(fixture, true);
+      const claimed = assertTrustBeforeClaim(fixture, runner);
+
+      const result = await delegateQueued(
+        {
+          changeId: "NBR-0006",
+          branch: "feat/NBR-0006-sample",
+          base: "main",
+          harnessType: "claude",
+          repoPath: fixture.repository,
+          harnessChecked: true,
+          harnessProgram: "/opt/bin/claude",
+        },
+        logbookFor(runner),
+        {
+          runner,
+          environment: environment(fixture),
+          homeDirectory: fixture.root,
+          runtime: fakeRuntime(),
+          agentPane: paneFor(runner),
+          backend,
+        },
+      );
+
+      assert.equal(result.ok, true, `${backend}: ${result.message}`);
+      assert.equal(claimed.checked, true, backend);
+      assert.equal(result.trusted_repository, fixture.repository, backend);
+      assert.equal(sentPrompts(runner).length, 1, backend);
+    });
+  }
+});
+
+test("with the setting off or missing, delegate neither reads nor writes Claude's file", async () => {
+  for (const setting of [false, undefined]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      if (setting !== undefined) writeTrustSetting(fixture, setting);
+      const untouched = () => {
+        throw new Error("Claude's file was touched");
+      };
+      const deps = dependencies(fixture, runner);
+      deps.claudeTrust = {
+        settings: claudeTrustFor(environment(fixture), fixture.root).settings,
+        files: { path: claudeFile(fixture), read: untouched, write: untouched, rename: untouched, remove: untouched },
+      };
+
+      const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), deps);
+
+      assert.equal(result.ok, true, result.message);
+      assert.equal(result.trusted_repository, undefined);
+      assert.equal(result.trust_warning, undefined);
+      assert.deepEqual(result.warnings, ["kept local main: the repository has no origin remote"]);
+      assert.equal(existsSync(claudeFile(fixture)), false);
+      assert.equal(printText(result).includes("trusted in Claude"), false);
+    });
+  }
+});
+
+test("with the flag already set, delegate writes nothing and reports nothing", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    writeTrustSetting(fixture, true);
+    const content = JSON.stringify({ projects: { [fixture.repository]: { hasTrustDialogAccepted: true } } });
+    writeFileSync(claudeFile(fixture), content);
+
+    const result = await delegate(
+      options({ harnessType: "claude", harnessTypeGiven: true }),
+      dependencies(fixture, runner),
+    );
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.trusted_repository, undefined);
+    assert.deepEqual(result.warnings, ["kept local main: the repository has no origin remote"]);
+    assert.equal(readFileSync(claudeFile(fixture), "utf8"), content);
+  });
+});
+
+test("a failed trust write warns and Claude still starts", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    writeTrustSetting(fixture, true);
+    // A folder where Claude's file should be: the read fails.
+    mkdirSync(claudeFile(fixture));
+
+    const result = await delegate(
+      options({ harnessType: "claude", harnessTypeGiven: true }),
+      dependencies(fixture, runner),
+    );
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.trusted_repository, undefined);
+    assert.match(result.trust_warning ?? "", /^could not record Claude's trust for .*repository: cannot read/);
+    assert.ok(result.warnings?.includes(result.trust_warning ?? ""));
+    assert.equal(sentPrompts(runner).length, 1);
+  });
+});
+
+test("with the setting on, a Pi delegation writes no Claude trust", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    writeTrustSetting(fixture, true);
+
+    const result = await delegate(options(), dependencies(fixture, runner));
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.agent, "pi");
+    assert.equal(result.trusted_repository, undefined);
+    assert.equal(existsSync(claudeFile(fixture)), false);
+  });
+});
+
+test("an invalid settings file warns and delegates without trust", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    mkdirSync(join(fixture.root, ".config", "nautilus-bridge"), { recursive: true });
+    const settings = join(fixture.root, ".config", "nautilus-bridge", "settings.json");
+    writeFileSync(settings, "{not json");
+
+    const result = await delegate(
+      options({ harnessType: "claude", harnessTypeGiven: true }),
+      dependencies(fixture, runner),
+    );
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(result.warnings?.some((text) => text.includes(settings)));
+    assert.equal(existsSync(claudeFile(fixture)), false);
   });
 });

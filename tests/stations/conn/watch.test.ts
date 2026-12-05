@@ -3282,6 +3282,33 @@ test("logs every delegate report warning before a successful delegation", async 
   });
 });
 
+test("logs the repository whose Claude trust a delegation recorded, and a trust warning once", async () => {
+  await withFixture([queued()], async (fixture) => {
+    charted(fixture);
+    const trustWarning = "could not record Claude's trust for /work/repository: EACCES";
+    const run = await watch(
+      fixture,
+      [],
+      1,
+      fakeDelegate([], {
+        ok: true,
+        message: "Delegation prompt sent.",
+        trusted_repository: "/work/repository",
+        warnings: [trustWarning, "A"],
+        trust_warning: trustWarning,
+      }),
+    );
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(changeLines(run, "NBR-0006"), [
+      "recorded Claude's trust for /work/repository",
+      `warning: ${trustWarning}`,
+      "warning: A",
+      "delegated feat/NBR-0006-sample with harness type pi",
+    ]);
+  });
+});
+
 test("logs the report warnings of a delegation that fails after the claim", async () => {
   await withFixture([queued()], async (fixture) => {
     charted(fixture);

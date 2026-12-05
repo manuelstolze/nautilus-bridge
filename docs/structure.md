@@ -87,6 +87,7 @@ nautilus-bridge/
 │   │   ├── repository.ts        # target repository lookup and constitution detection
 │   │   ├── review-report.ts     # review report folder, axis files, and verdict
 │   │   ├── scope.ts
+│   │   ├── settings.ts          # bridge settings: the per-machine settings file
 │   │   ├── types.ts             # shared types and the runner and process starter ports
 │   │   ├── versions.ts          # supported module version ranges
 │   │   └── watcher-files.ts     # watcher lock, delegation pause, and state files
@@ -109,6 +110,7 @@ nautilus-bridge/
 │       │   └── watch.ts         # bridge watch: start, loop, and stop
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr TUI side of a delegation
+│       │   ├── claude-trust.ts  # records Claude's repository trust before Claude starts
 │       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
 │       │   ├── delegate-change.ts # reads and checks the change a delegation sends
 │       │   ├── delegate-command.ts # bridge delegate: arguments and the command's run
@@ -129,6 +131,7 @@ nautilus-bridge/
 │       │   ├── review-watcher.ts # starts a review for the watcher
 │       │   ├── review.ts        # starts the review agents of a change
 │       │   ├── specify.ts       # bridge specify: opens a specify session
+│       │   ├── trust-command.ts # bridge trust: records Claude's trust for a repository
 │       │   └── worktree.ts      # find, inspect, and remove a worktree
 │       ├── radio/
 │       │   └── refresh.ts       # find a branch's merge request
@@ -228,6 +231,7 @@ A failed command with `--json` returns an error object, for example `{"error":{"
 | `usage` | 1 | The command, an argument, or an option is invalid |
 | `worktree-missing` | 1 | The change has no worktree on this machine |
 | `review-missing` | 1 | The change has no complete review report |
+| `not-a-repository` | 1 | The path is not in a Git repository |
 | `not-found` | 2 | The requested item does not exist |
 | `volume-not-found` | 2 | No volume with this name is registered; passed through from the Logbook |
 | `entry-not-found` | 2 | No entry has this repository ID |
@@ -359,6 +363,7 @@ The command references live in their own documents:
 - [docs/watch.md](watch.md): `watch` and `watch --once`.
 - [docs/view.md](view.md): `view`, including the `w` key on the watcher log screen.
 - [Specify sessions](#specify-sessions): `specify`.
+- [docs/herdr-setup.md](herdr-setup.md#claude-and-repository-trust): `bridge settings` and `bridge trust`, which record Claude's repository trust ([ADR 0042](adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md)).
 - `bridge describe --json`: each command's `usage`, argument and option schemas, `output` fields, and error codes; `bridge describe` prints the same as prose.
 
 ## Not in version 1

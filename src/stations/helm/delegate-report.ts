@@ -20,6 +20,9 @@ export type Report = {
   agent_status?: AgentStatus;
   warnings?: string[];
   default_branch_warning?: string;
+  // The main checkout whose Claude trust this run recorded, and why it could not.
+  trusted_repository?: string;
+  trust_warning?: string;
   blocked_by?: BlockingPrerequisite[];
 };
 

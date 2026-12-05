@@ -472,3 +472,39 @@ test("describe lists the command log's events under the one-shot commands only",
     );
   }
 });
+
+test("describe lists settings and trust with their options, output fields, and error codes", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const settings = description.commands.find((command) => command.name === "settings");
+  assert.ok(settings);
+  assert.deepEqual(Object.keys(settings.options.properties as Record<string, unknown>), ["trust-repository", "json"]);
+  assert.deepEqual(Object.keys(settings.output.fields), ["ok", "path", "trust_repository", "changed", "warnings"]);
+  assert.deepEqual(settings.errors, ["usage", "external"]);
+  const trust = description.commands.find((command) => command.name === "trust");
+  assert.ok(trust);
+  assert.equal(trust.usage, "<local-path> [--json]");
+  assert.deepEqual(Object.keys(trust.output.fields), ["ok", "message", "repository", "result"]);
+  assert.deepEqual(trust.errors, ["usage", "not-a-repository", "external"]);
+  assert.equal(ERROR_CODES["not-a-repository"].category, "usage");
+});
+
+test("bridge trust outside a Git repository exits with a usage error", async () => {
+  const notGit: Runner = { run: () => ({ code: 128, stdout: "", stderr: "fatal: not a git repository" }) };
+  const result = await capture(() => main(["trust", "/", "--json"], notGit, {}));
+  assert.equal(result.code, 1);
+  assert.equal((JSON.parse(result.stdout) as { error: { code: string } }).error.code, "not-a-repository");
+});
+
+test("bridge settings --json prints the settings from XDG_CONFIG_HOME", async () => {
+  const result = await capture(() =>
+    main(["settings", "--json"], noCommands, { XDG_CONFIG_HOME: "/missing-bridge-config" }),
+  );
+  assert.equal(result.code, 0);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    ok: true,
+    path: "/missing-bridge-config/nautilus-bridge/settings.json",
+    trust_repository: false,
+    changed: false,
+    warnings: [],
+  });
+});

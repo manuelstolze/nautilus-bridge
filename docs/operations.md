@@ -11,7 +11,7 @@ This document is for the change owner who runs the Bridge on their machines. It 
 | `NAUTILUS_CHARTS` | A Charts checkout to run instead of `charts` on `PATH`. |
 | `NAUTILUS_LOOKOUT` | A Lookout checkout for `bridge-specify` to run instead of `lookout` on `PATH`. No Bridge command runs `lookout`. |
 | `XDG_STATE_HOME` | The parent of the [state directory](#state-directory), `~/.local/state` when unset. |
-| `XDG_CONFIG_HOME` | The parent of the Bridge's configuration folder, `~/.config` when unset. It holds `nautilus-bridge/harness-models.json`, the Pi models that `bridge describe --json` lists; see [Harness models](herdr-setup.md#harness-models). |
+| `XDG_CONFIG_HOME` | The parent of the Bridge's configuration folder, `~/.config` when unset. It holds `nautilus-bridge/harness-models.json`, the Pi models that `bridge describe --json` lists; see [Harness models](herdr-setup.md#harness-models). It also holds `nautilus-bridge/settings.json`, this machine's Bridge settings, which `bridge settings` shows and changes; `bridge settings --trust-repository on` makes the Bridge record Claude's trust before Claude starts, and `bridge trust <local path>` records it for one repository; see [Claude and repository trust](herdr-setup.md#claude-and-repository-trust). |
 | `TMPDIR` | The temporary folder, `/tmp` when unset. It holds [unrecorded changes](structure.md#unrecorded-changes) and [review reports](review.md) under `nautilus-bridge/`. |
 | `HC_TERMINAL_ID` | Set by herdr-core in its terminals. When set, the Bridge uses herdr-core, even when `HERDR_ENV` is also set; see [Herdr setup](herdr-setup.md). |
 | `HERDR_ENV` | Set to `1` by Herdr TUI in its panes. Without `HC_TERMINAL_ID`, the Bridge then uses Herdr TUI. |

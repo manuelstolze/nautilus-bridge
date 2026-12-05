@@ -35,6 +35,7 @@ import {
 import { addWarnings, forward, keeping, reportStatus, stop, type Report } from "./delegate-report.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
 import { harnessCheck } from "./harness-check.ts";
+import { claudeTrustFor, trustBeforeClaude, type ClaudeTrust } from "./claude-trust.ts";
 
 // `bridge delegate` sends an approved change to an implementation agent in a
 // worktree; delegate-command.ts reads its arguments, and delegate-queued.ts
@@ -77,6 +78,8 @@ export type Dependencies = {
   modules?: ModuleDiscovery | undefined;
   // The host name for the machine name; the system's by default.
   hostname?: (() => string) | undefined;
+  // The settings and Claude file for repository trust; the real ones by default.
+  claudeTrust?: ClaudeTrust | undefined;
 };
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
@@ -255,6 +258,20 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         agent: harness,
       });
     harnessProgram = { harness, path: checked.program };
+  }
+
+  // With the trustRepository setting on, record Claude's trust for the
+  // repository's main checkout before the claim and the Claude start, so
+  // Claude does not stop at its trust dialog (ADR 0042).
+  if (harness === "claude") {
+    const trust = trustBeforeClaude(
+      runner,
+      repositoryPath,
+      dependencies.claudeTrust ?? claudeTrustFor(environment, homeDirectory),
+    );
+    for (const text of trust.warnings) if (!warnings.includes(text)) warnings.push(text);
+    if (trust.trusted) baseDetails.trusted_repository = trust.trusted;
+    if (trust.failure) baseDetails.trust_warning = trust.failure;
   }
 
   // Claim the change for this machine, with where the merge request will come

@@ -191,6 +191,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         base: "the branch used as the base",
         agent: "the agent harness",
         agent_status: "the agent status after sending the prompt",
+        trusted_repository: "the main checkout whose Claude trust this run recorded, when the setting is on",
+        trust_warning: "why Claude's trust could not be recorded, when the setting is on",
         warnings: "non-blocking warnings",
       },
     },
@@ -264,6 +266,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         uncommitted_changes: "whether the worktree had uncommitted changes, which are not reviewed",
         report: "the review report folder",
         tabs: "each review axis with its tab, pane, harness type, status, axis file, and outcome",
+        trusted_repository: "the main checkout whose Claude trust this review recorded, when the setting is on",
         warnings: "non-blocking warnings",
       },
     },
@@ -463,6 +466,61 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "approval-order",
       "remote-unreachable",
     ],
+  },
+  {
+    name: "settings",
+    usage: ["[--trust-repository <on|off>] [--json]"],
+    summary: "Shows this machine's Bridge settings, or changes one.",
+    arguments: noArguments,
+    options: jsonObject({
+      "trust-repository": {
+        type: "string",
+        enum: ["on", "off"],
+        description: "record Claude's repository trust before Claude starts for delegate, the watcher, and review",
+      },
+      json: { type: "boolean", description: "print the result as JSON" },
+    }),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether the settings were read or changed",
+        path: "the settings file",
+        trust_repository: "whether the Bridge records Claude's repository trust before Claude starts",
+        changed: "whether the command changed the settings file",
+        warnings: "why the settings file could not be read, or that an invalid file was replaced",
+      },
+    },
+    errors: ["usage", "external"],
+  },
+  {
+    name: "trust",
+    usage: ["<local-path> [--json]"],
+    summary:
+      "Records Claude's trust for the main checkout of the Git repository at a local path, whatever the settings.",
+    arguments: {
+      type: "array",
+      prefixItems: [
+        {
+          type: "string",
+          title: "local-path",
+          description: "a path in the repository, its main checkout, or one of its linked worktrees",
+        },
+      ],
+      items: false,
+      minItems: 1,
+      maxItems: 1,
+    },
+    options: jsonObject({ json: { type: "boolean", description: "print the result as JSON" } }),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether Claude trusts the repository",
+        message: "the result message",
+        repository: "the main checkout path that Claude trusts",
+        result: "written when the trust flag was written, already when it was set",
+      },
+    },
+    errors: ["usage", "not-a-repository", "external"],
   },
   {
     name: "describe",
