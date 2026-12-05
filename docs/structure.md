@@ -151,7 +151,14 @@ nautilus-bridge/
 │           │   │   └── viewer.ts # picks the screen; the error boundary
 │           │   ├── style.ts     # the parts' text, without Ink
 │           │   └── text.ts      # widths, fitting, and column slices
-│           ├── view.ts          # state, keys, content, and data reads
+│           ├── view-keys.ts     # how each key changes the state
+│           ├── view-list.ts     # list rows, pills, cards, and the document switcher
+│           ├── view-load.ts     # reads changes, documents, reviews, and volumes
+│           ├── view-log.ts      # the watcher log screen
+│           ├── view-screens.ts  # screen geometry, documents, surfaces, and status bar
+│           ├── view-state.ts    # the viewer state and the selection rules
+│           ├── view-text.ts     # text helpers the viewer's parts share
+│           ├── view.ts          # bridge view arguments and startup; re-exports view-*.ts
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/
 │   ├── herdr-plus-worktree.toml # example Herdr Plus worktree layout with the harness picker
