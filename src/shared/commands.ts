@@ -493,6 +493,13 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
 ];
 
+// The command's entry in BRIDGE_COMMANDS, for the argument parser.
+export function bridgeCommand(name: string): BridgeCommand {
+  const command = BRIDGE_COMMANDS.find((item) => item.name === name);
+  if (!command) throw new Error(`BRIDGE_COMMANDS has no ${name} command`);
+  return command;
+}
+
 export function describeBridge(
   version: string,
   environment: NodeJS.ProcessEnv = process.env,
