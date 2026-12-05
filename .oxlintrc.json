@@ -106,6 +106,22 @@
         "no-undef": "error",
         "no-unused-vars": "error"
       }
+    },
+    {
+      "files": [
+        "src/**",
+        "scripts/**"
+      ],
+      "rules": {
+        "max-lines": [
+          "warn",
+          {
+            "max": 500,
+            "skipBlankLines": false,
+            "skipComments": false
+          }
+        ]
+      }
     }
   ]
 }
