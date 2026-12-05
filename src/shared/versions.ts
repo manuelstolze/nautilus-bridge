@@ -7,6 +7,7 @@ export const MODULE_VERSION_RANGES = {
   logbook: "^2.0",
   charts: "^4.0",
   lookout: "^2.0",
+  library: "^2.0",
 } as const;
 
 export type ModuleName = keyof typeof MODULE_VERSION_RANGES;
