@@ -249,26 +249,26 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
    Add `~/.local/bin` to `PATH` in your shell profile, then open a new shell. To test a Logbook, Charts, or Lookout checkout instead of the linked command, set `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, or `NAUTILUS_LOOKOUT` to its path; see [Finding modules](#finding-modules).
 6. Install at least one harness and log it in: Pi (`pi`) or Claude Code (`claude`). The [harness check](herdr-setup.md#the-harness-check) needs `claude auth status` to report `loggedIn: true`, or `pi --list-models` to list a model. For Pi models other than its default, list their IDs in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`, for example `{"pi":["openai/gpt-5"]}`; `bridge describe --json` then shows them under `harness_models`.
 7. Log in to the code host of your target repositories: `gh auth login` for GitHub, `glab auth login` for GitLab. The implementation agent opens merge requests with them, and the watcher finds them.
-8. Set up the record modules in this order:
+8. Set up the record modules in this order. Each `<path>` is your choice and lies outside the module checkouts, for example `~/nautilus-data/logbook/private` (example only).
 
    1. A Logbook volume, for example `private`. There is no default volume.
 
       ```bash
-      logbook init <volume>
+      logbook init <volume> <path>
       ```
 
    2. A Charts catalog. Create a new one, or clone one you already keep in Git:
 
       ```bash
-      charts catalog create <catalog>
-      charts catalog clone <catalog> --remote <url>
+      charts catalog create <catalog> --path <path> --remote <url>
+      charts catalog clone <catalog> --path <path> --remote <url>
       ```
 
       When you add or update a repository, set its local path with `--local-path <path>`. The `bridge-charts-onboard` skill guides a new entry.
    3. A Library shelf. The first shelf becomes the default shelf.
 
       ```bash
-      library init <shelf>
+      library init <shelf> <path>
       ```
 
 9. Make the skills available to your agent. Pi reads `.agents/skills/`. Claude reads the tracked skill links in each module's `.claude/skills/`; no setup is needed.
