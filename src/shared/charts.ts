@@ -61,7 +61,8 @@ export function listCatalogs(runner: Runner, charts: ModuleLocation): string[] {
     throw new ChartCommandError(
       bridgeError(
         "external",
-        "No catalogs are registered. Run `charts catalog create` or `charts catalog clone` first.",
+        "No catalogs are registered. Run `charts catalog create <name> --path <path> --remote <url>` or " +
+          "`charts catalog clone <name> --path <path> --remote <url>` first.",
       ),
       label,
     );
