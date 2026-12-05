@@ -206,6 +206,18 @@ export async function main(
     process.stdout.write(result.json ? `${JSON.stringify(result.report)}\n` : settingsText(result.report));
     return 0;
   }
+  if (command === "trust") {
+    const { runTrustCommand, trustUsage } = await import("../src/stations/helm/trust-command.ts");
+    const { claudeTrustFiles } = await import("../src/stations/helm/claude-trust.ts");
+    const result = runTrustCommand(args, runner, claudeTrustFiles(environment.HOME || homedir()));
+    if (result.kind === "help") {
+      process.stdout.write(`${trustUsage()}\n`);
+      return 0;
+    }
+    if (result.kind === "error") return renderError(result.error, result.json);
+    process.stdout.write(result.json ? `${JSON.stringify(result.report)}\n` : `${result.report.message}\n`);
+    return 0;
+  }
   if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {
     const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review-command.ts");

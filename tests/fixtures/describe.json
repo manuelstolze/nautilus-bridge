@@ -169,6 +169,12 @@
       "category": "usage",
       "exit_code": 1,
       "meaning": "the change has no complete review report"
+    },
+    {
+      "code": "not-a-repository",
+      "category": "usage",
+      "exit_code": 1,
+      "meaning": "the path is not in a Git repository"
     }
   ],
   "commands": [
@@ -1254,6 +1260,45 @@
         }
       },
       "errors": ["usage", "external"]
+    },
+    {
+      "name": "trust",
+      "usage": "<local-path> [--json]",
+      "summary": "Records Claude's trust for the main checkout of the Git repository at a local path, whatever the settings.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "title": "local-path",
+            "description": "a path in the repository, its main checkout, or one of its linked worktrees"
+          }
+        ],
+        "items": false,
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "json": {
+            "type": "boolean",
+            "description": "print the result as JSON"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "ok": "whether Claude trusts the repository",
+          "message": "the result message",
+          "repository": "the main checkout path that Claude trusts",
+          "result": "written when the trust flag was written, already when it was set"
+        }
+      },
+      "errors": ["usage", "not-a-repository", "external"]
     },
     {
       "name": "describe",

@@ -490,6 +490,36 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     errors: ["usage", "external"],
   },
   {
+    name: "trust",
+    usage: ["<local-path> [--json]"],
+    summary:
+      "Records Claude's trust for the main checkout of the Git repository at a local path, whatever the settings.",
+    arguments: {
+      type: "array",
+      prefixItems: [
+        {
+          type: "string",
+          title: "local-path",
+          description: "a path in the repository, its main checkout, or one of its linked worktrees",
+        },
+      ],
+      items: false,
+      minItems: 1,
+      maxItems: 1,
+    },
+    options: jsonObject({ json: { type: "boolean", description: "print the result as JSON" } }),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether Claude trusts the repository",
+        message: "the result message",
+        repository: "the main checkout path that Claude trusts",
+        result: "written when the trust flag was written, already when it was set",
+      },
+    },
+    errors: ["usage", "not-a-repository", "external"],
+  },
+  {
     name: "describe",
     usage: ["[--json]"],
     summary: "Describes the module, its error codes, and its commands, as prose or with --json as JSON.",

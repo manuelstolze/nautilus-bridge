@@ -42,6 +42,7 @@ export const ERROR_CODES = {
   unauthenticated: { category: "external", exitCode: 4, meaning: "a tool's login is missing or was rejected" },
   "worktree-missing": { category: "usage", exitCode: 1, meaning: "the change has no worktree on this machine" },
   "review-missing": { category: "usage", exitCode: 1, meaning: "the change has no complete review report" },
+  "not-a-repository": { category: "usage", exitCode: 1, meaning: "the path is not in a Git repository" },
 } as const satisfies Record<
   string,
   {
