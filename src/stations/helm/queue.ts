@@ -8,7 +8,9 @@ import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { ticketMismatch } from "../../shared/scope.ts";
 import { MACHINE_NAME } from "../../shared/machine.ts";
-import { CHANGE_ID, type Environment, type ModuleLocation, type Runner } from "../../shared/types.ts";
+import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
+import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
+import { bridgeCommand } from "../../shared/commands.ts";
 import { findRepository } from "../../shared/repository.ts";
 import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
 import {
@@ -44,19 +46,6 @@ type QueueReport = {
 type QueueOutput = QueueReport | { error: BridgeError };
 
 const HARNESS_TYPES: string[] = HARNESS_PICKER.map((harness) => harness.name);
-export const QUEUE_OPTIONS = [
-  "--branch",
-  "--harness-type",
-  "--model",
-  "--review",
-  "--no-review",
-  "--machine",
-  "--repo-path",
-  "--json",
-  "--help",
-  "-h",
-] as const;
-export const UNQUEUE_OPTIONS = ["--json", "--help", "-h"] as const;
 
 function queueUsage(): string {
   return [
@@ -101,60 +90,27 @@ type ParsedQueue = {
   json: boolean;
 };
 
-function parseQueue(args: string[]): ParsedQueue | "help" {
-  if (args.includes("--help") || args.includes("-h")) return "help";
-  const values: Record<string, string> = {};
-  const positional: string[] = [];
-  let json = false;
-  let reviewRequest: boolean | undefined;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument.startsWith("-") && !QUEUE_OPTIONS.includes(argument as (typeof QUEUE_OPTIONS)[number])) {
-      throw new Error(`unknown option: ${argument}`);
-    }
-    if (argument === "--json") {
-      json = true;
-      continue;
-    }
-    if (argument === "--review" || argument === "--no-review") {
-      if (reviewRequest !== undefined) throw new Error("--review and --no-review cannot be used together");
-      reviewRequest = argument === "--review";
-      continue;
-    }
-    if (
-      argument === "--branch" ||
-      argument === "--harness-type" ||
-      argument === "--model" ||
-      argument === "--machine" ||
-      argument === "--repo-path"
-    ) {
-      const value = args[index + 1];
-      if (value === undefined || value.startsWith("--")) throw new Error(`${argument} requires a value`);
-      values[argument] = value;
-      index += 1;
-      continue;
-    }
-    if (argument.startsWith("-")) throw new Error(`unknown option: ${argument}`);
-    positional.push(argument);
-  }
-  if (positional.length !== 1) throw new Error("queue requires <KEY>-<NNNN>");
-  const changeId = positional[0];
-  if (!CHANGE_ID.test(changeId)) throw new Error("change ID must be <KEY>-<NNNN>, for example NBR-0006");
-  const branch = values["--branch"];
-  const harnessType = values["--harness-type"];
-  if (!branch) throw new Error("queue requires --branch <name>");
-  if (harnessType && !HARNESS_TYPES.includes(harnessType)) {
-    throw new Error(`--harness-type must be one of: ${HARNESS_TYPES.join(", ")}`);
-  }
+function parseQueue(args: string[]): ParsedQueue | "help" | { error: string } {
+  const parsed = parseCommandArguments(bridgeCommand("queue"), args);
+  if (!parsed.ok) return { error: parsed.message };
+  if (parsed.help) return "help";
+  const { options } = parsed;
+  const review = booleanOption(options, "review");
+  if (review && booleanOption(options, "no-review"))
+    return { error: "--review and --no-review cannot be used together" };
+  const harnessType = stringOption(options, "harness-type");
+  const model = stringOption(options, "model");
+  const machine = stringOption(options, "machine");
+  const repoPath = stringOption(options, "repo-path");
   return {
-    changeId,
-    branch,
-    harnessType,
-    model: values["--model"],
-    reviewRequest,
-    machine: values["--machine"],
-    repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
-    json,
+    changeId: parsed.positionals[0],
+    branch: stringOption(options, "branch") ?? "",
+    ...(harnessType !== undefined ? { harnessType } : {}),
+    ...(model !== undefined ? { model } : {}),
+    reviewRequest: review ? true : booleanOption(options, "no-review") ? false : undefined,
+    ...(machine !== undefined ? { machine } : {}),
+    repoPath: repoPath === undefined ? undefined : resolve(repoPath),
+    json: booleanOption(options, "json"),
   };
 }
 
@@ -183,12 +139,9 @@ function logbookFor(dependencies: QueueDependencies, module: ModuleLocation): Lo
 
 // Runs `bridge queue` and returns 0 on success or the shared error code.
 export async function runQueue(args: string[], dependencies: QueueDependencies): Promise<number> {
-  let parsed: ParsedQueue | "help";
-  try {
-    parsed = parseQueue(args);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const typed = bridgeError("usage", message);
+  const parsed = parseQueue(args);
+  if (typeof parsed === "object" && "error" in parsed) {
+    const typed = bridgeError("usage", parsed.error);
     output(dependencies, args.includes("--json"), { error: typed });
     if (!args.includes("--json")) {
       (dependencies.stderr ?? ((text: string) => void process.stderr.write(text)))(`${queueUsage()}\n`);
@@ -357,29 +310,19 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
 export async function runUnqueue(args: string[], dependencies: QueueDependencies): Promise<number> {
   const stdout = dependencies.stdout ?? ((text: string) => void process.stdout.write(text));
   const stderr = dependencies.stderr ?? ((text: string) => void process.stderr.write(text));
-  if (args.includes("--help") || args.includes("-h")) {
+  const parsed = parseCommandArguments(bridgeCommand("unqueue"), args);
+  if (parsed.ok && parsed.help) {
     stdout(`${unqueueUsage()}\n`);
     return 0;
   }
   const json = args.includes("--json");
-  const rest = args.filter((argument) => argument !== "--json");
-  const unknown = rest.find(
-    (argument) => argument.startsWith("-") && !UNQUEUE_OPTIONS.includes(argument as (typeof UNQUEUE_OPTIONS)[number]),
-  );
-  const usageError = unknown
-    ? `unknown option: ${unknown}`
-    : rest.length !== 1
-      ? "unqueue requires <KEY>-<NNNN>"
-      : !CHANGE_ID.test(rest[0])
-        ? "change ID must be <KEY>-<NNNN>, for example NBR-0006"
-        : undefined;
-  if (usageError) {
-    const typed = bridgeError("usage", usageError, rest.length ? { change: rest[0] } : {});
+  if (!parsed.ok) {
+    const typed = bridgeError("usage", parsed.message);
     output(dependencies, json, { error: typed });
     if (!json) stderr(`${unqueueUsage()}\n`);
     return errorExitCode(typed);
   }
-  const changeId = rest[0];
+  const changeId = parsed.positionals[0];
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
   if (modules.logbook.available) {
     const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) =>

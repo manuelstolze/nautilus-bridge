@@ -18,19 +18,20 @@ import type { Change } from "../../../src/shared/logbook.ts";
 import type { CommandResult, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
 import { createReviewTabs, type Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import {
-  parseReviewOptions,
-  REVIEW_TEMPLATE_PATH,
-  renderReviewPrompt,
   review,
-  reviewAxes,
-  reviewForWatcher,
   hcReviewPaneState,
   reviewPaneState,
-  runReviewCommand,
   type ReviewDependencies,
   type ReviewOptions,
-  type ReviewPromptValues,
 } from "../../../src/stations/helm/review.ts";
+import { parseReviewOptions, runReviewCommand } from "../../../src/stations/helm/review-command.ts";
+import { reviewForWatcher } from "../../../src/stations/helm/review-watcher.ts";
+import {
+  REVIEW_TEMPLATE_PATH,
+  renderReviewPrompt,
+  reviewAxes,
+  type ReviewPromptValues,
+} from "../../../src/stations/helm/review-prompt.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { InMemoryHerdr } from "./in-memory-herdr.ts";
 import { HerdrSpy } from "./herdr-spy.ts";
@@ -587,8 +588,24 @@ test("an unknown option is a usage error", async () => {
   assert.equal(code, 1);
   assert.equal(report.error?.code, "usage");
   assert.equal(report.message, "unknown option: --resume");
-  assert.throws(() => parseReviewOptions(["NBR-0006", "--harness-type", "vim"]), /--harness-type must be one of/);
+  assert.deepEqual(parseReviewOptions(["NBR-0006", "--harness-type", "vim"]), {
+    error: "--harness-type must be one of pi, claude",
+  });
   assert.equal(parseReviewOptions(["--help"]), "help");
+});
+
+test("a value with a leading dash is a usage error", async () => {
+  const result = await runReviewCommand(
+    ["NBR-0001", "--harness-type", "-x", "--json"],
+    { run: () => ({ code: 1, stdout: "", stderr: "" }) },
+    {},
+  );
+  assert.equal(result.kind, "report");
+  const { code, report, json } = result as Extract<typeof result, { kind: "report" }>;
+  assert.equal(code, 1);
+  assert.equal(json, true);
+  assert.equal(report.error?.code, "usage");
+  assert.equal(report.message, "--harness-type needs a value, not -x");
 });
 
 // Watcher reviews (NBR-0073)

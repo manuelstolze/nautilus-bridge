@@ -2,6 +2,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
+import { bridgeCommand } from "../../shared/commands.ts";
 import { ChartCommandError, showChart } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
 import { discoverModules, isDirectory } from "../../shared/modules.ts";
@@ -21,7 +23,7 @@ import {
   startHcAgent,
   waitForHcAgent,
 } from "./hc-agent-pane.ts";
-import { fillTemplate, oneLinePrompt } from "./helm.ts";
+import { fillTemplate, oneLinePrompt } from "./delegate-prompt.ts";
 import { ensureRepositoryWorkspace, WorktreeError } from "./worktree.ts";
 
 // `bridge specify <repository-id> --readiness` opens a specify session: one
@@ -35,8 +37,6 @@ import { ensureRepositoryWorkspace, WorktreeError } from "./worktree.ts";
 export const SPECIFY_READINESS_TEMPLATE_PATH = fileURLToPath(
   new URL("../../../templates/specify-readiness.txt", import.meta.url),
 );
-
-export const SPECIFY_OPTIONS = ["--readiness", "--harness-type", "--json", "--help", "-h"] as const;
 
 // A specify session runs Claude unless the change owner names another harness.
 export const SPECIFY_DEFAULT_HARNESS: HarnessType = "claude";
@@ -92,30 +92,16 @@ export function specifyUsage(): string {
   ].join("\n");
 }
 
-export function parseSpecifyOptions(args: string[]): SpecifyOptions | "help" {
-  if (args.includes("--help") || args.includes("-h")) return "help";
-  const positional: string[] = [];
-  let readiness = false;
-  let json = false;
-  let harnessType: string | undefined;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === "--readiness") readiness = true;
-    else if (argument === "--json") json = true;
-    else if (argument === "--harness-type") {
-      const value = args[index + 1];
-      if (!value || value.startsWith("-")) throw new Error("--harness-type requires a value");
-      harnessType = value;
-      index += 1;
-    } else if (argument.startsWith("-")) throw new Error(`unknown option: ${argument}`);
-    else positional.push(argument);
-  }
-  if (positional.length !== 1) throw new Error("specify requires one <repository-id>");
-  if (!readiness) throw new Error("specify requires --readiness; it opens only readiness requests");
-  if (harnessType !== undefined && !isHarnessType(harnessType)) {
-    throw new Error(`--harness-type must be one of: ${HARNESS_TYPE_NAMES.join(", ")}`);
-  }
-  return { repository: positional[0], harnessType: harnessType ?? SPECIFY_DEFAULT_HARNESS, json };
+export function parseSpecifyOptions(args: string[]): SpecifyOptions | "help" | { error: string } {
+  const parsed = parseCommandArguments(bridgeCommand("specify"), args);
+  if (!parsed.ok) return { error: parsed.message };
+  if (parsed.help) return "help";
+  const harnessType = stringOption(parsed.options, "harness-type");
+  return {
+    repository: parsed.positionals[0],
+    harnessType: harnessType !== undefined && isHarnessType(harnessType) ? harnessType : SPECIFY_DEFAULT_HARNESS,
+    json: booleanOption(parsed.options, "json"),
+  };
 }
 
 // The Bridge checkout that holds the entry file, through any symlink to it,
@@ -343,11 +329,9 @@ export async function runSpecifyCommand(
   args: string[],
   dependencies: SpecifyDependencies,
 ): Promise<SpecifyCommandResult> {
-  let options: SpecifyOptions | "help";
-  try {
-    options = parseSpecifyOptions(args);
-  } catch (error) {
-    const report = stop("usage", error instanceof Error ? error.message : String(error));
+  const options = parseSpecifyOptions(args);
+  if (typeof options === "object" && "error" in options) {
+    const report = stop("usage", options.error);
     return { kind: "report", code: errorExitCode(report.error!), report, json: args.includes("--json") };
   }
   if (options === "help") return { kind: "help", code: 0 };

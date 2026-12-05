@@ -9,8 +9,8 @@ import type { CommandResult, Environment, Runner } from "../../../src/shared/typ
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { chartsSkipped } from "../../../src/stations/conn/cleanup.ts";
 import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
-import { readDelegateTemplate } from "../../../src/stations/helm/helm.ts";
-import { readReviewTemplate } from "../../../src/stations/helm/review.ts";
+import { readDelegateTemplate } from "../../../src/stations/helm/delegate-prompt.ts";
+import { readReviewTemplate } from "../../../src/stations/helm/review-prompt.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
 import type { LogRecord } from "../../../src/shared/log-record.ts";
 import { toLine } from "../../../src/shared/watch-events.ts";
@@ -511,11 +511,22 @@ test("pause and resume reject combinations with each other or other options", as
       ["--pause", "--once"],
       ["--pause", "--interval", "60"],
       ["--resume", "--max-agents", "2"],
-      ["--pause", "--help"],
     ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/, args.join(" "));
+    }
+    assert.equal(existsSync(fixture.state), false);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("--help wins over --pause, --resume, --status, and --stop", async () => {
+  await withFixture([], async (fixture) => {
+    for (const toggle of ["--pause", "--resume", "--status", "--stop"]) {
+      const run = await watch(fixture, [toggle, "--help"]);
+      assert.equal(run.code, 0, toggle);
+      assert.match(run.stdout, /Usage: bridge watch/, toggle);
     }
     assert.equal(existsSync(fixture.state), false);
     assert.deepEqual(fixture.runner.calls, []);
@@ -587,12 +598,10 @@ test("--status, --stop, and --json reject every other combination", async () => 
       ["--json", "--resume"],
       ["--json", "--once"],
       ["--json", "--interval", "60"],
-      ["--status", "--json", "--json"],
       ["--status", "--json", "--once"],
       ["--status", "--repo-path", "x"],
       ["--status", "--once"],
       ["--status", "--backend", "hc"],
-      ["--status", "--help"],
       ["--stop", "--machine", "x"],
       ["--stop", "--interval", "60"],
       ["--stop", "--max-agents", "2"],
@@ -3485,7 +3494,7 @@ test("--max-agents must be a whole number of at least 1", async () => {
     for (const args of [["--max-agents", "0"], ["--max-agents", "x"], ["--max-agents"], ["--max-agents", "1.5"]]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(run.stderr, /--max-agents needs a whole number of at least 1/);
+      assert.match(run.stderr, /--max-agents (must be at least 1|must be a whole number|needs a value)/);
     }
     assert.equal(fixture.runner.calls.length, 0);
   });
@@ -3525,7 +3534,11 @@ test("--max-reviews must be a whole number of at least 1", async () => {
     ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(run.stderr, /--max-reviews needs a whole number of at least 1/, args.join(" "));
+      assert.match(
+        run.stderr,
+        /--max-reviews (must be at least 1|must be a whole number|needs a value)/,
+        args.join(" "),
+      );
     }
     assert.equal(fixture.runner.calls.length, 0);
   });
@@ -3940,7 +3953,7 @@ test("the watcher claims and delegates a queued change through hc outside both t
 });
 
 test("delegate claims after its checks and before creating a Herdr worktree", async () => {
-  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  const { delegateQueued } = await import("../../../src/stations/helm/delegate-queued.ts");
   await withFixture([queued()], async (fixture) => {
     const path = charted(fixture);
     const herdrBeforeClaim: number[] = [];
@@ -4014,7 +4027,7 @@ test("delegate claims after its checks and before creating a Herdr worktree", as
 });
 
 test("a delegation failing after the claim on unparsable Herdr output logs its excerpt", async () => {
-  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  const { delegateQueued } = await import("../../../src/stations/helm/delegate-queued.ts");
   await withFixture([queued()], async (fixture) => {
     const path = charted(fixture);
     fixture.runner.override = (command, args) => {
@@ -4052,7 +4065,7 @@ test("a delegation failing after the claim on unparsable Herdr output logs its e
 });
 
 test("a failed base fetch stays unclaimed and is retried", async () => {
-  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  const { delegateQueued } = await import("../../../src/stations/helm/delegate-queued.ts");
   await withFixture([queued()], async (fixture) => {
     const path = charted(fixture);
     fixture.runner.fetchFails = true;
@@ -4100,7 +4113,7 @@ test("a failed base fetch stays unclaimed and is retried", async () => {
 });
 
 test("approval, prerequisites, and ticket changes stop delegate before claiming", async () => {
-  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  const { delegateQueued } = await import("../../../src/stations/helm/delegate-queued.ts");
   for (const reason of ["prerequisites", "approval", "ticket"] as const) {
     await withFixture([queued()], async (fixture) => {
       charted(fixture, { resolved_ticket_key: "ABC" });
@@ -4140,7 +4153,7 @@ test("approval, prerequisites, and ticket changes stop delegate before claiming"
 });
 
 test("a recorded remote mismatch is retried before the claim", async () => {
-  const { delegateQueued } = await import("../../../src/stations/helm/helm.ts");
+  const { delegateQueued } = await import("../../../src/stations/helm/delegate-queued.ts");
   await withFixture([queued({ remote: "git@gitlab.example:group/demo.git" })], async (fixture) => {
     charted(fixture);
     const environment = {

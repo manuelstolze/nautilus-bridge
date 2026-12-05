@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
-import { BRIDGE_COMMANDS, DESCRIBE_OPTIONS, describeBridge } from "../../src/shared/commands.ts";
-import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
-import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
-import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
-import { SPECIFY_OPTIONS } from "../../src/stations/helm/specify.ts";
-import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
+import { BRIDGE_COMMANDS } from "../../src/shared/commands.ts";
+import { describeBridge } from "../../src/shared/describe.ts";
 import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
-import { PREPARE_OPTIONS } from "../../src/stations/chart-table/prepare.ts";
-import { VIEW_OPTIONS } from "../../src/stations/viewer/view.ts";
 import type { Runner } from "../../src/shared/types.ts";
 
 const noCommands: Runner = {
@@ -39,18 +34,6 @@ async function capture(run: () => Promise<number>): Promise<{ code: number; stdo
     process.stdout.write = originalStdout;
     process.stderr.write = originalStderr;
   }
-}
-
-function commandOptions(name: string): string[] {
-  const command = BRIDGE_COMMANDS.find((item) => item.name === name);
-  assert.ok(command, `missing command ${name}`);
-  const schema = command.options as { properties?: Record<string, unknown> };
-  assert.ok(schema.properties, `${name} has no options schema`);
-  return Object.keys(schema.properties).sort();
-}
-
-function isGlobalHelp(option: string): boolean {
-  return option === "--help" || option === "-h";
 }
 
 test("describes each command with summary, schemas, output fields, and error codes", () => {
@@ -205,27 +188,6 @@ test("every event a watcher writes has exactly the attribute keys describe lists
   }
 });
 
-test("command option schemas match the options accepted by each station parser, except the global --help", () => {
-  const parserOptions: Record<string, readonly string[]> = {
-    view: VIEW_OPTIONS,
-    watch: WATCH_OPTIONS,
-    delegate: DELEGATE_OPTIONS,
-    review: REVIEW_OPTIONS,
-    queue: QUEUE_OPTIONS,
-    unqueue: UNQUEUE_OPTIONS,
-    prepare: PREPARE_OPTIONS,
-    specify: SPECIFY_OPTIONS,
-    describe: DESCRIBE_OPTIONS,
-  };
-  for (const [command, options] of Object.entries(parserOptions)) {
-    assert.ok(options.some(isGlobalHelp), `${command} parser no longer accepts --help`);
-    const parsedOptions = [
-      ...new Set(options.filter((option) => !isGlobalHelp(option)).map((option) => option.replace(/^--/, ""))),
-    ].sort();
-    assert.deepEqual(commandOptions(command), parsedOptions, command);
-  }
-});
-
 test("no command's options schema lists help", () => {
   const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
   for (const command of description.commands) {
@@ -233,14 +195,76 @@ test("no command's options schema lists help", () => {
   }
 });
 
-test("--help and -h print help with exit code 0 for every command", async () => {
+test("--help and -h print help with exit code 0 for every command, also after an unknown option", async () => {
   for (const { name } of BRIDGE_COMMANDS) {
-    for (const flag of ["--help", "-h"]) {
-      const result = await capture(() => main([name, flag], noCommands, {}));
-      assert.equal(result.code, 0, `${name} ${flag}`);
-      assert.equal(result.stderr, "", `${name} ${flag}`);
-      assert.match(result.stdout, new RegExp(`^(?:Usage: )?\\s*bridge ${name}\\b`, "m"), `${name} ${flag}`);
+    for (const args of [["--help"], ["-h"], ["--bogus", "--help"], ["--bogus", "-h"]]) {
+      const label = `${name} ${args.join(" ")}`;
+      const result = await capture(() => main([name, ...args], noCommands, {}));
+      assert.equal(result.code, 0, label);
+      assert.equal(result.stderr, "", label);
+      assert.match(result.stdout, new RegExp(`^(?:Usage: )?\\s*bridge ${name}\\b`, "m"), label);
     }
+  }
+});
+
+// view, watch, and describe print a usage error as text on standard error
+// even with --json, as before the shared parser; the others print it as JSON
+// on standard output when --json is given.
+const TEXT_USAGE_ERRORS = ["view", "watch", "describe"];
+
+test("an invalid argument is a usage error with exit code 1 on each command's stream, with and without --json", async () => {
+  for (const name of TEXT_USAGE_ERRORS)
+    assert.ok(
+      BRIDGE_COMMANDS.some((command) => command.name === name),
+      name,
+    );
+  for (const { name } of BRIDGE_COMMANDS) {
+    const text = await capture(() => main([name, "--bogus"], noCommands, {}));
+    assert.equal(text.code, 1, name);
+    assert.equal(text.stdout, "", name);
+    assert.match(text.stderr, /^unknown option: --bogus\n/, name);
+
+    const json = await capture(() => main([name, "--bogus", "--json"], noCommands, {}));
+    assert.equal(json.code, 1, `${name} --json`);
+    if (TEXT_USAGE_ERRORS.includes(name)) {
+      assert.equal(json.stdout, "", `${name} --json`);
+      assert.match(json.stderr, /^unknown option: --bogus\n/, `${name} --json`);
+    } else {
+      assert.equal(json.stderr, "", `${name} --json`);
+      const output = JSON.parse(json.stdout) as { error: { code: string; message: string } };
+      assert.equal(output.error.code, "usage", `${name} --json`);
+      assert.equal(output.error.message, "unknown option: --bogus", `${name} --json`);
+    }
+  }
+});
+
+test("--option=value and option values with a leading dash are usage errors", async () => {
+  for (const args of [
+    ["queue", "NBR-0001", "--branch=feat/x", "--json"],
+    ["review", "NBR-0001", "--harness-type", "-x", "--json"],
+    ["delegate", "NBR-0001", "--branch", "-x", "--base", "main", "--json"],
+  ]) {
+    const result = await capture(() => main(args, noCommands, {}));
+    assert.equal(result.code, 1, args.join(" "));
+    assert.equal((JSON.parse(result.stdout) as { error: { code: string } }).error.code, "usage", args.join(" "));
+  }
+});
+
+test("describe --json prints the stored snapshot, apart from the version", async () => {
+  const snapshot = readFileSync(new URL("../fixtures/describe.json", import.meta.url), "utf8");
+  const configHome = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = "/missing-bridge-config";
+  try {
+    const result = await capture(() => main(["describe", "--json"], noCommands, {}));
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    const described = JSON.parse(result.stdout) as { version: string };
+    assert.match(described.version, /^\d+\.\d+\.\d+$/);
+    // The version changes with every release, so the snapshot holds 0.0.0.
+    assert.equal(JSON.stringify({ ...described, version: "0.0.0" }), JSON.stringify(JSON.parse(snapshot)));
+  } finally {
+    if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = configHome;
   }
 });
 
@@ -376,7 +400,7 @@ const stopAfterParsing: Runner = {
 async function changeIdRejected(args: string[]): Promise<boolean> {
   try {
     const result = await capture(() => main(args, stopAfterParsing, {}));
-    return (result.stdout + result.stderr).includes("change ID must be <KEY>-<NNNN>");
+    return /change ID must be <KEY>-<NNNN>|<change-id> must be /.test(result.stdout + result.stderr);
   } catch {
     return false;
   }

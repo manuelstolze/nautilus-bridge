@@ -6,7 +6,9 @@ import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bridgeError, bridgeErrorOutput, errorExitCode } from "../src/shared/errors.ts";
-import { BRIDGE_COMMANDS, describeBridge, describeBridgeText, DESCRIBE_OPTIONS } from "../src/shared/commands.ts";
+import { booleanOption, parseCommandArguments } from "../src/shared/arguments.ts";
+import { BRIDGE_COMMANDS, bridgeCommand } from "../src/shared/commands.ts";
+import { describeBridge, describeBridgeText } from "../src/shared/describe.ts";
 import type { BridgeError } from "../src/shared/errors.ts";
 import { recordingRunner } from "../src/shared/command-log.ts";
 import { discoverModules } from "../src/shared/modules.ts";
@@ -14,7 +16,9 @@ import { stateDirectory } from "../src/shared/watcher-files.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
 import type { ReviewTabs } from "../src/stations/helm/agent-pane.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
-import { HARNESS_TYPES, runDelegateCommand, type AgentPane, type DelegateReport } from "../src/stations/helm/helm.ts";
+import { HARNESS_TYPES, type AgentPane } from "../src/stations/helm/helm.ts";
+import { runDelegateCommand } from "../src/stations/helm/delegate-command.ts";
+import type { DelegateReport } from "../src/stations/helm/delegate-report.ts";
 
 const systemRunner: Runner = {
   run(command, args, options = {}) {
@@ -136,19 +140,18 @@ export async function main(
     return 0;
   }
   if (command === "describe") {
-    const describeUsage = "Usage: bridge describe [--json]\n";
-    if (args.includes("--help") || args.includes("-h")) {
-      process.stdout.write(describeUsage);
+    const parsed = parseCommandArguments(bridgeCommand("describe"), args);
+    if (parsed.ok && parsed.help) {
+      process.stdout.write("Usage: bridge describe [--json]\n");
       return 0;
     }
-    const unknown = args.find((argument) => !DESCRIBE_OPTIONS.includes(argument as (typeof DESCRIBE_OPTIONS)[number]));
-    if (unknown) return renderError(bridgeError("usage", `unknown option: ${unknown}`), false);
+    if (!parsed.ok) return renderError(bridgeError("usage", parsed.message), false);
     const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
       version: string;
     };
     const description = describeBridge(manifest.version);
     process.stdout.write(
-      args.includes("--json") ? `${JSON.stringify(description)}\n` : describeBridgeText(description),
+      booleanOption(parsed.options, "json") ? `${JSON.stringify(description)}\n` : describeBridgeText(description),
     );
     return 0;
   }
@@ -194,7 +197,7 @@ export async function main(
   }
   if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {
-    const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review.ts");
+    const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review-command.ts");
     const result = await runReviewCommand(args, runner, environment, {
       ...(logbook ? { logbook } : {}),
       ...(reviewTabs ? { reviewTabs } : {}),

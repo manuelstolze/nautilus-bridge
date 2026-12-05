@@ -63,11 +63,13 @@ nautilus-bridge/
 │   └── tag-version.mjs          # the tag-version workflow's tag step
 ├── src/
 │   ├── shared/
+│   │   ├── arguments.ts         # parses every command's arguments from its commands.ts entry
 │   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── command-log.ts       # command log: failed module calls of one-shot commands
-│   │   ├── commands.ts          # command schemas and descriptions
+│   │   ├── commands.ts          # command schemas: the BRIDGE_COMMANDS table
 │   │   ├── daily-log.ts         # daily JSONL logs: writing, file names, retention
 │   │   ├── default-branch.ts    # default branch and its fast-forward
+│   │   ├── describe.ts          # bridge describe output, as JSON or prose
 │   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── failure-class.ts     # watcher failure classes and login failures
 │   │   ├── files.ts             # isMissingFile: whether an error means a missing file
@@ -97,20 +99,35 @@ nautilus-bridge/
 │       │   ├── queued.ts        # queued delegation and stale claims
 │       │   ├── refresh.ts       # record merge requests and mark changes done
 │       │   ├── reviews.ts       # start and end watcher reviews
-│       │   └── watch.ts
+│       │   ├── watch-arguments.ts # bridge watch arguments and help
+│       │   ├── watch-control.ts # --pause, --resume, --status, and --stop
+│       │   ├── watch-failures.ts # failure classes and retries of the polls
+│       │   ├── watch-lock.ts    # one watcher per machine
+│       │   ├── watch-poll.ts    # one poll: refresh, cleanup, delegation, reviews
+│       │   ├── watch-start.ts   # the checks before the watcher starts
+│       │   ├── watch-support.ts # sleep, signals, and messages for the watcher
+│       │   └── watch.ts         # bridge watch: start, loop, and stop
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr TUI side of a delegation
 │       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
+│       │   ├── delegate-change.ts # reads and checks the change a delegation sends
+│       │   ├── delegate-command.ts # bridge delegate: arguments and the command's run
 │       │   ├── delegate-prompt.md
+│       │   ├── delegate-prompt.ts # reads the delegation template and fills its sections
+│       │   ├── delegate-queued.ts # delegates a change the watcher has claimed
+│       │   ├── delegate-report.ts # the delegation report and its stop helpers
 │       │   ├── git-worktree.ts  # Git worktrees for herdr-core
 │       │   ├── harness-check.ts # the harness check before a claim or review
 │       │   ├── harness-types.ts # harness types and Herdr agent names
 │       │   ├── hc-agent-pane.ts # the herdr-core side of a delegation and review
-│       │   ├── helm.ts
+│       │   ├── helm.ts          # delegate: from the checks through the claim to the prompt
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
+│       │   ├── review-command.ts # bridge review: usage, arguments, and text output
 │       │   ├── review-prompt.md # one shared part and one section per review axis
-│       │   ├── review.ts        # bridge review
+│       │   ├── review-prompt.ts # reads the review template and fills one axis's prompt
+│       │   ├── review-watcher.ts # starts a review for the watcher
+│       │   ├── review.ts        # starts the review agents of a change
 │       │   ├── specify.ts       # bridge specify: opens a specify session
 │       │   └── worktree.ts      # find, inspect, and remove a worktree
 │       ├── radio/
@@ -134,7 +151,14 @@ nautilus-bridge/
 │           │   │   └── viewer.ts # picks the screen; the error boundary
 │           │   ├── style.ts     # the parts' text, without Ink
 │           │   └── text.ts      # widths, fitting, and column slices
-│           ├── view.ts          # state, keys, content, and data reads
+│           ├── view-keys.ts     # how each key changes the state
+│           ├── view-list.ts     # list rows, pills, cards, and the document switcher
+│           ├── view-load.ts     # reads changes, documents, reviews, and volumes
+│           ├── view-log.ts      # the watcher log screen
+│           ├── view-screens.ts  # screen geometry, documents, surfaces, and status bar
+│           ├── view-state.ts    # the viewer state and the selection rules
+│           ├── view-text.ts     # text helpers the viewer's parts share
+│           ├── view.ts          # bridge view arguments and startup; re-exports view-*.ts
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/
 │   ├── herdr-plus-worktree.toml # example Herdr Plus worktree layout with the harness picker

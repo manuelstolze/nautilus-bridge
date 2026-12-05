@@ -144,7 +144,7 @@ test("--log refuses other options, --date with --follow, and a day without a fil
     writeDay(state, "2026-12-01", [record(DELEGATED, "2026-12-01T08:00:00Z")]);
     const cases: Array<[string[], RegExp]> = [
       [["--log", "--once"], /--log takes only --date, --follow, and --json/],
-      [["--log", "--interval", "5"], /--log takes only --date, --follow, and --json/],
+      [["--log", "--interval", "60"], /--log takes only --date, --follow, and --json/],
       [["--log", "--status"], /--log takes only --date, --follow, and --json/],
       [["--log", "--date", "2026-12-01", "--follow"], /--date and --follow cannot be combined/],
       [["--log", "--date", "2026-11-02"], /no watcher log for 2026-11-02/],
