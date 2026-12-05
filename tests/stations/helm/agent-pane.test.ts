@@ -18,17 +18,22 @@ const BRANCH = "feat/NBR-0006-sample";
 const WORKTREE = "/worktrees/feat-NBR-0006-sample";
 // A one-line prompt longer than Herdr's line limit, as a rendered prompt is.
 const PROMPT = `Implement the approved change. ${"x".repeat(1_100)}`;
-const CLAUDE_HINT = "The agent may be asking whether to trust the folder; answer it in the pane and resume with --resume. See docs/herdr-setup.md.";
-const PI_HINT = "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.";
+const CLAUDE_HINT =
+  "The agent may be asking whether to trust the folder; answer it in the pane and resume with --resume. See docs/herdr-setup.md.";
+const PI_HINT =
+  "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.";
 // Pi's screen without a model login, with more than 5 non-blank lines.
-const PI_SCREEN = "pi v1.6.1\n\nmodel: none\n> \nWarning: no model selected\nError: No API key found for the selected model\nUse /login to log in to a provider\n> \n\n";
+const PI_SCREEN =
+  "pi v1.6.1\n\nmodel: none\n> \nWarning: no model selected\nError: No API key found for the selected model\nUse /login to log in to a provider\n> \n\n";
 const PI_SCREEN_TAIL = [
   "    > ",
   "    Warning: no model selected",
   "    Error: No API key found for the selected model",
   "    Use /login to log in to a provider",
   "    > ",
-].map((line) => line.trimEnd()).join("\n");
+]
+  .map((line) => line.trimEnd())
+  .join("\n");
 
 type Setup = { herdr: InMemoryHerdr; runtime: Runtime };
 
@@ -36,7 +41,9 @@ function setup(newPane: NewPane = {}): Setup {
   let time = 0;
   const runtime: Runtime = {
     now: () => time,
-    sleep: async (milliseconds) => { time += milliseconds; },
+    sleep: async (milliseconds) => {
+      time += milliseconds;
+    },
   };
   const herdr = new InMemoryHerdr(runtime.now, () => WORKTREE);
   herdr.newPane = { id: "pane-new", workspaceId: "workspace-new", content: "agent", agent: "pi", ...newPane };
@@ -111,7 +118,15 @@ test("creates a worktree from a resolved origin base", async () => {
   const world = setup();
   await prepared(world, { base: "origin/main" });
   assert.deepEqual(world.herdr.herdrCalls()[1], [
-    "worktree", "create", "--cwd", REPOSITORY, "--branch", BRANCH, "--base", "origin/main", "--no-focus",
+    "worktree",
+    "create",
+    "--cwd",
+    REPOSITORY,
+    "--branch",
+    BRANCH,
+    "--base",
+    "origin/main",
+    "--no-focus",
   ]);
 });
 
@@ -134,7 +149,10 @@ test("a resume makes the same Herdr calls as before the move", async () => {
 
 test("existingWorktree returns nothing when the branch is absent", async () => {
   const world = setup();
-  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(REPOSITORY, BRANCH);
+  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(
+    REPOSITORY,
+    BRANCH,
+  );
   assert.deepEqual(result, { ok: true });
   assert.deepEqual(world.herdr.herdrCalls(), [["worktree", "list", "--cwd", REPOSITORY]]);
   assert.equal(calls(world.herdr, "worktree", "create"), 0);
@@ -144,7 +162,10 @@ test("existingWorktree returns nothing when the branch is absent", async () => {
 test("existingWorktree returns the path for one matching branch", async () => {
   const world = setup();
   seedExisting(world.herdr, "missing");
-  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(REPOSITORY, BRANCH);
+  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(
+    REPOSITORY,
+    BRANCH,
+  );
   assert.deepEqual(result, { ok: true, path: WORKTREE });
   assert.equal(calls(world.herdr, "worktree", "create"), 0);
   assert.equal(sentLines(world.herdr).length, 0);
@@ -154,7 +175,10 @@ test("existingWorktree fails when more than one worktree has the branch", async 
   const world = setup();
   world.herdr.addWorktree(BRANCH, WORKTREE);
   world.herdr.addWorktree(BRANCH, "/worktrees/other");
-  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(REPOSITORY, BRANCH);
+  const result = await createAgentPane({ runner: world.herdr, runtime: world.runtime }).existingWorktree(
+    REPOSITORY,
+    BRANCH,
+  );
   assert.deepEqual(result, {
     ok: false,
     message: `More than one Herdr worktree uses branch ${BRANCH}.`,
@@ -191,7 +215,11 @@ test("creates a worktree and reports a ready pane for a new delegation", async (
 test("stops when worktree listing fails", async () => {
   const world = setup();
   world.herdr.failures["worktree list"] = { stdout: "list failed" };
-  assert.deepEqual(await refused(world), { ok: false, message: "herdr worktree list failed: list failed", details: {} });
+  assert.deepEqual(await refused(world), {
+    ok: false,
+    message: "herdr worktree list failed: list failed",
+    details: {},
+  });
 });
 
 test("stops when multiple worktrees use the requested branch", async () => {
@@ -206,7 +234,11 @@ test("stops when multiple worktrees use the requested branch", async () => {
 test("stops when Herdr cannot create the worktree", async () => {
   const world = setup();
   world.herdr.failures["worktree create"] = { stderr: "cannot create the worktree" };
-  assert.deepEqual(await refused(world), { ok: false, message: "Could not create the Herdr worktree: cannot create the worktree", details: {} });
+  assert.deepEqual(await refused(world), {
+    ok: false,
+    message: "Could not create the Herdr worktree: cannot create the worktree",
+    details: {},
+  });
 });
 
 test("uses a new worktree when --resume is set but no worktree exists", async () => {
@@ -251,14 +283,19 @@ function rewriteNext(herdr: InMemoryHerdr, action: string, edit: (result: Record
 
 test("prefers the created workspace's ID over the root pane's", async () => {
   const world = setup();
-  rewriteNext(world.herdr, "create", (result) => { result.workspace = { id: "workspace-created" }; });
+  rewriteNext(world.herdr, "create", (result) => {
+    result.workspace = { id: "workspace-created" };
+  });
   // Without a pane status, the workspace comes only from the create answer.
   world.herdr.failures["pane get"] = { stderr: "pane get failed" };
   assert.equal((await refused(world)).details.workspace, "workspace-created");
 });
 
 test("falls back to the root pane's workspace, then the earlier one, when an open names none", async () => {
-  for (const [rootWorkspace, expected] of [["workspace-root", "workspace-root"], [undefined, "workspace-old"]] as const) {
+  for (const [rootWorkspace, expected] of [
+    ["workspace-root", "workspace-root"],
+    [undefined, "workspace-old"],
+  ] as const) {
     const world = setup({ id: "pane-open", workspaceId: "workspace-open" });
     seedExisting(world.herdr, "missing");
     rewriteNext(world.herdr, "open", (result) => {
@@ -275,9 +312,13 @@ test("falls back to the root pane's workspace, then the earlier one, when an ope
 
 test("stops when a created worktree has no path", async () => {
   const world = setup();
-  rewriteNext(world.herdr, "create", (result) => { delete result.worktree; });
+  rewriteNext(world.herdr, "create", (result) => {
+    delete result.worktree;
+  });
   assert.deepEqual(await refused(world), {
-    ok: false, message: "Herdr created a worktree but returned no root pane or worktree path.", details: {},
+    ok: false,
+    message: "Herdr created a worktree but returned no root pane or worktree path.",
+    details: {},
   });
 });
 
@@ -327,7 +368,8 @@ test("stops a resume when --harness-type names a different agent than the pane's
   seedExisting(world.herdr, "idle");
   assert.deepEqual(await refused(world, { resume: true, harnessType: "claude", harnessTypeGiven: true }), {
     ok: false,
-    message: "The worktree's agent is 'pi'. Resume it without --harness-type or with --harness-type pi. No prompt was sent.",
+    message:
+      "The worktree's agent is 'pi'. Resume it without --harness-type or with --harness-type pi. No prompt was sent.",
     details: { agent: "pi", workspace: "workspace-old", worktree: WORKTREE, agent_status: "idle" },
   });
   assert.equal(calls(world.herdr, "pane", "send-text"), 0);
@@ -353,7 +395,10 @@ test("stops a resume when the worktree's agent is unknown and --harness-type is 
     const world = setup();
     seedExisting(world.herdr, "idle", pane);
     const failure = await refused(world, { resume: true });
-    assert.equal(failure.message, "The worktree's agent is unknown. Resume it with --harness-type <pi|claude>. No prompt was sent.");
+    assert.equal(
+      failure.message,
+      "The worktree's agent is unknown. Resume it with --harness-type <pi|claude>. No prompt was sent.",
+    );
     assert.deepEqual(failure.details, {
       ...(pane.agent ? { agent: pane.agent } : {}),
       workspace: "workspace-old",
@@ -442,7 +487,11 @@ test("resumes an agent that Herdr names only in its session", async () => {
 
 test("resumes a worktree with an unnamed agent as the --harness-type given", async () => {
   const world = setup();
-  seedExisting(world.herdr, "idle", { agent: undefined, agentSession: {}, foregroundProcesses: [{ argv0: "claude", name: "claude" }] });
+  seedExisting(world.herdr, "idle", {
+    agent: undefined,
+    agentSession: {},
+    foregroundProcesses: [{ argv0: "claude", name: "claude" }],
+  });
   const ready = await prepared(world, { resume: true, harnessType: "claude", harnessTypeGiven: true });
   assert.equal(ready.harnessType, "claude");
   assert.equal((await ready.send(PROMPT)).ok, true);
@@ -481,7 +530,10 @@ test("starts the agent of a reopened worktree with the given Herdr name", async 
 // Getting a new agent ready
 
 test("answers the harness picker with the requested agent's key", async () => {
-  for (const [harnessType, key] of [["claude", "c"], ["pi", "p"]] as const) {
+  for (const [harnessType, key] of [
+    ["claude", "c"],
+    ["pi", "p"],
+  ] as const) {
     const world = setup({ content: "picker", agent: undefined });
     const ready = await prepared(world, { harnessType, harnessTypeGiven: harnessType !== "pi" });
     assert.equal(ready.harnessType, harnessType);
@@ -504,7 +556,8 @@ test("stops when the layout started a different agent", async () => {
   const world = setup();
   assert.deepEqual(await refused(world, { harnessType: "claude", harnessTypeGiven: true }), {
     ok: false,
-    message: "The worktree started 'pi' instead of 'claude'. No prompt was sent. Install the harness picker: docs/herdr-setup.md",
+    message:
+      "The worktree started 'pi' instead of 'claude'. No prompt was sent. Install the harness picker: docs/herdr-setup.md",
     details: { workspace: "workspace-new", worktree: WORKTREE, agent_status: "idle" },
   });
   assert.equal(calls(world.herdr, "pane", "send-text"), 0);
@@ -539,8 +592,14 @@ test("passes the Herdr name it is given to the agent start", async () => {
 });
 
 test("stops when the agent cannot be started, naming the setup guide when blocked", async () => {
-  const world = setup({ content: "shell", agent: undefined, screen: "$ claude\nDo you trust the files in this folder?\n" });
-  world.herdr.failures["agent start"] = { stderr: "agent implementation is blocked during startup and is not ready for prompts" };
+  const world = setup({
+    content: "shell",
+    agent: undefined,
+    screen: "$ claude\nDo you trust the files in this folder?\n",
+  });
+  world.herdr.failures["agent start"] = {
+    stderr: "agent implementation is blocked during startup and is not ready for prompts",
+  };
   const failure = await refused(world, { harnessType: "claude", harnessTypeGiven: true, timeoutMs: 120_000 });
   assert.equal(
     failure.message,
@@ -553,7 +612,10 @@ test("stops when the agent cannot be started, naming the setup guide when blocke
 test("does not start an agent when another program holds the pane", async () => {
   const world = setup({ content: "busy", agent: undefined });
   const failure = await refused(world, { timeoutMs: 30_000 });
-  assert.equal(failure.message, "No ready agent appeared within 30 seconds. Check the Herdr workspace before continuing.");
+  assert.equal(
+    failure.message,
+    "No ready agent appeared within 30 seconds. Check the Herdr workspace before continuing.",
+  );
   assert.equal(world.runtime.now(), 30_000);
   assert.equal(calls(world.herdr, "agent", "start"), 0);
 });
@@ -617,7 +679,10 @@ test("a blocked Claude gets the folder-trust hint, and an unreadable screen is r
 test("stops after the configured wait timeout and does not send a prompt", async () => {
   const world = setup({ status: "unknown" });
   const failure = await refused(world, { timeoutMs: 2_000 });
-  assert.equal(failure.message, "No ready agent appeared within 2 seconds. Check the Herdr workspace before continuing.");
+  assert.equal(
+    failure.message,
+    "No ready agent appeared within 2 seconds. Check the Herdr workspace before continuing.",
+  );
   assert.deepEqual(failure.details, { workspace: "workspace-new", worktree: WORKTREE, agent_status: "unknown" });
   assert.equal(world.runtime.now(), 2_000);
   assert.equal(calls(world.herdr, "pane", "run"), 0);
@@ -638,7 +703,8 @@ test("sends nothing when the foreground check fails, for a new delegation and a 
       const world = setup();
       const pane = resume ? seedExisting(world.herdr, "idle") : undefined;
       const ready = await prepared(world, { resume });
-      if (problem === "process-info fails") world.herdr.failures["pane process-info"] = { stderr: "process info failed" };
+      if (problem === "process-info fails")
+        world.herdr.failures["pane process-info"] = { stderr: "process info failed" };
       else (pane ?? world.herdr.panes[0]).foregroundProcesses = [{ argv0: "/bin/zsh", name: "zsh" }];
       const failure = await sendRefused(ready);
       assert.equal(
@@ -655,9 +721,10 @@ test("sends nothing when the foreground check fails, for a new delegation and a 
 test("sends nothing when Herdr returns no foreground_processes list", async () => {
   const world = setup();
   const ready = await prepared(world);
-  world.herdr.run = (command, args) => command === "herdr" && args[1] === "process-info"
-    ? { code: 0, stdout: JSON.stringify({ result: { process_info: {} } }), stderr: "" }
-    : InMemoryHerdr.prototype.run.call(world.herdr, command, args);
+  world.herdr.run = (command, args) =>
+    command === "herdr" && args[1] === "process-info"
+      ? { code: 0, stdout: JSON.stringify({ result: { process_info: {} } }), stderr: "" }
+      : InMemoryHerdr.prototype.run.call(world.herdr, command, args);
   assert.equal((await sendRefused(ready)).message, "No prompt was sent: Herdr returned no foreground_processes list.");
 });
 
@@ -700,7 +767,10 @@ test("sends a line within the limit during canonical mode without a retry", asyn
 });
 
 for (const [label, stderr] of [
-  ["pane_send_failed with another message", JSON.stringify({ error: { code: "pane_send_failed", message: "pane is not ready" }, id: "cli:request" })],
+  [
+    "pane_send_failed with another message",
+    JSON.stringify({ error: { code: "pane_send_failed", message: "pane is not ready" }, id: "cli:request" }),
+  ],
   ["another Herdr error code", lineLimitRefusal(1_101).replace("pane_send_failed", "pane_not_found")],
   ["unparsable Herdr error output", "not JSON"],
 ] as const) {
@@ -795,7 +865,11 @@ test("reports the pane's final status, and keeps the last one when Herdr reports
       if (args[1] === "run") world.herdr.panes[0].status = after;
       return result;
     };
-    assert.deepEqual(await ready.send(PROMPT), { ok: true, status: after === "missing" ? "idle" : after, workspace: "workspace-new" });
+    assert.deepEqual(await ready.send(PROMPT), {
+      ok: true,
+      status: after === "missing" ? "idle" : after,
+      workspace: "workspace-new",
+    });
   }
 });
 
@@ -829,9 +903,10 @@ test("a review tab opens in the worktree's workspace, answers the picker, and se
   assert.equal(opened.ok, true, opened.ok ? "" : opened.message);
   const { tab } = opened as { tab: ReviewTab };
   assert.equal(tab.workspace, "workspace-old");
-  assert.deepEqual(world.herdr.tabs.map(({ workspaceId, label }) => ({ workspaceId, label })), [
-    { workspaceId: "workspace-old", label: "review spec" },
-  ]);
+  assert.deepEqual(
+    world.herdr.tabs.map(({ workspaceId, label }) => ({ workspaceId, label })),
+    [{ workspaceId: "workspace-old", label: "review spec" }],
+  );
   const pane = world.herdr.pane(tab.pane)!;
   assert.equal(pane.cwd, WORKTREE);
   assert.deepEqual(pane.keys, ["c"]);
@@ -840,13 +915,23 @@ test("a review tab opens in the worktree's workspace, answers the picker, and se
   assert.deepEqual(pane.sent, [`'${PICKER}'`, PROMPT]);
   assert.equal(world.herdr.pane("pane-old")!.sent.length, 0);
   assert.deepEqual(world.herdr.herdrCalls()[0], [
-    "tab", "create", "--workspace", "workspace-old", "--cwd", WORKTREE, "--label", "review spec", "--no-focus",
+    "tab",
+    "create",
+    "--workspace",
+    "workspace-old",
+    "--cwd",
+    WORKTREE,
+    "--label",
+    "review spec",
+    "--no-focus",
   ]);
 });
 
 test("without a harness type the review tab's picker stays open for the change owner", async () => {
   const world = reviewWorld();
-  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions({ harnessType: undefined }));
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(
+    reviewOptions({ harnessType: undefined }),
+  );
   assert.equal(opened.ok, true);
   const { tab } = opened as { tab: ReviewTab };
   const pane = world.herdr.pane(tab.pane)!;
@@ -857,7 +942,9 @@ test("without a harness type the review tab's picker stays open for the change o
 
 test("without a harness type the prompt goes to the agent the change owner picked", async () => {
   const world = reviewWorld();
-  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions({ harnessType: undefined }));
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(
+    reviewOptions({ harnessType: undefined }),
+  );
   const { tab } = opened as { tab: ReviewTab };
   const pane = world.herdr.pane(tab.pane)!;
   pane.changes.push({ at: 500, agent: "pi", status: "idle" });
@@ -868,7 +955,9 @@ test("without a harness type the prompt goes to the agent the change owner picke
 
 test("without a pick before the timeout no review prompt is sent", async () => {
   const world = reviewWorld();
-  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(reviewOptions({ harnessType: undefined }));
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(
+    reviewOptions({ harnessType: undefined }),
+  );
   const { tab } = opened as { tab: ReviewTab };
   const sent = await tab.send(PROMPT);
   assert.equal(sent.ok, false);
@@ -894,16 +983,20 @@ test("a Claude review agent that asks about trust is reported as blocked", async
   world.herdr.pane(tab.pane)!.status = "blocked";
   const sent = await tab.send(PROMPT);
   assert.equal(sent.ok, false);
-  assert.match((sent as PaneFailure).message, /became 'blocked' before the prompt was sent\. No prompt was sent\. The agent's screen ends with:\n {4}.*starting claude\n/s);
+  assert.match(
+    (sent as PaneFailure).message,
+    /became 'blocked' before the prompt was sent\. No prompt was sent\. The agent's screen ends with:\n {4}.*starting claude\n/s,
+  );
   assert.ok((sent as PaneFailure).message.endsWith(`\n${CLAUDE_HINT}`));
 });
 
 // Herdr answers a command with output that is not JSON.
 function answering(herdr: InMemoryHerdr, group: string, action: string, stdout: string): Runner {
   return {
-    run: (command, args) => command === "herdr" && args[0] === group && args[1] === action
-      ? { code: 0, stdout, stderr: "" }
-      : herdr.run(command, args),
+    run: (command, args) =>
+      command === "herdr" && args[0] === group && args[1] === action
+        ? { code: 0, stdout, stderr: "" }
+        : herdr.run(command, args),
   };
 }
 
@@ -915,8 +1008,9 @@ test("unparsable Herdr output shows a one-line excerpt in the failure message", 
   ];
   for (const [output, expected] of cases) {
     const { herdr, runtime } = setup();
-    const result = await createAgentPane({ runner: answering(herdr, "worktree", "create", output), runtime })
-      .prepare(options());
+    const result = await createAgentPane({ runner: answering(herdr, "worktree", "create", output), runtime }).prepare(
+      options(),
+    );
     assert.equal(result.ok, false);
     const message = (result as PaneFailure).message;
     assert.match(message, /returned invalid JSON: /);

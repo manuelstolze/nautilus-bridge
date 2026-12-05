@@ -1,12 +1,28 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { PrepareOptions, Runtime } from "../../../src/stations/helm/agent-pane.ts";
 import { createGitWorktree } from "../../../src/stations/helm/git-worktree.ts";
-import { createHcAgentPane, ensureRepositorySpace, hcTerminal, HERDR_SPACE_LABEL, herdrSpaceId, startHcAgent } from "../../../src/stations/helm/hc-agent-pane.ts";
+import {
+  createHcAgentPane,
+  ensureRepositorySpace,
+  hcTerminal,
+  HERDR_SPACE_LABEL,
+  herdrSpaceId,
+  startHcAgent,
+} from "../../../src/stations/helm/hc-agent-pane.ts";
 import type { Runner } from "../../../src/shared/types.ts";
 import { InMemoryHc, type HcTerminal } from "./in-memory-hc.ts";
 
@@ -42,9 +58,26 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-hc-pane-")));
   const repository = join(root, "demo");
   spawnSync("git", ["init", "-q", "-b", "main", repository]);
-  spawnSync("git", ["-C", repository, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
+  spawnSync("git", [
+    "-C",
+    repository,
+    "-c",
+    "user.name=T",
+    "-c",
+    "user.email=t@example.com",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "init",
+  ]);
   let time = 0;
-  const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const runtime: Runtime = {
+    now: () => time,
+    sleep: async (milliseconds) => {
+      time += milliseconds;
+    },
+  };
   const home = join(root, "home");
   const bin = join(root, "bin");
   mkdirSync(bin);
@@ -60,17 +93,28 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
       if (command === "hc") return hc.run(command, args);
       if (command === "herdr") return { code: 127, stdout: "", stderr: "herdr: command not found" };
       if (command === "sh") {
-        const result = spawnSync(command, args, { encoding: "utf8", env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } });
+        const result = spawnSync(command, args, {
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` },
+        });
         return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
       }
       return gitRunner.run(command, args);
     },
   };
   return body({
-    bin, hc, runner, runnerCalls, runtime, repository, home,
+    bin,
+    hc,
+    runner,
+    runnerCalls,
+    runtime,
+    repository,
+    home,
     herdrCalls: () => runnerCalls.filter(({ command }) => command === "herdr").map(({ args }) => args),
     worktree: join(home, ".herdr", "worktrees", "demo", "feat-nbr-0006-sample"),
-    tick: (milliseconds) => { time += milliseconds; },
+    tick: (milliseconds) => {
+      time += milliseconds;
+    },
   }).finally(() => rmSync(root, { recursive: true, force: true }));
 }
 
@@ -103,9 +147,10 @@ test("existingWorktree returns nothing when the branch is absent", async () => {
   await withWorld(async (world) => {
     const result = await pane(world).existingWorktree(world.repository, BRANCH);
     assert.deepEqual(result, { ok: true });
-    assert.deepEqual(world.runnerCalls.map(({ command, args }) => [command, ...args]), [[
-      "git", "-C", world.repository, "worktree", "list", "--porcelain",
-    ]]);
+    assert.deepEqual(
+      world.runnerCalls.map(({ command, args }) => [command, ...args]),
+      [["git", "-C", world.repository, "worktree", "list", "--porcelain"]],
+    );
     assert.equal(world.hc.hcCalls().length, 0);
     assert.equal(world.herdrCalls().length, 0);
   });
@@ -128,7 +173,8 @@ test("existingWorktree fails when more than one worktree has the branch", async 
         if (command === "git" && args.includes("--porcelain")) {
           return {
             code: 0,
-            stdout: `worktree ${world.repository}\nbranch refs/heads/main\n\n` +
+            stdout:
+              `worktree ${world.repository}\nbranch refs/heads/main\n\n` +
               `worktree /first\nbranch refs/heads/${BRANCH}\n\n` +
               `worktree /second\nbranch refs/heads/${BRANCH}\n`,
             stderr: "",
@@ -137,7 +183,10 @@ test("existingWorktree fails when more than one worktree has the branch", async 
         return world.runner.run(command, args);
       },
     };
-    const result = await createHcAgentPane({ runner, runtime: world.runtime }).existingWorktree(world.repository, BRANCH);
+    const result = await createHcAgentPane({ runner, runtime: world.runtime }).existingWorktree(
+      world.repository,
+      BRANCH,
+    );
     assert.deepEqual(result, {
       ok: false,
       message: `More than one Git worktree uses branch ${BRANCH}.`,
@@ -151,10 +200,17 @@ test("existingWorktree fails when more than one worktree has the branch", async 
 test("existingHarness reads the harness label of the change's implementation terminal", async () => {
   await withWorld(async (world) => {
     assert.equal(await pane(world).existingHarness(world.repository, BRANCH, "NBR-0006"), undefined);
-    world.hc.addTerminal({ argv: ["claude"], status: "idle", labels: { ...IMPLEMENTATION, "nautilus.harness": "claude" } });
+    world.hc.addTerminal({
+      argv: ["claude"],
+      status: "idle",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "claude" },
+    });
     assert.equal(await pane(world).existingHarness(world.repository, BRANCH, "NBR-0006"), "claude");
     assert.equal(await pane(world).existingHarness(world.repository, BRANCH), undefined);
-    assert.equal(world.hc.hcCalls().some((args) => args[0] === "run" || args[0] === "send"), false);
+    assert.equal(
+      world.hc.hcCalls().some((args) => args[0] === "run" || args[0] === "send"),
+      false,
+    );
   });
 });
 
@@ -168,8 +224,10 @@ test("a new delegation creates a plain Git worktree at the established path, wit
     assert.equal(prepared.ready.worktreePath, world.worktree);
     assert.equal(existsSync(world.worktree), true);
     assert.deepEqual(world.herdrCalls(), []);
-    const createIndex = world.runnerCalls.findIndex(({ command, args }) =>
-      command === "git" && args.includes("worktree") && args.includes("add") && args.includes(world.worktree));
+    const createIndex = world.runnerCalls.findIndex(
+      ({ command, args }) =>
+        command === "git" && args.includes("worktree") && args.includes("add") && args.includes(world.worktree),
+    );
     const startIndex = world.runnerCalls.findIndex(({ command, args }) => command === "hc" && args[0] === "run");
     assert.ok(createIndex >= 0 && startIndex > createIndex);
 
@@ -189,8 +247,14 @@ test("a new delegation creates a plain Git worktree at the established path, wit
     const sent = await prepared.ready.send("the prompt");
     assert.deepEqual(sent, { ok: true, status: "working" });
     assert.deepEqual(terminal.sent, ["the prompt"]);
-    assert.equal(world.hc.calls.some((call) => call.command === "herdr"), false);
-    assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
+    assert.equal(
+      world.hc.calls.some((call) => call.command === "herdr"),
+      false,
+    );
+    assert.equal(
+      world.hc.calls.some((call) => call.command === "herdr-app"),
+      false,
+    );
     const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
     assert.ok(run.includes("--bg") && run.includes("--no-parent"));
   });
@@ -212,24 +276,37 @@ test("starts a non-default model with a model argument and terminal label", asyn
 
 test("the harness starts by the path the harness check found, and its label keeps the harness type", async () => {
   await withWorld(async (world) => {
-    const prepared = await pane(world).prepare(options(world, { harnessProgram: { harness: "claude", path: "/checked/bin/claude" } }));
+    const prepared = await pane(world).prepare(
+      options(world, { harnessProgram: { harness: "claude", path: "/checked/bin/claude" } }),
+    );
     assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
     const [terminal] = world.hc.terminals;
     assert.deepEqual(terminal.argv, ["/checked/bin/claude"]);
     assert.equal(terminal.labels["nautilus.harness"], "claude");
-    assert.equal(world.runnerCalls.some(({ command }) => command === "sh"), false);
+    assert.equal(
+      world.runnerCalls.some(({ command }) => command === "sh"),
+      false,
+    );
   });
 });
 
 test("a harness that is not on the Bridge's PATH is not started", async () => {
   await withWorld(async (world) => {
     rmSync(join(world.bin, "claude"));
-    const prepared = await pane(world).prepare(options(world, { harnessProgram: { harness: "pi", path: "/checked/bin/pi" } }));
+    const prepared = await pane(world).prepare(
+      options(world, { harnessProgram: { harness: "pi", path: "/checked/bin/pi" } }),
+    );
     assert.equal(prepared.ok, false);
     if (!prepared.ok) {
-      assert.equal(prepared.message, "Could not start 'claude' in an hc terminal: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. No prompt was sent.");
+      assert.equal(
+        prepared.message,
+        "Could not start 'claude' in an hc terminal: Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. No prompt was sent.",
+      );
     }
-    assert.equal(world.hc.hcCalls().some((args) => args[0] === "run"), false);
+    assert.equal(
+      world.hc.hcCalls().some((args) => args[0] === "run"),
+      false,
+    );
   });
 });
 
@@ -257,7 +334,11 @@ test("without a change ID, a terminal goes into the given repository space and h
 test("with a change ID, the change's space wins over a given space", async () => {
   await withWorld(async (world) => {
     const started = startHcAgent(world.runner, {
-      cwd: world.repository, agent: "claude", program: "/checked/bin/claude", labels: IMPLEMENTATION, space: "nautilus-repo-demo",
+      cwd: world.repository,
+      agent: "claude",
+      program: "/checked/bin/claude",
+      labels: IMPLEMENTATION,
+      space: "nautilus-repo-demo",
     });
     assert.equal(started.ok, true);
     assert.equal(world.hc.terminals[0].labels["herdr.space"], "nautilus-NBR-0006");
@@ -266,8 +347,16 @@ test("with a change ID, the change's space wins over a given space", async () =>
 
 test("without a change ID or a space, no terminal starts", async () => {
   await withWorld(async (world) => {
-    const started = startHcAgent(world.runner, { cwd: world.repository, agent: "claude", program: "/checked/bin/claude", labels: {} });
-    assert.deepEqual(started, { ok: false, error: "The hc agent pane needs the change ID or a repository space to label its terminal." });
+    const started = startHcAgent(world.runner, {
+      cwd: world.repository,
+      agent: "claude",
+      program: "/checked/bin/claude",
+      labels: {},
+    });
+    assert.deepEqual(started, {
+      ok: false,
+      error: "The hc agent pane needs the change ID or a repository space to label its terminal.",
+    });
     assert.equal(world.hc.terminals.length, 0);
   });
 });
@@ -290,7 +379,10 @@ test("hc statuses map to agent statuses, and an exited program is missing", asyn
     const exited = world.hc.addTerminal({ argv: ["claude"], status: "idle", state: "finished" });
     assert.equal(hcTerminal(world.hc, exited.address).status, "missing");
     assert.deepEqual(hcTerminal(world.hc, "t99"), {
-      status: "missing", labels: {}, notFound: true, error: 'hc get failed: no terminal "t99"',
+      status: "missing",
+      labels: {},
+      notFound: true,
+      error: 'hc get failed: no terminal "t99"',
     });
   });
 });
@@ -320,14 +412,20 @@ test("a Claude blocked on its trust question stops with the resume hint and no p
     const prepared = await pane(world).prepare(options(world));
     assert.equal(prepared.ok, false);
     if (prepared.ok) return;
-    assert.equal(prepared.message, [
-      "The agent in hc terminal t1 became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:",
-      "    Do you trust the files in this folder?",
-      "The agent may be asking whether to trust the folder; answer it with hc attach t1 and resume with --resume. See docs/herdr-setup.md.",
-    ].join("\n"));
+    assert.equal(
+      prepared.message,
+      [
+        "The agent in hc terminal t1 became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:",
+        "    Do you trust the files in this folder?",
+        "The agent may be asking whether to trust the folder; answer it with hc attach t1 and resume with --resume. See docs/herdr-setup.md.",
+      ].join("\n"),
+    );
     assert.equal(prepared.details.agent_status, "blocked");
     assert.deepEqual(world.hc.terminals[0].sent, []);
-    assert.deepEqual(world.hc.hcCalls().filter((args) => args[0] === "read"), [["read", "t1"]]);
+    assert.deepEqual(
+      world.hc.hcCalls().filter((args) => args[0] === "read"),
+      [["read", "t1"]],
+    );
   });
 });
 
@@ -335,20 +433,24 @@ test("a Pi blocked without a model quotes its last 5 screen lines and gives no t
   await withWorld(async (world) => {
     world.hc.newTerminal = {
       status: "blocked",
-      screen: "pi v1.6.1\nmodel: none\n\n> \nWarning: no model selected\nError: No API key found for the selected model\nUse /login\n> \n",
+      screen:
+        "pi v1.6.1\nmodel: none\n\n> \nWarning: no model selected\nError: No API key found for the selected model\nUse /login\n> \n",
     };
     const prepared = await pane(world).prepare(options(world, { harnessType: "pi" }));
     assert.equal(prepared.ok, false);
     if (prepared.ok) return;
-    assert.equal(prepared.message, [
-      "The agent in hc terminal t1 became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:",
-      "    >",
-      "    Warning: no model selected",
-      "    Error: No API key found for the selected model",
-      "    Use /login",
-      "    >",
-      "Pi may have no model: attach with hc attach t1, then log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.",
-    ].join("\n"));
+    assert.equal(
+      prepared.message,
+      [
+        "The agent in hc terminal t1 became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:",
+        "    >",
+        "    Warning: no model selected",
+        "    Error: No API key found for the selected model",
+        "    Use /login",
+        "    >",
+        "Pi may have no model: attach with hc attach t1, then log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.",
+      ].join("\n"),
+    );
     assert.doesNotMatch(prepared.message, /trust/);
   });
 });
@@ -360,7 +462,10 @@ test("an unreadable hc screen is reported in a blocked failure, with the hint", 
     const prepared = await pane(world).prepare(options(world, { harnessType: "pi" }));
     assert.equal(prepared.ok, false);
     if (prepared.ok) return;
-    assert.match(prepared.message, /No prompt was sent\. The agent's screen could not be read: hc read failed: screen gone\. Pi may have no model: attach with hc attach t1/);
+    assert.match(
+      prepared.message,
+      /No prompt was sent\. The agent's screen could not be read: hc read failed: screen gone\. Pi may have no model: attach with hc attach t1/,
+    );
   });
 });
 
@@ -377,17 +482,28 @@ test("no ready agent within the timeout stops and names the terminal", async () 
 test("an existing worktree needs --resume, and a resume reuses its idle terminal without a new one", async () => {
   await withWorld(async (world) => {
     existingWorktree(world);
-    const terminal = world.hc.addTerminal({ argv: ["pi"], status: "done", labels: { ...IMPLEMENTATION, "nautilus.harness": "pi" } });
+    const terminal = world.hc.addTerminal({
+      argv: ["pi"],
+      status: "done",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "pi" },
+    });
 
     const refused = await pane(world).prepare(options(world, { harnessTypeGiven: false }));
     assert.equal(refused.ok, false);
-    if (!refused.ok) assert.equal(refused.message, "The existing worktree has status 'done'. Ask the owner before using --resume.");
+    if (!refused.ok)
+      assert.equal(refused.message, "The existing worktree has status 'done'. Ask the owner before using --resume.");
 
     const mismatch = await pane(world).prepare(options(world, { resume: true }));
     assert.equal(mismatch.ok, false);
-    if (!mismatch.ok) assert.match(mismatch.message, /The worktree's agent is 'pi'\. Resume it without --harness-type or with --harness-type pi/);
+    if (!mismatch.ok)
+      assert.match(
+        mismatch.message,
+        /The worktree's agent is 'pi'\. Resume it without --harness-type or with --harness-type pi/,
+      );
 
-    const resumed = await pane(world).prepare(options(world, { resume: true, harnessType: "pi", harnessTypeGiven: false }));
+    const resumed = await pane(world).prepare(
+      options(world, { resume: true, harnessType: "pi", harnessTypeGiven: false }),
+    );
     assert.equal(resumed.ok, true);
     if (!resumed.ok) return;
     assert.equal(resumed.ready.mode, "resumed");
@@ -399,9 +515,10 @@ test("an existing worktree needs --resume, and a resume reuses its idle terminal
       "nautilus.harness": "pi",
       [HERDR_SPACE_LABEL]: "nautilus-NBR-0006",
     });
-    assert.deepEqual(world.hc.hcCalls().filter((args) => args[0] === "label"), [
-      ["label", terminal.address, "herdr.space=nautilus-NBR-0006"],
-    ]);
+    assert.deepEqual(
+      world.hc.hcCalls().filter((args) => args[0] === "label"),
+      [["label", terminal.address, "herdr.space=nautilus-NBR-0006"]],
+    );
     assert.equal(world.hc.terminals.length, 1);
   });
 });
@@ -410,7 +527,8 @@ test("a resume keeps any existing herdr space label without relabelling", async 
   await withWorld(async (world) => {
     existingWorktree(world);
     const terminal = world.hc.addTerminal({
-      argv: ["claude"], status: "done",
+      argv: ["claude"],
+      status: "done",
       labels: { ...IMPLEMENTATION, "nautilus.harness": "claude", [HERDR_SPACE_LABEL]: "existing-space" },
     });
 
@@ -418,7 +536,10 @@ test("a resume keeps any existing herdr space label without relabelling", async 
     assert.equal(resumed.ok, true);
     if (!resumed.ok) return;
     assert.equal(terminal.labels[HERDR_SPACE_LABEL], "existing-space");
-    assert.deepEqual(world.hc.hcCalls().filter((args) => args[0] === "label"), []);
+    assert.deepEqual(
+      world.hc.hcCalls().filter((args) => args[0] === "label"),
+      [],
+    );
   });
 });
 
@@ -426,7 +547,8 @@ test("a label failure warns but still sends the resume prompt", async () => {
   await withWorld(async (world) => {
     existingWorktree(world);
     const terminal = world.hc.addTerminal({
-      argv: ["claude"], status: "done",
+      argv: ["claude"],
+      status: "done",
       labels: { ...IMPLEMENTATION, "nautilus.harness": "claude" },
     });
     world.hc.failures.label = { stderr: "permission denied" };
@@ -434,9 +556,7 @@ test("a label failure warns but still sends the resume prompt", async () => {
     const resumed = await pane(world).prepare(options(world, { resume: true }));
     assert.equal(resumed.ok, true);
     if (!resumed.ok) return;
-    assert.deepEqual(resumed.ready.warnings, [
-      "could not show hc terminal t1 in herdr-app: permission denied",
-    ]);
+    assert.deepEqual(resumed.ready.warnings, ["could not show hc terminal t1 in herdr-app: permission denied"]);
     assert.deepEqual(await resumed.ready.send("resume prompt"), { ok: true, status: "working" });
     assert.deepEqual(terminal.sent, ["resume prompt"]);
   });
@@ -460,7 +580,11 @@ test("a resume starts hc in the existing checkout without Herdr", async () => {
 test("a resume reuses the idle terminal and does not call Herdr", async () => {
   await withWorld(async (world) => {
     existingWorktree(world);
-    const terminal = world.hc.addTerminal({ argv: ["claude"], status: "idle", labels: { ...IMPLEMENTATION, "nautilus.harness": "claude", [HERDR_SPACE_LABEL]: "nautilus-NBR-0006" } });
+    const terminal = world.hc.addTerminal({
+      argv: ["claude"],
+      status: "idle",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "claude", [HERDR_SPACE_LABEL]: "nautilus-NBR-0006" },
+    });
     const resumed = await pane(world).prepare(options(world, { resume: true }));
     assert.equal(resumed.ok, true, resumed.ok ? "" : resumed.message);
     if (!resumed.ok) return;
@@ -477,7 +601,8 @@ test("a working agent in the worktree's terminal is left alone", async () => {
     world.hc.addTerminal({ argv: ["claude"], status: "working", labels: IMPLEMENTATION });
     const prepared = await pane(world).prepare(options(world, { resume: true }));
     assert.equal(prepared.ok, false);
-    if (!prepared.ok) assert.equal(prepared.message, "The existing worktree has an agent with status 'working'. No prompt was sent.");
+    if (!prepared.ok)
+      assert.equal(prepared.message, "The existing worktree has an agent with status 'working'. No prompt was sent.");
   });
 });
 
@@ -507,7 +632,10 @@ test("hcVersionProblem accepts hc 0.1.22 and later 0.1 releases, and names an un
   }
   for (const version of ["0.1.21", "0.2.0", "1.0.0"]) {
     hc.version = version;
-    assert.match(hcVersionProblem(hc)!, new RegExp(`^hc ${version.replaceAll(".", "\\.")} is not supported; the Bridge needs hc \\^0\\.1\\.22\\.`));
+    assert.match(
+      hcVersionProblem(hc)!,
+      new RegExp(`^hc ${version.replaceAll(".", "\\.")} is not supported; the Bridge needs hc \\^0\\.1\\.22\\.`),
+    );
   }
   hc.failures["--version"] = { stderr: "hc: command not found", code: 127 };
   assert.equal(hcVersionProblem(hc), "hc does not answer: hc: command not found");
@@ -527,18 +655,25 @@ function withCheckout(body: (checkout: string, root: string) => void): void {
 }
 
 function repositoryShells(hc: InMemoryHc): HcTerminal[] {
-  return hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository" && terminal.state === "live");
+  return hc.terminals.filter(
+    (terminal) => terminal.labels["nautilus.role"] === "repository" && terminal.state === "live",
+  );
 }
 
 test("ensureRepositorySpace starts one kept background shell with both labels in an empty hc", () => {
   withCheckout((checkout) => {
     const hc = new InMemoryHc(() => 0);
     assert.deepEqual(ensureRepositorySpace(hc, "nautilus-bridge", checkout, "bash"), {
-      ok: true, space: "nautilus-repo-nautilus-bridge", started: true,
+      ok: true,
+      space: "nautilus-repo-nautilus-bridge",
+      started: true,
     });
     const shells = repositoryShells(hc);
     assert.equal(shells.length, 1);
-    assert.deepEqual(shells[0].labels, { "herdr.space": "nautilus-repo-nautilus-bridge", "nautilus.role": "repository" });
+    assert.deepEqual(shells[0].labels, {
+      "herdr.space": "nautilus-repo-nautilus-bridge",
+      "nautilus.role": "repository",
+    });
     assert.equal(shells[0].cwd, checkout);
     assert.deepEqual(shells[0].argv, ["bash"]);
     assert.equal(shells[0].keep, true);
@@ -551,11 +686,24 @@ test("ensureRepositorySpace reuses a live labelled terminal at the main checkout
   withCheckout((checkout, root) => {
     const link = join(root, "link");
     symlinkSync(checkout, link);
-    for (const [listed, asked] of [[checkout, checkout], [`${checkout}/`, checkout], [checkout, `${checkout}/`], [link, checkout], [checkout, link]]) {
+    for (const [listed, asked] of [
+      [checkout, checkout],
+      [`${checkout}/`, checkout],
+      [checkout, `${checkout}/`],
+      [link, checkout],
+      [checkout, link],
+    ]) {
       const hc = new InMemoryHc(() => 0);
       hc.addTerminal({ cwd: listed, labels: { "herdr.space": "sp-owner" } });
-      assert.deepEqual(ensureRepositorySpace(hc, "demo", asked), { ok: true, space: "sp-owner", started: false }, `${listed} ~ ${asked}`);
-      assert.equal(hc.hcCalls().some((args) => args[0] === "run"), false);
+      assert.deepEqual(
+        ensureRepositorySpace(hc, "demo", asked),
+        { ok: true, space: "sp-owner", started: false },
+        `${listed} ~ ${asked}`,
+      );
+      assert.equal(
+        hc.hcCalls().some((args) => args[0] === "run"),
+        false,
+      );
     }
   });
 });
@@ -576,7 +724,11 @@ test("two calls in a row leave one repository shell", () => {
   withCheckout((checkout) => {
     const hc = new InMemoryHc(() => 0);
     assert.equal((ensureRepositorySpace(hc, "demo", checkout) as { started: boolean }).started, true);
-    assert.deepEqual(ensureRepositorySpace(hc, "demo", checkout), { ok: true, space: "nautilus-repo-demo", started: false });
+    assert.deepEqual(ensureRepositorySpace(hc, "demo", checkout), {
+      ok: true,
+      space: "nautilus-repo-demo",
+      started: false,
+    });
     assert.equal(repositoryShells(hc).length, 1);
   });
 });

@@ -1,9 +1,7 @@
 import type { CommandResult, JsonRecord } from "./types.ts";
 
 export function record(value: unknown): JsonRecord | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as JsonRecord
-    : undefined;
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as JsonRecord) : undefined;
 }
 
 export function parseJson(output: string, label: string): unknown {

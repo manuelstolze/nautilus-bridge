@@ -8,7 +8,11 @@ export const ERROR_CODES = {
   "entry-not-found": { category: "not-found", exitCode: 2, meaning: "no entry has this repository ID" },
   "unknown-repository": { category: "not-found", exitCode: 2, meaning: "Charts lists no repository with this ID" },
   "change-not-found": { category: "not-found", exitCode: 2, meaning: "no change has this change ID" },
-  "unrecorded-change-not-found": { category: "not-found", exitCode: 2, meaning: "the unrecorded change does not exist" },
+  "unrecorded-change-not-found": {
+    category: "not-found",
+    exitCode: 2,
+    meaning: "the unrecorded change does not exist",
+  },
   refused: { category: "refused", exitCode: 3, meaning: "a rule refuses the command" },
   "not-approved": { category: "refused", exitCode: 3, meaning: "a required document is not approved" },
   "prerequisites-open": { category: "refused", exitCode: 3, meaning: "one or more prerequisites are not done" },
@@ -17,9 +21,17 @@ export const ERROR_CODES = {
   "ticket-mismatch": { category: "refused", exitCode: 3, meaning: "the ticket does not match the repository" },
   external: { category: "external", exitCode: 4, meaning: "an external command or resource failed" },
   "logbook-unavailable": { category: "external", exitCode: 4, meaning: "the Logbook command is not available" },
-  "module-version-unsupported": { category: "external", exitCode: 4, meaning: "a required module version is not supported" },
+  "module-version-unsupported": {
+    category: "external",
+    exitCode: 4,
+    meaning: "a required module version is not supported",
+  },
   "repository-unavailable": { category: "external", exitCode: 4, meaning: "the target repository is not available" },
-  "not-in-herdr": { category: "external", exitCode: 4, meaning: "the command is not running inside Herdr TUI or herdr-core" },
+  "not-in-herdr": {
+    category: "external",
+    exitCode: 4,
+    meaning: "the command is not running inside Herdr TUI or herdr-core",
+  },
   "unsupported-runtime": { category: "external", exitCode: 4, meaning: "the Node.js runtime is not supported" },
   "claim-held": { category: "refused", exitCode: 3, meaning: "another machine holds the change claim" },
   "claim-raced": { category: "refused", exitCode: 3, meaning: "the remote changed during the claim" },
@@ -30,11 +42,14 @@ export const ERROR_CODES = {
   unauthenticated: { category: "external", exitCode: 4, meaning: "a tool's login is missing or was rejected" },
   "worktree-missing": { category: "usage", exitCode: 1, meaning: "the change has no worktree on this machine" },
   "review-missing": { category: "usage", exitCode: 1, meaning: "the change has no complete review report" },
-} as const satisfies Record<string, {
-  category: ErrorCategory;
-  exitCode: number;
-  meaning: string;
-}>;
+} as const satisfies Record<
+  string,
+  {
+    category: ErrorCategory;
+    exitCode: number;
+    meaning: string;
+  }
+>;
 
 export type ErrorCategory = "usage" | "not-found" | "refused" | "external";
 export type ErrorCode = keyof typeof ERROR_CODES;

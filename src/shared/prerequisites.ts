@@ -16,9 +16,12 @@ export function blockingPrerequisites(value: unknown): BlockingPrerequisite[] {
     if (!value || typeof value !== "object" || Array.isArray(value)) continue;
     const prerequisite = value as Record<string, unknown>;
     if (typeof prerequisite.id !== "string" || prerequisite.status === "done") continue;
-    const reason = prerequisite.status === null
-      ? "not in the Logbook"
-      : typeof prerequisite.status === "string" ? prerequisite.status : "unknown status";
+    const reason =
+      prerequisite.status === null
+        ? "not in the Logbook"
+        : typeof prerequisite.status === "string"
+          ? prerequisite.status
+          : "unknown status";
     blocking.push({ id: prerequisite.id, reason });
   }
   return blocking;

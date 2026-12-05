@@ -19,7 +19,12 @@ export type DelegationUsage = TokenCounts & {
 };
 
 type Harness = "claude" | "pi";
-type Counts = { inputTokens: number; outputTokens: number; cacheReadInputTokens: number; cacheCreationInputTokens: number };
+type Counts = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadInputTokens: number;
+  cacheCreationInputTokens: number;
+};
 type SessionRead = { implementation: boolean; counts?: Counts; hasAssistantUsage: boolean; malformed: boolean };
 
 const EMPTY_COUNTS: Counts = {
@@ -84,9 +89,11 @@ export async function readDelegationUsage(
     }
 
     if (!anyDirectoryFound || sessions === 0) {
-      const reason = reasons[0] ?? (anyDirectoryFound
-        ? "no readable implementation session had token counts"
-        : "no harness session folders were found");
+      const reason =
+        reasons[0] ??
+        (anyDirectoryFound
+          ? "no readable implementation session had token counts"
+          : "no harness session folders were found");
       return unavailable(recordedHarnessType, reason);
     }
 

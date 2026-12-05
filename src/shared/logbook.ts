@@ -5,8 +5,7 @@ import type { ModuleRunner } from "./modules.ts";
 import type { CommandResult, JsonRecord, ModuleLocation } from "./types.ts";
 
 export type LogbookResult<T> =
-  | { ok: true; value: T; warnings: string[] }
-  | { ok: false; error: string; failure?: BridgeError; warnings: string[] };
+  { ok: true; value: T; warnings: string[] } | { ok: false; error: string; failure?: BridgeError; warnings: string[] };
 
 export type LogbookDocument = {
   text: string;
@@ -81,7 +80,11 @@ export type ClaimResult =
   | { ok: true; value: LogbookWriteResult; warnings: string[] }
   | { ok: false; error: string; refused: boolean; failure?: BridgeError | undefined; warnings: [] };
 export type ClaimFields = { machine: string; remote?: string; branch?: string };
-export type LogbookTransport = (module: ModuleLocation, args: string[], env?: NodeJS.ProcessEnv) => Promise<CommandResult>;
+export type LogbookTransport = (
+  module: ModuleLocation,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+) => Promise<CommandResult>;
 export type LogbookRunner = ModuleRunner<Promise<CommandResult>>;
 export type Logbook = {
   show(changeId: string): Promise<LogbookResult<Change>>;
@@ -98,12 +101,7 @@ export type Logbook = {
   unqueue(changeId: string): Promise<LogbookResult<LogbookWriteResult>>;
 };
 
-const CLAIM_REFUSAL_CODES = [
-  "claim-held",
-  "claim-raced",
-  "push-rejected",
-  "remote-unreachable",
-];
+const CLAIM_REFUSAL_CODES = ["claim-held", "claim-raced", "push-rejected", "remote-unreachable"];
 
 function shellArgument(value: string): string {
   if (/^[A-Za-z0-9_./:@+-]+$/.test(value)) return value;
@@ -133,17 +131,25 @@ function parsePrerequisites(value: unknown): LogbookPrerequisite[] {
     const prerequisite = record(item);
     if (typeof prerequisite?.id !== "string") return [];
     const status = prerequisite.status;
-    return [{
-      id: prerequisite.id,
-      status: typeof status === "string" || status === null ? status : "unknown status",
-    }];
+    return [
+      {
+        id: prerequisite.id,
+        status: typeof status === "string" || status === null ? status : "unknown status",
+      },
+    ];
   });
 }
 
 function parseSummary(value: unknown): ChangeSummary | undefined {
   const item = record(value);
-  if (!item || typeof item.id !== "string" || typeof item.repository !== "string" ||
-    typeof item.slug !== "string" || !record(item.documents)) return undefined;
+  if (
+    !item ||
+    typeof item.id !== "string" ||
+    typeof item.repository !== "string" ||
+    typeof item.slug !== "string" ||
+    !record(item.documents)
+  )
+    return undefined;
   return {
     id: item.id,
     volume: stringValue(item.volume),
@@ -192,7 +198,9 @@ function parseCheck(value: unknown): LogbookCheck {
   return {
     ok: typeof item.ok === "boolean" ? item.ok : undefined,
     errors: Array.isArray(item.errors) ? item.errors.filter((entry): entry is string => typeof entry === "string") : [],
-    warnings: Array.isArray(item.warnings) ? item.warnings.filter((entry): entry is string => typeof entry === "string") : [],
+    warnings: Array.isArray(item.warnings)
+      ? item.warnings.filter((entry): entry is string => typeof entry === "string")
+      : [],
   };
 }
 
@@ -232,8 +240,13 @@ function parseKeyRecords(value: unknown): LogbookKeyRecord[] {
 
 function parseKeyRecord(value: unknown, label: string): LogbookKeyRecord {
   const keyRecord = record(value);
-  if (!keyRecord || typeof keyRecord.repository !== "string" || typeof keyRecord.volume !== "string" ||
-    typeof keyRecord.key !== "string" || !Array.isArray(keyRecord.ranges)) {
+  if (
+    !keyRecord ||
+    typeof keyRecord.repository !== "string" ||
+    typeof keyRecord.volume !== "string" ||
+    typeof keyRecord.key !== "string" ||
+    !Array.isArray(keyRecord.ranges)
+  ) {
     throw new Error(`${label} returned an invalid key record`);
   }
   return {
@@ -247,8 +260,12 @@ function parseKeyRecord(value: unknown, label: string): LogbookKeyRecord {
 function parseKeyRange(value: unknown, label: string): LogbookKeyRange {
   const range = record(value);
   const last = range?.last;
-  if (!range || typeof range.key !== "string" || !Number.isInteger(range.first) ||
-    (last !== null && !Number.isInteger(last))) {
+  if (
+    !range ||
+    typeof range.key !== "string" ||
+    !Number.isInteger(range.first) ||
+    (last !== null && !Number.isInteger(last))
+  ) {
     throw new Error(`${label} returned an invalid key range`);
   }
   return { key: range.key, first: range.first as number, last: last as number | null };
@@ -277,7 +294,8 @@ async function callLogbook<T>(
   try {
     const result = await transport(module, args, options.env);
     if (options.collectStderrWarnings !== false) {
-      warnings = result.stderr.split(/\r?\n/)
+      warnings = result.stderr
+        .split(/\r?\n/)
         .filter((line) => line.startsWith("WARNING: "))
         .map((line) => line.slice("WARNING: ".length).trim());
     }
@@ -294,18 +312,13 @@ async function callLogbook<T>(
 
 export function createLogbook(module: ModuleLocation, transport: LogbookTransport): Logbook {
   const write = async (args: string[], label: string): Promise<LogbookResult<LogbookWriteResult>> => {
-    const result = await callLogbook(
-      transport, module, args, label, (value) => parseWrite(value, label), { collectStderrWarnings: false },
-    );
-    return result.ok
-      ? { ok: true, value: result.value.value, warnings: result.value.warnings }
-      : result;
+    const result = await callLogbook(transport, module, args, label, (value) => parseWrite(value, label), {
+      collectStderrWarnings: false,
+    });
+    return result.ok ? { ok: true, value: result.value.value, warnings: result.value.warnings } : result;
   };
   // A write whose failure message is the Logbook's own message.
-  const plainWrite = async (
-    args: string[],
-    label: string,
-  ): Promise<{ result: LogbookResult<LogbookWriteResult> }> => {
+  const plainWrite = async (args: string[], label: string): Promise<{ result: LogbookResult<LogbookWriteResult> }> => {
     let commandResult: CommandResult;
     try {
       commandResult = await transport(module, args);
@@ -327,40 +340,49 @@ export function createLogbook(module: ModuleLocation, transport: LogbookTranspor
   };
   return {
     show: (changeId) => callLogbook(transport, module, ["show", changeId], "Logbook show", parseChange),
-    list: (options) => callLogbook(
-      transport,
-      module,
-      ["list"],
-      "Logbook list",
-      (value) => {
-        if (!Array.isArray(value)) throw new Error("Logbook list returned no change list");
-        return value.flatMap((item) => {
-          const summary = parseSummary(item);
-          return summary ? [summary] : [];
-        });
-      },
-      options?.syncNow ? { env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" } } : {},
-    ),
+    list: (options) =>
+      callLogbook(
+        transport,
+        module,
+        ["list"],
+        "Logbook list",
+        (value) => {
+          if (!Array.isArray(value)) throw new Error("Logbook list returned no change list");
+          return value.flatMap((item) => {
+            const summary = parseSummary(item);
+            return summary ? [summary] : [];
+          });
+        },
+        options?.syncNow ? { env: { NAUTILUS_LOGBOOK_SYNC_INTERVAL: "0" } } : {},
+      ),
     check: () => callLogbook(transport, module, ["check"], "Logbook check", parseCheck),
     volumes: () => callLogbook(transport, module, ["volumes"], "Logbook volumes", parseVolumes),
-    keys: (options) => callLogbook(
-      transport,
-      module,
-      ["key", "list", ...(options?.repository !== undefined ? ["--repo", options.repository] : [])],
-      "Logbook key list",
-      parseKeyRecords,
-    ),
-    addKey: (key, options) => callLogbook(
-      transport,
-      module,
-      ["key", "add", key, "--repo", options.repository, ...(options.volume !== undefined ? ["--volume", options.volume] : [])],
-      "Logbook key add",
-      (value) => parseKeyRecord(value, "Logbook key add"),
-      { collectStderrWarnings: false },
-    ),
-    document: (changeId, name) => callLogbook(
-      transport, module, ["show", changeId, "--document", name], "Logbook show --document", parseDocument,
-    ),
+    keys: (options) =>
+      callLogbook(
+        transport,
+        module,
+        ["key", "list", ...(options?.repository !== undefined ? ["--repo", options.repository] : [])],
+        "Logbook key list",
+        parseKeyRecords,
+      ),
+    addKey: (key, options) =>
+      callLogbook(
+        transport,
+        module,
+        [
+          "key",
+          "add",
+          key,
+          "--repo",
+          options.repository,
+          ...(options.volume !== undefined ? ["--volume", options.volume] : []),
+        ],
+        "Logbook key add",
+        (value) => parseKeyRecord(value, "Logbook key add"),
+        { collectStderrWarnings: false },
+      ),
+    document: (changeId, name) =>
+      callLogbook(transport, module, ["show", changeId, "--document", name], "Logbook show --document", parseDocument),
     record: async (changeId, fields) => {
       const args = ["record", changeId];
       if (fields.remote !== undefined) args.push("--remote", fields.remote);
@@ -399,7 +421,9 @@ function parseDocument(value: unknown): LogbookDocument {
   if (!frontmatter || typeof result.body !== "string" || typeof frontmatter.status !== "string") {
     throw new Error("Logbook show --document returned an invalid document");
   }
-  const fields = Object.entries(frontmatter).map(([key, field]) => `${key}: ${String(field)}`).join("\n");
+  const fields = Object.entries(frontmatter)
+    .map(([key, field]) => `${key}: ${String(field)}`)
+    .join("\n");
   const body = result.body;
   return {
     text: `---\n${fields}\n---\n\n${body}`,

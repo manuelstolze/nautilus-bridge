@@ -41,7 +41,8 @@ type Fixture = {
 };
 type Environment = Record<string, string | undefined>;
 
-const RECORDED_NEXT_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
+const RECORDED_NEXT_STEP =
+  "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
 const UNRECORDED_NEXT_STEP = "Nothing to mark done: the change is unrecorded.";
 // The start of the merge request step and of its no-remote form.
 const MERGE_REQUEST_STEP = "Before the report, and only when every check passes";
@@ -51,7 +52,8 @@ const BLOCKED_BY = [
   { id: "NCH-0009", reason: "abandoned" },
   { id: "NBR-0099", reason: "not in the Logbook" },
 ];
-const BLOCKED_MESSAGE = "NBR-0006 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.";
+const BLOCKED_MESSAGE =
+  "NBR-0006 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.";
 const TEMPLATE = fileURLToPath(new URL("../../../src/stations/helm/delegate-prompt.md", import.meta.url));
 const BRIDGE_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
@@ -131,22 +133,31 @@ class FakeRunner implements Runner {
   run(command: string, args: string[]) {
     this.calls.push({ command, args });
     if (command === "hc" && args[0] === "--version") return this.result(0, "hc 0.1.22\n");
-    const scriptModule = command === process.execPath && args[0]?.endsWith("/logbook.js")
-      ? "logbook"
-      : command === process.execPath && args[0]?.endsWith("/charts.js") ? "charts" : undefined;
+    const scriptModule =
+      command === process.execPath && args[0]?.endsWith("/logbook.js")
+        ? "logbook"
+        : command === process.execPath && args[0]?.endsWith("/charts.js")
+          ? "charts"
+          : undefined;
     const moduleArgs = scriptModule ? args.slice(1) : args;
     if (scriptModule && moduleArgs[0] === "--version") {
       const version = scriptModule === "logbook" ? this.logbookVersion : this.chartsVersion;
       return this.result(0, JSON.stringify({ module: scriptModule, version }));
     }
     const chartArgs = command === process.execPath && args[0]?.endsWith("/charts.js") ? args.slice(1) : args;
-    if ((command === "charts" || (command === process.execPath && args[0]?.endsWith("/charts.js"))) && chartArgs[0] === "show") {
-      return this.result(0, JSON.stringify({
-        local_path: this.repositoryPath,
-        local_path_status: this.chartStatus,
-        resolved_ticket_key: this.resolvedTicketKey,
-        ...(this.defaultBranch ? { default_branch: this.defaultBranch } : {}),
-      }));
+    if (
+      (command === "charts" || (command === process.execPath && args[0]?.endsWith("/charts.js"))) &&
+      chartArgs[0] === "show"
+    ) {
+      return this.result(
+        0,
+        JSON.stringify({
+          local_path: this.repositoryPath,
+          local_path_status: this.chartStatus,
+          resolved_ticket_key: this.resolvedTicketKey,
+          ...(this.defaultBranch ? { default_branch: this.defaultBranch } : {}),
+        }),
+      );
     }
 
     if (command === "git") {
@@ -157,7 +168,11 @@ class FakeRunner implements Runner {
       }
       if (args[2] === "ls-remote") {
         const ref = args.at(-1) ?? "refs/heads/main";
-        return this.result(this.remoteBranchCode, this.remoteBranchCode === 0 ? `abc123\t${ref}\n` : "", this.remoteBranchError);
+        return this.result(
+          this.remoteBranchCode,
+          this.remoteBranchCode === 0 ? `abc123\t${ref}\n` : "",
+          this.remoteBranchError,
+        );
       }
       if (args[2] === "fetch") return this.fetchResult ?? this.result(0, "");
       if (args[2] === "rev-list") {
@@ -166,9 +181,13 @@ class FakeRunner implements Runner {
       }
       if (args[2] === "cat-file") return this.result(1, "", "missing");
       if (args[2] === "symbolic-ref") return this.result(1, "", "no origin/HEAD");
-      if (args[2] === "merge-base") return this.result(this.mergeBaseCode, "", this.mergeBaseCode > 1 ? "merge-base failed" : "");
-      if (args[2] === "worktree") return this.worktreeListResult ?? this.result(0,
-        `worktree ${this.repositoryPath}\nHEAD abc123\nbranch ${this.checkedOutBranch}\n\n`);
+      if (args[2] === "merge-base")
+        return this.result(this.mergeBaseCode, "", this.mergeBaseCode > 1 ? "merge-base failed" : "");
+      if (args[2] === "worktree")
+        return (
+          this.worktreeListResult ??
+          this.result(0, `worktree ${this.repositoryPath}\nHEAD abc123\nbranch ${this.checkedOutBranch}\n\n`)
+        );
       if (args[2] === "status") return this.result(0, "");
       if (args[2] === "merge" || args[2] === "update-ref") return this.result(0, "");
       if (args.includes("remote")) {
@@ -229,12 +248,14 @@ class FakeAgentPane implements AgentPane {
 
   async existingWorktree(repositoryPath: string, branch: string): ReturnType<AgentPane["existingWorktree"]> {
     this.worktreeLookups.push({ repositoryPath, branch });
-    return this.existingWorktreePath === undefined
-      ? { ok: true }
-      : { ok: true, path: this.existingWorktreePath };
+    return this.existingWorktreePath === undefined ? { ok: true } : { ok: true, path: this.existingWorktreePath };
   }
 
-  async existingHarness(repositoryPath: string, branch: string, changeId?: string): ReturnType<AgentPane["existingHarness"]> {
+  async existingHarness(
+    repositoryPath: string,
+    branch: string,
+    changeId?: string,
+  ): ReturnType<AgentPane["existingHarness"]> {
     this.harnessLookups.push({ repositoryPath, branch, changeId });
     return this.existingAgent;
   }
@@ -270,10 +291,20 @@ async function makeFixture(): Promise<Fixture> {
     repository: join(root, "repository"),
     worktree: join(root, "worktree"),
   };
-  for (const path of [fixture.home, join(fixture.logbook, "changes"), fixture.charts, fixture.library, fixture.repository, fixture.worktree]) {
+  for (const path of [
+    fixture.home,
+    join(fixture.logbook, "changes"),
+    fixture.charts,
+    fixture.library,
+    fixture.repository,
+    fixture.worktree,
+  ]) {
     await mkdir(path, { recursive: true });
   }
-  for (const [module, name] of [[fixture.logbook, "logbook"], [fixture.charts, "charts"]]) {
+  for (const [module, name] of [
+    [fixture.logbook, "logbook"],
+    [fixture.charts, "charts"],
+  ]) {
     const bin = join(module, "bin");
     await mkdir(bin, { recursive: true });
     await writeFile(join(bin, `${name}.js`), "process.exit(0);\n");
@@ -310,7 +341,9 @@ function fakeRuntime(): Runtime {
   let time = 0;
   return {
     now: () => time,
-    sleep: async (milliseconds) => { time += milliseconds; },
+    sleep: async (milliseconds) => {
+      time += milliseconds;
+    },
   };
 }
 
@@ -326,11 +359,16 @@ function logbookFor(runner: FakeRunner): InMemoryLogbook {
   };
   const prerequisites = Array.isArray(source.prerequisites)
     ? source.prerequisites.flatMap((value) => {
-      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-      const item = value as Record<string, unknown>;
-      if (typeof item.id !== "string") return [];
-      return [{ id: item.id, status: typeof item.status === "string" || item.status === null ? item.status : "unknown status" }];
-    })
+        if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+        const item = value as Record<string, unknown>;
+        if (typeof item.id !== "string") return [];
+        return [
+          {
+            id: item.id,
+            status: typeof item.status === "string" || item.status === null ? item.status : "unknown status",
+          },
+        ];
+      })
     : [];
   const typed: Change = {
     id: source.id,
@@ -399,7 +437,12 @@ function sentPrompts(runner: FakeRunner): string[] {
   return paneFor(runner).prompts;
 }
 
-function dependencies(fixture: Fixture, runner: FakeRunner, env = environment(fixture), runtime?: Runtime): Dependencies {
+function dependencies(
+  fixture: Fixture,
+  runner: FakeRunner,
+  env = environment(fixture),
+  runtime?: Runtime,
+): Dependencies {
   return {
     runner,
     environment: env,
@@ -422,12 +465,26 @@ function assertWorktreePrompt(fixture: Fixture, prompt: string): void {
 // The approval scope, the plan deviation limits and their stop conditions,
 // and the report sections, whatever their wording.
 function assertPlanDeviationPrompt(prompt: string): void {
-  assert.match(prompt, /Without asking, edit files only in this worktree, run checks, and commit locally; never merge\./);
+  assert.match(
+    prompt,
+    /Without asking, edit files only in this worktree, run checks, and commit locally; never merge\./,
+  );
   const limits = prompt.slice(prompt.indexOf("Deviate from the plan"), prompt.indexOf("Before pushing"));
-  for (const limit of ["requirements and scope stay", "no dependency", "shared rule or configuration", "compiler, lint, CI"]) {
+  for (const limit of [
+    "requirements and scope stay",
+    "no dependency",
+    "shared rule or configuration",
+    "compiler, lint, CI",
+  ]) {
     assert.ok(limits.includes(limit), limit);
   }
-  for (const stop of ["does not fit the repository", "precondition fails", "unmerged prerequisite", "a check failing on the base", "stop and ask the change owner"]) {
+  for (const stop of [
+    "does not fit the repository",
+    "precondition fails",
+    "unmerged prerequisite",
+    "a check failing on the base",
+    "stop and ask the change owner",
+  ]) {
     assert.ok(limits.includes(stop), stop);
   }
   assert.match(limits, /"stop and ask" lines follow this rule/);
@@ -444,8 +501,14 @@ function assertAcceptanceTracePrompt(prompt: string): void {
   const text = prompt.slice(trace, prompt.indexOf("Report changed files"));
   assert.match(text, /a check, test, or commit/);
   assert.match(text, /`needs change owner` for a manual check you cannot run/);
-  assert.match(text, /Missing evidence fails like a check: push nothing, open no merge request, ask the change owner\./);
-  assert.match(prompt, /Report changed files, marking each that no task's `Files:` line names with one reason, checks passed, failed, or skipped, this acceptance trace/);
+  assert.match(
+    text,
+    /Missing evidence fails like a check: push nothing, open no merge request, ask the change owner\./,
+  );
+  assert.match(
+    prompt,
+    /Report changed files, marking each that no task's `Files:` line names with one reason, checks passed, failed, or skipped, this acceptance trace/,
+  );
   const step = [MERGE_REQUEST_STEP, NO_REMOTE_STEP].map((marker) => prompt.indexOf(marker)).find((index) => index >= 0);
   assert.ok(step !== undefined && trace < step, "the trace comes before the merge request step");
 }
@@ -454,9 +517,18 @@ function assertAcceptanceTracePrompt(prompt: string): void {
 // first and other files only after a search, and no status check. Changing
 // another file within scope is not a plan deviation (NBR-0121).
 function assertReadingPrompt(prompt: string): void {
-  assert.match(prompt, /Read the specification(?:, plan, and task list| `[^`]+`, plan `[^`]+`, and task list `[^`]+`) once\b/);
-  assert.match(prompt, /in order\. Before each, read the files its `Files:` line names first, and read another file only after a search shows the task needs it; never read the documents again\./);
-  assert.match(prompt, /Changing another file within the specification's scope, such as a test, a caller, or an entry point, is not a plan deviation\./);
+  assert.match(
+    prompt,
+    /Read the specification(?:, plan, and task list| `[^`]+`, plan `[^`]+`, and task list `[^`]+`) once\b/,
+  );
+  assert.match(
+    prompt,
+    /in order\. Before each, read the files its `Files:` line names first, and read another file only after a search shows the task needs it; never read the documents again\./,
+  );
+  assert.match(
+    prompt,
+    /Changing another file within the specification's scope, such as a test, a caller, or an entry point, is not a plan deviation\./,
+  );
   assert.doesNotMatch(prompt, /only the files its `Files:` line names/);
   assert.match(prompt, /Never change the documents\./);
   assert.doesNotMatch(prompt, /Covers:|requirements, acceptance criteria, plan sections/);
@@ -470,9 +542,7 @@ function assertReviewWarningPrompt(prompt: string): void {
   for (const text of ["/code-review", "sub-agent", '"Code review" section', "code review finding"]) {
     assert.equal(prompt.includes(text), false, text);
   }
-  const step = [MERGE_REQUEST_STEP, NO_REMOTE_STEP]
-    .map((text) => prompt.indexOf(text))
-    .find((index) => index >= 0);
+  const step = [MERGE_REQUEST_STEP, NO_REMOTE_STEP].map((text) => prompt.indexOf(text)).find((index) => index >= 0);
   assert.ok(step !== undefined, "the prompt has a merge request step");
   assert.ok(prompt.indexOf("Code review runs only on request.") < step);
 }
@@ -480,7 +550,10 @@ function assertReviewWarningPrompt(prompt: string): void {
 function assertRecordedDocumentCommands(prompt: string, logbookPath: string, changeId: string): void {
   const command = `${process.execPath} ${join(logbookPath, "bin", "logbook.js")}`;
   for (const document of ["spec", "plan", "tasks"]) {
-    assert.ok(prompt.includes(`${command} show ${changeId} --document ${document} --json`), `${document} command missing`);
+    assert.ok(
+      prompt.includes(`${command} show ${changeId} --document ${document} --json`),
+      `${document} command missing`,
+    );
   }
   assertReadingPrompt(prompt);
   assert.equal(prompt.includes(join(logbookPath, "changes")), false);
@@ -547,7 +620,9 @@ test("delegate checks the Logbook version before its first Logbook call", async 
     assert.match(result.report.message, /1\.3\.0/);
     assert.match(result.report.message, /\^2\.0/);
     assert.match(result.report.message, /git pull && npm ci/);
-    const calls = runner.calls.filter((call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"));
+    const calls = runner.calls.filter(
+      (call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"),
+    );
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].args.slice(1), ["--version", "--json"]);
   });
@@ -588,7 +663,9 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 3,
       errorCode: "not-approved",
-      configure: (runner) => { runner.change.documents.plan.status = "draft"; },
+      configure: (runner) => {
+        runner.change.documents.plan.status = "draft";
+      },
       details: { documents: ["plan"] },
     },
     {
@@ -596,7 +673,9 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 3,
       errorCode: "prerequisites-open",
-      configure: (runner) => { runner.change.prerequisites = [{ id: "NLO-0011", status: "approved" }]; },
+      configure: (runner) => {
+        runner.change.prerequisites = [{ id: "NLO-0011", status: "approved" }];
+      },
       details: { blocked_by: [{ id: "NLO-0011", reason: "approved" }] },
     },
     {
@@ -628,7 +707,9 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 4,
       errorCode: "logbook-unavailable",
-      configure: (_runner, env) => { env.NAUTILUS_LOGBOOK = "/missing/logbook"; },
+      configure: (_runner, env) => {
+        env.NAUTILUS_LOGBOOK = "/missing/logbook";
+      },
       details: { change: "NBR-0006" },
     },
     {
@@ -636,7 +717,9 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 4,
       errorCode: "module-version-unsupported",
-      configure: (runner) => { runner.logbookVersion = "1.3.0"; },
+      configure: (runner) => {
+        runner.logbookVersion = "1.3.0";
+      },
       details: { module: "logbook", version: "1.3.0", supported_range: "^2.0" },
     },
     {
@@ -644,7 +727,9 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 4,
       errorCode: "repository-unavailable",
-      configure: (_runner, env) => { env.NAUTILUS_CHARTS = "/missing/charts"; },
+      configure: (_runner, env) => {
+        env.NAUTILUS_CHARTS = "/missing/charts";
+      },
       details: { change: "NBR-0006" },
     },
     {
@@ -654,9 +739,16 @@ test("delegate errors keep their specific codes, details, and category exit code
       errorCode: "not-found",
       configure: (runner) => {
         const run = runner.run.bind(runner);
-        runner.run = (command, args) => command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "show"
-          ? { code: 2, stdout: JSON.stringify({ error: { code: "not-found", message: "entry lookup failed", details: { repository: "demo" } } }), stderr: "" }
-          : run(command, args);
+        runner.run = (command, args) =>
+          command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "show"
+            ? {
+                code: 2,
+                stdout: JSON.stringify({
+                  error: { code: "not-found", message: "entry lookup failed", details: { repository: "demo" } },
+                }),
+                stderr: "",
+              }
+            : run(command, args);
       },
       details: { repository: "demo" },
     },
@@ -665,7 +757,9 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 4,
       errorCode: "not-in-herdr",
-      configure: (_runner, env) => { delete env.HERDR_ENV; },
+      configure: (_runner, env) => {
+        delete env.HERDR_ENV;
+      },
       details: { change: "NBR-0006" },
     },
     {
@@ -673,7 +767,9 @@ test("delegate errors keep their specific codes, details, and category exit code
       args: ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       code: 2,
       errorCode: "change-not-found",
-      configure: (runner) => { runner.change.id = "NBR-0007"; },
+      configure: (runner) => {
+        runner.change.id = "NBR-0007";
+      },
       details: { change: "NBR-0006" },
     },
     {
@@ -725,7 +821,10 @@ test("checks approval for spec, plan, and tasks before continuing", async () => 
       assert.equal(result.error?.code, "not-approved");
       assert.deepEqual(result.error?.details.documents, [name]);
       assert.match(result.message, new RegExp(`${name}\\.md must be approved`));
-      assert.equal(callsAfterBranchCheck(runner).some((call) => call.command === "git"), false);
+      assert.equal(
+        callsAfterBranchCheck(runner).some((call) => call.command === "git"),
+        false,
+      );
     }
   });
 });
@@ -740,14 +839,26 @@ test("stops a blocked delegation before reading the spec, recording, or calling 
     ];
     runner.origin = "https://github.com/example/demo.git";
 
-    const { code, output } = await captureStderr(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    const { code, output } = await captureStderr(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        paneFor(runner),
+      ),
+    );
 
     assert.equal(code, 3);
     assert.ok(output.startsWith(`${BLOCKED_MESSAGE}\n`), output);
-    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show"]);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
+    assert.deepEqual(
+      logbookFor(runner).calls.map(({ operation }) => operation),
+      ["show"],
+    );
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "record"),
+      false,
+    );
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -762,19 +873,30 @@ test("returns blocked_by in JSON and refuses a blocked resume before Logbook wri
     ];
     resumeExisting(runner);
 
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
-    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json"],
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        paneFor(runner),
+      ),
+    );
 
     assert.equal(code, 3);
-    const report = JSON.parse(output) as { error: { code: string; message: string; details: { blocked_by: unknown[]; change: string; branch: string } } };
+    const report = JSON.parse(output) as {
+      error: { code: string; message: string; details: { blocked_by: unknown[]; change: string; branch: string } };
+    };
     assert.deepEqual(Object.keys(report), ["error"]);
     assert.equal(report.error.code, "prerequisites-open");
     assert.equal(report.error.message, BLOCKED_MESSAGE);
     assert.equal(report.error.details.change, "NBR-0006");
     assert.equal(report.error.details.branch, "feat/NBR-0006-sample");
     assert.deepEqual(report.error.details.blocked_by, BLOCKED_BY);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "record"),
+      false,
+    );
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -792,9 +914,18 @@ test("refuses a ticket mismatch before claiming or calling Herdr", async () => {
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "ticket-mismatch");
     assert.equal(result.message, "ticket XYZ-77 does not match ticket key ABC; expected ABC-<number>");
-    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document"]);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim" || call.operation === "record"), false);
-    assert.equal(runner.calls.some((call) => call.command === "git" && call.args.includes("remote")), false);
+    assert.deepEqual(
+      logbookFor(runner).calls.map(({ operation }) => operation),
+      ["show", "document"],
+    );
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "claim" || call.operation === "record"),
+      false,
+    );
+    assert.equal(
+      runner.calls.some((call) => call.command === "git" && call.args.includes("remote")),
+      false,
+    );
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -820,8 +951,13 @@ test("uses the change ID and Logbook repository for lookups and the Herdr name",
     const result = await delegate(options({ timeoutMs: 120_000 }), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
 
-    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show", "document", "claim"]);
-    const chartsShow = runner.calls.find((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js"));
+    assert.deepEqual(
+      logbookFor(runner).calls.map(({ operation }) => operation),
+      ["show", "document", "claim"],
+    );
+    const chartsShow = runner.calls.find(
+      (call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js"),
+    );
     assert.deepEqual(chartsShow?.args, [join(fixture.charts, "bin", "charts.js"), "show", "demo", "--json"]);
     assert.equal(paneFor(runner).prepared[0].herdrName, "nbr-0006");
   });
@@ -836,7 +972,10 @@ test("stops when the Logbook record has no repository", async () => {
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "external");
     assert.equal(result.message, "Logbook show returned no repository. Nothing was delegated.");
-    assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")), false);
+    assert.equal(
+      runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")),
+      false,
+    );
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -851,8 +990,16 @@ test("recorded delegation ignores Logbook paths and claims before Herdr", async 
     assert.equal(result.ok, true, result.message);
     const claim = logbook.calls.find((call) => call.operation === "claim");
     assert.deepEqual(claim?.claim, { machine: "laptop-1", remote: runner.origin, branch: "feat/NBR-0006-sample" });
-    assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
-    assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
+    assert.equal(
+      logbook.calls.some((call) => call.operation === "record"),
+      false,
+    );
+    assert.equal(
+      runner.calls.some(
+        (call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes"),
+      ),
+      false,
+    );
   });
 });
 
@@ -867,19 +1014,47 @@ test("a harness that is not on PATH stops a delegation before the claim", async 
     const runner = new FakeRunner(fixture);
     runner.missingHarnesses.add("claude");
 
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
-    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    const { code, output } = await captureStdout(() =>
+      main(
+        [
+          "delegate",
+          "NBR-0006",
+          "--branch",
+          "feat/NBR-0006-sample",
+          "--base",
+          "main",
+          "--harness-type",
+          "claude",
+          "--json",
+        ],
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        paneFor(runner),
+      ),
+    );
 
     assert.equal(code, 4);
     const error = JSON.parse(output).error;
     assert.equal(error.code, "external");
     assert.equal(error.details.claimed, false);
-    assert.equal(error.message, "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was delegated.");
-    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
+    assert.equal(
+      error.message,
+      "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was delegated.",
+    );
+    const result = await delegate(
+      options({ harnessType: "claude", harnessTypeGiven: true }),
+      dependencies(fixture, runner),
+    );
     assert.equal(result.claimed, false);
-    assert.equal(result.message, "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was delegated.");
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+    assert.equal(
+      result.message,
+      "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was delegated.",
+    );
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "claim"),
+      false,
+    );
     assert.equal(preparedPane(runner), false);
     assert.deepEqual(harnessCheckCalls(runner), []);
   });
@@ -904,7 +1079,10 @@ test("delegate rejects unknown recorded models and refuses models on Herdr TUI b
     assert.equal(result.report.error?.code, "usage");
     assert.match(result.report.message, /unknown harness model x\/y for pi.*Valid models: default/);
     assert.equal(result.report.claimed, false);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "claim"),
+      false,
+    );
   });
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
@@ -922,7 +1100,10 @@ test("delegate rejects unknown recorded models and refuses models on Herdr TUI b
     assert.equal(result.report.error?.code, "refused");
     assert.match(result.report.message, /Harness models need herdr-core/);
     assert.equal(result.report.claimed, false);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "claim"),
+      false,
+    );
   });
 });
 
@@ -946,7 +1127,10 @@ test("delegate accepts the default model on Herdr TUI", async () => {
 });
 
 test("recorded model and --model override reach the herdr-core pane", async () => {
-  for (const [given, expected] of [[undefined, "opus"], ["sonnet", "sonnet"]] as const) {
+  for (const [given, expected] of [
+    [undefined, "opus"],
+    ["sonnet", "sonnet"],
+  ] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.change.harness_type = "claude";
@@ -976,9 +1160,15 @@ test("a Pi without a model stops a delegation and a resume before the claim", as
       assert.equal(result.claimed, false);
       assert.equal(result.error?.code, "external");
       assert.match(result.message, /^Pi has no model on this machine .*\/login.* Nothing was delegated\.$/);
-      assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+      assert.equal(
+        logbookFor(runner).calls.some((call) => call.operation === "claim"),
+        false,
+      );
       assert.equal(preparedPane(runner), false);
-      assert.deepEqual(harnessCheckCalls(runner).map(({ args }) => args), [["--list-models"]]);
+      assert.deepEqual(
+        harnessCheckCalls(runner).map(({ args }) => args),
+        [["--list-models"]],
+      );
     });
   }
 });
@@ -993,13 +1183,22 @@ test("a Claude that is not logged in stops a delegation before the claim", async
       const runner = new FakeRunner(fixture);
       runner.claudeStatus = answer;
 
-      const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
+      const result = await delegate(
+        options({ harnessType: "claude", harnessTypeGiven: true }),
+        dependencies(fixture, runner),
+      );
 
       assert.equal(result.ok, false);
       assert.equal(result.claimed, false);
       assert.equal(result.agent, "claude");
-      assert.match(result.message, /^Claude is not logged in on this machine .*claude auth login.* Nothing was delegated\.$/);
-      assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+      assert.match(
+        result.message,
+        /^Claude is not logged in on this machine .*claude auth login.* Nothing was delegated\.$/,
+      );
+      assert.equal(
+        logbookFor(runner).calls.some((call) => call.operation === "claim"),
+        false,
+      );
       assert.equal(preparedPane(runner), false);
     });
   }
@@ -1015,8 +1214,13 @@ test("a resume checks the harness its existing agent names, unless --harness-typ
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
 
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(paneFor(runner).harnessLookups, [{ repositoryPath: resolve(fixture.repository), branch: "feat/NBR-0006-sample", changeId: "NBR-0006" }]);
-    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["claude"]);
+    assert.deepEqual(paneFor(runner).harnessLookups, [
+      { repositoryPath: resolve(fixture.repository), branch: "feat/NBR-0006-sample", changeId: "NBR-0006" },
+    ]);
+    assert.deepEqual(
+      harnessCheckCalls(runner).map(({ command }) => command),
+      ["claude"],
+    );
   });
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
@@ -1027,12 +1231,17 @@ test("a resume checks the harness its existing agent names, unless --harness-typ
     const result = await delegate(options({ resume: true, harnessTypeGiven: true }), dependencies(fixture, runner));
 
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(paneFor(runner).harnessLookups, [{
-      repositoryPath: resolve(fixture.repository),
-      branch: "feat/NBR-0006-sample",
-      changeId: "NBR-0006",
-    }]);
-    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.deepEqual(paneFor(runner).harnessLookups, [
+      {
+        repositoryPath: resolve(fixture.repository),
+        branch: "feat/NBR-0006-sample",
+        changeId: "NBR-0006",
+      },
+    ]);
+    assert.deepEqual(
+      harnessCheckCalls(runner).map(({ command }) => command),
+      ["pi"],
+    );
   });
 });
 
@@ -1047,7 +1256,10 @@ test("a resume without --harness-type and without a live agent uses the recorded
 
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "claude");
-    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["claude"]);
+    assert.deepEqual(
+      harnessCheckCalls(runner).map(({ command }) => command),
+      ["claude"],
+    );
     assert.equal(paneFor(runner).prepared[0].harnessType, "claude");
     assert.equal(paneFor(runner).prepared[0].harnessTypeGiven, false);
   });
@@ -1064,7 +1276,10 @@ test("a live agent wins over the recorded harness type, and Pi stays the default
 
     assert.equal(result.ok, true, result.message);
     assert.equal(result.agent, "pi");
-    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.deepEqual(
+      harnessCheckCalls(runner).map(({ command }) => command),
+      ["pi"],
+    );
     assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
   });
   await withFixture(async (fixture) => {
@@ -1075,7 +1290,10 @@ test("a live agent wins over the recorded harness type, and Pi stays the default
     const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
 
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.deepEqual(
+      harnessCheckCalls(runner).map(({ command }) => command),
+      ["pi"],
+    );
     assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
   });
   await withFixture(async (fixture) => {
@@ -1087,7 +1305,10 @@ test("a live agent wins over the recorded harness type, and Pi stays the default
     const result = await delegate(unrecordedOptions({ resume: true }), deps);
 
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.deepEqual(
+      harnessCheckCalls(runner).map(({ command }) => command),
+      ["pi"],
+    );
     assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
   });
 });
@@ -1098,15 +1319,23 @@ test("--harness-type wins over the recorded harness type on a resume", async () 
     runner.change.harness_type = "claude";
     paneFor(runner).mode = "resumed";
 
-    const result = await delegate(options({ resume: true, harnessType: "pi", harnessTypeGiven: true }), dependencies(fixture, runner));
+    const result = await delegate(
+      options({ resume: true, harnessType: "pi", harnessTypeGiven: true }),
+      dependencies(fixture, runner),
+    );
 
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(paneFor(runner).harnessLookups, [{
-      repositoryPath: resolve(fixture.repository),
-      branch: "feat/NBR-0006-sample",
-      changeId: "NBR-0006",
-    }]);
-    assert.deepEqual(harnessCheckCalls(runner).map(({ command }) => command), ["pi"]);
+    assert.deepEqual(paneFor(runner).harnessLookups, [
+      {
+        repositoryPath: resolve(fixture.repository),
+        branch: "feat/NBR-0006-sample",
+        changeId: "NBR-0006",
+      },
+    ]);
+    assert.deepEqual(
+      harnessCheckCalls(runner).map(({ command }) => command),
+      ["pi"],
+    );
     assert.equal(paneFor(runner).prepared[0].harnessType, "pi");
   });
 });
@@ -1132,9 +1361,15 @@ test("a resume stops before the claim when the Logbook cannot be read or records
 
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "usage");
-    assert.equal(result.message, "The recorded harness type 'codex' is not one of: pi, claude. Pass --harness-type. Nothing was delegated.");
+    assert.equal(
+      result.message,
+      "The recorded harness type 'codex' is not one of: pi, claude. Pass --harness-type. Nothing was delegated.",
+    );
     assert.deepEqual(harnessCheckCalls(runner), []);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "claim"), false);
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "claim"),
+      false,
+    );
   });
 });
 
@@ -1182,7 +1417,11 @@ test("fetches the remote base before the claim and uses it only for the worktree
     assert.ok(fetchIndex < callsAtClaim, "fetch must finish before the Logbook claim");
     assert.deepEqual(constitution?.args, ["-C", fixture.repository, "cat-file", "-e", "origin/main:CONSTITUTION.md"]);
     assert.equal(paneFor(runner).prepared[0].base, "origin/main");
-    assert.ok(sentPrompts(runner)[0].includes("`gh pr create --draft --base main --head feat/NBR-0006-sample --label nautilus --assignee @me`"));
+    assert.ok(
+      sentPrompts(runner)[0].includes(
+        "`gh pr create --draft --base main --head feat/NBR-0006-sample --label nautilus --assignee @me`",
+      ),
+    );
   });
 });
 
@@ -1220,7 +1459,10 @@ test("fast-forwards the default branch after the claim and before preparing a wo
 });
 
 test("fetches the default branch once when the base differs, and does not fetch it twice when equal", async () => {
-  for (const [base, expectedMainFetches] of [["feature-x", 1], ["main", 1]] as const) {
+  for (const [base, expectedMainFetches] of [
+    ["feature-x", 1],
+    ["main", 1],
+  ] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
@@ -1244,8 +1486,13 @@ test("fetches the default branch once when the base differs, and does not fetch 
       const result = await delegate(options({ base }), dependencies(fixture, runner));
 
       assert.equal(result.ok, true, result.message);
-      const mainLookups = runner.calls.filter(({ command, args }) => command === "git" && args[2] === "ls-remote" && args.at(-1) === "refs/heads/main");
-      const mainFetches = runner.calls.filter(({ command, args }) => command === "git" && args[2] === "fetch" && args.at(-1) === "refs/heads/main:refs/remotes/origin/main");
+      const mainLookups = runner.calls.filter(
+        ({ command, args }) => command === "git" && args[2] === "ls-remote" && args.at(-1) === "refs/heads/main",
+      );
+      const mainFetches = runner.calls.filter(
+        ({ command, args }) =>
+          command === "git" && args[2] === "fetch" && args.at(-1) === "refs/heads/main:refs/remotes/origin/main",
+      );
       assert.equal(mainLookups.length, expectedMainFetches);
       assert.equal(mainFetches.length, expectedMainFetches);
       if (base === "feature-x") {
@@ -1253,7 +1500,12 @@ test("fetches the default branch once when the base differs, and does not fetch 
         assert.ok(runner.calls.indexOf(mainFetches[0]) < callsAtPrepare);
       } else {
         assert.ok(runner.calls.indexOf(mainFetches[0]) < callsAtClaim);
-        assert.equal(runner.calls.slice(callsAtClaim, callsAtPrepare).some(({ args }) => args[2] === "fetch" || args[2] === "ls-remote"), false);
+        assert.equal(
+          runner.calls
+            .slice(callsAtClaim, callsAtPrepare)
+            .some(({ args }) => args[2] === "fetch" || args[2] === "ls-remote"),
+          false,
+        );
       }
     });
   }
@@ -1278,7 +1530,13 @@ test("a resume does not update or fetch the default branch after its claim", asy
 
     assert.equal(result.ok, true, result.message);
     const afterClaim = runner.calls.slice(callsAtClaim);
-    assert.equal(afterClaim.some(({ command, args }) => command === "git" && ["ls-remote", "fetch", "merge-base", "worktree", "update-ref"].includes(args[2])), false);
+    assert.equal(
+      afterClaim.some(
+        ({ command, args }) =>
+          command === "git" && ["ls-remote", "fetch", "merge-base", "worktree", "update-ref"].includes(args[2]),
+      ),
+      false,
+    );
   });
 });
 
@@ -1289,17 +1547,17 @@ test("reports a default-branch warning in text and JSON on every delegation", as
     runner.defaultBranch = "main";
     runner.remoteBranchCode = 2;
     const args = ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "feature-x"];
-    const json = await captureStdout(() => main([
-      "delegate", ...args, "--json",
-    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    const json = await captureStdout(() =>
+      main(["delegate", ...args, "--json"], runner, environment(fixture), logbookFor(runner), paneFor(runner)),
+    );
     assert.equal(json.code, 0);
     const report = JSON.parse(json.output) as { default_branch_warning?: string; warnings?: string[] };
     assert.equal(report.default_branch_warning, "kept local main: origin has no branch main");
     assert.equal(report.warnings?.filter((warning) => warning === report.default_branch_warning).length, 1);
 
-    const text = await captureStdout(() => main([
-      "delegate", ...args,
-    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    const text = await captureStdout(() =>
+      main(["delegate", ...args], runner, environment(fixture), logbookFor(runner), paneFor(runner)),
+    );
     assert.equal(text.code, 0);
     assert.equal((text.output.match(/^warning: kept local main: origin has no branch main$/gm) ?? []).length, 1);
   });
@@ -1311,7 +1569,10 @@ test("does not fetch without origin and uses the given base", async () => {
     const result = await delegate(options(), dependencies(fixture, runner));
 
     assert.equal(result.ok, true, result.message);
-    assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["ls-remote", "fetch"].includes(args[2])), false);
+    assert.equal(
+      runner.calls.some(({ command, args }) => command === "git" && ["ls-remote", "fetch"].includes(args[2])),
+      false,
+    );
     const constitution = runner.calls.find(({ command, args }) => command === "git" && args[2] === "cat-file");
     assert.deepEqual(constitution?.args, ["-C", fixture.repository, "cat-file", "-e", "main:CONSTITUTION.md"]);
     assert.equal(paneFor(runner).prepared[0].base, "main");
@@ -1326,7 +1587,10 @@ test("keeps the given base when origin has no matching branch", async () => {
     const result = await delegate(options(), dependencies(fixture, runner));
 
     assert.equal(result.ok, true, result.message);
-    assert.equal(runner.calls.some(({ command, args }) => command === "git" && args[2] === "fetch"), false);
+    assert.equal(
+      runner.calls.some(({ command, args }) => command === "git" && args[2] === "fetch"),
+      false,
+    );
     assert.equal(paneFor(runner).prepared[0].base, "main");
     assert.doesNotMatch(result.message, /Could not fetch/);
   });
@@ -1349,13 +1613,25 @@ test("a failed base lookup uses the external exit code before claiming or prepar
         runner.fetchResult = { code: failure.code, stdout: "", stderr: failure.stderr };
       }
       const logbook = logbookFor(runner);
-      const { code, output } = await captureStderr(() => main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-      ], runner, environment(fixture), logbook, paneFor(runner)));
+      const { code, output } = await captureStderr(() =>
+        main(
+          ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+          runner,
+          environment(fixture),
+          logbook,
+          paneFor(runner),
+        ),
+      );
 
       assert.equal(code, 4);
-      assert.ok(output.includes(`Could not fetch main from origin in ${fixture.repository}: ${failure.stderr}`), output);
-      assert.equal(logbook.calls.some(({ operation }) => operation === "claim"), false);
+      assert.ok(
+        output.includes(`Could not fetch main from origin in ${fixture.repository}: ${failure.stderr}`),
+        output,
+      );
+      assert.equal(
+        logbook.calls.some(({ operation }) => operation === "claim"),
+        false,
+      );
       assert.equal(preparedPane(runner), false);
     });
   }
@@ -1368,21 +1644,36 @@ test("refuses an existing worktree before claiming or preparing a new delegation
     const pane = paneFor(runner);
     pane.existingWorktreePath = fixture.worktree;
 
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-    ], runner, environment(fixture), logbook, pane));
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        runner,
+        environment(fixture),
+        logbook,
+        pane,
+      ),
+    );
 
     assert.equal(code, 3);
     const report = JSON.parse(output) as { error: { code: string; message: string; details: Record<string, unknown> } };
     const resumeCommand = "bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main";
     assert.equal(report.error.code, "worktree-exists");
-    assert.equal(report.error.message, `A worktree for feat/NBR-0006-sample exists at ${fixture.worktree}. Resume with ${resumeCommand}.`);
+    assert.equal(
+      report.error.message,
+      `A worktree for feat/NBR-0006-sample exists at ${fixture.worktree}. Resume with ${resumeCommand}.`,
+    );
     assert.equal(report.error.details.worktree, fixture.worktree);
     assert.equal(report.error.details.resume_command, resumeCommand);
     assert.equal(report.error.details.claimed, false);
     assert.deepEqual(pane.worktreeLookups, [{ repositoryPath: fixture.repository, branch: "feat/NBR-0006-sample" }]);
-    assert.equal(logbook.calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
-    assert.equal(runner.calls.some(({ command }) => command === "herdr" || command === "hc"), false);
+    assert.equal(
+      logbook.calls.some(({ operation }) => operation === "claim" || operation === "record"),
+      false,
+    );
+    assert.equal(
+      runner.calls.some(({ command }) => command === "herdr" || command === "hc"),
+      false,
+    );
     assert.equal(preparedPane(runner), false);
     assert.deepEqual(sentPrompts(runner), []);
   });
@@ -1402,14 +1693,23 @@ test("the worktree-exists resume command names the harness type when it is known
       const pane = paneFor(runner);
       pane.existingWorktreePath = fixture.worktree;
 
-      const { code, output } = await captureStdout(() => main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json",
-      ], runner, environment(fixture), logbookFor(runner), pane));
+      const { code, output } = await captureStdout(() =>
+        main(
+          ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json"],
+          runner,
+          environment(fixture),
+          logbookFor(runner),
+          pane,
+        ),
+      );
 
       assert.equal(code, 3);
       const report = JSON.parse(output) as { error: { code: string; details: Record<string, unknown> } };
       assert.equal(report.error.code, "worktree-exists");
-      assert.equal(report.error.details.resume_command, `bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main${suffix}`);
+      assert.equal(
+        report.error.details.resume_command,
+        `bridge delegate NBR-0006 --resume --branch feat/NBR-0006-sample --base main${suffix}`,
+      );
     });
   }
 });
@@ -1420,9 +1720,15 @@ test("does not stop with worktree-exists when resuming the same branch", async (
     const pane = paneFor(runner);
     pane.existingWorktreePath = fixture.worktree;
 
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
-    ], runner, environment(fixture), logbookFor(runner), pane));
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json"],
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        pane,
+      ),
+    );
 
     assert.equal(code, 0, output);
     assert.equal(pane.worktreeLookups.length, 0);
@@ -1435,17 +1741,29 @@ test("JSON failure details report whether the claim succeeded", async () => {
     const baseRunner = new FakeRunner(fixture);
     baseRunner.origin = "https://github.com/example/demo.git";
     baseRunner.fetchResult = { code: 128, stdout: "", stderr: "fatal: fetch refused" };
-    const baseFailure = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-    ], baseRunner, environment(fixture), logbookFor(baseRunner), paneFor(baseRunner)));
+    const baseFailure = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        baseRunner,
+        environment(fixture),
+        logbookFor(baseRunner),
+        paneFor(baseRunner),
+      ),
+    );
     assert.equal(baseFailure.code, 4);
     assert.equal(JSON.parse(baseFailure.output).error.details.claimed, false);
 
     const claimRunner = new FakeRunner(fixture);
     claimRunner.change.claimed_by = "laptop-2";
-    const claimFailure = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-    ], claimRunner, environment(fixture), logbookFor(claimRunner), paneFor(claimRunner)));
+    const claimFailure = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        claimRunner,
+        environment(fixture),
+        logbookFor(claimRunner),
+        paneFor(claimRunner),
+      ),
+    );
     assert.equal(claimFailure.code, 3);
     const refused = JSON.parse(claimFailure.output).error;
     assert.equal(refused.code, "claim-held");
@@ -1454,9 +1772,15 @@ test("JSON failure details report whether the claim succeeded", async () => {
     const paneRunner = new FakeRunner(fixture);
     const pane = paneFor(paneRunner);
     pane.prepareFailure = { ok: false, message: "Could not create the worktree", details: {} };
-    const paneFailure = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-    ], paneRunner, environment(fixture), logbookFor(paneRunner), pane));
+    const paneFailure = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        paneRunner,
+        environment(fixture),
+        logbookFor(paneRunner),
+        pane,
+      ),
+    );
     assert.equal(paneFailure.code, 4);
     assert.equal(JSON.parse(paneFailure.output).error.details.claimed, true);
     assert.ok(logbookFor(paneRunner).calls.some(({ operation }) => operation === "claim"));
@@ -1501,7 +1825,11 @@ test("delegate uses Charts 4.0.0", async () => {
     if (result.kind !== "report") return;
     assert.equal(result.code, 0, result.report.message);
     assert.ok(!result.report.warnings?.some((warning) => /Charts was skipped/.test(warning)));
-    assert.ok(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js") && call.args[1] === "show"));
+    assert.ok(
+      runner.calls.some(
+        (call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js") && call.args[1] === "show",
+      ),
+    );
   });
 });
 
@@ -1526,7 +1854,10 @@ test("uses --repo-path when Charts is missing", async () => {
     env.NAUTILUS_CHARTS = join(fixture.root, "missing-charts");
     const result = await delegate(options({ repoPath: fixture.repository }), dependencies(fixture, runner, env));
     assert.equal(result.ok, true, result.message);
-    assert.equal(runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")), false);
+    assert.equal(
+      runner.calls.some((call) => call.command === process.execPath && call.args[0]?.endsWith("/charts.js")),
+      false,
+    );
   });
 });
 
@@ -1543,7 +1874,10 @@ test("stops when an explicit repository path is not a folder", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.chartStatus = "not configured";
-    const result = await delegate(options({ repoPath: join(fixture.root, "not-a-folder") }), dependencies(fixture, runner));
+    const result = await delegate(
+      options({ repoPath: join(fixture.root, "not-a-folder") }),
+      dependencies(fixture, runner),
+    );
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "repository-unavailable");
     assert.match(result.message, /Repository path is not a folder/);
@@ -1589,9 +1923,15 @@ test("refuses an invalid branch before any Logbook call, fetch, or Herdr call", 
       runner.origin = "https://github.com/example/demo.git";
       runner.invalidBranches.add("bad..name");
 
-      const { code, output } = await captureStdout(() => main([
-        "delegate", "NBR-0006", "--branch", branch, "--base", "main", "--json",
-      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+      const { code, output } = await captureStdout(() =>
+        main(
+          ["delegate", "NBR-0006", "--branch", branch, "--base", "main", "--json"],
+          runner,
+          environment(fixture),
+          logbookFor(runner),
+          paneFor(runner),
+        ),
+      );
 
       assert.equal(code, 1);
       const report = JSON.parse(output) as { error: { code: string; message: string } };
@@ -1649,7 +1989,13 @@ test("a watcher delegation uses its template text when the file is broken", asyn
     await writeFile(templatePath, "{{unknown}}\n");
 
     const result = await delegateQueued(
-      { changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "main", harnessType: "pi", repoPath: fixture.repository },
+      {
+        changeId: "NBR-0006",
+        branch: "feat/NBR-0006-sample",
+        base: "main",
+        harnessType: "pi",
+        repoPath: fixture.repository,
+      },
       logbookFor(runner),
       {
         runner,
@@ -1670,8 +2016,10 @@ test("a watcher delegation uses its template text when the file is broken", asyn
 
 // The `rev-parse --verify` call that checks the base names a commit.
 function baseCheckIndex(runner: FakeRunner, ref: string): number {
-  return runner.calls.findIndex(({ command, args }) =>
-    command === "git" && args[2] === "rev-parse" && args[3] === "--verify" && args[5] === `${ref}^{commit}`);
+  return runner.calls.findIndex(
+    ({ command, args }) =>
+      command === "git" && args[2] === "rev-parse" && args[3] === "--verify" && args[5] === `${ref}^{commit}`,
+  );
 }
 
 test("refuses a base that does not resolve, with and without --resume, before the claim", async () => {
@@ -1683,18 +2031,41 @@ test("refuses a base that does not resolve, with and without --resume, before th
       runner.missingRefs.add("mian");
       if (resume) resumeExisting(runner);
 
-      const { code, output } = await captureStdout(() => main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "mian", "--json",
-        ...(resume ? ["--resume"] : []),
-      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+      const { code, output } = await captureStdout(() =>
+        main(
+          [
+            "delegate",
+            "NBR-0006",
+            "--branch",
+            "feat/NBR-0006-sample",
+            "--base",
+            "mian",
+            "--json",
+            ...(resume ? ["--resume"] : []),
+          ],
+          runner,
+          environment(fixture),
+          logbookFor(runner),
+          paneFor(runner),
+        ),
+      );
 
       assert.equal(code, 1);
       const report = JSON.parse(output) as { error: { code: string; message: string } };
       assert.equal(report.error.code, "usage");
-      assert.equal(report.error.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
+      assert.equal(
+        report.error.message,
+        `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`,
+      );
       assert.ok(baseCheckIndex(runner, "mian") >= 0);
-      assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
-      assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])), false);
+      assert.equal(
+        logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"),
+        false,
+      );
+      assert.equal(
+        runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])),
+        false,
+      );
       assert.equal(preparedPane(runner), false);
     });
   }
@@ -1707,7 +2078,12 @@ function emptyRepositoryMessage(fixture: Fixture, withOrigin: boolean): string {
 }
 
 test("explains an empty repository, with and without origin and --resume, before the claim", async () => {
-  for (const [withOrigin, resume] of [[true, false], [false, false], [true, true], [false, true]]) {
+  for (const [withOrigin, resume] of [
+    [true, false],
+    [false, false],
+    [true, true],
+    [false, true],
+  ]) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       if (withOrigin) runner.origin = "https://github.com/example/demo.git";
@@ -1716,20 +2092,43 @@ test("explains an empty repository, with and without origin and --resume, before
       runner.hasCommits = false;
       if (resume) resumeExisting(runner);
 
-      const { code, output } = await captureStdout(() => main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-        ...(resume ? ["--resume"] : []),
-      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+      const { code, output } = await captureStdout(() =>
+        main(
+          [
+            "delegate",
+            "NBR-0006",
+            "--branch",
+            "feat/NBR-0006-sample",
+            "--base",
+            "main",
+            "--json",
+            ...(resume ? ["--resume"] : []),
+          ],
+          runner,
+          environment(fixture),
+          logbookFor(runner),
+          paneFor(runner),
+        ),
+      );
 
       assert.equal(code, 1, `origin: ${withOrigin}, resume: ${resume}`);
       const report = JSON.parse(output) as { error: { code: string; message: string } };
       assert.equal(report.error.code, "usage");
       assert.equal(report.error.message, emptyRepositoryMessage(fixture, withOrigin));
-      assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"), false);
-      assert.equal(runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])), false);
+      assert.equal(
+        logbookFor(runner).calls.some(({ operation }) => operation === "claim" || operation === "record"),
+        false,
+      );
+      assert.equal(
+        runner.calls.some(({ command, args }) => command === "git" && ["merge", "update-ref"].includes(args[2])),
+        false,
+      );
       assert.equal(preparedPane(runner), false);
       assert.equal(calledHerdr(runner), false);
-      assert.equal(runner.calls.some(({ command, args }) => command === "hc" && args[0] !== "--version"), false);
+      assert.equal(
+        runner.calls.some(({ command, args }) => command === "hc" && args[0] !== "--version"),
+        false,
+      );
     });
   }
 });
@@ -1746,7 +2145,10 @@ test("keeps the misspelled-base message when rev-list fails", async () => {
 
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "usage");
-    assert.equal(result.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
+    assert.equal(
+      result.message,
+      `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`,
+    );
   });
 });
 
@@ -1780,15 +2182,27 @@ test("a watcher delegation with a base that does not resolve fails with usage be
     runner.missingRefs.add("mian");
 
     const result = await delegateQueued(
-      { changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "mian", harnessType: "pi", repoPath: fixture.repository },
+      {
+        changeId: "NBR-0006",
+        branch: "feat/NBR-0006-sample",
+        base: "mian",
+        harnessType: "pi",
+        repoPath: fixture.repository,
+      },
       logbookFor(runner),
       { runner, environment: environment(fixture), homeDirectory: fixture.root, runtime: fakeRuntime() },
     );
 
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "usage");
-    assert.equal(result.message, `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`);
-    assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim"), false);
+    assert.equal(
+      result.message,
+      `Base mian does not name a commit in ${resolve(fixture.repository)}. Nothing was delegated.`,
+    );
+    assert.equal(
+      logbookFor(runner).calls.some(({ operation }) => operation === "claim"),
+      false,
+    );
     assert.equal(calledHerdr(runner), false);
   });
 });
@@ -1802,7 +2216,13 @@ test("a watcher delegation in an empty repository fails with usage and the steps
     runner.hasCommits = false;
 
     const result = await delegateQueued(
-      { changeId: "NBR-0006", branch: "feat/NBR-0006-sample", base: "main", harnessType: "pi", repoPath: fixture.repository },
+      {
+        changeId: "NBR-0006",
+        branch: "feat/NBR-0006-sample",
+        base: "main",
+        harnessType: "pi",
+        repoPath: fixture.repository,
+      },
       logbookFor(runner),
       { runner, environment: environment(fixture), homeDirectory: fixture.root, runtime: fakeRuntime() },
     );
@@ -1810,7 +2230,10 @@ test("a watcher delegation in an empty repository fails with usage and the steps
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "usage");
     assert.equal(result.message, emptyRepositoryMessage(fixture, true));
-    assert.equal(logbookFor(runner).calls.some(({ operation }) => operation === "claim"), false);
+    assert.equal(
+      logbookFor(runner).calls.some(({ operation }) => operation === "claim"),
+      false,
+    );
     assert.equal(calledHerdr(runner), false);
     assert.equal(preparedPane(runner), false);
   });
@@ -1870,7 +2293,18 @@ test("an agent pane failure stops with its message and details in the report", a
       agent_status: "blocked",
     });
     assert.deepEqual(Object.keys(result), [
-      "ok", "message", "error", "claimed", "change", "branch", "base", "agent", "warnings", "workspace", "worktree", "agent_status",
+      "ok",
+      "message",
+      "error",
+      "claimed",
+      "change",
+      "branch",
+      "base",
+      "agent",
+      "warnings",
+      "workspace",
+      "worktree",
+      "agent_status",
     ]);
     assert.equal(sentPrompts(runner).length, 0);
   });
@@ -1879,8 +2313,15 @@ test("an agent pane failure stops with its message and details in the report", a
 test("an agent pane failure without details reports the requested harness type", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    paneFor(runner).prepareFailure = { ok: false, message: "More than one Herdr worktree uses branch feat/NBR-0006-sample.", details: {} };
-    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true }), dependencies(fixture, runner));
+    paneFor(runner).prepareFailure = {
+      ok: false,
+      message: "More than one Herdr worktree uses branch feat/NBR-0006-sample.",
+      details: {},
+    };
+    const result = await delegate(
+      options({ harnessType: "claude", harnessTypeGiven: true }),
+      dependencies(fixture, runner),
+    );
     assert.deepEqual(result, {
       ok: false,
       message: "More than one Herdr worktree uses branch feat/NBR-0006-sample.",
@@ -1912,18 +2353,23 @@ test("an agent pane failure without details reports the requested harness type",
 test("passes the delegation's options to the agent pane", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    const result = await delegate(options({ harnessType: "claude", harnessTypeGiven: true, resume: true, timeoutMs: 30_000 }), dependencies(fixture, runner));
+    const result = await delegate(
+      options({ harnessType: "claude", harnessTypeGiven: true, resume: true, timeoutMs: 30_000 }),
+      dependencies(fixture, runner),
+    );
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(paneFor(runner).prepared, [{
-      repositoryPath: fixture.repository,
-      branch: "feat/NBR-0006-sample",
-      base: "main",
-      harnessType: "claude",
-      harnessTypeGiven: true,
-      resume: true,
-      timeoutMs: 30_000,
-      herdrName: "nbr-0006",
-    }]);
+    assert.deepEqual(paneFor(runner).prepared, [
+      {
+        repositoryPath: fixture.repository,
+        branch: "feat/NBR-0006-sample",
+        base: "main",
+        harnessType: "claude",
+        harnessTypeGiven: true,
+        resume: true,
+        timeoutMs: 30_000,
+        herdrName: "nbr-0006",
+      },
+    ]);
   });
 });
 
@@ -1990,11 +2436,18 @@ test("resumes with the resume prompt when the agent pane resumes", async () => {
     assert.equal(result.agent_status, "working");
     assert.equal(sentPrompts(runner).length, 1);
     assert.match(sentPrompts(runner)[0], /^Continue the approved change/);
-    assert.match(sentPrompts(runner)[0], /tasks already started from the `Task:` trailers in `git log`, and finish the last one/);
+    assert.match(
+      sentPrompts(runner)[0],
+      /tasks already started from the `Task:` trailers in `git log`, and finish the last one/,
+    );
     assertWorktreePrompt(fixture, sentPrompts(runner)[0]);
     assertPlanDeviationPrompt(sentPrompts(runner)[0]);
     assertReviewWarningPrompt(sentPrompts(runner)[0]);
-    assert.ok(sentPrompts(runner)[0].includes(`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json`));
+    assert.ok(
+      sentPrompts(runner)[0].includes(
+        `${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json`,
+      ),
+    );
     assert.equal(sentPrompts(runner)[0].includes(join(fixture.logbook, "changes")), false);
   });
 });
@@ -2009,7 +2462,10 @@ test("uses the ticket scope and requires a Change trailer in delegation and resu
       runner.resolvedTicketKey = "ABC";
       if (resume) resumeExisting(runner);
 
-      const result = await delegate(options({ changeId, branch: "feat/ABC-0049-sample", resume }), dependencies(fixture, runner));
+      const result = await delegate(
+        options({ changeId, branch: "feat/ABC-0049-sample", resume }),
+        dependencies(fixture, runner),
+      );
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       assert.ok(prompt.includes("<emoji> <type>(ABC-1234): <subject>"));
@@ -2031,7 +2487,10 @@ test("uses the ticket as scope without Charts and keeps the change ID when no ti
     const env = environment(fixture);
     env.NAUTILUS_CHARTS = join(fixture.root, "missing-charts");
 
-    const result = await delegate(options({ changeId, branch: "feat/ABC-0049-sample", resume: true, repoPath: fixture.repository }), dependencies(fixture, runner, env));
+    const result = await delegate(
+      options({ changeId, branch: "feat/ABC-0049-sample", resume: true, repoPath: fixture.repository }),
+      dependencies(fixture, runner, env),
+    );
 
     assert.equal(result.ok, true, result.message);
     assert.ok(sentPrompts(runner)[0].includes("<emoji> <type>(TKT-123): <subject>"));
@@ -2045,7 +2504,10 @@ test("uses the ticket as scope without Charts and keeps the change ID when no ti
       runner.change.id = changeId;
       if (resume) resumeExisting(runner);
 
-      const result = await delegate(options({ changeId, branch: "feat/ABC-0049-sample", resume }), dependencies(fixture, runner));
+      const result = await delegate(
+        options({ changeId, branch: "feat/ABC-0049-sample", resume }),
+        dependencies(fixture, runner),
+      );
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       assert.ok(prompt.includes("<emoji> <type>(ABC-0049): <subject>"));
@@ -2163,15 +2625,24 @@ test("returns a compact JSON report from --json", async () => {
       return true;
     }) as typeof process.stdout.write;
     try {
-      const code = await main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-      ], runner, environment(fixture), logbookFor(runner), paneFor(runner));
+      const code = await main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        paneFor(runner),
+      );
       assert.equal(code, 0);
     } finally {
       process.stdout.write = originalWrite;
     }
     const report = JSON.parse(output) as {
-      ok: boolean; outcome: string; worktree: string; agent: string; agent_status: string; claimed: boolean;
+      ok: boolean;
+      outcome: string;
+      worktree: string;
+      agent: string;
+      agent_status: string;
+      claimed: boolean;
     };
     assert.equal(report.ok, true);
     assert.equal(report.outcome, "delegated");
@@ -2185,9 +2656,15 @@ test("returns a compact JSON report from --json", async () => {
 test("names the implementation agent in the text report", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        paneFor(runner),
+      ),
+    );
     assert.equal(code, 0);
     assert.match(output, /^agent: pi$/m);
     assert.match(output, /^agent status: working$/m);
@@ -2196,9 +2673,23 @@ test("names the implementation agent in the text report", async () => {
 
 test("rejects an unknown --harness-type before any command runs", async () => {
   const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
-  const { code, output } = await captureStdout(() => main([
-    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "codex", "--json",
-  ], runner, { HERDR_ENV: "1" }));
+  const { code, output } = await captureStdout(() =>
+    main(
+      [
+        "delegate",
+        "NBR-0006",
+        "--branch",
+        "feat/NBR-0006-sample",
+        "--base",
+        "main",
+        "--harness-type",
+        "codex",
+        "--json",
+      ],
+      runner,
+      { HERDR_ENV: "1" },
+    ),
+  );
   assert.equal(code, 1);
   const report = JSON.parse(output) as { error: { code: string; message: string; details: Record<string, unknown> } };
   assert.deepEqual(Object.keys(report), ["error"]);
@@ -2209,9 +2700,13 @@ test("rejects an unknown --harness-type before any command runs", async () => {
 
 test("refuses --agent as an unknown option", async () => {
   const runner = new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture);
-  const { code, output } = await captureStdout(() => main([
-    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--agent", "claude", "--json",
-  ], runner, { HERDR_ENV: "1" }));
+  const { code, output } = await captureStdout(() =>
+    main(
+      ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--agent", "claude", "--json"],
+      runner,
+      { HERDR_ENV: "1" },
+    ),
+  );
   assert.equal(code, 1);
   assert.equal((JSON.parse(output) as { error: { code: string; message: string } }).error.code, "usage");
   assert.equal((JSON.parse(output) as { error: { message: string } }).error.message, "unknown option: --agent");
@@ -2219,12 +2714,21 @@ test("refuses --agent as an unknown option", async () => {
 });
 
 test("--harness-type claude asks the agent pane for Claude through main, and Pi is the default", async () => {
-  for (const [args, kind] of [[["--harness-type", "claude"], "claude"], [[], "pi"]] as const) {
+  for (const [args, kind] of [
+    [["--harness-type", "claude"], "claude"],
+    [[], "pi"],
+  ] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
-      const { code, output } = await captureStdout(() => main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json",
-      ], runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+      const { code, output } = await captureStdout(() =>
+        main(
+          ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...args, "--json"],
+          runner,
+          environment(fixture),
+          logbookFor(runner),
+          paneFor(runner),
+        ),
+      );
       assert.equal(code, 0, output);
       assert.equal((JSON.parse(output) as { agent: string }).agent, kind);
       assert.equal(paneFor(runner).prepared[0].harnessType, kind);
@@ -2241,7 +2745,10 @@ test("the Bridge offers the same agents as the picker script", async () => {
     const [key, name] = entry.split(":");
     return { name, key };
   });
-  assert.deepEqual(picker, HARNESS_TYPES.map(({ name, key }) => ({ name, key })));
+  assert.deepEqual(
+    picker,
+    HARNESS_TYPES.map(({ name, key }) => ({ name, key })),
+  );
   assert.equal(picker[0].name, "pi");
 });
 
@@ -2253,7 +2760,10 @@ test("usage output describes the delegate options", async () => {
     return true;
   }) as typeof process.stdout.write;
   try {
-    const code = await main(["delegate", "--help"], new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture));
+    const code = await main(
+      ["delegate", "--help"],
+      new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture),
+    );
     assert.equal(code, 0);
   } finally {
     process.stdout.write = originalWrite;
@@ -2299,7 +2809,9 @@ test("rejects old or malformed recorded change IDs before any command runs", asy
 });
 
 test("usage output describes --unrecorded and both change ID forms", async () => {
-  const { code, output } = await captureStdout(() => main(["delegate", "--help"], new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture)));
+  const { code, output } = await captureStdout(() =>
+    main(["delegate", "--help"], new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture)),
+  );
   assert.equal(code, 0);
   assert.match(output, /bridge delegate <change-id> --branch/);
   assert.match(output, /bridge delegate <repository-id>\/<slug> --unrecorded --branch/);
@@ -2454,23 +2966,37 @@ test("recorded delegation and resume prompts name the Logbook documents and comm
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
-      runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      runner.change = {
+        ...runner.change,
+        remote: runner.origin,
+        branch: "feat/NBR-0006-sample",
+      } as typeof runner.change;
       if (resume) resumeExisting(runner);
       const result = await delegate(options({ resume }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       assertRecordedDocumentCommands(prompt, fixture.logbook, "NBR-0006");
       assertAcceptanceTracePrompt(prompt);
-      assert.ok(prompt.includes(`check the review report and the result against the approved specification with \`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`));
+      assert.ok(
+        prompt.includes(
+          `check the review report and the result against the approved specification with \`${process.execPath} ${join(fixture.logbook, "bin", "logbook.js")} show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`,
+        ),
+      );
       // The commit layout: header, empty line, a short body, empty line, and
       // the trailers, then one `Task:` trailer per task touched.
       const headerRule = prompt.indexOf("`<emoji> <type>(NBR-0006): <subject>`");
       const bodyRule = prompt.indexOf("a body of one to three lines of at most 72 characters");
       const trailerRule = prompt.indexOf("one `Task: <task-id>` trailer per task it touches");
       assert.ok(headerRule >= 0 && bodyRule > headerRule && trailerRule > bodyRule);
-      assert.match(prompt.slice(headerRule, trailerRule), /`, an empty line, a body[^.]*saying what changed, and why if the header does not, an empty line, and the trailers\./);
+      assert.match(
+        prompt.slice(headerRule, trailerRule),
+        /`, an empty line, a body[^.]*saying what changed, and why if the header does not, an empty line, and the trailers\./,
+      );
       assert.equal(prompt.includes("A fix commit's body says which finding it fixes."), false);
-      assert.match(prompt, /Always end a commit with one `Task: <task-id>` trailer per task it touches, for example `Task: T03`/);
+      assert.match(
+        prompt,
+        /Always end a commit with one `Task: <task-id>` trailer per task it touches, for example `Task: T03`/,
+      );
       assert.match(prompt, /every commit names at least one task, and a plan deviation its own/);
       assert.equal(prompt.includes("A code review fix names the task whose code it fixes."), false);
       assert.doesNotMatch(prompt, /\\{\\{[^}]+\\}\\}/);
@@ -2489,7 +3015,10 @@ test("a change with an earlier task list format gets the same reading and check 
       const runner = new FakeRunner(fixture);
       runner.change.id = changeId;
       runner.origin = "https://github.com/example/demo.git";
-      const result = await delegate(options({ changeId, branch: `feat/${changeId}-sample` }), dependencies(fixture, runner));
+      const result = await delegate(
+        options({ changeId, branch: `feat/${changeId}-sample` }),
+        dependencies(fixture, runner),
+      );
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       assert.ok(prompt.includes(`show ${changeId} --document tasks --json`));
@@ -2542,7 +3071,11 @@ async function promptFor(agent: "pi" | "claude", resume: boolean, recorded: bool
     if (recorded) {
       runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
-      runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      runner.change = {
+        ...runner.change,
+        remote: runner.origin,
+        branch: "feat/NBR-0006-sample",
+      } as typeof runner.change;
       if (resume) resumeExisting(runner, agent);
       result = await delegate(options(modeOptions), dependencies(fixture, runner));
     } else {
@@ -2576,12 +3109,20 @@ test("every prompt warns that code review runs only on request, with the review 
       const recorded = await promptFor(agent, resume, true);
       assertPlanDeviationPrompt(recorded);
       assertReviewWarningPrompt(recorded);
-      assert.ok(recorded.includes(`> ⚠️ **Code review runs only on request.** Start an advisory review with \`bridge review NBR-0006\`, then check the review report and the result against the approved specification with \`${process.execPath} <root>/logbook/bin/logbook.js show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`), recorded);
+      assert.ok(
+        recorded.includes(
+          `> ⚠️ **Code review runs only on request.** Start an advisory review with \`bridge review NBR-0006\`, then check the review report and the result against the approved specification with \`${process.execPath} <root>/logbook/bin/logbook.js show NBR-0006 --document spec --json\`. ${RECORDED_NEXT_STEP}`,
+        ),
+        recorded,
+      );
       assert.doesNotMatch(recorded, /logbook-status/);
 
       const unrecorded = await promptFor(agent, resume, false);
       assertReviewWarningPrompt(unrecorded);
-      assert.match(unrecorded, /> ⚠️ \*\*Code review runs only on request\.\*\* Start an advisory review with `bridge review [^`]+ --unrecorded --branch [^`]+`, then check the review report and the result against the approved specification at `<root>\/[^`]*spec\.md`\. Nothing to mark done: the change is unrecorded\./);
+      assert.match(
+        unrecorded,
+        /> ⚠️ \*\*Code review runs only on request\.\*\* Start an advisory review with `bridge review [^`]+ --unrecorded --branch [^`]+`, then check the review report and the result against the approved specification at `<root>\/[^`]*spec\.md`\. Nothing to mark done: the change is unrecorded\./,
+      );
       assert.doesNotMatch(unrecorded, /logbook-status/);
     }
   }
@@ -2628,24 +3169,39 @@ function assertHostTools(prompt: string, host: HostCase): void {
 function assertMergeRequestPrompt(prompt: string, branch: string, base: string, title: string, host: HostCase): void {
   assert.match(prompt, /never merge/);
   assert.doesNotMatch(prompt, /Do not push/);
-  const step = prompt.slice(prompt.indexOf(MERGE_REQUEST_STEP), prompt.indexOf("Add the merge request link to your report."));
+  const step = prompt.slice(
+    prompt.indexOf(MERGE_REQUEST_STEP),
+    prompt.indexOf("Add the merge request link to your report."),
+  );
   assert.ok(step.length > 0, "the prompt has a merge request step");
-  assert.match(step, /only when every check passes, push with `git push -u origin [^`]+` and open the merge request; otherwise push nothing and ask the change owner/);
+  assert.match(
+    step,
+    /only when every check passes, push with `git push -u origin [^`]+` and open the merge request; otherwise push nothing and ask the change owner/,
+  );
   assert.ok(step.includes(`\`git push -u origin ${branch}\``));
   assertHostTools(prompt, host);
   const commands = hostCommands(branch, base);
   for (const tool of ["gh", "glab"] as const) {
-    if (host === "both" || host === tool) for (const command of commands[tool]) assert.ok(step.includes(command), command);
+    if (host === "both" || host === tool)
+      for (const command of commands[tool]) assert.ok(step.includes(command), command);
   }
   if (host === "both") assert.match(step, /When the `origin` host is `github\.com`: .*On any other host: /);
   assert.equal(step.split("leave its body unchanged").length - 1, host === "both" ? 2 : 1);
-  if (host !== "gh") assert.match(step, /If the lookup fails, skip `glab mr update` and `--assignee`, and treat it as a failed assignment\./);
-  if (host !== "glab") assert.match(step, /If that fails but `gh pr view [^`]+` finds the merge request, the assignment failed\./);
+  if (host !== "gh")
+    assert.match(
+      step,
+      /If the lookup fails, skip `glab mr update` and `--assignee`, and treat it as a failed assignment\./,
+    );
+  if (host !== "glab")
+    assert.match(step, /If that fails but `gh pr view [^`]+` finds the merge request, the assignment failed\./);
   assert.ok(step.includes(`Title it "${title}".`));
   assert.ok(step.includes("`.github/pull_request_template.md`"));
   assert.ok(step.includes("`.gitlab/merge_request_templates/Default.md`"));
   assert.match(step, /or else your report\./);
-  assert.match(step, /If the push, a label creation, or the merge request creation fails, stop and report the error without retrying\./);
+  assert.match(
+    step,
+    /If the push, a label creation, or the merge request creation fails, stop and report the error without retrying\./,
+  );
   assert.match(step, /If only the assignment fails, note it in your report and finish normally\./);
   assert.doesNotMatch(step, /reviewer|\bready\b|only push/);
   assert.ok(prompt.includes("Add the merge request link to your report."));
@@ -2657,11 +3213,18 @@ test("the recorded prompts push and open a draft merge request for both agents",
       await withFixture(async (fixture) => {
         const runner = new FakeRunner(fixture);
         runner.origin = "https://github.com/example/demo.git";
-        runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+        runner.change = {
+          ...runner.change,
+          remote: runner.origin,
+          branch: "feat/NBR-0006-sample",
+        } as typeof runner.change;
         if (resume) {
           resumeExisting(runner, agent);
         }
-        const result = await delegate(options(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
+        const result = await delegate(
+          options(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }),
+          dependencies(fixture, runner),
+        );
         assert.equal(result.ok, true, result.message);
         const prompt = sentPrompts(runner)[0];
         assertMergeRequestPrompt(prompt, "feat/NBR-0006-sample", "main", `NBR-0006: ${SPEC_TITLE}`, "gh");
@@ -2679,7 +3242,11 @@ test("the resume prompt leaves an existing merge request's body unchanged", asyn
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
-      runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+      runner.change = {
+        ...runner.change,
+        remote: runner.origin,
+        branch: "feat/NBR-0006-sample",
+      } as typeof runner.change;
       resumeExisting(runner, agent);
       const result = await delegate(options({ resume: true }), dependencies(fixture, runner));
       assert.equal(result.outcome, "resumed", result.message);
@@ -2706,7 +3273,10 @@ test("the merge request step names only the origin host's tool, and both for an 
           const runner = new FakeRunner(fixture);
           runner.origin = origin;
           if (resume) resumeExisting(runner, "claude");
-          const result = await delegate(options({ review, resume, ...(resume ? {} : { harnessType: "claude", harnessTypeGiven: true }) }), dependencies(fixture, runner));
+          const result = await delegate(
+            options({ review, resume, ...(resume ? {} : { harnessType: "claude", harnessTypeGiven: true }) }),
+            dependencies(fixture, runner),
+          );
           assert.equal(result.ok, true, result.message);
           const prompt = sentPrompts(runner)[0];
           const name = `${origin} ${resume ? "resume" : "delegate"} ${review ? "review" : ""}`;
@@ -2732,7 +3302,10 @@ test("the unrecorded prompts open a merge request titled with the specification 
         if (resume) {
           resumeExisting(runner, agent);
         }
-        const result = await delegate(unrecordedOptions(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }), deps);
+        const result = await delegate(
+          unrecordedOptions(resume ? { resume } : { harnessType: agent, harnessTypeGiven: true }),
+          deps,
+        );
         assert.equal(result.ok, true, result.message);
         const prompt = sentPrompts(runner)[0];
         assertMergeRequestPrompt(prompt, "feat/sample", "main", SPEC_TITLE, "glab");
@@ -2747,7 +3320,10 @@ test("without an origin remote, the prompt skips the push and the merge request"
   for (const agent of ["claude", "pi"] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
-      const result = await delegate(options({ harnessType: agent, harnessTypeGiven: true }), dependencies(fixture, runner));
+      const result = await delegate(
+        options({ harnessType: agent, harnessTypeGiven: true }),
+        dependencies(fixture, runner),
+      );
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       assert.match(prompt, /No `origin` remote: skip the push and merge request, and report that\./);
@@ -2792,7 +3368,12 @@ test("delegate claims with the sanitized remote and branch through logbook claim
       remote: "https://github.com/example/x.git",
       branch: "feat/NBR-0006-sample",
     });
-    assert.equal(runner.calls.some((call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes")), false);
+    assert.equal(
+      runner.calls.some(
+        (call) => call.command === "git" && call.args[0] === "-C" && call.args[1] === join(fixture.logbook, "changes"),
+      ),
+      false,
+    );
     assert.doesNotMatch(result.message, /token/);
     assert.doesNotMatch(sentPrompts(runner)[0], /token/);
   });
@@ -2819,18 +3400,30 @@ test("delegate reports Logbook sync warnings in text and JSON", async () => {
     const textRunner = new FakeRunner(fixture);
     textRunner.origin = "https://github.com/example/demo.git";
     logbookFor(textRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
-    const text = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], textRunner, environment(fixture), logbookFor(textRunner), paneFor(textRunner)));
+    const text = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+        textRunner,
+        environment(fixture),
+        logbookFor(textRunner),
+        paneFor(textRunner),
+      ),
+    );
     assert.equal(text.code, 0);
     assert.match(text.output, /warning: remote unreachable; saved locally/);
 
     const jsonRunner = new FakeRunner(fixture);
     jsonRunner.origin = "https://github.com/example/demo.git";
     logbookFor(jsonRunner).syncWarnings.claim = ["remote unreachable; saved locally"];
-    const json = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json",
-    ], jsonRunner, environment(fixture), logbookFor(jsonRunner), paneFor(jsonRunner)));
+    const json = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        jsonRunner,
+        environment(fixture),
+        logbookFor(jsonRunner),
+        paneFor(jsonRunner),
+      ),
+    );
     assert.equal(json.code, 0);
     assert.deepEqual(JSON.parse(json.output).warnings, ["remote unreachable; saved locally"]);
   });
@@ -2865,7 +3458,10 @@ test("delegate keeps credentials out of a mismatch message", async () => {
       assert.equal(result.ok, false);
       assert.ok(result.message.includes(kept), result.message);
       assert.doesNotMatch(result.message, /token/);
-      assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
+      assert.equal(
+        logbookFor(runner).calls.some((call) => call.operation === "record"),
+        false,
+      );
       assert.equal(preparedPane(runner), false);
     });
   }
@@ -2891,9 +3487,14 @@ test("an unrecordable origin warns and delegation continues without recording", 
       assert.equal(result.ok, true, result.message);
       assert.match(result.message, /has a form the Logbook cannot record, so no branch was recorded/);
       assert.doesNotMatch(result.message, /token/);
-      assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
+      assert.equal(
+        logbookFor(runner).calls.some((call) => call.operation === "record"),
+        false,
+      );
       assert.ok(sentPrompts(runner)[0].includes("`git push -u origin feat/NBR-0006-sample`"));
-      assert.ok(sentPrompts(runner)[0].includes("After the merge, mark the change done with the `logbook-status` skill."));
+      assert.ok(
+        sentPrompts(runner)[0].includes("After the merge, mark the change done with the `logbook-status` skill."),
+      );
     });
   }
 });
@@ -2906,7 +3507,10 @@ test("unchanged remote and branch are not recorded again", async () => {
     runner.change.branch = "feat/NBR-0006-sample";
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "record"),
+      false,
+    );
   });
 });
 
@@ -2937,7 +3541,10 @@ test("delegate records nothing without an origin remote", async () => {
     const runner = new FakeRunner(fixture);
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    assert.equal(logbookFor(runner).calls.some((call) => call.operation === "record"), false);
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "record"),
+      false,
+    );
   });
 });
 
@@ -2981,7 +3588,10 @@ test("a resume on the claiming machine claims again and changes nothing", async 
     assert.equal(result.ok, true, result.message);
     assert.equal(result.outcome, "resumed");
     assert.deepEqual(logbook.changes[0].claimedBy, "laptop-1");
-    assert.equal(logbook.calls.some((call) => call.operation === "record"), false);
+    assert.equal(
+      logbook.calls.some((call) => call.operation === "record"),
+      false,
+    );
   });
 });
 
@@ -3011,12 +3621,21 @@ test("an invalid machine name stops with exit code 1 before any Logbook write", 
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
     runner.origin = "https://github.com/example/x.git";
-    const { code, output } = await captureStderr(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main",
-    ], runner, { ...environment(fixture), NAUTILUS_MACHINE: "My_Box" }, logbookFor(runner), paneFor(runner)));
+    const { code, output } = await captureStderr(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
+        runner,
+        { ...environment(fixture), NAUTILUS_MACHINE: "My_Box" },
+        logbookFor(runner),
+        paneFor(runner),
+      ),
+    );
     assert.equal(code, 1);
     assert.match(output, /'My_Box'.*NAUTILUS_MACHINE/s);
-    assert.deepEqual(logbookFor(runner).calls.map(({ operation }) => operation), ["show"]);
+    assert.deepEqual(
+      logbookFor(runner).calls.map(({ operation }) => operation),
+      ["show"],
+    );
     assert.equal(preparedPane(runner), false);
   });
 });
@@ -3031,10 +3650,10 @@ test("the watcher's claim without a remote keeps its fields and records the remo
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     const writes = logbook.calls.filter((call) => call.operation === "claim" || call.operation === "record");
-    assert.deepEqual(writes.map((call) => call.claim ?? call.fields), [
-      { machine: "laptop-1" },
-      { remote: "https://github.com/example/x.git" },
-    ]);
+    assert.deepEqual(
+      writes.map((call) => call.claim ?? call.fields),
+      [{ machine: "laptop-1" }, { remote: "https://github.com/example/x.git" }],
+    );
   });
 });
 
@@ -3080,13 +3699,23 @@ test("queue, unqueue, and delegate use one typed error renderer", async () => {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.change.documents.spec.status = "draft";
-      const args = ["queue", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--harness-type", "pi", ...(json ? ["--json"] : [])];
+      const args = [
+        "queue",
+        "NBR-0006",
+        "--branch",
+        "feat/NBR-0006-sample",
+        "--harness-type",
+        "pi",
+        ...(json ? ["--json"] : []),
+      ];
       const result = await captureStreams(() => main(args, runner, environment(fixture), logbookFor(runner)));
       const message = "spec.md must be approved before NBR-0006 is queued. Nothing was queued.";
       assert.equal(result.code, 3);
       if (json) {
         assert.equal(result.stderr, "");
-        const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+        const output = JSON.parse(result.stdout) as {
+          error: { code: string; message: string; details: Record<string, unknown> };
+        };
         assert.deepEqual(Object.keys(output), ["error"]);
         assert.deepEqual(Object.keys(output.error).sort(), ["code", "details", "message"]);
         assert.equal(output.error.code, "not-approved");
@@ -3109,7 +3738,9 @@ test("queue, unqueue, and delegate use one typed error renderer", async () => {
       assert.equal(result.code, 3);
       if (json) {
         assert.equal(result.stderr, "");
-        const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+        const output = JSON.parse(result.stdout) as {
+          error: { code: string; message: string; details: Record<string, unknown> };
+        };
         assert.deepEqual(Object.keys(output.error).sort(), ["code", "details", "message"]);
         assert.equal(output.error.code, "claim-held");
         assert.equal(output.error.message, message);
@@ -3123,13 +3754,25 @@ test("queue, unqueue, and delegate use one typed error renderer", async () => {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.change.documents.tasks.status = "draft";
-      const args = ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", ...(json ? ["--json"] : [])];
-      const result = await captureStreams(() => main(args, runner, environment(fixture), logbookFor(runner), paneFor(runner)));
+      const args = [
+        "delegate",
+        "NBR-0006",
+        "--branch",
+        "feat/NBR-0006-sample",
+        "--base",
+        "main",
+        ...(json ? ["--json"] : []),
+      ];
+      const result = await captureStreams(() =>
+        main(args, runner, environment(fixture), logbookFor(runner), paneFor(runner)),
+      );
       const message = "tasks.md must be approved before delegation.";
       assert.equal(result.code, 3);
       if (json) {
         assert.equal(result.stderr, "");
-        const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+        const output = JSON.parse(result.stdout) as {
+          error: { code: string; message: string; details: Record<string, unknown> };
+        };
         assert.deepEqual(Object.keys(output), ["error"]);
         assert.deepEqual(Object.keys(output.error).sort(), ["code", "details", "message"]);
         assert.equal(output.error.code, "not-approved");
@@ -3165,7 +3808,9 @@ test("view reports a missing Logbook with the external exit code", async () => {
   process.stdout.isTTY = true;
   process.stdin.setRawMode = (() => process.stdin) as typeof process.stdin.setRawMode;
   try {
-    const result = await captureStreams(() => main(["view"], new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture), { PATH: "" }));
+    const result = await captureStreams(() =>
+      main(["view"], new FakeRunner({ worktree: "", repository: "", logbook: "" } as Fixture), { PATH: "" }),
+    );
     assert.equal(result.code, 4);
     assert.equal(result.stdout, "");
     assert.equal(result.stderr, "The Logbook command was not found.\n");
@@ -3197,8 +3842,10 @@ test("the watcher launch ends with watch and the requested watcher options", () 
   assert.deepEqual(launch.args.slice(-6), [
     resolve(BRIDGE_ROOT, "scripts/bridge.ts"),
     "watch",
-    "--interval", "120",
-    "--max-agents", "2",
+    "--interval",
+    "120",
+    "--max-agents",
+    "2",
   ]);
 });
 
@@ -3274,11 +3921,20 @@ test("cuts a longer Herdr name and ends it in a stable hash of the change ID", a
 
 test("every Herdr name delegate() builds matches Herdr's rule", async () => {
   const samples: Array<[string, boolean]> = [
-    ["NBR-0006", false], ["ABC-0001", false], ["ABCDE-9999", false], ["N2X-0001", false],
-    ["demo/sample", true], ["a/b", true], ["1x/fix", true], ["3d-viewer/fix-camera", true],
-    ["9/9-9", true], [`${"9".repeat(40)}/${"1".repeat(40)}`, true],
-    [`demo/${"a".repeat(27)}`, true], [`demo/${"a".repeat(28)}`, true],
-    ["my-service/add-retry-to-webhook-sender", true], [`a/${"b-".repeat(30)}c`, true],
+    ["NBR-0006", false],
+    ["ABC-0001", false],
+    ["ABCDE-9999", false],
+    ["N2X-0001", false],
+    ["demo/sample", true],
+    ["a/b", true],
+    ["1x/fix", true],
+    ["3d-viewer/fix-camera", true],
+    ["9/9-9", true],
+    [`${"9".repeat(40)}/${"1".repeat(40)}`, true],
+    [`demo/${"a".repeat(27)}`, true],
+    [`demo/${"a".repeat(28)}`, true],
+    ["my-service/add-retry-to-webhook-sender", true],
+    [`a/${"b-".repeat(30)}c`, true],
   ];
   for (const [changeId, unrecorded] of samples) {
     const name = await herdrNameFor(changeId, unrecorded);
@@ -3287,23 +3943,35 @@ test("every Herdr name delegate() builds matches Herdr's rule", async () => {
 });
 
 test("the prompt tells the agent to adapt or wait only when the target repository has a constitution", async () => {
-  for (const [where, resume] of [["checkout", false], ["base", false], ["none", false], ["checkout", true], ["none", true]] as const) {
+  for (const [where, resume] of [
+    ["checkout", false],
+    ["base", false],
+    ["none", false],
+    ["checkout", true],
+    ["none", true],
+  ] as const) {
     await withFixture(async (fixture) => {
       const runner = new FakeRunner(fixture);
       runner.origin = "https://github.com/example/demo.git";
       runner.remoteBranchCode = 2;
       if (where === "checkout") await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
       const run = runner.run.bind(runner);
-      runner.run = (command, args) => command === "git" && args[2] === "cat-file"
-        ? { code: where === "base" && args[4] === "main:CONSTITUTION.md" ? 0 : 128, stdout: "", stderr: "" }
-        : run(command, args);
+      runner.run = (command, args) =>
+        command === "git" && args[2] === "cat-file"
+          ? { code: where === "base" && args[4] === "main:CONSTITUTION.md" ? 0 : 128, stdout: "", stderr: "" }
+          : run(command, args);
       if (resume) resumeExisting(runner);
       const result = await delegate(options({ resume }), dependencies(fixture, runner));
       assert.equal(result.ok, true, result.message);
       const prompt = sentPrompts(runner)[0];
       const present = where !== "none";
       assert.equal(prompt.includes("`CONSTITUTION.md`; follow it"), present, `${where} ${resume}`);
-      assert.equal(/adapting the change within the plan deviation limits below and reporting that as a deviation\. If it cannot, stop and wait for the change owner: push nothing, open no merge request\./.test(prompt), present);
+      assert.equal(
+        /adapting the change within the plan deviation limits below and reporting that as a deviation\. If it cannot, stop and wait for the change owner: push nothing, open no merge request\./.test(
+          prompt,
+        ),
+        present,
+      );
       if (present) assert.ok(prompt.indexOf("`CONSTITUTION.md`") < prompt.indexOf("Deviate from the plan"));
       assert.doesNotMatch(prompt, /CONSTITUTION\.md`, follow it, and stop and ask/);
       assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
@@ -3329,11 +3997,13 @@ test("stops on a template without a constitution section before any Herdr call",
 // The full sent prompt for every combination, with the fixture root as <root>,
 // pinned to the text in tests/fixtures/delegate-prompts.json.
 const PINNED_ORIGINS: Record<string, string> = {
-  "origin": "https://github.com/example/demo.git",
+  origin: "https://github.com/example/demo.git",
   "gitlab-origin": "git@gitlab.example:group/demo.git",
   "unknown-origin": "/srv/git/demo.git",
 };
-const PINNED_PROMPTS = JSON.parse(readFileSync(new URL("../../fixtures/delegate-prompts.json", import.meta.url), "utf8")) as Record<string, string>;
+const PINNED_PROMPTS = JSON.parse(
+  readFileSync(new URL("../../fixtures/delegate-prompts.json", import.meta.url), "utf8"),
+) as Record<string, string>;
 
 test("every rendered prompt matches its pinned text", async () => {
   const names: string[] = [];
@@ -3362,7 +4032,11 @@ test("every rendered prompt matches its pinned text", async () => {
                 runner = new FakeRunner(fixture);
                 if (withOrigin) {
                   runner.origin = PINNED_ORIGINS[originCase];
-                  runner.change = { ...runner.change, remote: runner.origin, branch: "feat/NBR-0006-sample" } as typeof runner.change;
+                  runner.change = {
+                    ...runner.change,
+                    remote: runner.origin,
+                    branch: "feat/NBR-0006-sample",
+                  } as typeof runner.change;
                 }
                 if (withConstitution) await writeFile(join(fixture.repository, "CONSTITUTION.md"), "# Constitution\n");
                 if (resume) resumeExisting(runner, agent);
@@ -3378,7 +4052,11 @@ test("every rendered prompt matches its pinned text", async () => {
                 result = await delegate(unrecordedOptions(modeOptions), setup.deps);
               }
               assert.equal(result.ok, true, `${name}: ${result.message}`);
-              const prompt = sentPrompts(runner)[0].split(fixture.root).join("<root>").split(process.execPath).join("<node>");
+              const prompt = sentPrompts(runner)[0]
+                .split(fixture.root)
+                .join("<root>")
+                .split(process.execPath)
+                .join("<node>");
               assert.equal(prompt, PINNED_PROMPTS[name], name);
             });
           }
@@ -3407,12 +4085,19 @@ function linkedRunner(fixture: Fixture, remoteLocation: Change["remoteLocation"]
 
 test("the merge request step links the documents at the volume commit after the claim", async () => {
   await withFixture(async (fixture) => {
-    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "before", paths: VOLUME_PATHS });
+    const runner = linkedRunner(fixture, {
+      remote: "git@github.com:owner/volume.git",
+      commit: "before",
+      paths: VOLUME_PATHS,
+    });
     const logbook = logbookFor(runner);
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
     assert.equal(result.warnings, undefined);
-    assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["show", "document", "claim", "show"]);
+    assert.deepEqual(
+      logbook.calls.map(({ operation }) => operation),
+      ["show", "document", "claim", "show"],
+    );
     const prompt = sentPrompts(runner)[0];
     const commit = logbook.changes[0].remoteLocation?.commit;
     assert.notEqual(commit, "before");
@@ -3427,7 +4112,10 @@ test("the merge request step links the documents at the volume commit after the 
       `\`- [Task list](${base}/${VOLUME_PATHS.tasks})\``,
     ];
     const positions = items.map((item) => section.indexOf(item));
-    assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])), section);
+    assert.ok(
+      positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])),
+      section,
+    );
     assert.equal(prompt.includes("/blob/before/"), false);
     assert.ok(prompt.indexOf("or else your report.") < prompt.indexOf("## Nautilus"));
     assert.ok(prompt.indexOf("## Nautilus") < prompt.indexOf("If the push, a label creation"));
@@ -3443,9 +4131,11 @@ test("the document links use /-/blob/ for a volume on any host other than github
     });
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    assert.ok(sentPrompts(runner)[0].includes(
-      `\`- [Specification](https://gitlab.example.com/group/nautilus-logbook-volume/-/blob/abc-claimed/${VOLUME_PATHS.spec})\``,
-    ));
+    assert.ok(
+      sentPrompts(runner)[0].includes(
+        `\`- [Specification](https://gitlab.example.com/group/nautilus-logbook-volume/-/blob/abc-claimed/${VOLUME_PATHS.spec})\``,
+      ),
+    );
   });
 });
 
@@ -3487,7 +4177,11 @@ test("a volume remote of unknown form gives no document links and a warning", as
 
 test("a failed read after the claim delegates without document links and warns", async () => {
   await withFixture(async (fixture) => {
-    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "abc", paths: VOLUME_PATHS });
+    const runner = linkedRunner(fixture, {
+      remote: "git@github.com:owner/volume.git",
+      commit: "abc",
+      paths: VOLUME_PATHS,
+    });
     const logbook = logbookFor(runner);
     const claim = logbook.claim.bind(logbook);
     logbook.claim = async (...args) => {
@@ -3516,7 +4210,11 @@ test("the report lists the origin remote warning, with the message unchanged", a
 
 test("the report lists the warnings of its own Logbook reads", async () => {
   await withFixture(async (fixture) => {
-    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "before", paths: VOLUME_PATHS });
+    const runner = linkedRunner(fixture, {
+      remote: "git@github.com:owner/volume.git",
+      commit: "before",
+      paths: VOLUME_PATHS,
+    });
     logbookFor(runner).readWarnings.show = ["Z"];
     logbookFor(runner).readWarnings.document = ["D"];
     const result = await delegate(options(), dependencies(fixture, runner));
@@ -3527,7 +4225,11 @@ test("the report lists the warnings of its own Logbook reads", async () => {
 
 test("a stop after the claim keeps the warnings gathered so far", async () => {
   await withFixture(async (fixture) => {
-    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "before", paths: VOLUME_PATHS });
+    const runner = linkedRunner(fixture, {
+      remote: "git@github.com:owner/volume.git",
+      commit: "before",
+      paths: VOLUME_PATHS,
+    });
     const logbook = logbookFor(runner);
     logbook.syncWarnings.claim = ["claim sync"];
     logbook.readWarnings.show = ["Z"];
@@ -3551,19 +4253,30 @@ test("a delegation without warnings has no warnings field", async () => {
 
 test("a failed claim reads the change only once", async () => {
   await withFixture(async (fixture) => {
-    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "abc", paths: VOLUME_PATHS });
+    const runner = linkedRunner(fixture, {
+      remote: "git@github.com:owner/volume.git",
+      commit: "abc",
+      paths: VOLUME_PATHS,
+    });
     const logbook = logbookFor(runner);
     logbook.failures.claim = "cannot claim NBR-0006: it is claimed by desktop-2";
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, false);
-    assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["show", "document", "claim"]);
+    assert.deepEqual(
+      logbook.calls.map(({ operation }) => operation),
+      ["show", "document", "claim"],
+    );
     assert.equal(preparedPane(runner), false);
   });
 });
 
 test("the document links pin the pushed claim commit, not a later record", async () => {
   await withFixture(async (fixture) => {
-    const runner = linkedRunner(fixture, { remote: "git@github.com:owner/volume.git", commit: "abc", paths: VOLUME_PATHS });
+    const runner = linkedRunner(fixture, {
+      remote: "git@github.com:owner/volume.git",
+      commit: "abc",
+      paths: VOLUME_PATHS,
+    });
     const logbook = logbookFor(runner);
     // The watcher claimed the change without a remote, so delegate records
     // the remote after its own claim; that record moves the volume commit.
@@ -3575,7 +4288,10 @@ test("the document links pin the pushed claim commit, not a later record", async
     };
     const result = await delegate(options(), dependencies(fixture, runner));
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["show", "document", "claim", "show", "record"]);
+    assert.deepEqual(
+      logbook.calls.map(({ operation }) => operation),
+      ["show", "document", "claim", "show", "record"],
+    );
     const prompt = sentPrompts(runner)[0];
     assert.ok(prompt.includes(`https://github.com/owner/volume/blob/abc-claimed/${VOLUME_PATHS.spec}`));
     assert.equal(prompt.includes("unpushed"), false);
@@ -3589,7 +4305,10 @@ test("usage output and describe list the review command and worktree-missing", a
   assert.match(help.output, /bridge review <repository-id>\/<slug> --unrecorded --branch <branch> \[options\]/);
   assert.match(help.output, /review: Starts an advisory review of a delegated change/);
   const described = await captureStdout(() => main(["describe", "--json"]));
-  const description = JSON.parse(described.output) as { errors: Array<{ code: string; exit_code: number }>; commands: Array<{ name: string; errors: string[] }> };
+  const description = JSON.parse(described.output) as {
+    errors: Array<{ code: string; exit_code: number }>;
+    commands: Array<{ name: string; errors: string[] }>;
+  };
   const reviewCommand = description.commands.find((command) => command.name === "review");
   assert.ok(reviewCommand);
   assert.ok(reviewCommand.errors.includes("worktree-missing"));
@@ -3624,13 +4343,16 @@ function assertReviewLabelPrompt(prompt: string, host: HostCase): void {
   const step = prompt.slice(prompt.indexOf("Also add the label `nautilus-review`"));
   assert.match(step, /^Also add the label `nautilus-review`, so the watcher reviews the merge request\./);
   for (const tool of ["gh", "glab"] as const) {
-    for (const command of commands[tool]) assert.equal(step.includes(command), host === "both" || host === tool, command);
+    for (const command of commands[tool])
+      assert.equal(step.includes(command), host === "both" || host === tool, command);
   }
   assert.match(step, /Unlike `nautilus`, a failure with this label does not stop you: note it in your report\./);
 }
 
-const UNCHANGED_WARNING = "Add this warning: > ⚠️ **Code review runs only on request.** Start an advisory review with `bridge review NBR-0006`, then check the review report and the result against the approved specification with `";
-const LABEL_WARNING = "Add this warning: > ⚠️ **The code review is advisory.** While the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report. Check the review report and the result against the approved specification with `";
+const UNCHANGED_WARNING =
+  "Add this warning: > ⚠️ **Code review runs only on request.** Start an advisory review with `bridge review NBR-0006`, then check the review report and the result against the approved specification with `";
+const LABEL_WARNING =
+  "Add this warning: > ⚠️ **The code review is advisory.** While the merge request has the `nautilus-review` label, the watcher runs an advisory review of each new head commit and writes a review report. Check the review report and the result against the approved specification with `";
 
 test("with --review the merge request step creates and adds the review label, on delegation and resume", async () => {
   for (const resume of [false, true]) {
@@ -3643,7 +4365,9 @@ test("with --review the merge request step creates and adds the review label, on
       const prompt = sentPrompts(runner)[0];
       assertReviewLabelPrompt(prompt, "gh");
       // The label step follows the failure rule of the merge request step.
-      assert.ok(prompt.indexOf("If the push, a label creation") < prompt.indexOf("Also add the label `nautilus-review`"));
+      assert.ok(
+        prompt.indexOf("If the push, a label creation") < prompt.indexOf("Also add the label `nautilus-review`"),
+      );
       assert.ok(prompt.includes(LABEL_WARNING), prompt);
       assert.equal(prompt.includes("Code review runs only on request."), false);
       assert.ok(prompt.indexOf("The code review is advisory.") < prompt.indexOf(MERGE_REQUEST_STEP));
@@ -3660,7 +4384,10 @@ test("with --review and no origin remote the prompt points to bridge review", as
     const prompt = sentPrompts(runner)[0];
     const step = prompt.slice(prompt.indexOf(NO_REMOTE_STEP));
     assert.match(step, /skip the push and merge request/);
-    assert.match(step, /The watcher reviews only a recorded change's merge request, so say in your report that the change owner can start a review with `bridge review NBR-0006`\.$/);
+    assert.match(
+      step,
+      /The watcher reviews only a recorded change's merge request, so say in your report that the change owner can start a review with `bridge review NBR-0006`\.$/,
+    );
     assert.equal(prompt.includes("gh label create nautilus-review"), false);
   });
 });
@@ -3674,7 +4401,12 @@ test("an unrecorded change with --review gets the bridge review pointer, not the
     const result = await delegate(unrecordedOptions({ review: true }), setup.deps);
     assert.equal(result.ok, true, result.message);
     const prompt = sentPrompts(setup.runner)[0];
-    assert.ok(prompt.includes("say in your report that the change owner can start a review with `bridge review demo/sample --unrecorded --branch "), prompt);
+    assert.ok(
+      prompt.includes(
+        "say in your report that the change owner can start a review with `bridge review demo/sample --unrecorded --branch ",
+      ),
+      prompt,
+    );
     assert.equal(prompt.includes("glab label create --name nautilus-review"), false);
   });
 });
@@ -3720,16 +4452,31 @@ const COMMIT_B = "b".repeat(40);
 
 // A review report of the change in the fixture's temporary folder, with the
 // given axis verdicts; an axis without one has no file.
-function seedReview(fixture: Fixture, commit: string, startedAt: string, verdicts: Record<string, "clean" | "findings">): string {
+function seedReview(
+  fixture: Fixture,
+  commit: string,
+  startedAt: string,
+  verdicts: Record<string, "clean" | "findings">,
+): string {
   const prepared = prepareReviewFolder(fixture.root, {
-    repository: "demo", change: "NBR-0006", commit, merge_base: "c".repeat(40), base: "origin/main",
-    axes: ["spec", "standards"], started_at: startedAt, uncommitted_changes: false, started_by: "watcher",
+    repository: "demo",
+    change: "NBR-0006",
+    commit,
+    merge_base: "c".repeat(40),
+    base: "origin/main",
+    axes: ["spec", "standards"],
+    started_at: startedAt,
+    uncommitted_changes: false,
+    started_by: "watcher",
   });
   assert.equal(prepared.ok, true);
   const folder = (prepared as { folder: string }).folder;
   for (const [axis, verdict] of Object.entries(verdicts)) {
     const findings = verdict === "findings" ? "- A finding." : "None.";
-    writeFileSync(axisFile(folder, axis), `---\naxis: ${axis}\ncommit: ${commit}\nverdict: ${verdict}\n---\n\n## Findings\n\n${findings}\n\n## Notes\n\nNone.\n`);
+    writeFileSync(
+      axisFile(folder, axis),
+      `---\naxis: ${axis}\ncommit: ${commit}\nverdict: ${verdict}\n---\n\n## Findings\n\n${findings}\n\n## Notes\n\nNone.\n`,
+    );
   }
   return folder;
 }
@@ -3740,12 +4487,23 @@ test("--resume --with-review names the latest review's axis files and asks for t
     const latest = seedReview(fixture, COMMIT_B, "2026-11-25T12:00:00.000Z", { spec: "findings", standards: "clean" });
     const runner = new FakeRunner(fixture);
     resumeExisting(runner);
-    const result = await delegate(options({ resume: true, withReview: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+    const result = await delegate(options({ resume: true, withReview: true }), {
+      ...dependencies(fixture, runner),
+      temporaryDirectory: fixture.root,
+    });
     assert.equal(result.ok, true, result.message);
     const prompt = sentPrompts(runner)[0];
-    assert.ok(prompt.includes(`review report of commit \`${COMMIT_B}\`, verdict \`findings\`: \`${axisFile(latest, "spec")}\`, \`${axisFile(latest, "standards")}\`.`), prompt);
+    assert.ok(
+      prompt.includes(
+        `review report of commit \`${COMMIT_B}\`, verdict \`findings\`: \`${axisFile(latest, "spec")}\`, \`${axisFile(latest, "standards")}\`.`,
+      ),
+      prompt,
+    );
     assert.match(prompt, /Fix the findings you agree with, in the task each belongs to/);
-    assert.match(prompt, /"Review findings not addressed" report section listing each finding you leave with your reason, or "None"/);
+    assert.match(
+      prompt,
+      /"Review findings not addressed" report section listing each finding you leave with your reason, or "None"/,
+    );
     assert.equal(prompt.includes(COMMIT_A), false);
     assert.doesNotMatch(prompt, /\{\{[a-z_]+\}\}/);
   });
@@ -3761,11 +4519,22 @@ test("--with-review without a report or with an incomplete latest review stops b
       const runner = new FakeRunner(fixture);
       resumeExisting(runner);
       const logbook = logbookFor(runner);
-      const result = await delegate(options({ resume: true, withReview: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+      const result = await delegate(options({ resume: true, withReview: true }), {
+        ...dependencies(fixture, runner),
+        temporaryDirectory: fixture.root,
+      });
       assert.equal(result.ok, false);
       assert.equal(result.error?.code, "review-missing");
-      assert.match(result.message, seed ? new RegExp(`latest review of NBR-0006, of commit ${COMMIT_B}, is incomplete`) : /NBR-0006 has no review report/);
-      assert.equal(logbook.calls.some(({ operation }) => operation === "claim"), false);
+      assert.match(
+        result.message,
+        seed
+          ? new RegExp(`latest review of NBR-0006, of commit ${COMMIT_B}, is incomplete`)
+          : /NBR-0006 has no review report/,
+      );
+      assert.equal(
+        logbook.calls.some(({ operation }) => operation === "claim"),
+        false,
+      );
       assert.equal(preparedPane(runner), false);
     });
   }
@@ -3795,7 +4564,10 @@ test("--resume without --with-review leaves the review out of the prompt", async
     seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "findings", standards: "clean" });
     const runner = new FakeRunner(fixture);
     resumeExisting(runner);
-    const result = await delegate(options({ resume: true }), { ...dependencies(fixture, runner), temporaryDirectory: fixture.root });
+    const result = await delegate(options({ resume: true }), {
+      ...dependencies(fixture, runner),
+      temporaryDirectory: fixture.root,
+    });
     assert.equal(result.ok, true, result.message);
     assert.equal(sentPrompts(runner)[0].includes("Review findings not addressed"), false);
   });
@@ -3809,7 +4581,10 @@ test("help and describe list --max-reviews, --review, --with-review, and review-
   const delegateHelp = await captureStdout(() => main(["delegate", "--help"]));
   assert.equal(delegateHelp.output, help.output);
   const watchHelp = await captureStdout(() => main(["watch", "--help"]));
-  assert.match(watchHelp.output, /--max-reviews <n> {5}Watcher reviews running at once on this machine \(default: 1, minimum: 1\)\./);
+  assert.match(
+    watchHelp.output,
+    /--max-reviews <n> {5}Watcher reviews running at once on this machine \(default: 1, minimum: 1\)\./,
+  );
   const described = await captureStdout(() => main(["describe", "--json"]));
   const description = JSON.parse(described.output) as {
     errors: Array<{ code: string; exit_code: number }>;
@@ -3844,21 +4619,50 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
     const herdr = new InMemoryHerdr(() => 0);
     herdr.missingCli = true;
     const runner = routedRunner(fake, { hc, herdr });
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
-    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    const { code, output } = await captureStdout(() =>
+      main(
+        [
+          "delegate",
+          "NBR-0006",
+          "--branch",
+          "feat/NBR-0006-sample",
+          "--base",
+          "main",
+          "--harness-type",
+          "claude",
+          "--json",
+        ],
+        runner,
+        { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+        logbookFor(fake),
+      ),
+    );
     assert.equal(code, 0, output);
     const report = JSON.parse(output) as { worktree: string; agent: string; warnings?: string[] };
     const path = herdrStylePath(fixture.repository, "feat/NBR-0006-sample", homedir());
     assert.equal(report.worktree, path);
     assert.equal(report.agent, "claude");
-    assert.equal(fake.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add") && call.args.includes(path)), true);
+    assert.equal(
+      fake.calls.some(
+        (call) =>
+          call.command === "git" &&
+          call.args.includes("worktree") &&
+          call.args.includes("add") &&
+          call.args.includes(path),
+      ),
+      true,
+    );
     assert.doesNotMatch((report.warnings ?? []).join("\n"), /not grouped/);
     runner.assertNoHerdr();
-    assert.equal(hc.calls.some((call) => call.command === "herdr-app"), false);
+    assert.equal(
+      hc.calls.some((call) => call.command === "herdr-app"),
+      false,
+    );
     const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation")!;
     assert.deepEqual(implementation.labels, {
-      "nautilus.change": "NBR-0006", "nautilus.role": "implementation", "nautilus.harness": "claude",
+      "nautilus.change": "NBR-0006",
+      "nautilus.role": "implementation",
+      "nautilus.harness": "claude",
       "herdr.space": "nautilus-NBR-0006",
     });
     // hc runs the path the harness check found, so the holder's PATH does not matter.
@@ -3870,19 +4674,38 @@ test("with HC_TERMINAL_ID and HERDR_ENV set, direct herdr-core delegation create
 });
 
 function repositoryShells(hc: InMemoryHc) {
-  return hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "repository" && terminal.state === "live");
+  return hc.terminals.filter(
+    (terminal) => terminal.labels["nautilus.role"] === "repository" && terminal.state === "live",
+  );
 }
 
 async function hcDelegate(fixture: Fixture, runner: Runner, fake: FakeRunner, extra: string[] = []) {
-  return captureStdout(() => main([
-    "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json", ...extra,
-  ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+  return captureStdout(() =>
+    main(
+      [
+        "delegate",
+        "NBR-0006",
+        "--branch",
+        "feat/NBR-0006-sample",
+        "--base",
+        "main",
+        "--harness-type",
+        "claude",
+        "--json",
+        ...extra,
+      ],
+      runner,
+      { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+      logbookFor(fake),
+    ),
+  );
 }
 
 function existingHcWorktree(fake: FakeRunner, fixture: Fixture): void {
   fake.worktreeListResult = {
     code: 0,
-    stdout: `worktree ${fixture.repository}\nHEAD main\nbranch refs/heads/main\n\n` +
+    stdout:
+      `worktree ${fixture.repository}\nHEAD main\nbranch refs/heads/main\n\n` +
       `worktree ${fixture.worktree}\nHEAD change\nbranch refs/heads/feat/NBR-0006-sample\n`,
     stderr: "",
   };
@@ -3902,19 +4725,34 @@ test("herdr-core resume starts a new agent with the given, recorded, or default 
       existingHcWorktree(fake, fixture);
       const hc = new InMemoryHc(() => 0, fake);
       const runner = routedRunner(fake, { hc });
-      const { code, output } = await captureStdout(() => main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
-        ...(item.given ? ["--model", item.given] : []),
-      ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+      const { code, output } = await captureStdout(() =>
+        main(
+          [
+            "delegate",
+            "NBR-0006",
+            "--branch",
+            "feat/NBR-0006-sample",
+            "--base",
+            "main",
+            "--resume",
+            "--json",
+            ...(item.given ? ["--model", item.given] : []),
+          ],
+          runner,
+          { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+          logbookFor(fake),
+        ),
+      );
 
       assert.equal(code, 0, output);
       const report = JSON.parse(output) as { warnings?: string[] };
       assert.equal((report.warnings ?? []).includes("the harness model applies only when a new agent starts"), false);
       const agent = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation")!;
       assert.equal(agent.labels["nautilus.model"], item.expected === "default" ? undefined : item.expected);
-      assert.deepEqual(agent.argv, item.expected === "default"
-        ? ["/opt/bin/claude"]
-        : ["/opt/bin/claude", "--model", item.expected]);
+      assert.deepEqual(
+        agent.argv,
+        item.expected === "default" ? ["/opt/bin/claude"] : ["/opt/bin/claude", "--model", item.expected],
+      );
     });
   }
 });
@@ -3943,14 +4781,31 @@ test("herdr-core resume keeps a live agent and warns only for a non-default mode
         },
       });
       const runner = routedRunner(fake, { hc });
-      const { code, output } = await captureStdout(() => main([
-        "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--resume", "--json",
-        ...(item.given ? ["--model", item.given] : []),
-      ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+      const { code, output } = await captureStdout(() =>
+        main(
+          [
+            "delegate",
+            "NBR-0006",
+            "--branch",
+            "feat/NBR-0006-sample",
+            "--base",
+            "main",
+            "--resume",
+            "--json",
+            ...(item.given ? ["--model", item.given] : []),
+          ],
+          runner,
+          { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+          logbookFor(fake),
+        ),
+      );
 
       assert.equal(code, 0, output);
       const report = JSON.parse(output) as { warnings?: string[] };
-      assert.equal((report.warnings ?? []).includes("the harness model applies only when a new agent starts"), item.warning);
+      assert.equal(
+        (report.warnings ?? []).includes("the harness model applies only when a new agent starts"),
+        item.warning,
+      );
       assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation").length, 1);
       assert.deepEqual(live.argv, ["/opt/bin/claude"]);
     });
@@ -3969,9 +4824,24 @@ test("herdr-core delegation starts one kept repository shell in the main checkou
       shellsAtClaim = repositoryShells(hc).length;
       return claim(...args);
     };
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
-    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbook));
+    const { code, output } = await captureStdout(() =>
+      main(
+        [
+          "delegate",
+          "NBR-0006",
+          "--branch",
+          "feat/NBR-0006-sample",
+          "--base",
+          "main",
+          "--harness-type",
+          "claude",
+          "--json",
+        ],
+        runner,
+        { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+        logbook,
+      ),
+    );
     assert.equal(code, 0, output);
     assert.equal(shellsAtClaim, 1);
     const [shell] = repositoryShells(hc);
@@ -3995,7 +4865,10 @@ test("herdr-core delegation starts no repository shell when a live labelled term
     const runner = routedRunner(fake, { hc });
     const { code, output } = await hcDelegate(fixture, runner, fake);
     assert.equal(code, 0, output);
-    assert.equal(hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
+    assert.equal(
+      hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"),
+      false,
+    );
     runner.assertNoHerdr();
   });
 });
@@ -4008,11 +4881,15 @@ test("a herdr-core delegation and a later resume leave one repository shell, and
     assert.equal((await hcDelegate(fixture, runner, fake)).code, 0);
     fake.worktreeListResult = {
       code: 0,
-      stdout: `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
+      stdout:
+        `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
         `worktree ${fixture.worktree}\nHEAD abc123\nbranch refs/heads/feat/NBR-0006-sample\n`,
       stderr: "",
     };
-    const agent = () => hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation" && terminal.state === "live")!;
+    const agent = () =>
+      hc.terminals.find(
+        (terminal) => terminal.labels["nautilus.role"] === "implementation" && terminal.state === "live",
+      )!;
     agent().status = "idle";
     const resumed = await hcDelegate(fixture, runner, fake, ["--resume"]);
     assert.equal(resumed.code, 0, resumed.output);
@@ -4050,21 +4927,44 @@ test("direct herdr-core resume makes no Herdr call", async () => {
     const fake = new FakeRunner(fixture);
     fake.worktreeListResult = {
       code: 0,
-      stdout: `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
+      stdout:
+        `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
         `worktree ${fixture.worktree}\nHEAD abc123\nbranch refs/heads/feat/NBR-0006-sample\n`,
       stderr: "",
     };
     const hc = new InMemoryHc(() => 0, fake);
-    const terminal = hc.addTerminal({ argv: ["claude"], status: "idle", labels: {
-      "nautilus.change": "NBR-0006", "nautilus.role": "implementation", "nautilus.harness": "claude",
-      "herdr.space": "nautilus-NBR-0006",
-    } });
+    const terminal = hc.addTerminal({
+      argv: ["claude"],
+      status: "idle",
+      labels: {
+        "nautilus.change": "NBR-0006",
+        "nautilus.role": "implementation",
+        "nautilus.harness": "claude",
+        "herdr.space": "nautilus-NBR-0006",
+      },
+    });
     const herdr = new InMemoryHerdr(() => 0);
     herdr.missingCli = true;
     const runner = routedRunner(fake, { hc, herdr });
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--resume", "--json",
-    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    const { code, output } = await captureStdout(() =>
+      main(
+        [
+          "delegate",
+          "NBR-0006",
+          "--branch",
+          "feat/NBR-0006-sample",
+          "--base",
+          "main",
+          "--harness-type",
+          "claude",
+          "--resume",
+          "--json",
+        ],
+        runner,
+        { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+        logbookFor(fake),
+      ),
+    );
     assert.equal(code, 0, output);
     const report = JSON.parse(output) as { warnings?: string[] };
     assert.doesNotMatch((report.warnings ?? []).join("\n"), /not grouped/);
@@ -4088,11 +4988,17 @@ test("outside both backends delegate stops with not-in-herdr naming Herdr TUI an
 
 // A branch worktree with no hc terminal for the change, such as one Herdr
 // TUI opened: herdr-core treats it as an existing worktree and asks no Herdr.
-function unlabelledWorktree(fixture: Fixture): { fake: FakeRunner; hc: InMemoryHc; herdr: InMemoryHerdr; runner: HerdrSpy } {
+function unlabelledWorktree(fixture: Fixture): {
+  fake: FakeRunner;
+  hc: InMemoryHc;
+  herdr: InMemoryHerdr;
+  runner: HerdrSpy;
+} {
   const fake = new FakeRunner(fixture);
   fake.worktreeListResult = {
     code: 0,
-    stdout: `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
+    stdout:
+      `worktree ${fixture.repository}\nHEAD abc123\nbranch refs/heads/main\n\n` +
       `worktree ${fixture.worktree}\nHEAD abc123\nbranch refs/heads/feat/NBR-0006-sample\n`,
     stderr: "",
   };
@@ -4105,25 +5011,59 @@ function unlabelledWorktree(fixture: Fixture): { fake: FakeRunner; hc: InMemoryH
 test("on herdr-core an unlabelled branch worktree stops delegate with worktree-exists without naming Herdr TUI", async () => {
   await withFixture(async (fixture) => {
     const { fake, hc, runner } = unlabelledWorktree(fixture);
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--json",
-    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    const { code, output } = await captureStdout(() =>
+      main(
+        [
+          "delegate",
+          "NBR-0006",
+          "--branch",
+          "feat/NBR-0006-sample",
+          "--base",
+          "main",
+          "--harness-type",
+          "claude",
+          "--json",
+        ],
+        runner,
+        { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+        logbookFor(fake),
+      ),
+    );
     assert.notEqual(code, 0);
     const report = JSON.parse(output) as { error: { code: string; message: string } };
     assert.equal(report.error.code, "worktree-exists");
     assert.match(report.error.message, /--resume/);
     assert.doesNotMatch(output, /Herdr TUI/);
     runner.assertNoHerdr();
-    assert.equal(hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "implementation"), false);
+    assert.equal(
+      hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "implementation"),
+      false,
+    );
   });
 });
 
 test("on herdr-core --resume of an unlabelled branch worktree goes ahead without naming Herdr TUI or calling Herdr", async () => {
   await withFixture(async (fixture) => {
     const { fake, hc, runner } = unlabelledWorktree(fixture);
-    const { code, output } = await captureStdout(() => main([
-      "delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", "--resume", "--json",
-    ], runner, { ...environment(fixture), HC_TERMINAL_ID: "t0" }, logbookFor(fake)));
+    const { code, output } = await captureStdout(() =>
+      main(
+        [
+          "delegate",
+          "NBR-0006",
+          "--branch",
+          "feat/NBR-0006-sample",
+          "--base",
+          "main",
+          "--harness-type",
+          "claude",
+          "--resume",
+          "--json",
+        ],
+        runner,
+        { ...environment(fixture), HC_TERMINAL_ID: "t0" },
+        logbookFor(fake),
+      ),
+    );
     assert.equal(code, 0, output);
     assert.doesNotMatch(output, /Herdr TUI/);
     runner.assertNoHerdr();
@@ -4137,8 +5077,15 @@ test("--resume from Herdr TUI of a change delegated on herdr-core stops and name
   await withFixture(async (fixture) => {
     const fake = new FakeRunner(fixture);
     const hc = new InMemoryHc(() => 0);
-    hc.addTerminal({ argv: ["claude"], status: "idle", labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" } });
-    const result = await delegate(options({ resume: true }), { ...dependencies(fixture, fake), runner: routedRunner(fake, { hc }) });
+    hc.addTerminal({
+      argv: ["claude"],
+      status: "idle",
+      labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" },
+    });
+    const result = await delegate(options({ resume: true }), {
+      ...dependencies(fixture, fake),
+      runner: routedRunner(fake, { hc }),
+    });
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "refused");
     assert.match(result.message, /^NBR-0006 was delegated on herdr-core\. Run this command inside herdr-core;/);
@@ -4151,10 +5098,19 @@ test("on herdr-core an unsupported hc version stops delegate before any other co
     const fake = new FakeRunner(fixture);
     const hc = new InMemoryHc(() => 0, fake);
     hc.version = "0.2.0";
-    const result = await delegate(options(), { ...dependencies(fixture, fake, { ...environment(fixture), HC_TERMINAL_ID: "t0" }), runner: hc });
+    const result = await delegate(options(), {
+      ...dependencies(fixture, fake, { ...environment(fixture), HC_TERMINAL_ID: "t0" }),
+      runner: hc,
+    });
     assert.equal(result.error?.code, "external");
-    assert.match(result.message, /^hc 0\.2\.0 is not supported; the Bridge needs hc \^0\.1\.22\..* Nothing was delegated\.$/);
-    assert.deepEqual(hc.calls.map((call) => call.args), [["--version"]]);
+    assert.match(
+      result.message,
+      /^hc 0\.2\.0 is not supported; the Bridge needs hc \^0\.1\.22\..* Nothing was delegated\.$/,
+    );
+    assert.deepEqual(
+      hc.calls.map((call) => call.args),
+      [["--version"]],
+    );
   });
 });
 
@@ -4166,22 +5122,33 @@ function failingModules(fixture: Fixture, failing: Array<"logbook" | "charts">):
   return {
     run(command, args) {
       if (command === "git" && args[0] === "check-ref-format") return { code: 0, stdout: `${args[1]}\n`, stderr: "" };
-      const module = command === process.execPath
-        ? (["logbook", "charts"] as const).find((name) => args[0] === join(fixture[name], "bin", `${name}.js`))
-        : undefined;
+      const module =
+        command === process.execPath
+          ? (["logbook", "charts"] as const).find((name) => args[0] === join(fixture[name], "bin", `${name}.js`))
+          : undefined;
       if (!module) return { code: 2, stdout: "", stderr: "unexpected command" };
-      if (args[1] === "--version") return { code: 0, stdout: JSON.stringify({ module, version: versions[module] }), stderr: "" };
+      if (args[1] === "--version")
+        return { code: 0, stdout: JSON.stringify({ module, version: versions[module] }), stderr: "" };
       if (!failing.includes(module)) return { code: 0, stdout: "{}", stderr: "" };
-      return { code: 1, stdout: JSON.stringify({ error: { code: "external", message: `${module} is down` } }), stderr: "" };
+      return {
+        code: 1,
+        stdout: JSON.stringify({ error: { code: "external", message: `${module} is down` } }),
+        stderr: "",
+      };
     },
   };
 }
 
-async function commandLogRecords(stateHome: string): Promise<Array<{ SeverityText: string; Body: string; Attributes: Record<string, unknown> }>> {
+async function commandLogRecords(
+  stateHome: string,
+): Promise<Array<{ SeverityText: string; Body: string; Attributes: Record<string, unknown> }>> {
   const directory = join(stateHome, "nautilus-bridge");
   const { readdir } = await import("node:fs/promises");
   const names = (await readdir(directory).catch(() => [] as string[])).filter((name) => name.startsWith("commands-"));
-  const lines = (await Promise.all(names.map((name) => readFile(join(directory, name), "utf8")))).join("").split("\n").filter(Boolean);
+  const lines = (await Promise.all(names.map((name) => readFile(join(directory, name), "utf8"))))
+    .join("")
+    .split("\n")
+    .filter(Boolean);
   return lines.map((line) => JSON.parse(line));
 }
 
@@ -4224,17 +5191,32 @@ test("prepare and queue record their failed module calls", async () => {
     const stateHome = join(fixture.root, "state");
     const env = { ...environment(fixture), XDG_STATE_HOME: stateHome };
     await captureStreams(() => main(["prepare", "demo", "--json"], failingModules(fixture, ["charts"]), env));
-    await captureStreams(() => main(["queue", "NBR-0006", "--branch", "feat/NBR-0006-x", "--json"], failingModules(fixture, ["logbook"]), env));
+    await captureStreams(() =>
+      main(["queue", "NBR-0006", "--branch", "feat/NBR-0006-x", "--json"], failingModules(fixture, ["logbook"]), env),
+    );
     const records = await commandLogRecords(stateHome);
-    assert.ok(records.some((record) => record.Attributes["bridge.command"] === "prepare" && record.Attributes.module === "charts"));
-    assert.ok(records.some((record) => record.Attributes["bridge.command"] === "queue" && record.Attributes.module === "logbook"));
+    assert.ok(
+      records.some(
+        (record) => record.Attributes["bridge.command"] === "prepare" && record.Attributes.module === "charts",
+      ),
+    );
+    assert.ok(
+      records.some(
+        (record) => record.Attributes["bridge.command"] === "queue" && record.Attributes.module === "logbook",
+      ),
+    );
   });
 });
 
 test("a one-shot command whose module calls succeed creates no command log file", async () => {
   await withFixture(async (fixture) => {
     const stateHome = join(fixture.root, "state");
-    await captureStreams(() => main(["queue", "NBR-0006", "--branch", "feat/NBR-0006-x", "--json"], failingModules(fixture, []), { ...environment(fixture), XDG_STATE_HOME: stateHome }));
+    await captureStreams(() =>
+      main(["queue", "NBR-0006", "--branch", "feat/NBR-0006-x", "--json"], failingModules(fixture, []), {
+        ...environment(fixture),
+        XDG_STATE_HOME: stateHome,
+      }),
+    );
     assert.deepEqual(await commandLogRecords(stateHome), []);
   });
 });

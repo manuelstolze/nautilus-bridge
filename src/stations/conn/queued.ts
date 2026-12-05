@@ -88,22 +88,28 @@ function open(change: ChangeSummary): boolean {
 // A change this machine holds: claimed by it, open, and with no merged or
 // closed merge request.
 export function heldChanges(changes: ChangeSummary[], machine: string): ChangeSummary[] {
-  return changes.filter((change) => change.claimedBy === machine && open(change) &&
-    !FINISHED_MERGE_REQUEST.has(change.mergeRequestStatus ?? ""));
+  return changes.filter(
+    (change) =>
+      change.claimedBy === machine && open(change) && !FINISHED_MERGE_REQUEST.has(change.mergeRequestStatus ?? ""),
+  );
 }
 
 // A change the watcher may consider for delegation: queued, approved, open,
 // unclaimed, with a branch and a harness type.
 function delegatable(change: ChangeSummary): boolean {
-  return change.queued && open(change) && change.claimedBy === null &&
+  return (
+    change.queued &&
+    open(change) &&
+    change.claimedBy === null &&
     (["spec", "plan", "tasks"] as const).every((name) => change.documents[name] === "approved") &&
-    change.branch !== null && change.harnessType !== null;
+    change.branch !== null &&
+    change.harnessType !== null
+  );
 }
 
 // A change the watcher may claim: delegatable and not blocked by prerequisites.
 export function readyChanges(changes: ChangeSummary[]): ChangeSummary[] {
-  return changes.filter((change) => delegatable(change) &&
-    blockingPrerequisites(change.prerequisites).length === 0);
+  return changes.filter((change) => delegatable(change) && blockingPrerequisites(change.prerequisites).length === 0);
 }
 
 // Notes when a queued change is otherwise ready but waits for prerequisites.
@@ -231,7 +237,10 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
         continue;
       }
       if (lookup.kind === "no-path") {
-        context.note(watchEvent.changeSkipped(id, `the repository ${change.repository} has no local path on this machine`), key);
+        context.note(
+          watchEvent.changeSkipped(id, `the repository ${change.repository} has no local path on this machine`),
+          key,
+        );
         continue;
       }
       target = lookup.repository;
@@ -263,14 +272,21 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     if (!context.delegate) throw new WatchStop(id, "the watcher cannot delegate: no delegate function was given");
     let result: WatchDelegateResult;
     try {
-      result = await context.delegate({
-        changeId: id, branch, base: target.base, harnessType, repoPath: target.path,
-        ...(model ? { model } : {}),
-        ...(change.reviewRequest ? { review: true } : {}),
-        harnessChecked: true,
-        ...(checked?.ok ? { harnessProgram: checked.program } : {}),
-        ...(context.backend === "hc" ? { repositorySpaceChecked: true } : {}),
-      }, context.logbook);
+      result = await context.delegate(
+        {
+          changeId: id,
+          branch,
+          base: target.base,
+          harnessType,
+          repoPath: target.path,
+          ...(model ? { model } : {}),
+          ...(change.reviewRequest ? { review: true } : {}),
+          harnessChecked: true,
+          ...(checked?.ok ? { harnessProgram: checked.program } : {}),
+          ...(context.backend === "hc" ? { repositorySpaceChecked: true } : {}),
+        },
+        context.logbook,
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       result = { ok: false, message, code: "external", claimed: false, error: bridgeError("external", message) };
@@ -285,7 +301,13 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       const worktree = result.worktree ?? result.error?.details.worktree;
       const resumeCommand = result.resume_command ?? result.error?.details.resume_command;
       if (typeof worktree === "string" && typeof resumeCommand === "string") {
-        context.note(watchEvent.changeSkipped(id, `a worktree for ${branch} exists at ${worktree}; resume with ${resumeCommand}, or unqueue the change`), key);
+        context.note(
+          watchEvent.changeSkipped(
+            id,
+            `a worktree for ${branch} exists at ${worktree}; resume with ${resumeCommand}, or unqueue the change`,
+          ),
+          key,
+        );
         continue;
       }
     }
@@ -351,15 +373,20 @@ function readSeen(context: StaleContext, path: string): Record<string, string> {
     if (isMissingFile(error)) return {};
     throw new WatchStop("watch", `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const seen = record((() => {
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      return undefined;
-    }
-  })());
-  const entries = seen ? Object.entries(seen).filter((entry): entry is [string, string] =>
-    typeof entry[1] === "string" && !Number.isNaN(Date.parse(entry[1]))) : [];
+  const seen = record(
+    (() => {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        return undefined;
+      }
+    })(),
+  );
+  const entries = seen
+    ? Object.entries(seen).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string" && !Number.isNaN(Date.parse(entry[1])),
+      )
+    : [];
   if (!seen || entries.length !== Object.keys(seen).length) {
     context.log(watchEvent.claimsSeenInvalid(path));
   }

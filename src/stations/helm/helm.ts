@@ -10,7 +10,13 @@ import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { readFrontmatter } from "../../shared/frontmatter.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
-import { createLogbook, logbookShellCommand, type Change, type Logbook, type LogbookDocumentName } from "../../shared/logbook.ts";
+import {
+  createLogbook,
+  logbookShellCommand,
+  type Change,
+  type Logbook,
+  type LogbookDocumentName,
+} from "../../shared/logbook.ts";
 import { blockedMessage, blockingPrerequisites, type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { machineName } from "../../shared/machine.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
@@ -29,14 +35,26 @@ import {
   resolveBase,
 } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
-import { DEFAULT_HARNESS_TYPE, HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
+import {
+  DEFAULT_HARNESS_TYPE,
+  HARNESS_TYPE_NAMES,
+  herdrAgentName,
+  isHarnessType,
+  type HarnessType,
+} from "./harness-types.ts";
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type AgentStatus, type PrepareOptions, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
 import { harnessCheck } from "./harness-check.ts";
-import { CHANGE_ID, type Environment, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
+import {
+  CHANGE_ID,
+  type Environment,
+  type ModuleDiscovery,
+  type ModuleLocation,
+  type Runner,
+} from "../../shared/types.ts";
 
 export type DelegateOptions = {
   changeId: string;
@@ -82,8 +100,7 @@ type Report = {
 
 export type DelegateReport = Report;
 export type DelegateCommandResult =
-  | { kind: "help"; code: 0 }
-  | { kind: "report"; code: number; report: DelegateReport; json: boolean };
+  { kind: "help"; code: 0 } | { kind: "report"; code: number; report: DelegateReport; json: boolean };
 export type Dependencies = {
   runner: Runner;
   environment: Environment;
@@ -104,8 +121,19 @@ const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-pr
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 export const DELEGATE_OPTIONS = [
-  "--branch", "--base", "--repo-path", "--harness-type", "--timeout",
-  "--resume", "--model", "--review", "--with-review", "--json", "--unrecorded", "--help", "-h",
+  "--branch",
+  "--base",
+  "--repo-path",
+  "--harness-type",
+  "--timeout",
+  "--resume",
+  "--model",
+  "--review",
+  "--with-review",
+  "--json",
+  "--unrecorded",
+  "--help",
+  "-h",
 ] as const;
 const DELEGATE_VALUE_OPTIONS = ["--branch", "--base", "--repo-path", "--harness-type", "--timeout", "--model"] as const;
 
@@ -127,7 +155,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (argument.startsWith("-") && !DELEGATE_OPTIONS.includes(argument as typeof DELEGATE_OPTIONS[number])) {
+    if (argument.startsWith("-") && !DELEGATE_OPTIONS.includes(argument as (typeof DELEGATE_OPTIONS)[number])) {
       throw new Error(`unknown option: ${argument}`);
     }
     if (argument === "--resume") {
@@ -167,7 +195,9 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   if (unrecorded) {
     const match = /^[a-z0-9]+(?:-[a-z0-9]+)*\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(changeId);
     if (!match || /^[0-9]{4}$/.test(match[1])) {
-      throw new Error("unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only");
+      throw new Error(
+        "unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only",
+      );
     }
   } else if (!CHANGE_ID.test(changeId)) {
     throw new Error("change ID must be <KEY>-<NNNN>, for example NBR-0006");
@@ -181,9 +211,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   const harnessType = values["--harness-type"] ?? DEFAULT_HARNESS_TYPE;
   if (!isHarnessType(harnessType)) throw new Error(`--harness-type must be one of: ${HARNESS_TYPE_NAMES.join(", ")}`);
 
-  const timeoutSeconds = values["--timeout"] === undefined
-    ? DEFAULT_TIMEOUT_MS / 1000
-    : Number(values["--timeout"]);
+  const timeoutSeconds = values["--timeout"] === undefined ? DEFAULT_TIMEOUT_MS / 1000 : Number(values["--timeout"]);
   if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds < 1) {
     throw new Error("--timeout must be a positive whole number of seconds");
   }
@@ -204,11 +232,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" {
   };
 }
 
-function renderPrompt(
-  template: string,
-  mode: "delegate" | "resume",
-  values: Record<string, string>,
-): string {
+function renderPrompt(template: string, mode: "delegate" | "resume", values: Record<string, string>): string {
   const content = templateSection(template, PROMPT_HEADING);
   if (!content) throw new Error(`prompt template has no content for '${PROMPT_HEADING}'`);
   const heading = `${OPENING_HEADING}${mode}`;
@@ -244,7 +268,8 @@ const NO_REMOTE_HEADING = "# Merge request: no remote";
 const DOCUMENT_LINKS_HEADING = "# Merge request: document links";
 const NOTHING_TO_MARK_DONE = "Nothing to mark done: the change is unrecorded.";
 
-const WATCHER_STEP = "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
+const WATCHER_STEP =
+  "After the merge, a running watcher marks the change done; without one, run `bridge watch --once`.";
 const LOGBOOK_STATUS_STEP = "After the merge, mark the change done with the `logbook-status` skill.";
 
 // How the agent reads the change documents: Logbook commands for a recorded
@@ -344,7 +369,12 @@ function mergeRequestSection(template: string, origin: string | undefined): stri
 function documentLinksSection(template: string, changeId: string, links: Record<LogbookDocumentName, string>): string {
   const content = templateSection(template, DOCUMENT_LINKS_HEADING);
   if (!content) throw new Error(`prompt template has no content for '${DOCUMENT_LINKS_HEADING}'`);
-  return fillTemplate(content, { change_id: changeId, spec_link: links.spec, plan_link: links.plan, tasks_link: links.tasks });
+  return fillTemplate(content, {
+    change_id: changeId,
+    spec_link: links.spec,
+    plan_link: links.plan,
+    tasks_link: links.tasks,
+  });
 }
 
 const NO_DOCUMENT_LINKS = "so the merge request has no document links";
@@ -360,7 +390,8 @@ async function documentLinks(
 ): Promise<{ section: string; warning?: string; readWarnings: string[] }> {
   const shown = await logbook.show(changeId);
   const readWarnings = shown.warnings;
-  if (!shown.ok) return { section: "", warning: `${shown.error.replace(/\.$/, "")}, ${NO_DOCUMENT_LINKS}.`, readWarnings };
+  if (!shown.ok)
+    return { section: "", warning: `${shown.error.replace(/\.$/, "")}, ${NO_DOCUMENT_LINKS}.`, readWarnings };
   const location = shown.value.remoteLocation;
   if (!location) return { section: "", readWarnings };
   const link = (name: LogbookDocumentName) => documentLink(location.remote, location.commit, location.paths[name]);
@@ -368,7 +399,11 @@ async function documentLinks(
   const plan = link("plan");
   const tasks = link("tasks");
   if (!spec || !plan || !tasks) {
-    return { section: "", warning: `The Logbook volume remote ${location.remote} has a form the Bridge cannot read, ${NO_DOCUMENT_LINKS}.`, readWarnings };
+    return {
+      section: "",
+      warning: `The Logbook volume remote ${location.remote} has a form the Bridge cannot read, ${NO_DOCUMENT_LINKS}.`,
+      readWarnings,
+    };
   }
   return { section: documentLinksSection(template, changeId, { spec, plan, tasks }), readWarnings };
 }
@@ -388,7 +423,10 @@ export function templateSection(template: string, heading: string): string {
   const start = lines.findIndex((line) => line.trimEnd() === heading);
   if (start < 0) throw new Error(`prompt template is missing '${heading}'`);
   const next = lines.findIndex((line, index) => index > start && line.startsWith("# "));
-  return lines.slice(start + 1, next < 0 ? lines.length : next).join("\n").trim();
+  return lines
+    .slice(start + 1, next < 0 ? lines.length : next)
+    .join("\n")
+    .trim();
 }
 
 // The merge request title is the specification's title. A document without a
@@ -403,7 +441,8 @@ function specificationTitle(text: string, fallback: string): string {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     else if (!fenced && line.startsWith("# ")) headings.push(line.slice(2).trim());
   }
-  const title = headings.find((heading) => heading.startsWith("Specification:"))?.replace(/^Specification: */, "") ?? headings[0];
+  const title =
+    headings.find((heading) => heading.startsWith("Specification:"))?.replace(/^Specification: */, "") ?? headings[0];
   return title?.trim() || fallback;
 }
 
@@ -432,11 +471,7 @@ function failed(error: BridgeError, details: object): Report {
   return { ok: false, message: error.message, error, ...details } as Report;
 }
 
-function reportStatus(
-  outcome: "delegated" | "resumed",
-  message: string,
-  details: Partial<Report>,
-): Report {
+function reportStatus(outcome: "delegated" | "resumed", message: string, details: Partial<Report>): Report {
   return { ok: true, outcome, message, ...details };
 }
 
@@ -475,7 +510,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       return stop("refused", "The unrecorded change path is outside the temporary folder.", baseDetails);
     }
     if (!isDirectory(changePath)) {
-      return stop("unrecorded-change-not-found", `The unrecorded change was not found at ${changePath}. Unrecorded changes do not survive a restart.`, baseDetails);
+      return stop(
+        "unrecorded-change-not-found",
+        `The unrecorded change was not found at ${changePath}. Unrecorded changes do not survive a restart.`,
+        baseDetails,
+      );
     }
     const unsafe = unsafeUnrecordedPath(temporaryRoot, changePath);
     if (unsafe) {
@@ -488,23 +527,39 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     };
     for (const name of ["spec", "plan", "tasks"] as const) {
       if (readFrontmatter(unrecordedPaths[name])?.status !== "approved") {
-        return stop("not-approved", `${name}.md must be approved before delegation.`, { ...baseDetails, documents: [name] });
+        return stop("not-approved", `${name}.md must be approved before delegation.`, {
+          ...baseDetails,
+          documents: [name],
+        });
       }
     }
   } else {
     if (!modules.logbook.available) {
-      return stop("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", baseDetails);
+      return stop(
+        "logbook-unavailable",
+        "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.",
+        baseDetails,
+      );
     }
 
     // A failed read stops here, so a resume never falls back to Pi in place
     // of the recorded harness type.
     const showResult = await dependencies.logbook.show(options.changeId);
     addWarnings(baseDetails, showResult.warnings);
-    if (!showResult.ok) return forward(showResult.failure?.code ?? "external", `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...baseDetails, ...showResult.failure?.details });
+    if (!showResult.ok)
+      return forward(
+        showResult.failure?.code ?? "external",
+        `${showResult.error.replace(/\.$/, "")}. Nothing was delegated.`,
+        { ...baseDetails, ...showResult.failure?.details },
+      );
     const change = showResult.value;
     if (!options.harnessTypeGiven && change.harnessType !== null) {
       if (!isHarnessType(change.harnessType)) {
-        return stop("usage", `The recorded harness type '${change.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.`, baseDetails);
+        return stop(
+          "usage",
+          `The recorded harness type '${change.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.`,
+          baseDetails,
+        );
       }
       options.harnessType = change.harnessType;
       baseDetails.agent = change.harnessType;
@@ -512,29 +567,42 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     repositoryId = change.repository.trim();
     for (const name of ["spec", "plan", "tasks"] as const) {
       if (change.documents[name] !== "approved") {
-        return stop("not-approved", `${name}.md must be approved before delegation.`, { ...baseDetails, documents: [name] });
+        return stop("not-approved", `${name}.md must be approved before delegation.`, {
+          ...baseDetails,
+          documents: [name],
+        });
       }
     }
     const blockedBy = blockingPrerequisites(change.prerequisites);
     if (blockedBy.length > 0) {
-      return stop("prerequisites-open", blockedMessage(options.changeId, blockedBy), { ...baseDetails, blocked_by: blockedBy });
+      return stop("prerequisites-open", blockedMessage(options.changeId, blockedBy), {
+        ...baseDetails,
+        blocked_by: blockedBy,
+      });
     }
     const name = machineName(environment, dependencies.hostname);
     if (!name.ok) return stop("usage", name.error, baseDetails);
     machine = name.name;
     const specification = await dependencies.logbook.document(options.changeId, "spec");
     addWarnings(baseDetails, specification.warnings);
-    if (!specification.ok) return forward(specification.failure?.code ?? "external", specification.error, { ...baseDetails, ...specification.failure?.details });
+    if (!specification.ok)
+      return forward(specification.failure?.code ?? "external", specification.error, {
+        ...baseDetails,
+        ...specification.failure?.details,
+      });
     if (specification.value.status !== "approved") {
-      return stop("not-approved", "spec.md must be approved before delegation.", { ...baseDetails, documents: ["spec"] });
+      return stop("not-approved", "spec.md must be approved before delegation.", {
+        ...baseDetails,
+        documents: ["spec"],
+      });
     }
     recordedSpecBody = specification.value.body;
     recordedChange = change;
   }
 
-  const harnessModel = options.model ?? (recordedChange?.harnessModel && recordedChange.harnessModel !== "none"
-    ? recordedChange.harnessModel
-    : "default");
+  const harnessModel =
+    options.model ??
+    (recordedChange?.harnessModel && recordedChange.harnessModel !== "none" ? recordedChange.harnessModel : "default");
   const modelList = harnessModels(environment, homeDirectory);
   addWarnings(baseDetails, modelList.warnings);
   if (!isKnownModel(options.harnessType, harnessModel, modelList.models)) {
@@ -549,7 +617,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
-  if (!repository.ok) return forward(repository.failure?.code ?? "repository-unavailable", repository.error, { ...baseDetails, ...repository.failure?.details });
+  if (!repository.ok)
+    return forward(repository.failure?.code ?? "repository-unavailable", repository.error, {
+      ...baseDetails,
+      ...repository.failure?.details,
+    });
   const repositoryPath = repository.path;
   if (repository.warning) addWarnings(baseDetails, [repository.warning]);
   if (recordedChange) {
@@ -559,9 +631,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const scope = recordedChange
     ? scopeOf({ changeId: options.changeId, ticket: recordedChange.ticket, ticketKey: repository.ticketKey })
     : options.changeId;
-  const changeTrailer = recordedChange && scope !== options.changeId
-    ? `Every commit must include a \`Change: ${options.changeId}\` trailer after the \`Task:\` trailers, including when the target repository has its own commit rules.`
-    : "";
+  const changeTrailer =
+    recordedChange && scope !== options.changeId
+      ? `Every commit must include a \`Change: ${options.changeId}\` trailer after the \`Task:\` trailers, including when the target repository has its own commit rules.`
+      : "";
   const origin = originRemote(runner, repositoryPath);
   const resolvedBase = resolveBase(runner, repositoryPath, options.base, origin !== undefined);
   if (!resolvedBase.ok) return stop("external", resolvedBase.error, baseDetails);
@@ -578,10 +651,18 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     const changeKey = options.unrecorded ? options.changeId.split("/")[1] : options.changeId;
     const latest = latestReview(dependencies.temporaryDirectory ?? tmpdir(), repositoryId, changeKey);
     if (!latest) {
-      return stop("review-missing", `${options.changeId} has no review report on this machine. Start one with bridge review, or resume without --with-review. Nothing was delegated.`, baseDetails);
+      return stop(
+        "review-missing",
+        `${options.changeId} has no review report on this machine. Start one with bridge review, or resume without --with-review. Nothing was delegated.`,
+        baseDetails,
+      );
     }
     if (latest.verdict === "incomplete") {
-      return stop("review-missing", `The latest review of ${options.changeId}, of commit ${latest.record.commit}, is incomplete: ${latest.folder}. Nothing was delegated.`, { ...baseDetails, report: latest.folder });
+      return stop(
+        "review-missing",
+        `The latest review of ${options.changeId}, of commit ${latest.record.commit}, is incomplete: ${latest.folder}. Nothing was delegated.`,
+        { ...baseDetails, report: latest.folder },
+      );
     }
     resumeReview = {
       review_commit: latest.record.commit,
@@ -589,9 +670,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       review_files: latest.axes.map((axis) => `\`${axis.path}\``).join(", "),
     };
   }
-  const warning = !options.unrecorded && origin !== undefined && !trackable
-    ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and the watcher cannot find the merge request.`
-    : "";
+  const warning =
+    !options.unrecorded && origin !== undefined && !trackable
+      ? ` The origin remote ${origin} has a form the Logbook cannot record, so no branch was recorded and the watcher cannot find the merge request.`
+      : "";
 
   let template: string;
   try {
@@ -603,13 +685,9 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   try {
     // Without a recorded branch, the watcher cannot find the merge request,
     // so the change owner marks the change done by hand.
-    const nextStep = options.unrecorded
-      ? NOTHING_TO_MARK_DONE
-      : trackable ? WATCHER_STEP : LOGBOOK_STATUS_STEP;
+    const nextStep = options.unrecorded ? NOTHING_TO_MARK_DONE : trackable ? WATCHER_STEP : LOGBOOK_STATUS_STEP;
     const slug = options.changeId.split("/").at(-1)!;
-    const specText = options.unrecorded
-      ? readFileSync(unrecordedPaths!.spec, "utf8")
-      : recordedSpecBody!;
+    const specText = options.unrecorded ? readFileSync(unrecordedPaths!.spec, "utf8") : recordedSpecBody!;
     const title = specificationTitle(specText, options.unrecorded ? slug : options.changeId);
     promptValues = {
       branch: options.branch,
@@ -617,7 +695,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       change_id: options.unrecorded ? "" : options.changeId,
       scope,
       change_trailer: changeTrailer,
-      document_reading: documentReading(modules.logbook, options.changeId, options.unrecorded ? unrecordedPaths : undefined),
+      document_reading: documentReading(
+        modules.logbook,
+        options.changeId,
+        options.unrecorded ? unrecordedPaths : undefined,
+      ),
       spec_reference: options.unrecorded
         ? `at \`${unrecordedPaths!.spec}\``
         : `with \`${logbookShellCommand(modules.logbook, ["show", options.changeId, "--document", "spec"])}\``,
@@ -637,10 +719,17 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     promptValues.commits = fillTemplate(commitSection(template, !options.unrecorded), promptValues);
     // The links need the volume commit after the claim, so the check uses
     // placeholders and the links are filled after the claim.
-    const placeholder = documentLinksSection(template, options.changeId, { spec: "<link>", plan: "<link>", tasks: "<link>" });
+    const placeholder = documentLinksSection(template, options.changeId, {
+      spec: "<link>",
+      plan: "<link>",
+      tasks: "<link>",
+    });
     promptValues.document_links = options.unrecorded ? "" : placeholder;
     promptValues.merge_request = fillTemplate(mergeRequestSection(template, origin), promptValues);
-    promptValues.constitution = constitutionSection(template, hasConstitution(runner, repositoryPath, resolvedBase.ref));
+    promptValues.constitution = constitutionSection(
+      template,
+      hasConstitution(runner, repositoryPath, resolvedBase.ref),
+    );
     // Check both prompts before Herdr is asked about the worktree: the mode is
     // only known after that.
     for (const promptMode of ["delegate", "resume"] as const) {
@@ -662,10 +751,15 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   if (!options.resume) {
     const existing = await dependencies.agentPane.existingWorktree(repositoryPath, options.branch);
-    if (!existing.ok) return stop("external", existing.message, { ...keeping(baseDetails, warnings), ...existing.details });
+    if (!existing.ok)
+      return stop("external", existing.message, { ...keeping(baseDetails, warnings), ...existing.details });
     if (existing.path) {
       const recorded = recordedChange?.harnessType;
-      const known = options.harnessTypeGiven ? options.harnessType : recorded && isHarnessType(recorded) ? recorded : undefined;
+      const known = options.harnessTypeGiven
+        ? options.harnessType
+        : recorded && isHarnessType(recorded)
+          ? recorded
+          : undefined;
       const resumeCommand = resumeCommandFor(options.changeId, options.branch, options.base, known);
       return stop(
         "worktree-exists",
@@ -698,12 +792,15 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   // The harness check, before the claim: a harness that is not on PATH or
   // cannot run a turn on this machine stops here with nothing claimed.
-  let harnessProgram = options.harnessChecked && options.harnessProgram
-    ? { harness, path: options.harnessProgram }
-    : undefined;
+  let harnessProgram =
+    options.harnessChecked && options.harnessProgram ? { harness, path: options.harnessProgram } : undefined;
   if (!options.harnessChecked) {
     const checked = harnessCheck(runner, harness);
-    if (!checked.ok) return stop("external", `${checked.problem} Nothing was delegated.`, { ...keeping(baseDetails, warnings), agent: harness });
+    if (!checked.ok)
+      return stop("external", `${checked.problem} Nothing was delegated.`, {
+        ...keeping(baseDetails, warnings),
+        agent: harness,
+      });
     harnessProgram = { harness, path: checked.program };
   }
 
@@ -715,10 +812,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   if (recordedChange) {
     const recordedRemote = recordedChange.remote ?? undefined;
     const recordedBranch = recordedChange.branch ?? undefined;
-    if (trackable && (
-      (recordedRemote !== undefined && recordedRemote !== origin) ||
-      (recordedBranch !== undefined && recordedBranch !== options.branch)
-    )) {
+    if (
+      trackable &&
+      ((recordedRemote !== undefined && recordedRemote !== origin) ||
+        (recordedBranch !== undefined && recordedBranch !== options.branch))
+    ) {
       return stop(
         "branch-mismatch",
         `the Logbook records remote ${recordedRemote ?? "(none)"} and branch ${recordedBranch ?? "(none)"}, ` +
@@ -731,10 +829,16 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     // after it.
     const claimedHere = recordedChange.claimedBy === machine;
     const addRemote = trackable && claimedHere && recordedRemote === undefined;
-    const claimed = await dependencies.logbook.claim(options.changeId, trackable && !addRemote
-      ? { machine, remote: origin, branch: options.branch }
-      : { machine });
-    if (!claimed.ok) return forward(claimed.failure?.code ?? (claimed.refused ? "refused" : "external"), `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`, { ...keeping(baseDetails, warnings), ...claimed.failure?.details });
+    const claimed = await dependencies.logbook.claim(
+      options.changeId,
+      trackable && !addRemote ? { machine, remote: origin, branch: options.branch } : { machine },
+    );
+    if (!claimed.ok)
+      return forward(
+        claimed.failure?.code ?? (claimed.refused ? "refused" : "external"),
+        `${claimed.error.replace(/\.$/, "")}. Nothing was delegated.`,
+        { ...keeping(baseDetails, warnings), ...claimed.failure?.details },
+      );
     baseDetails.claimed = true;
     warnings.push(...claimed.warnings);
     // Read before the record below: a successful claim is pushed, but the
@@ -753,7 +857,11 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
         remote: origin,
         ...(recordedBranch === undefined ? { branch: options.branch } : {}),
       });
-      if (!recorded.ok) return forward(recorded.failure?.code ?? "external", recorded.error, { ...keeping(baseDetails, warnings), ...recorded.failure?.details });
+      if (!recorded.ok)
+        return forward(recorded.failure?.code ?? "external", recorded.error, {
+          ...keeping(baseDetails, warnings),
+          ...recorded.failure?.details,
+        });
       warnings.push(...recorded.warnings);
     }
   }
@@ -782,14 +890,17 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     timeoutMs: options.timeoutMs,
     herdrName: herdrAgentName(options.changeId, options.unrecorded ?? false),
     // Only herdr-core labels its terminals with the change ID.
-    ...(backend === "hc" ? {
-      changeId: options.changeId,
-      harnessProgram,
-      ...(harnessModel !== "default" ? { model: harnessModel } : {}),
-    } : {}),
+    ...(backend === "hc"
+      ? {
+          changeId: options.changeId,
+          harnessProgram,
+          ...(harnessModel !== "default" ? { model: harnessModel } : {}),
+        }
+      : {}),
   };
   const prepared = await dependencies.agentPane.prepare(paneOptions);
-  if (!prepared.ok) return stop("external", prepared.message, { ...keeping(baseDetails, warnings), ...prepared.details });
+  if (!prepared.ok)
+    return stop("external", prepared.message, { ...keeping(baseDetails, warnings), ...prepared.details });
   const { ready } = prepared;
   warnings.push(...(ready.warnings ?? []));
   if (warnings.length) baseDetails.warnings = warnings;
@@ -803,18 +914,25 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
       worktree_path: ready.worktreePath,
     });
   } catch (error) {
-    return stop("external", error instanceof Error ? error.message : String(error), { ...keeping(baseDetails, warnings), ...paneDetails });
+    return stop("external", error instanceof Error ? error.message : String(error), {
+      ...keeping(baseDetails, warnings),
+      ...paneDetails,
+    });
   }
 
   const sent = await ready.send(oneLinePrompt(rendered));
   if (!sent.ok) return stop("external", sent.message, { ...keeping(baseDetails, warnings), ...sent.details });
 
-  return reportStatus(ready.mode, `${ready.mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent."}${warning}`, {
-    ...baseDetails,
-    workspace: sent.workspace,
-    worktree: ready.worktreePath,
-    agent_status: sent.status,
-  });
+  return reportStatus(
+    ready.mode,
+    `${ready.mode === "delegated" ? "Delegation prompt sent." : "Resume prompt sent."}${warning}`,
+    {
+      ...baseDetails,
+      workspace: sent.workspace,
+      worktree: ready.worktreePath,
+      agent_status: sent.status,
+    },
+  );
 }
 
 // Adds warnings to the report details, each text once.
@@ -860,7 +978,10 @@ async function resumeHarness(
   const recorded = recordedChange?.harnessType;
   if (!recorded) return { ok: true, harness: options.harnessType, live: false };
   if (!isHarnessType(recorded)) {
-    return { ok: false, error: `The recorded harness type '${recorded}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.` };
+    return {
+      ok: false,
+      error: `The recorded harness type '${recorded}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type. Nothing was delegated.`,
+    };
   }
   return { ok: true, harness: options.harnessTypeGiven ? options.harnessType : recorded, live: false };
 }
@@ -911,41 +1032,50 @@ export async function delegateQueued(
   context: QueuedContext,
 ): Promise<Report & { code?: string | undefined; claimed: boolean }> {
   if (!isHarnessType(request.harnessType)) {
-    const report = stop("usage", `the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`, {
-      change: request.changeId,
-      claimed: false,
-    });
+    const report = stop(
+      "usage",
+      `the recorded harness type '${request.harnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}.`,
+      {
+        change: request.changeId,
+        claimed: false,
+      },
+    );
     return { ...report, code: report.error?.code, claimed: false };
   }
   const runtime = context.runtime ?? realRuntime;
-  const report = await delegate({
-    changeId: request.changeId,
-    branch: request.branch,
-    base: request.base,
-    repoPath: request.repoPath,
-    repositorySpaceChecked: request.repositorySpaceChecked,
-    harnessChecked: request.harnessChecked,
-    harnessProgram: request.harnessProgram,
-    harnessType: request.harnessType,
-    harnessTypeGiven: true,
-    model: request.model,
-    review: request.review,
-    resume: false,
-    timeoutMs: DEFAULT_TIMEOUT_MS,
-    json: false,
-  }, {
-    runner: context.runner,
-    environment: context.environment,
-    homeDirectory: context.homeDirectory,
-    templatePath: context.templatePath ?? TEMPLATE_PATH,
-    template: context.template,
-    runtime,
-    temporaryDirectory: tmpdir(),
-    logbook,
-    backend: context.backend,
-    agentPane: context.agentPane ?? agentPaneFor(context.backend ?? detectBackend(context.environment), context.runner, runtime),
-    hostname: context.hostname,
-  });
+  const report = await delegate(
+    {
+      changeId: request.changeId,
+      branch: request.branch,
+      base: request.base,
+      repoPath: request.repoPath,
+      repositorySpaceChecked: request.repositorySpaceChecked,
+      harnessChecked: request.harnessChecked,
+      harnessProgram: request.harnessProgram,
+      harnessType: request.harnessType,
+      harnessTypeGiven: true,
+      model: request.model,
+      review: request.review,
+      resume: false,
+      timeoutMs: DEFAULT_TIMEOUT_MS,
+      json: false,
+    },
+    {
+      runner: context.runner,
+      environment: context.environment,
+      homeDirectory: context.homeDirectory,
+      templatePath: context.templatePath ?? TEMPLATE_PATH,
+      template: context.template,
+      runtime,
+      temporaryDirectory: tmpdir(),
+      logbook,
+      backend: context.backend,
+      agentPane:
+        context.agentPane ??
+        agentPaneFor(context.backend ?? detectBackend(context.environment), context.runner, runtime),
+      hostname: context.hostname,
+    },
+  );
   return {
     ...report,
     ...(report.error ? { code: report.error.code } : {}),
@@ -974,7 +1104,13 @@ export async function runDelegateCommand(
   if (!options.unrecorded && modules.logbook.available) {
     const version = await checkModuleVersion(modules.logbook, "logbook", run);
     if (!version.supported) {
-      const details = { change: options.changeId, branch: options.branch, base: options.base, agent: options.harnessType, claimed: false };
+      const details = {
+        change: options.changeId,
+        branch: options.branch,
+        base: options.base,
+        agent: options.harnessType,
+        claimed: false,
+      };
       const report = stop("module-version-unsupported", logbookVersionMessage(version), {
         ...details,
         module: "logbook",

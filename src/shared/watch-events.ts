@@ -24,65 +24,307 @@ export type EventSpec = {
 
 export const WATCH_EVENTS = {
   "bridge.watch.started": {
-    severity: "INFO", subject: "watcher", label: "started",
-    attributes: ["mode", "interval", "machine", "max_agents", "max_reviews", "process.pid", "delegation_paused", "backend", "backend_source"],
+    severity: "INFO",
+    subject: "watcher",
+    label: "started",
+    attributes: [
+      "mode",
+      "interval",
+      "machine",
+      "max_agents",
+      "max_reviews",
+      "process.pid",
+      "delegation_paused",
+      "backend",
+      "backend_source",
+    ],
   },
   "bridge.watch.stopped": { severity: "INFO", subject: "watcher", label: "stopped", attributes: [] },
   "bridge.watch.stopped.interrupted": { severity: "INFO", subject: "watcher", label: "stopped", attributes: [] },
   "bridge.watch.stopped.error": { severity: "ERROR", subject: "watcher", label: "stopped", attributes: ["reason"] },
   "bridge.watch.stop.requested": { severity: "INFO", subject: "watcher", label: "stop", attributes: ["process.pid"] },
-  "bridge.watch.delegation.paused": { severity: "INFO", subject: "watcher", label: "delegation paused", accent: "info", attributes: [] },
-  "bridge.watch.delegation.resumed": { severity: "INFO", subject: "watcher", label: "delegation resumed", accent: "info", attributes: [] },
-  "bridge.watch.lock.takeover": { severity: "WARN", subject: "watcher", label: "takeover", attributes: ["process.pid"] },
-  "bridge.watch.error": { severity: "ERROR", subject: "watcher", label: "error", prefix: "error", attributes: ["reason"] },
-
-  "bridge.watch.startup.warning": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["reason"] },
-  "bridge.watch.tool.unavailable": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["tool", "reason", "hosts"] },
-  "bridge.watch.state.write_failed": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["path", "reason"] },
-  "bridge.watch.state.update_failed": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["path", "reason"] },
-  "bridge.watch.retention.warning": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["reason"] },
-  "bridge.watch.delegation_pause.warning": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["reason"] },
-  "bridge.watch.version.changed": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["version.start", "version.current"] },
-  "bridge.watch.version.unreadable": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["reason"] },
-  "bridge.watch.claims_seen.invalid": { severity: "WARN", subject: "watcher", label: "warning", prefix: "warning", attributes: ["path"] },
-
-  "bridge.watch.change.merged": { severity: "INFO", subject: "change", label: "merged", accent: "success", attributes: ["merge_request.url"] },
-  "bridge.watch.change.usage": {
-    severity: "INFO", subject: "change", label: "usage", accent: "info",
-    attributes: ["harness.type", "sessions", "usage.status", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens"],
+  "bridge.watch.delegation.paused": {
+    severity: "INFO",
+    subject: "watcher",
+    label: "delegation paused",
+    accent: "info",
+    attributes: [],
   },
-  "bridge.watch.mr.status": { severity: "INFO", subject: "change", label: "mr", accent: "info", attributes: ["merge_request.url", "merge_request.status"] },
-  "bridge.watch.refresh.warning": { severity: "WARN", subject: "change", label: "warning", prefix: "warning", attributes: ["reason"] },
+  "bridge.watch.delegation.resumed": {
+    severity: "INFO",
+    subject: "watcher",
+    label: "delegation resumed",
+    accent: "info",
+    attributes: [],
+  },
+  "bridge.watch.lock.takeover": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "takeover",
+    attributes: ["process.pid"],
+  },
+  "bridge.watch.error": {
+    severity: "ERROR",
+    subject: "watcher",
+    label: "error",
+    prefix: "error",
+    attributes: ["reason"],
+  },
 
-  "bridge.watch.change.delegated": { severity: "INFO", subject: "change", label: "delegated", accent: "info", attributes: ["branch", "harness.type"] },
+  "bridge.watch.startup.warning": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+  "bridge.watch.tool.unavailable": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["tool", "reason", "hosts"],
+  },
+  "bridge.watch.state.write_failed": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["path", "reason"],
+  },
+  "bridge.watch.state.update_failed": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["path", "reason"],
+  },
+  "bridge.watch.retention.warning": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+  "bridge.watch.delegation_pause.warning": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+  "bridge.watch.version.changed": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["version.start", "version.current"],
+  },
+  "bridge.watch.version.unreadable": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+  "bridge.watch.claims_seen.invalid": {
+    severity: "WARN",
+    subject: "watcher",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["path"],
+  },
+
+  "bridge.watch.change.merged": {
+    severity: "INFO",
+    subject: "change",
+    label: "merged",
+    accent: "success",
+    attributes: ["merge_request.url"],
+  },
+  "bridge.watch.change.usage": {
+    severity: "INFO",
+    subject: "change",
+    label: "usage",
+    accent: "info",
+    attributes: [
+      "harness.type",
+      "sessions",
+      "usage.status",
+      "gen_ai.usage.input_tokens",
+      "gen_ai.usage.output_tokens",
+      "gen_ai.usage.cache_read.input_tokens",
+      "gen_ai.usage.cache_creation.input_tokens",
+    ],
+  },
+  "bridge.watch.mr.status": {
+    severity: "INFO",
+    subject: "change",
+    label: "mr",
+    accent: "info",
+    attributes: ["merge_request.url", "merge_request.status"],
+  },
+  "bridge.watch.refresh.warning": {
+    severity: "WARN",
+    subject: "change",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+
+  "bridge.watch.change.delegated": {
+    severity: "INFO",
+    subject: "change",
+    label: "delegated",
+    accent: "info",
+    attributes: ["branch", "harness.type"],
+  },
   "bridge.watch.change.skipped": { severity: "WARN", subject: "change", label: "skipped", attributes: ["reason"] },
-  "bridge.watch.change.not_claimed": { severity: "WARN", subject: "change", label: "not claimed", attributes: ["reason"] },
+  "bridge.watch.change.not_claimed": {
+    severity: "WARN",
+    subject: "change",
+    label: "not claimed",
+    attributes: ["reason"],
+  },
   "bridge.watch.change.waiting": { severity: "INFO", subject: "change", label: "waiting", attributes: ["reason"] },
   "bridge.watch.change.claim_stale": { severity: "WARN", subject: "change", label: "claimed for 24 h", attributes: [] },
-  "bridge.watch.change.delegation_failed": { severity: "ERROR", subject: "change", label: "error", prefix: "error", attributes: ["reason"] },
-  "bridge.watch.change.space_warning": { severity: "WARN", subject: "change", label: "warning", prefix: "warning", attributes: ["reason"] },
-  "bridge.watch.change.branch_warning": { severity: "WARN", subject: "change", label: "kept local", attributes: ["reason"] },
-  "bridge.watch.change.delegation_warning": { severity: "WARN", subject: "change", label: "warning", prefix: "warning", attributes: ["reason"] },
-  "bridge.watch.change.error": { severity: "ERROR", subject: "change", label: "error", prefix: "error", attributes: ["reason"] },
+  "bridge.watch.change.delegation_failed": {
+    severity: "ERROR",
+    subject: "change",
+    label: "error",
+    prefix: "error",
+    attributes: ["reason"],
+  },
+  "bridge.watch.change.space_warning": {
+    severity: "WARN",
+    subject: "change",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+  "bridge.watch.change.branch_warning": {
+    severity: "WARN",
+    subject: "change",
+    label: "kept local",
+    attributes: ["reason"],
+  },
+  "bridge.watch.change.delegation_warning": {
+    severity: "WARN",
+    subject: "change",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+  "bridge.watch.change.error": {
+    severity: "ERROR",
+    subject: "change",
+    label: "error",
+    prefix: "error",
+    attributes: ["reason"],
+  },
 
-  "bridge.watch.logbook.warning": { severity: "WARN", subject: "any", label: "warning", prefix: "warning", attributes: ["reason"] },
-  "bridge.watch.retrying": { severity: "WARN", subject: "any", label: "retrying", attributes: ["reason", "attempt", "retry_after"] },
-  "bridge.watch.recovered": { severity: "INFO", subject: "any", label: "recovered", accent: "success", attributes: ["attempts"] },
-  "bridge.watch.host.skipped": { severity: "WARN", subject: "change and host", label: "skipped", attributes: ["reason"] },
+  "bridge.watch.logbook.warning": {
+    severity: "WARN",
+    subject: "any",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
+  "bridge.watch.retrying": {
+    severity: "WARN",
+    subject: "any",
+    label: "retrying",
+    attributes: ["reason", "attempt", "retry_after"],
+  },
+  "bridge.watch.recovered": {
+    severity: "INFO",
+    subject: "any",
+    label: "recovered",
+    accent: "success",
+    attributes: ["attempts"],
+  },
+  "bridge.watch.host.skipped": {
+    severity: "WARN",
+    subject: "change and host",
+    label: "skipped",
+    attributes: ["reason"],
+  },
 
-  "bridge.watch.review.started": { severity: "INFO", subject: "change", label: "review started", accent: "info", attributes: ["commit"] },
-  "bridge.watch.review.clean": { severity: "INFO", subject: "change", label: "review clean", accent: "success", attributes: ["commit"] },
-  "bridge.watch.review.findings": { severity: "WARN", subject: "change", label: "review findings", attributes: ["commit"] },
-  "bridge.watch.review.incomplete": { severity: "WARN", subject: "change", label: "review incomplete", attributes: ["commit"] },
-  "bridge.watch.review.start_failed": { severity: "ERROR", subject: "change", label: "error", prefix: "error", attributes: ["commit", "reason"] },
-  "bridge.watch.review.end_failed": { severity: "ERROR", subject: "change", label: "error", prefix: "error", attributes: ["commit", "reason"] },
-  "bridge.watch.review.error": { severity: "ERROR", subject: "change", label: "error", prefix: "error", attributes: ["reason"] },
-  "bridge.watch.review.warning": { severity: "WARN", subject: "change", label: "warning", prefix: "warning", attributes: ["reason"] },
+  "bridge.watch.review.started": {
+    severity: "INFO",
+    subject: "change",
+    label: "review started",
+    accent: "info",
+    attributes: ["commit"],
+  },
+  "bridge.watch.review.clean": {
+    severity: "INFO",
+    subject: "change",
+    label: "review clean",
+    accent: "success",
+    attributes: ["commit"],
+  },
+  "bridge.watch.review.findings": {
+    severity: "WARN",
+    subject: "change",
+    label: "review findings",
+    attributes: ["commit"],
+  },
+  "bridge.watch.review.incomplete": {
+    severity: "WARN",
+    subject: "change",
+    label: "review incomplete",
+    attributes: ["commit"],
+  },
+  "bridge.watch.review.start_failed": {
+    severity: "ERROR",
+    subject: "change",
+    label: "error",
+    prefix: "error",
+    attributes: ["commit", "reason"],
+  },
+  "bridge.watch.review.end_failed": {
+    severity: "ERROR",
+    subject: "change",
+    label: "error",
+    prefix: "error",
+    attributes: ["commit", "reason"],
+  },
+  "bridge.watch.review.error": {
+    severity: "ERROR",
+    subject: "change",
+    label: "error",
+    prefix: "error",
+    attributes: ["reason"],
+  },
+  "bridge.watch.review.warning": {
+    severity: "WARN",
+    subject: "change",
+    label: "warning",
+    prefix: "warning",
+    attributes: ["reason"],
+  },
 
-  "bridge.watch.cleanup.done": { severity: "INFO", subject: "change", label: "cleaned up", accent: "success", attributes: ["path"] },
+  "bridge.watch.cleanup.done": {
+    severity: "INFO",
+    subject: "change",
+    label: "cleaned up",
+    accent: "success",
+    attributes: ["path"],
+  },
   "bridge.watch.cleanup.kept": { severity: "INFO", subject: "change", label: "kept", attributes: ["path", "reason"] },
-  "bridge.watch.cleanup.kept_local": { severity: "WARN", subject: "change", label: "kept local", attributes: ["branch", "reason"] },
-  "bridge.watch.cleanup.skipped": { severity: "INFO", subject: "watcher", label: "cleanup skipped", attributes: ["reason"] },
+  "bridge.watch.cleanup.kept_local": {
+    severity: "WARN",
+    subject: "change",
+    label: "kept local",
+    attributes: ["branch", "reason"],
+  },
+  "bridge.watch.cleanup.skipped": {
+    severity: "INFO",
+    subject: "watcher",
+    label: "cleanup skipped",
+    attributes: ["reason"],
+  },
   "bridge.watch.cleanup.warning": { severity: "WARN", subject: "change", label: "kept local", attributes: ["reason"] },
 } as const satisfies Record<string, EventSpec>;
 
@@ -130,7 +372,12 @@ export function knownEvent(name: unknown): EventSpec | undefined {
 
 // The events as `bridge describe --json` lists them. `optional_attributes`
 // are subject keys an event carries only when it is about a change or host.
-export function describeEvents(): Array<{ name: string; severity: Severity; attributes: string[]; optional_attributes: string[] }> {
+export function describeEvents(): Array<{
+  name: string;
+  severity: Severity;
+  attributes: string[];
+  optional_attributes: string[];
+}> {
   return (Object.entries(WATCH_EVENTS) as Array<[EventName, EventSpec]>).map(([name, spec]) => ({
     name,
     severity: spec.severity,
@@ -170,7 +417,10 @@ export type StartedDetails = {
   backend: string;
   backendName: string;
   backendFromOption: boolean;
-} & ({ mode: "once" } | { mode: "loop"; interval: number; maxAgents: number; maxReviews: number; delegationPaused: boolean });
+} & (
+  | { mode: "once" }
+  | { mode: "loop"; interval: number; maxAgents: number; maxReviews: number; delegationPaused: boolean }
+);
 
 export const watchEvent = {
   started(details: StartedDetails): WatchEvent {
@@ -179,7 +429,8 @@ export const watchEvent = {
     const body = loop
       ? `started, interval ${loop.interval} seconds, machine ${details.machine}, ` +
         `max agents ${loop.maxAgents}, max reviews ${loop.maxReviews}, process ID ${details.processId}` +
-        (loop.delegationPaused ? ", delegation paused" : "") + backend
+        (loop.delegationPaused ? ", delegation paused" : "") +
+        backend
       : `started once, machine ${details.machine}, process ID ${details.processId}${backend}`;
     return event("bridge.watch.started", body, {
       mode: details.mode,
@@ -201,40 +452,46 @@ export const watchEvent = {
   delegationPaused: (): WatchEvent => event("bridge.watch.delegation.paused", "delegation paused", {}),
   delegationResumed: (): WatchEvent => event("bridge.watch.delegation.resumed", "delegation resumed", {}),
   // `processId` is undefined when the old lock named no process.
-  lockTakeover: (processId: number | undefined): WatchEvent => event(
-    "bridge.watch.lock.takeover",
-    `took over the lock of process ${processId ?? "unknown"}, which no longer runs`,
-    { "process.pid": processId ?? null },
-  ),
+  lockTakeover: (processId: number | undefined): WatchEvent =>
+    event(
+      "bridge.watch.lock.takeover",
+      `took over the lock of process ${processId ?? "unknown"}, which no longer runs`,
+      { "process.pid": processId ?? null },
+    ),
   watcherError: (reason: string): WatchEvent => event("bridge.watch.error", reason, { reason }),
 
   startupWarning: (reason: string): WatchEvent => event("bridge.watch.startup.warning", reason, { reason }),
-  toolUnavailable: (tool: string, reason: string, hosts: string, untilRestart: boolean): WatchEvent => event(
-    "bridge.watch.tool.unavailable",
-    `${tool} is not available: ${reason}. Changes on ${hosts} are skipped${untilRestart ? " until the watcher restarts" : ""}.`,
-    { tool, reason, hosts },
-  ),
+  toolUnavailable: (tool: string, reason: string, hosts: string, untilRestart: boolean): WatchEvent =>
+    event(
+      "bridge.watch.tool.unavailable",
+      `${tool} is not available: ${reason}. Changes on ${hosts} are skipped${untilRestart ? " until the watcher restarts" : ""}.`,
+      { tool, reason, hosts },
+    ),
   stateWriteFailed: (path: string, reason: string): WatchEvent =>
     event("bridge.watch.state.write_failed", `cannot write ${path}: ${reason}`, { path, reason }),
   stateUpdateFailed: (path: string, reason: string): WatchEvent =>
     event("bridge.watch.state.update_failed", `cannot update ${path}: ${reason}`, { path, reason }),
   retentionWarning: (reason: string): WatchEvent => event("bridge.watch.retention.warning", reason, { reason }),
-  delegationPauseWarning: (reason: string): WatchEvent => event("bridge.watch.delegation_pause.warning", reason, { reason }),
-  versionChanged: (start: string, current: string): WatchEvent => event(
-    "bridge.watch.version.changed",
-    `the Bridge changed from ${start} to ${current} since this watcher started; restart it to use ${current}`,
-    { "version.start": start, "version.current": current },
-  ),
+  delegationPauseWarning: (reason: string): WatchEvent =>
+    event("bridge.watch.delegation_pause.warning", reason, { reason }),
+  versionChanged: (start: string, current: string): WatchEvent =>
+    event(
+      "bridge.watch.version.changed",
+      `the Bridge changed from ${start} to ${current} since this watcher started; restart it to use ${current}`,
+      { "version.start": start, "version.current": current },
+    ),
   versionUnreadable: (reason: string): WatchEvent =>
     event("bridge.watch.version.unreadable", `cannot read the Bridge version: ${reason}`, { reason }),
-  claimsSeenInvalid: (path: string): WatchEvent => event(
-    "bridge.watch.claims_seen.invalid",
-    `${path} holds invalid entries; their first-seen times start again`,
-    { path },
-  ),
+  claimsSeenInvalid: (path: string): WatchEvent =>
+    event("bridge.watch.claims_seen.invalid", `${path} holds invalid entries; their first-seen times start again`, {
+      path,
+    }),
 
   changeMerged: (change: string, url: string): WatchEvent =>
-    event("bridge.watch.change.merged", `merged ${url}, marked done`, { "change.id": change, "merge_request.url": url }),
+    event("bridge.watch.change.merged", `merged ${url}, marked done`, {
+      "change.id": change,
+      "merge_request.url": url,
+    }),
   usage: (change: string, details: UsageDetails): WatchEvent => {
     const attributes = {
       "change.id": change,
@@ -247,25 +504,36 @@ export const watchEvent = {
       "gen_ai.usage.cache_creation.input_tokens": details.cacheCreationInputTokens,
     };
     if (details.status === "unavailable") {
-      return event("bridge.watch.change.usage", `token usage unavailable: ${details.reason ?? "no implementation sessions could be read"}`, attributes);
+      return event(
+        "bridge.watch.change.usage",
+        `token usage unavailable: ${details.reason ?? "no implementation sessions could be read"}`,
+        attributes,
+      );
     }
-    const total = details.inputTokens! + details.outputTokens! + details.cacheReadInputTokens! + details.cacheCreationInputTokens!;
+    const total =
+      details.inputTokens! + details.outputTokens! + details.cacheReadInputTokens! + details.cacheCreationInputTokens!;
     const partial = details.status === "partial" ? ", partial" : "";
-    return event("bridge.watch.change.usage", `used ${total} tokens in ${details.sessions} sessions (${details.harnessType})${partial}`, attributes);
+    return event(
+      "bridge.watch.change.usage",
+      `used ${total} tokens in ${details.sessions} sessions (${details.harnessType})${partial}`,
+      attributes,
+    );
   },
-  mergeRequestStatus: (change: string, url: string, status: string): WatchEvent => event(
-    "bridge.watch.mr.status",
-    `${status} ${url}`,
-    { "change.id": change, "merge_request.url": url, "merge_request.status": status },
-  ),
+  mergeRequestStatus: (change: string, url: string, status: string): WatchEvent =>
+    event("bridge.watch.mr.status", `${status} ${url}`, {
+      "change.id": change,
+      "merge_request.url": url,
+      "merge_request.status": status,
+    }),
   refreshWarning: (change: string, reason: string): WatchEvent =>
     event("bridge.watch.refresh.warning", reason, { "change.id": change, reason }),
 
-  delegated: (change: string, branch: string, harnessType: string): WatchEvent => event(
-    "bridge.watch.change.delegated",
-    `delegated ${branch} with harness type ${harnessType}`,
-    { "change.id": change, branch, "harness.type": harnessType },
-  ),
+  delegated: (change: string, branch: string, harnessType: string): WatchEvent =>
+    event("bridge.watch.change.delegated", `delegated ${branch} with harness type ${harnessType}`, {
+      "change.id": change,
+      branch,
+      "harness.type": harnessType,
+    }),
   changeSkipped: (change: string, reason: string): WatchEvent =>
     event("bridge.watch.change.skipped", `skipped: ${reason}`, { "change.id": change, reason }),
   notClaimed: (change: string, reason: string): WatchEvent =>
@@ -275,16 +543,16 @@ export const watchEvent = {
     event("bridge.watch.change.waiting", `waiting: ${reason}`, { "change.id": change, reason }),
   claimStale: (change: string): WatchEvent =>
     event("bridge.watch.change.claim_stale", "claimed for 24 h without a merge request", { "change.id": change }),
-  delegationFailed: (change: string, reason: string): WatchEvent => event(
-    "bridge.watch.change.delegation_failed",
-    `delegation failed after the claim, which is kept: ${reason}`,
-    { "change.id": change, reason },
-  ),
-  spaceWarning: (change: string, reason: string): WatchEvent => event(
-    "bridge.watch.change.space_warning",
-    `herdr-app may not nest this change under its repository: ${reason}`,
-    { "change.id": change, reason },
-  ),
+  delegationFailed: (change: string, reason: string): WatchEvent =>
+    event("bridge.watch.change.delegation_failed", `delegation failed after the claim, which is kept: ${reason}`, {
+      "change.id": change,
+      reason,
+    }),
+  spaceWarning: (change: string, reason: string): WatchEvent =>
+    event("bridge.watch.change.space_warning", `herdr-app may not nest this change under its repository: ${reason}`, {
+      "change.id": change,
+      reason,
+    }),
   // The default branch warning of a delegation, which reads `kept local …`.
   branchWarning: (change: string, text: string): WatchEvent =>
     event("bridge.watch.change.branch_warning", text, { "change.id": change, reason: text }),
@@ -297,36 +565,44 @@ export const watchEvent = {
   // A warning of a Logbook read, about a change or, for the poll, the watcher.
   logbookWarning: (subject: Subject, reason: string): WatchEvent =>
     event("bridge.watch.logbook.warning", reason, { ...about(subject), reason }),
-  retrying: (subject: Subject, reason: string, attempt: number, waitMs: number, nextTry: Date): WatchEvent => event(
-    "bridge.watch.retrying",
-    `retrying: ${reason} (attempt ${attempt}, next in ${formatDuration(waitMs)})`,
-    { ...about(subject), reason, attempt, retry_after: timestamp(nextTry) },
-  ),
-  recovered: (subject: Subject, attempts: number): WatchEvent => event(
-    "bridge.watch.recovered",
-    `recovered after ${attempts} attempt${attempts === 1 ? "" : "s"}`,
-    { ...about(subject), attempts },
-  ),
-  hostSkipped: (change: string, host: string, reason: string): WatchEvent => event(
-    "bridge.watch.host.skipped",
-    `skipped: ${host} is failing: ${reason}`,
-    { "change.id": change, "host.name": host, reason },
-  ),
+  retrying: (subject: Subject, reason: string, attempt: number, waitMs: number, nextTry: Date): WatchEvent =>
+    event("bridge.watch.retrying", `retrying: ${reason} (attempt ${attempt}, next in ${formatDuration(waitMs)})`, {
+      ...about(subject),
+      reason,
+      attempt,
+      retry_after: timestamp(nextTry),
+    }),
+  recovered: (subject: Subject, attempts: number): WatchEvent =>
+    event("bridge.watch.recovered", `recovered after ${attempts} attempt${attempts === 1 ? "" : "s"}`, {
+      ...about(subject),
+      attempts,
+    }),
+  hostSkipped: (change: string, host: string, reason: string): WatchEvent =>
+    event("bridge.watch.host.skipped", `skipped: ${host} is failing: ${reason}`, {
+      "change.id": change,
+      "host.name": host,
+      reason,
+    }),
 
   reviewStarted: (change: string, commit: string): WatchEvent =>
     event("bridge.watch.review.started", `review started ${shortCommit(commit)}`, { "change.id": change, commit }),
   reviewEnded: (change: string, verdict: "clean" | "findings" | "incomplete", commit: string): WatchEvent =>
-    event(`bridge.watch.review.${verdict}`, `review ${verdict} ${shortCommit(commit)}`, { "change.id": change, commit }),
-  reviewStartFailed: (change: string, commit: string, reason: string): WatchEvent => event(
-    "bridge.watch.review.start_failed",
-    `review of ${shortCommit(commit)} not started: ${reason}`,
-    { "change.id": change, commit, reason },
-  ),
-  reviewEndFailed: (change: string, commit: string, reason: string): WatchEvent => event(
-    "bridge.watch.review.end_failed",
-    `cannot end the review of ${shortCommit(commit)}: ${reason}`,
-    { "change.id": change, commit, reason },
-  ),
+    event(`bridge.watch.review.${verdict}`, `review ${verdict} ${shortCommit(commit)}`, {
+      "change.id": change,
+      commit,
+    }),
+  reviewStartFailed: (change: string, commit: string, reason: string): WatchEvent =>
+    event("bridge.watch.review.start_failed", `review of ${shortCommit(commit)} not started: ${reason}`, {
+      "change.id": change,
+      commit,
+      reason,
+    }),
+  reviewEndFailed: (change: string, commit: string, reason: string): WatchEvent =>
+    event("bridge.watch.review.end_failed", `cannot end the review of ${shortCommit(commit)}: ${reason}`, {
+      "change.id": change,
+      commit,
+      reason,
+    }),
   reviewError: (change: string, reason: string): WatchEvent =>
     event("bridge.watch.review.error", `review not started: ${reason}`, { "change.id": change, reason }),
   reviewWarning: (change: string, reason: string): WatchEvent =>
@@ -337,8 +613,13 @@ export const watchEvent = {
   cleanupKept: (change: string, path: string, reason: string): WatchEvent =>
     event("bridge.watch.cleanup.kept", `kept ${path}: ${reason}`, { "change.id": change, path, reason }),
   cleanupKeptLocal: (change: string, branch: string, reason: string): WatchEvent =>
-    event("bridge.watch.cleanup.kept_local", `kept local ${branch}: ${reason}`, { "change.id": change, branch, reason }),
-  cleanupSkipped: (reason: string): WatchEvent => event("bridge.watch.cleanup.skipped", `cleanup skipped: ${reason}`, { reason }),
+    event("bridge.watch.cleanup.kept_local", `kept local ${branch}: ${reason}`, {
+      "change.id": change,
+      branch,
+      reason,
+    }),
+  cleanupSkipped: (reason: string): WatchEvent =>
+    event("bridge.watch.cleanup.skipped", `cleanup skipped: ${reason}`, { reason }),
   // The fast-forward warning of a cleanup, which reads `kept local …`.
   cleanupWarning: (change: string, text: string): WatchEvent =>
     event("bridge.watch.cleanup.warning", text, { "change.id": change, reason: text }),

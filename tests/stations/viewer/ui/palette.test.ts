@@ -25,8 +25,18 @@ test("the colour depth follows COLORTERM, TERM, and NO_COLOR", () => {
 
 test("the palette has one hex value per token", () => {
   assert.deepEqual(TOKENS, [
-    "base", "surface0", "surface1", "surface2", "text", "subtext",
-    "accent", "success", "warning", "danger", "info", "neutral",
+    "base",
+    "surface0",
+    "surface1",
+    "surface2",
+    "text",
+    "subtext",
+    "accent",
+    "success",
+    "warning",
+    "danger",
+    "info",
+    "neutral",
   ]);
   for (const token of TOKENS) assert.match(PALETTE[token], /^#[0-9a-f]{6}$/);
 });

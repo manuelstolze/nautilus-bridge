@@ -1,11 +1,15 @@
 // Splits an https://, ssh://, or user@host:path remote into its host and
 // repository path, without a trailing `.git`.
 export function remoteLocation(remote: string): { host: string; path: string } | undefined {
-  const match = /^https:\/\/([^/@]+)\/(.+)$/.exec(remote)
-    ?? /^ssh:\/\/(?:[^/@]+@)?([^/]+)\/(.+)$/.exec(remote)
-    ?? /^[^/@:\s]+@([^/@:\s]+):(.+)$/.exec(remote);
+  const match =
+    /^https:\/\/([^/@]+)\/(.+)$/.exec(remote) ??
+    /^ssh:\/\/(?:[^/@]+@)?([^/]+)\/(.+)$/.exec(remote) ??
+    /^[^/@:\s]+@([^/@:\s]+):(.+)$/.exec(remote);
   if (!match) return undefined;
-  return { host: match[1].replace(/:\d+$/, "").toLowerCase(), path: match[2].replace(/^\/+/, "").replace(/\.git$/, "") };
+  return {
+    host: match[1].replace(/:\d+$/, "").toLowerCase(),
+    path: match[2].replace(/^\/+/, "").replace(/\.git$/, ""),
+  };
 }
 
 export type HostTool = "gh" | "glab";

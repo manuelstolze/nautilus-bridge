@@ -89,11 +89,14 @@ export function endReviews(context: ReviewContext): Review[] {
 // recorded remote and branch on a reachable host, and an open or draft merge
 // request in the Logbook. The host decides the rest.
 function reviewCandidate(context: ReviewContext, change: Change): boolean {
-  return change.claimedBy === context.machine &&
+  return (
+    change.claimedBy === context.machine &&
     change.documents.spec === "approved" &&
-    typeof change.remote === "string" && typeof change.branch === "string" &&
+    typeof change.remote === "string" &&
+    typeof change.branch === "string" &&
     OPEN_MERGE_REQUEST.has(change.mergeRequestStatus ?? "") &&
-    context.reachable(change);
+    context.reachable(change)
+  );
 }
 
 // Starts reviews in Logbook order while fewer than --max-reviews watcher
@@ -126,7 +129,8 @@ export async function startReviews(context: ReviewContext, changes: Change[], ru
       } catch (error) {
         result = { ok: false, message: errorMessage(error) };
       }
-      for (const text of result.warnings ?? []) context.note(watchEvent.reviewWarning(id, text), `${id} review warning ${text}`);
+      for (const text of result.warnings ?? [])
+        context.note(watchEvent.reviewWarning(id, text), `${id} review warning ${text}`);
       // A review whose report folder was written has started, even when a
       // tab failed; its end check ends it.
       if (result.report === undefined) {

@@ -27,7 +27,7 @@ const systemRunner: Runner = {
     return {
       code: result.status ?? 1,
       stdout: result.stdout ?? "",
-      stderr: result.error ? `${result.stderr ?? ""}${result.error.message}` : result.stderr ?? "",
+      stderr: result.error ? `${result.stderr ?? ""}${result.error.message}` : (result.stderr ?? ""),
     };
   },
 };
@@ -35,10 +35,12 @@ const systemRunner: Runner = {
 function helpText(): string {
   const harnessTypes = HARNESS_TYPES.map((harness) => harness.name);
   const defaultHarnessType = HARNESS_TYPES[0].name;
-  const usages = BRIDGE_COMMANDS.flatMap((command, index) => command.usage.map((usage, usageIndex) => {
-    const prefix = index === 0 && usageIndex === 0 ? "Usage: bridge" : "       bridge";
-    return `${prefix} ${command.name}${usage ? ` ${usage}` : ""}`;
-  }));
+  const usages = BRIDGE_COMMANDS.flatMap((command, index) =>
+    command.usage.map((usage, usageIndex) => {
+      const prefix = index === 0 && usageIndex === 0 ? "Usage: bridge" : "       bridge";
+      return `${prefix} ${command.name}${usage ? ` ${usage}` : ""}`;
+    }),
+  );
   const summaries = BRIDGE_COMMANDS.map(({ name, summary }) => `${name}: ${summary}`);
   return [
     ...usages,
@@ -123,10 +125,14 @@ export async function main(
 ): Promise<number> {
   const [command, ...args] = argv;
   if (command === "--version") {
-    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string };
-    process.stdout.write(args.includes("--json")
-      ? `${JSON.stringify({ module: "bridge", version: manifest.version })}\n`
-      : `bridge ${manifest.version}\n`);
+    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
+      version: string;
+    };
+    process.stdout.write(
+      args.includes("--json")
+        ? `${JSON.stringify({ module: "bridge", version: manifest.version })}\n`
+        : `bridge ${manifest.version}\n`,
+    );
     return 0;
   }
   if (command === "describe") {
@@ -135,11 +141,15 @@ export async function main(
       process.stdout.write(describeUsage);
       return 0;
     }
-    const unknown = args.find((argument) => !DESCRIBE_OPTIONS.includes(argument as typeof DESCRIBE_OPTIONS[number]));
+    const unknown = args.find((argument) => !DESCRIBE_OPTIONS.includes(argument as (typeof DESCRIBE_OPTIONS)[number]));
     if (unknown) return renderError(bridgeError("usage", `unknown option: ${unknown}`), false);
-    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string };
+    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
+      version: string;
+    };
     const description = describeBridge(manifest.version);
-    process.stdout.write(args.includes("--json") ? `${JSON.stringify(description)}\n` : describeBridgeText(description));
+    process.stdout.write(
+      args.includes("--json") ? `${JSON.stringify(description)}\n` : describeBridgeText(description),
+    );
     return 0;
   }
   if (command === "--help" || command === "-h" || command === "help") {
@@ -185,7 +195,10 @@ export async function main(
   if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {
     const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review.ts");
-    const result = await runReviewCommand(args, runner, environment, { ...(logbook ? { logbook } : {}), ...(reviewTabs ? { reviewTabs } : {}) });
+    const result = await runReviewCommand(args, runner, environment, {
+      ...(logbook ? { logbook } : {}),
+      ...(reviewTabs ? { reviewTabs } : {}),
+    });
     if (result.kind === "help") {
       process.stdout.write(`${reviewUsage()}\n`);
       return 0;
@@ -200,7 +213,8 @@ export async function main(
     return result.code;
   }
   if (command === "specify") {
-    const { runSpecifyCommand, specifyJson, specifyText, specifyUsage } = await import("../src/stations/helm/specify.ts");
+    const { runSpecifyCommand, specifyJson, specifyText, specifyUsage } =
+      await import("../src/stations/helm/specify.ts");
     const result = await runSpecifyCommand(args, {
       runner,
       environment,

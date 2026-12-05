@@ -194,7 +194,8 @@ test("view arguments accept watcher settings and reject invalid combinations", (
     ["--interval", "x"],
     ["--max-agents", "0"],
     ["--max-agents", "2.5"],
-  ]) assert.equal("error" in parseViewArguments(args), true, args.join(" "));
+  ])
+    assert.equal("error" in parseViewArguments(args), true, args.join(" "));
   assert.match(viewUsage(), /--no-watch/);
   assert.match(viewUsage(), /press w on the log screen to start or stop it/);
 });
@@ -225,11 +226,20 @@ test("open rows hide done and abandoned specifications until toggled", () => {
     record({ id: "NBR-0003", repository: "repo", slug: "abandoned", spec: "abandoned" }),
   ];
   const initial = state({ records });
-  assert.deepEqual(visibleRows(initial).map(({ id }) => id), ["NBR-0001"]);
+  assert.deepEqual(
+    visibleRows(initial).map(({ id }) => id),
+    ["NBR-0001"],
+  );
   const toggled = handleKey(initial, "a").state;
   assert.equal(toggled.showAll, true);
-  assert.deepEqual(visibleRows(toggled).map(({ id }) => id), ["NBR-0001", "NBR-0002", "NBR-0003"]);
-  assert.deepEqual(visibleRows(handleKey(toggled, "a").state).map(({ id }) => id), ["NBR-0001"]);
+  assert.deepEqual(
+    visibleRows(toggled).map(({ id }) => id),
+    ["NBR-0001", "NBR-0002", "NBR-0003"],
+  );
+  assert.deepEqual(
+    visibleRows(handleKey(toggled, "a").state).map(({ id }) => id),
+    ["NBR-0001"],
+  );
   const selectedClosed = state({ records, showAll: true, selectedId: "NBR-0003" });
   assert.equal(handleKey(selectedClosed, "a").state.selectedId, "NBR-0001");
 });
@@ -246,7 +256,10 @@ test("the filter matches ID, slug, repository, and ticket without case sensitivi
     ["abc-12345", "NBR-0001"],
     ["fast-path", "NCH-0002"],
   ]) {
-    assert.deepEqual(visibleRows(state({ records, filter })).map(({ id }) => id), [expected]);
+    assert.deepEqual(
+      visibleRows(state({ records, filter })).map(({ id }) => id),
+      [expected],
+    );
   }
 });
 
@@ -261,7 +274,10 @@ test("slash edits a filter, Enter keeps it, and Escape clears it", () => {
   current = handleKey(current, "enter").state;
   assert.equal(current.filterEditing, false);
   assert.equal(current.filter, "SECOND");
-  assert.deepEqual(visibleRows(current).map(({ id }) => id), ["NBR-0002"]);
+  assert.deepEqual(
+    visibleRows(current).map(({ id }) => id),
+    ["NBR-0002"],
+  );
   current = handleKey(current, "escape").state;
   assert.equal(current.filter, "");
   assert.equal(current.filterEditing, false);
@@ -314,7 +330,11 @@ test("reader keys switch documents, scroll, and return to the same selection", (
     documentText: Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join("\n"),
     height: 9,
   });
-  for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"]] as const) {
+  for (const [key, documentKind] of [
+    ["1", "spec"],
+    ["2", "plan"],
+    ["3", "tasks"],
+  ] as const) {
     const result = handleKey(current, key);
     assert.equal(result.state.documentKind, documentKind);
     assert.deepEqual(result.effect, { type: "load-document", changeId: "NBR-0001", documentKind });
@@ -481,7 +501,13 @@ test("c and e filter log lines, combine, and show the active filters", () => {
   assert.equal(all.logProblemsOnly, false);
   assert.match(output(all), /plain line/);
 
-  const noMatch = { ...current, logChangeFilter: "NBR-0047", logProblemsOnly: true, logLines: [current.logLines[2]], viewerNotices: [] };
+  const noMatch = {
+    ...current,
+    logChangeFilter: "NBR-0047",
+    logProblemsOnly: true,
+    logLines: [current.logLines[2]],
+    viewerNotices: [],
+  };
   assert.match(output(noMatch), /No lines match the filter for 2026-11-24\./);
   const noSelection = handleKey(state({ screen: "log" }), "c");
   assert.equal(noSelection.state.logChangeFilter, null);
@@ -489,8 +515,13 @@ test("c and e filter log lines, combine, and show the active filters", () => {
 });
 
 test("log filters stay on while stepping days and keep the scroll position valid", () => {
-  const lines = (count: number) => Array.from({ length: count }, (_, index) =>
-    logRecord(`2026-11-24T20:27:${String(index).padStart(2, "0")}Z`, watchEvent.changeSkipped("NBR-0047", `item ${index}`)));
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      logRecord(
+        `2026-11-24T20:27:${String(index).padStart(2, "0")}Z`,
+        watchEvent.changeSkipped("NBR-0047", `item ${index}`),
+      ),
+    );
   const current = state({
     screen: "log",
     width: 40,
@@ -536,11 +567,17 @@ test("viewer notices are merged by time, filtered, and capped at 200", () => {
   assert.ok(earlier >= 0 && earlier < watcher);
   assert.ok(watcher < equalTimeNotice && equalTimeNotice < failure);
 
-  const oldDay = renderLog({ ...current, logDay: "2026-11-23", logDate: "2026-11-23" }).map(plain).join("\n");
+  const oldDay = renderLog({ ...current, logDay: "2026-11-23", logDate: "2026-11-23" })
+    .map(plain)
+    .join("\n");
   assert.doesNotMatch(oldDay, /viewer early notice|viewer late failure/);
-  const changeOnly = renderLog({ ...current, logChangeFilter: "NBR-0047" }).map(plain).join("\n");
+  const changeOnly = renderLog({ ...current, logChangeFilter: "NBR-0047" })
+    .map(plain)
+    .join("\n");
   assert.doesNotMatch(changeOnly, /viewer early notice|viewer late failure/);
-  const errorsOnly = renderLog({ ...current, logProblemsOnly: true }).map(plain).join("\n");
+  const errorsOnly = renderLog({ ...current, logProblemsOnly: true })
+    .map(plain)
+    .join("\n");
   assert.match(errorsOnly, /\[error\] viewer late failure/);
   assert.doesNotMatch(errorsOnly, /viewer early notice|same time/);
   assert.equal(current.logLines.length, 1);
@@ -573,17 +610,28 @@ test("log rendering shows the day, wrapped lines, a missing-file message, and wa
   assert.match(rendered, /Watcher log 2026-11-17/);
   assert.equal(rendered.split("a".repeat(76)).length > 1, true);
 
-  const missing = renderLog({ ...current, logExists: false, logLines: [] }).map(plain).join("\n");
+  const missing = renderLog({ ...current, logExists: false, logLines: [] })
+    .map(plain)
+    .join("\n");
   assert.match(missing, /No watcher log for 2026-11-17 yet\./);
-  const failed = renderLog({ ...current, watcher: { status: "error", reason: "no login" } }).map(plain).join("\n");
+  const failed = renderLog({ ...current, watcher: { status: "error", reason: "no login" } })
+    .map(plain)
+    .join("\n");
   assert.match(failed, /Watcher stopped on error: no login/);
 });
 
 test("at 160 and 80 columns the log screen sits one row below the tab bar", () => {
   for (const width of [160, 80]) {
-    const log = renderLog(state({
-      screen: "log", width, height: 24, logDate: "2026-11-17", logExists: true, logLines: ["first entry", "second entry"],
-    })).map(plain);
+    const log = renderLog(
+      state({
+        screen: "log",
+        width,
+        height: 24,
+        logDate: "2026-11-17",
+        logExists: true,
+        logLines: ["first entry", "second entry"],
+      }),
+    ).map(plain);
     assert.match(log[0], /^ Changes +\[l Log\] *$/);
     assert.match(log[1], /^ Watcher log 2026-11-17 +\[watcher off\]$/);
     assert.deepEqual(log.slice(2, 4).map(inside), [" first entry", " second entry"]);
@@ -593,17 +641,40 @@ test("at 160 and 80 columns the log screen sits one row below the tab bar", () =
 });
 
 test("a log record splits into time, event label from its name, the rest, and tone; other lines stay whole", () => {
-  assert.deepEqual(parseLogEntry(logRecord("2026-11-24T20:27:36Z", watchEvent.changeMerged("NBR-0069", "https://example.test/pull/71"))), {
-    time: "20:27:36", subject: "NBR-0069", event: "merged", rest: "https://example.test/pull/71, marked done", tone: "success", severity: "INFO",
-  });
-  assert.deepEqual(parseLogEntry(logRecord("2026-11-24T20:27:27Z", watchEvent.startupWarning("glab is not available"))), {
-    time: "20:27:27", subject: "watch", event: "warning", rest: "glab is not available", tone: "warning", severity: "WARN",
-  });
+  assert.deepEqual(
+    parseLogEntry(
+      logRecord("2026-11-24T20:27:36Z", watchEvent.changeMerged("NBR-0069", "https://example.test/pull/71")),
+    ),
+    {
+      time: "20:27:36",
+      subject: "NBR-0069",
+      event: "merged",
+      rest: "https://example.test/pull/71, marked done",
+      tone: "success",
+      severity: "INFO",
+    },
+  );
+  assert.deepEqual(
+    parseLogEntry(logRecord("2026-11-24T20:27:27Z", watchEvent.startupWarning("glab is not available"))),
+    {
+      time: "20:27:27",
+      subject: "watch",
+      event: "warning",
+      rest: "glab is not available",
+      tone: "warning",
+      severity: "WARN",
+    },
+  );
   assert.deepEqual(parseLogEntry(logRecord("2026-11-24T20:27:27Z", watchEvent.stopped())), {
-    time: "20:27:27", subject: "watch", event: "stopped", rest: "", tone: "neutral", severity: "INFO",
+    time: "20:27:27",
+    subject: "watch",
+    event: "stopped",
+    rest: "",
+    tone: "neutral",
+    severity: "INFO",
   });
   assert.equal(parseLogEntry("2026-11-24T20:27:27Z watch started"), null);
-  assert.equal(parseLogEntry("{\"Timestamp\":"), null);
+  assert.equal(parseLogEntry('{"Timestamp":'), null);
 });
 
 test("event names give the labels and tones the phrase table gave", () => {
@@ -630,7 +701,11 @@ test("event names give the labels and tones the phrase table gave", () => {
     [watchEvent.cleanupWarning("NBR-0037", "kept local main: dirty"), "kept local", "warning"],
     [watchEvent.branchWarning("NBR-0037", "kept local main: dirty"), "kept local", "warning"],
     [watchEvent.cleanupDone("NBR-0037", "/tmp/nautilus-bridge/change"), "cleaned up", "success"],
-    [watchEvent.retrying("watcher", "failed refresh", 1, 60_000, new Date("2026-11-24T20:28:36Z")), "retrying", "warning"],
+    [
+      watchEvent.retrying("watcher", "failed refresh", 1, 60_000, new Date("2026-11-24T20:28:36Z")),
+      "retrying",
+      "warning",
+    ],
     [watchEvent.startupWarning("missing command"), "warning", "warning"],
     [watchEvent.versionChanged("2.8.3", "2.8.4"), "warning", "warning"],
     [watchEvent.recovered({ change: "NBR-0023" }, 3), "recovered", "success"],
@@ -638,7 +713,18 @@ test("event names give the labels and tones the phrase table gave", () => {
     [watchEvent.delegationFailed("NBR-0023", "pane failed"), "error", "danger"],
     [watchEvent.stoppedError("failed"), "stopped", "danger"],
     [watchEvent.stopped(), "stopped", "neutral"],
-    [watchEvent.started({ mode: "once", machine: "m", processId: 1, backend: "hc", backendName: "herdr-core", backendFromOption: false }), "started", "neutral"],
+    [
+      watchEvent.started({
+        mode: "once",
+        machine: "m",
+        processId: 1,
+        backend: "hc",
+        backendName: "herdr-core",
+        backendFromOption: false,
+      }),
+      "started",
+      "neutral",
+    ],
     [watchEvent.claimStale("NBR-0047"), "claimed for 24 h", "warning"],
     [watchEvent.waiting("NBR-0047", "blocked by NLO-0011 (approved)"), "waiting", "neutral"],
   ];
@@ -650,21 +736,46 @@ test("event names give the labels and tones the phrase table gave", () => {
     assert.equal(parsed.tone, tone, event.name);
     return line;
   });
-  const output = renderLog(state({ screen: "log", width: 100, logExists: true, logLines: [lines[0]] })).map(plain).join("\n");
+  const output = renderLog(state({ screen: "log", width: 100, logExists: true, logLines: [lines[0]] }))
+    .map(plain)
+    .join("\n");
   assert.match(output, /\[mr draft\] NBR-0047 https:\/\/example\.test\/pull\/53/);
 
-  const unknown = (severity: string) => parseLogEntry(JSON.stringify({
-    Timestamp: "2026-11-24T20:27:36Z", SeverityText: severity, SeverityNumber: 13, Body: "frobbed x",
-    Attributes: { "event.name": "bridge.watch.frobbed", "change.id": "NBR-0001" },
-  }));
-  assert.deepEqual([unknown("INFO")?.event, unknown("INFO")?.tone, unknown("INFO")?.rest], ["event", "neutral", "frobbed x"]);
+  const unknown = (severity: string) =>
+    parseLogEntry(
+      JSON.stringify({
+        Timestamp: "2026-11-24T20:27:36Z",
+        SeverityText: severity,
+        SeverityNumber: 13,
+        Body: "frobbed x",
+        Attributes: { "event.name": "bridge.watch.frobbed", "change.id": "NBR-0001" },
+      }),
+    );
+  assert.deepEqual(
+    [unknown("INFO")?.event, unknown("INFO")?.tone, unknown("INFO")?.rest],
+    ["event", "neutral", "frobbed x"],
+  );
   assert.deepEqual([unknown("WARN")?.event, unknown("WARN")?.tone], ["event", "warning"]);
   assert.deepEqual([unknown("ERROR")?.event, unknown("ERROR")?.tone], ["event", "danger"]);
 });
 
 test("e keeps the WARN and ERROR events of a sample day, the same events the phrase table kept", () => {
   const day: Array<[WatchEvent, boolean]> = [
-    [watchEvent.started({ mode: "loop", interval: 300, maxAgents: 3, maxReviews: 1, delegationPaused: false, machine: "m", processId: 1, backend: "hc", backendName: "herdr-core", backendFromOption: false }), false],
+    [
+      watchEvent.started({
+        mode: "loop",
+        interval: 300,
+        maxAgents: 3,
+        maxReviews: 1,
+        delegationPaused: false,
+        machine: "m",
+        processId: 1,
+        backend: "hc",
+        backendName: "herdr-core",
+        backendFromOption: false,
+      }),
+      false,
+    ],
     [watchEvent.toolUnavailable("glab", "not logged in", "hosts other than github.com", true), true],
     [watchEvent.changeMerged("NBR-0001", "https://x/pull/1"), false],
     [watchEvent.cleanupDone("NBR-0001", "/w/x"), false],
@@ -688,9 +799,23 @@ test("e keeps the WARN and ERROR events of a sample day, the same events the phr
     [watchEvent.stopped(), false],
   ];
   const lines = day.map(([event], index) => logRecord(`2026-11-24T10:00:${String(index).padStart(2, "0")}Z`, event));
-  const current = state({ screen: "log", width: 200, height: 60, logExists: true, logDate: "2026-11-24", logLines: lines, logProblemsOnly: true });
-  const shown = renderLog(current).map(plain).filter((line) => / 10:00:\d{2} \[/.test(line)).map((line) => line.trim().slice(0, 8));
-  assert.deepEqual(shown, day.flatMap(([, problem], index) => problem ? [`10:00:${String(index).padStart(2, "0")}`] : []));
+  const current = state({
+    screen: "log",
+    width: 200,
+    height: 60,
+    logExists: true,
+    logDate: "2026-11-24",
+    logLines: lines,
+    logProblemsOnly: true,
+  });
+  const shown = renderLog(current)
+    .map(plain)
+    .filter((line) => / 10:00:\d{2} \[/.test(line))
+    .map((line) => line.trim().slice(0, 8));
+  assert.deepEqual(
+    shown,
+    day.flatMap(([, problem], index) => (problem ? [`10:00:${String(index).padStart(2, "0")}`] : [])),
+  );
 });
 
 test("the log screen shows a dim time and a coloured event pill per line and plain other lines", () => {
@@ -699,7 +824,9 @@ test("the log screen shows a dim time and a coloured event pill per line and pla
     logRecord("2026-11-24T20:27:40Z", watchEvent.changeError("NBR-0070", "delegation failed after the claim")),
     "a line without a time",
   ];
-  const lines = renderLog(state({ screen: "log", width: 100, height: 12, color: true, logExists: true, logLines, logDate: "2026-11-24" }));
+  const lines = renderLog(
+    state({ screen: "log", width: 100, height: 12, color: true, logExists: true, logLines, logDate: "2026-11-24" }),
+  );
   const row = (text: string) => lines.find((line) => plain(line).includes(text)) ?? "";
   const delegated = row("delegated");
   assert.equal(plain(delegated).trimEnd(), " 20:27:36  delegated  NBR-0070 feat/x with harness type claude");
@@ -707,11 +834,23 @@ test("the log screen shows a dim time and a coloured event pill per line and pla
   assert.ok(stylesAt(delegated, "delegated")?.has(bg("info")));
   assert.ok(stylesAt(row("error"), "error")?.has(bg("danger")));
   const other = row("a line without a time");
-  assert.ok(styledChars(other).slice(1).every(({ styles }) => !styles.has(1) && [...styles].every((value) => value === bg("surface0") || value === fg("text"))));
+  assert.ok(
+    styledChars(other)
+      .slice(1)
+      .every(
+        ({ styles }) =>
+          !styles.has(1) && [...styles].every((value) => value === bg("surface0") || value === fg("text")),
+      ),
+  );
   assert.ok(stylesAt(lines[1], "Watcher log 2026-11-24")?.has(fg("accent")));
   assert.ok(stylesAt(lines[1], "watcher off")?.has(bg("neutral")));
-  const noColor = renderLog(state({ screen: "log", width: 100, height: 12, logExists: true, logLines, logDate: "2026-11-24" })).map(plain);
-  assert.ok(noColor.includes(`${" 20:27:36 [delegated] NBR-0070 feat/x with harness type claude".padEnd(100)}`), noColor.join("\n"));
+  const noColor = renderLog(
+    state({ screen: "log", width: 100, height: 12, logExists: true, logLines, logDate: "2026-11-24" }),
+  ).map(plain);
+  assert.ok(
+    noColor.includes(`${" 20:27:36 [delegated] NBR-0070 feat/x with harness type claude".padEnd(100)}`),
+    noColor.join("\n"),
+  );
   assert.ok(noColor.some((line) => line.trimEnd() === " a line without a time"));
 });
 
@@ -763,7 +902,10 @@ test("horizontal arrows pan code in both layouts and leave prose wrapped", () =>
   const firstRight = handleKey(single, "right").state;
   assert.equal(firstRight.pan, 29);
   const panned = renderReader(firstRight).map(plain);
-  assert.equal(panned.find((line) => line.includes("Prose stays")), initial.find((line) => line.includes("Prose stays")));
+  assert.equal(
+    panned.find((line) => line.includes("Prose stays")),
+    initial.find((line) => line.includes("Prose stays")),
+  );
   assert.ok(panned.some((line) => line.includes("‹") && line.includes("›") && !line.includes("←/→")));
 
   let atRight = firstRight;
@@ -868,7 +1010,9 @@ test("all watcher states appear in list and reader help at narrow and wide width
         const help = plain(render(state({ screen: "list", watcher, width, height: 12 })).at(-1) ?? "");
         assert.match(help, /watcher|stopping|stopped/);
         assert.ok(Array.from(help).length <= width);
-        const paused = plain(render(state({ screen: "list", watcher, width, height: 12, delegationPaused: true })).at(-1) ?? "");
+        const paused = plain(
+          render(state({ screen: "list", watcher, width, height: 12, delegationPaused: true })).at(-1) ?? "",
+        );
         assert.match(paused, new RegExp(`${label} · delegation paused`));
       }
     }
@@ -888,7 +1032,13 @@ function failures(overrides: Partial<WatcherFailures> = {}): WatcherFailures {
   return { updatedAt: "2026-11-17T10:00:00.000Z", hosts: {}, changes: {}, needsOwner: {}, ...overrides };
 }
 
-const retry = (reason: string) => ({ class: "retry" as const, reason, since: SINCE, attempts: 2, nextTry: "2026-11-17T10:10:00.000Z" });
+const retry = (reason: string) => ({
+  class: "retry" as const,
+  reason,
+  since: SINCE,
+  attempts: 2,
+  nextTry: "2026-11-17T10:10:00.000Z",
+});
 
 function failingRecords(): ChangeRow[] {
   const github = "git@github.com:example/demo.git";
@@ -912,7 +1062,10 @@ test("list rows show retrying, needs-you, and host markers from the watcher stat
   const row = (id: string) => lines.find((line) => line.includes(id)) ?? "";
   assert.match(row("NBR-0006"), new RegExp(`● ● ○  retrying since ${time} \\(Logbook record failed: push failed\\)$`));
   assert.match(row("NBR-0007"), /\[@laptop-1\]  needs you: Could not create the Herdr worktree\.$/);
-  assert.match(row("NBR-0008"), new RegExp(`● ● ○  retrying since ${time} \\(gitlab\\.example: glab mr list failed: 502\\)$`));
+  assert.match(
+    row("NBR-0008"),
+    new RegExp(`● ● ○  retrying since ${time} \\(gitlab\\.example: glab mr list failed: 502\\)$`),
+  );
   assert.match(row("NBR-0009"), /● ● ○$/);
 });
 
@@ -961,11 +1114,19 @@ test("a row too wide drops the ticket, then cuts the slug while keeping all pill
   assert.ok(stylesAt(colored, " blocked ")?.has(bg("danger")));
   assert.ok(stylesAt(colored, " claude ")?.has(bg("info")));
   assert.ok(stylesAt(colored, " mr open ")?.has(bg("info")));
-  assert.equal(changeRowLines({ ...long, mergeRequestStatus: null }, undefined, 120, true).join("").includes("mr "), false);
+  assert.equal(
+    changeRowLines({ ...long, mergeRequestStatus: null }, undefined, 120, true)
+      .join("")
+      .includes("mr "),
+    false,
+  );
 });
 
 test("a host marker shows only on open changes, and an unrecorded change has none", () => {
-  const done = { ...record({ id: "NBR-0008", repository: "demo", slug: "host", spec: "done" }), remote: "git@gitlab.example:group/demo.git" };
+  const done = {
+    ...record({ id: "NBR-0008", repository: "demo", slug: "host", spec: "done" }),
+    remote: "git@gitlab.example:group/demo.git",
+  };
   assert.equal(failureMarker(done, FAILING, false), "");
   assert.equal(failureMarker(unrecorded({ repository: "demo", slug: "local" }), FAILING, false), "");
   assert.equal(failureMarker(failingRecords()[3], FAILING, false), "");
@@ -974,9 +1135,13 @@ test("a host marker shows only on open changes, and an unrecorded change has non
 
 test("the help line shows a whole-watcher failure while the watcher runs", () => {
   const watcher = failures({ watcher: retry("Logbook list failed: broken") });
-  const help = plain(render(state({ watcher: { status: "on" }, failures: watcher, width: 160 })).at(-1) ?? "").trimEnd();
+  const help = plain(
+    render(state({ watcher: { status: "on" }, failures: watcher, width: 160 })).at(-1) ?? "",
+  ).trimEnd();
   assert.match(help, new RegExp(`l log +\\[retrying since ${localTime(SINCE)}\\]$`));
-  const off = plain(render(state({ watcher: { status: "off" }, failures: watcher, width: 160 })).at(-1) ?? "").trimEnd();
+  const off = plain(
+    render(state({ watcher: { status: "off" }, failures: watcher, width: 160 })).at(-1) ?? "",
+  ).trimEnd();
   assert.match(off, /\[watcher off\]$/);
   const narrow = plain(render(state({ watcher: { status: "on" }, failures: watcher, width: 40 })).at(-1) ?? "");
   assert.ok(Array.from(narrow).length <= 40, narrow);
@@ -988,9 +1153,12 @@ test("the status bar shows the watcher and sync pills in their tones and the war
   try {
     const pillTone = (line: string, label: string) => {
       const styles = stylesAt(line, label);
-      return (["success", "warning", "danger", "neutral"] as const).find((tone) => styles?.has(colorCode(tone, "bg", 24)));
+      return (["success", "warning", "danger", "neutral"] as const).find((tone) =>
+        styles?.has(colorCode(tone, "bg", 24)),
+      );
     };
-    const bar = (overrides: Partial<ViewState>) => render(state({ width: 120, color: true, ...overrides })).at(-1) ?? "";
+    const bar = (overrides: Partial<ViewState>) =>
+      render(state({ width: 120, color: true, ...overrides })).at(-1) ?? "";
     assert.equal(pillTone(bar({ watcher: { status: "on" } }), "watcher on"), "success");
     assert.equal(pillTone(bar({ watcher: { status: "off" } }), "watcher off"), "neutral");
     assert.equal(pillTone(bar({ watcher: { status: "stopping" } }), "stopping…"), "neutral");
@@ -1108,7 +1276,11 @@ test("in the split layout moving the selection loads the new change's current do
   assert.equal(moved.state.scroll, 0);
   assert.equal(moved.state.pan, 0);
   assert.deepEqual(moved.effect, { type: "load-document", changeId: "NBR-0002", documentKind: "plan" });
-  assert.deepEqual(handleKey(moved.state, "down").effect, { type: "load-document", changeId: "demo/draft", documentKind: "plan" });
+  assert.deepEqual(handleKey(moved.state, "down").effect, {
+    type: "load-document",
+    changeId: "demo/draft",
+    documentKind: "plan",
+  });
   // At the top the selection does not move and nothing is loaded.
   assert.equal(handleKey(current, "k").effect, undefined);
 
@@ -1122,7 +1294,13 @@ test("in the split layout moving the selection loads the new change's current do
 });
 
 test("in the split layout focus moves between the changes and document panels", () => {
-  const current = state({ records: splitRecords(), width: 120, height: 30, documentFor: "NBR-0001", documentText: "spec" });
+  const current = state({
+    records: splitRecords(),
+    width: 120,
+    height: 30,
+    documentFor: "NBR-0001",
+    documentText: "spec",
+  });
   for (const key of ["tab", "enter"]) {
     const result = handleKey(current, key);
     assert.equal(result.state.screen, "reader", key);
@@ -1153,7 +1331,13 @@ test("in the split layout 1-3, [, and ] switch the document from both panels and
   const records = splitRecords();
   for (const screen of ["list", "reader"] as const) {
     const current = state({ records, width: 120, height: 30, screen, documentText: "text", scroll: 2, pan: 12 });
-    for (const [key, documentKind] of [["1", "spec"], ["2", "plan"], ["3", "tasks"], ["]", "plan"], ["[", "tasks"]] as const) {
+    for (const [key, documentKind] of [
+      ["1", "spec"],
+      ["2", "plan"],
+      ["3", "tasks"],
+      ["]", "plan"],
+      ["[", "tasks"],
+    ] as const) {
       const result = handleKey(current, key);
       assert.equal(result.state.documentKind, documentKind, `${screen} ${key}`);
       assert.equal(result.state.screen, screen);
@@ -1191,8 +1375,16 @@ test("in the single layout tab and h and document keys in the list do nothing", 
   const reader = { ...current, screen: "reader" as const };
   assert.equal(handleKey(reader, "h").state.screen, "reader");
   assert.equal(handleKey(reader, "shift-tab").state.screen, "reader");
-  assert.deepEqual(handleKey(reader, "]").effect, { type: "load-document", changeId: "NBR-0001", documentKind: "plan" });
-  assert.deepEqual(handleKey(reader, "[").effect, { type: "load-document", changeId: "NBR-0001", documentKind: "tasks" });
+  assert.deepEqual(handleKey(reader, "]").effect, {
+    type: "load-document",
+    changeId: "NBR-0001",
+    documentKind: "plan",
+  });
+  assert.deepEqual(handleKey(reader, "[").effect, {
+    type: "load-document",
+    changeId: "NBR-0001",
+    documentKind: "tasks",
+  });
 });
 
 test("the layout follows the width", () => {
@@ -1276,7 +1468,13 @@ test("at 120 by 40 the split layout shows the list beside the card, switcher, an
 });
 
 test("the split layout gives the left column a third of the width and at least 44 columns", () => {
-  for (const [width, height, left] of [[100, 30, 44], [120, 40, 44], [300, 60, 100], [133, 40, 44], [150, 40, 50]] as const) {
+  for (const [width, height, left] of [
+    [100, 30, 44],
+    [120, 40, 44],
+    [300, 60, 100],
+    [133, 40, 44],
+    [150, 40, 50],
+  ] as const) {
     const sizes = splitSizes(width, height, 6);
     assert.equal(sizes.left, left, `${width}x${height}`);
     assert.equal(sizes.right, width - left);
@@ -1316,20 +1514,23 @@ test("the split layout draws at 160 by 40, at 100 columns, and keeps three docum
 
   const short = render(splitState({ width: 100, height: 12 })).map(plain);
   assert.equal(short.length, 12);
-  assert.deepEqual(short.slice(2, 5).map((line) => line.slice(0, 44).trimEnd()), [
-    " nautilus-bridge",
-    "> NBR-0029  ● ○ · [blocked] [mr open]",
-    "  NBR-0030 later  ● ● ○",
-  ]);
+  assert.deepEqual(
+    short.slice(2, 5).map((line) => line.slice(0, 44).trimEnd()),
+    [" nautilus-bridge", "> NBR-0029  ● ○ · [blocked] [mr open]", "  NBR-0030 later  ● ● ○"],
+  );
   assert.equal(short[7].slice(44).trimEnd(), " [spec] plan tasks", "the card keeps six rows");
-  assert.deepEqual(short.slice(8, 11).map((line) => line.slice(44).trimEnd()), [" ---", " status: approved", " ---"]);
+  assert.deepEqual(
+    short.slice(8, 11).map((line) => line.slice(44).trimEnd()),
+    [" ---", " status: approved", " ---"],
+  );
   assert.match(short[11], /^↑↓ j\/k/);
 });
 
 test("focus moves the accent heading and changes the status bar", () => {
   const list = render(splitState({ color: true }));
   const reader = render(splitState({ color: true, screen: "reader" }));
-  const accent = (styles: ReadonlySet<number | string> | undefined) => Boolean(styles?.has(fg("accent")) && styles.has(1));
+  const accent = (styles: ReadonlySet<number | string> | undefined) =>
+    Boolean(styles?.has(fg("accent")) && styles.has(1));
   const dim = (styles: ReadonlySet<number | string> | undefined) => Boolean(styles?.has(fg("subtext")));
   assert.ok(accent(stylesAt(list[1], "Changes")), list[1]);
   assert.ok(dim(stylesAt(list[1], "NBR-0029 viewer-panels")), list[1]);
@@ -1379,7 +1580,10 @@ test("at 160 columns a queued change shows its card with success pills, a harnes
   assert.ok(stylesAt(listRow, "NBR-0069")?.has(bg("surface2")));
   assert.ok(stylesAt(lines[1], "Changes")?.has(bg("surface0")), "the list's surface differs from the card's");
 
-  const plan = handleKey({ ...current, documentText: "# Plan\n\n```ts\nconst x = 1;\n```", documentFor: "NBR-0069" }, "2");
+  const plan = handleKey(
+    { ...current, documentText: "# Plan\n\n```ts\nconst x = 1;\n```", documentFor: "NBR-0069" },
+    "2",
+  );
   assert.deepEqual(plan.effect, { type: "load-document", changeId: "NBR-0069", documentKind: "plan" });
   const shown = render({ ...plan.state, documentText: "# Plan", documentFor: "NBR-0069" });
   const switcher = shown.find((line) => /^ +spec +plan +tasks *$/.test(right(line))) ?? "";
@@ -1397,9 +1601,13 @@ test("the split document scrolls within its own height and waits for the selecte
   const lines = render(last).map(plain);
   assert.match(lines[18].slice(44), /^ Line 99 +$/);
   // A document of another change is not shown under the new selection.
-  const stale = render(splitState({ selectedId: "NBR-0030", documentFor: "NBR-0029" })).map(plain).join("\n");
+  const stale = render(splitState({ selectedId: "NBR-0030", documentFor: "NBR-0029" }))
+    .map(plain)
+    .join("\n");
   assert.doesNotMatch(stale, /Specification/);
-  const empty = render(splitState({ records: [], selectedId: null })).map(plain).join("\n");
+  const empty = render(splitState({ records: [], selectedId: null }))
+    .map(plain)
+    .join("\n");
   assert.match(empty, /No changes match\./);
   assert.match(empty, /No change selected/);
 });
@@ -1410,14 +1618,19 @@ test("the changes title shows the open/all mode, the count, and the filter", () 
   assert.match(title(splitState({ showAll: true })), /Changes \(all, 3\) {2}/);
   assert.match(title(splitState({ filter: "demo" })), /Changes \(open, 1\) \/demo {2}/);
   assert.match(title(splitState({ filter: "dem", filterEditing: true })), /Changes \(open, 1\) \/dem▌ {2}/);
-  assert.match(plain(renderList(splitState({ width: 80, filter: "later" }))[1]).trimEnd(), /^ Changes \(open, 1\) \/later$/);
+  assert.match(
+    plain(renderList(splitState({ width: 80, filter: "later" }))[1]).trimEnd(),
+    /^ Changes \(open, 1\) \/later$/,
+  );
 });
 
 test("repository headings are darker strips and the selected row is filled with an accent bar", () => {
   const lines = render(splitState({ color: true }));
-  const heading = (styles: ReadonlySet<number | string> | undefined) => styles?.has(1) && styles.has(fg("subtext")) && styles.has(bg("base"));
+  const heading = (styles: ReadonlySet<number | string> | undefined) =>
+    styles?.has(1) && styles.has(fg("subtext")) && styles.has(bg("base"));
   const line = (text: string) => lines.find((candidate) => plain(candidate).includes(text)) ?? "";
-  const repository = lines.find((candidate) => plain(candidate).includes("nautilus-bridge") && !plain(candidate).includes("NBR-")) ?? "";
+  const repository =
+    lines.find((candidate) => plain(candidate).includes("nautilus-bridge") && !plain(candidate).includes("NBR-")) ?? "";
   assert.ok(heading(stylesAt(repository, "nautilus-bridge")), repository);
   assert.ok(heading(stylesAt(line("Unrecorded"), "Unrecorded")));
   const selected = line("▌ NBR-0029");
@@ -1433,7 +1646,10 @@ test("below 100 columns the list and the reader are full-width screens", () => {
   assert.equal(list[1].trimEnd(), " Changes (open, 3)");
   assert.equal(Array.from(list[1]).length, 99);
   assert.match(list[23], /Enter open/);
-  assert.ok(list.some((line) => line.trimEnd() === "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]"), list.join("\n"));
+  assert.ok(
+    list.some((line) => line.trimEnd() === "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]"),
+    list.join("\n"),
+  );
   assert.doesNotMatch(list.join("\n"), /[╭╮╰╯│─]/);
 
   const opened = handleKey(current, "enter");
@@ -1456,7 +1672,12 @@ test("below 100 columns the list and the reader are full-width screens", () => {
 
   const short = render(splitState({ width: 50 })).map(inside);
   assert.ok(short.includes("> NBR-0029  ● ○ ·"), short.join("\n"));
-  assert.match(render(splitState({ width: 30 })).map(plain).join("\n"), /Pane too narrow/);
+  assert.match(
+    render(splitState({ width: 30 }))
+      .map(plain)
+      .join("\n"),
+    /Pane too narrow/,
+  );
 });
 
 test("at 80 by 24 the list and the reader sit one row below the tab bar", () => {
@@ -1476,8 +1697,13 @@ test("at 80 by 24 the list and the reader sit one row below the tab bar", () => 
 
 // Every screen of the viewer at 160 and 80 columns, with the tab that is
 // active on it: the list, the reader, the split layout, and the log.
-function everyScreen(color: boolean, documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"): Array<{ name: string; lines: string[]; tab: string }> {
-  const records = splitState().records.map((row) => row.id === "NBR-0030" ? { ...row, queued: true, harnessType: "claude" } : row);
+function everyScreen(
+  color: boolean,
+  documentText = "---\nstatus: approved\n---\n\n# Specification\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+): Array<{ name: string; lines: string[]; tab: string }> {
+  const records = splitState().records.map((row) =>
+    row.id === "NBR-0030" ? { ...row, queued: true, harnessType: "claude" } : row,
+  );
   const shared = {
     color,
     records,
@@ -1486,17 +1712,31 @@ function everyScreen(color: boolean, documentText = "---\nstatus: approved\n---\
     syncVolumes: [{ name: "private", sync: { state: "ahead" as const, ahead: 1, behind: 0, lastFetchSecondsAgo: 0 } }],
     failures: FAILING,
     logExists: true,
-    logLines: [logRecord("2026-11-24T20:27:36Z", watchEvent.changeMerged("NBR-0029", "https://example.test/pull/7")), "first entry"],
+    logLines: [
+      logRecord("2026-11-24T20:27:36Z", watchEvent.changeMerged("NBR-0029", "https://example.test/pull/7")),
+      "first entry",
+    ],
   };
   return [160, 80].flatMap((width) => [
-    { name: `${width < 100 ? "list" : "split list"} ${width}`, lines: render(splitState({ ...shared, width, height: 24 })), tab: "Changes" },
-    { name: `${width < 100 ? "reader" : "split reader"} ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "reader" })), tab: "Changes" },
+    {
+      name: `${width < 100 ? "list" : "split list"} ${width}`,
+      lines: render(splitState({ ...shared, width, height: 24 })),
+      tab: "Changes",
+    },
+    {
+      name: `${width < 100 ? "reader" : "split reader"} ${width}`,
+      lines: render(splitState({ ...shared, width, height: 24, screen: "reader" })),
+      tab: "Changes",
+    },
     { name: `log ${width}`, lines: render(splitState({ ...shared, width, height: 24, screen: "log" })), tab: "l Log" },
   ]);
 }
 
 // Renders every screen at the colour depth that the environment gives.
-function everyScreenAt(env: Record<string, string>, documentText?: string): Array<{ name: string; lines: string[]; tab: string }> {
+function everyScreenAt(
+  env: Record<string, string>,
+  documentText?: string,
+): Array<{ name: string; lines: string[]; tab: string }> {
   const depth = colorDepth(env);
   if (depth === "none") return everyScreen(false, documentText);
   const previous = setColorDepth(depth);
@@ -1512,7 +1752,8 @@ test("with COLORTERM=truecolor every screen fills with palette colours and draws
   for (const { name, lines, tab } of everyScreenAt(env, "---\nstatus: approved\n---\n\n# Specification\n\nBody.")) {
     const output = lines.join("\n");
     assert.match(output, /\u001b\[[0-9;]*48;2;/, name);
-    for (const token of ["base", "surface0", "surface1"] as const) assert.ok(output.includes(bg(token)), `${name}: ${token}`);
+    for (const token of ["base", "surface0", "surface1"] as const)
+      assert.ok(output.includes(bg(token)), `${name}: ${token}`);
     assert.doesNotMatch(output, /\u001b\[[0-9;]*(?:38;5|48;5)/, name);
     assert.doesNotMatch(lines.map(plain).join("\n"), /[╭╮╰╯│─]/, name);
     const row = plain(lines[0]);
@@ -1520,9 +1761,16 @@ test("with COLORTERM=truecolor every screen fills with palette colours and draws
     for (const label of ["Changes", "l Log"]) {
       assert.equal(Boolean(stylesAt(lines[0], ` ${label} `)?.has(bg("accent"))), label === tab, `${name}: ${label}`);
     }
-    assert.ok(styledChars(lines.at(-1) ?? "").every(({ styles }) => [...styles].some((value) => typeof value === "string" && value.startsWith("48;2;"))), `${name}: the status bar is filled`);
+    assert.ok(
+      styledChars(lines.at(-1) ?? "").every(({ styles }) =>
+        [...styles].some((value) => typeof value === "string" && value.startsWith("48;2;")),
+      ),
+      `${name}: the status bar is filled`,
+    );
   }
-  const output = everyScreenAt(env).map(({ lines }) => lines.join("\n")).join("\n");
+  const output = everyScreenAt(env)
+    .map(({ lines }) => lines.join("\n"))
+    .join("\n");
   assert.match(output, /[┌╭]/, "a Mermaid diagram keeps its box art");
 });
 
@@ -1625,32 +1873,44 @@ test("document cells tell every status apart, with and without colour", () => {
   assert.match(rows, /NBR-0001 first {2}● ○ ·(?: |│|$)/m);
   assert.match(rows, /NBR-0002 second {2}✓ ✗ \?(?: |│|$)/m);
   // The selected row stays filled after each coloured cell.
-  const selected = renderList(state({ records, color: true, width: 80 })).find((line) => line.includes("NBR-0001")) ?? "";
+  const selected =
+    renderList(state({ records, color: true, width: 80 })).find((line) => line.includes("NBR-0001")) ?? "";
   const cells = styledChars(selected).filter(({ char }) => char === "■");
-  assert.deepEqual(cells.map(({ styles }) => styles.has(bg("surface2"))), [true, true, true], selected);
-  assert.deepEqual(cells.map(({ styles }) => [fg("success"), fg("warning"), fg("neutral")].find((code) => styles.has(code))), [
-    fg("success"), fg("warning"), fg("neutral"),
-  ]);
+  assert.deepEqual(
+    cells.map(({ styles }) => styles.has(bg("surface2"))),
+    [true, true, true],
+    selected,
+  );
+  assert.deepEqual(
+    cells.map(({ styles }) => [fg("success"), fg("warning"), fg("neutral")].find((code) => styles.has(code))),
+    [fg("success"), fg("warning"), fg("neutral")],
+  );
 });
 
 test("reader wraps long lines, styles frontmatter and headings, and shows missing text", () => {
   const documentText = "---\nstatus: approved\n---\n\n# Heading\nA long line that must wrap at the pane width.";
-  const styled = renderReader(state({
-    screen: "reader",
-    documentText,
-    width: 16,
-    height: 14,
-    color: true,
-    raw: true,
-  })).join("\n");
-  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 16, raw: true })).map((line) => plain(line).slice(1).trimEnd());
+  const styled = renderReader(
+    state({
+      screen: "reader",
+      documentText,
+      width: 16,
+      height: 14,
+      color: true,
+      raw: true,
+    }),
+  ).join("\n");
+  const visible = renderReader(state({ screen: "reader", documentText, width: 16, height: 16, raw: true })).map(
+    (line) => plain(line).slice(1).trimEnd(),
+  );
   const wrapAt = visible.indexOf("A long line th");
   assert.deepEqual(visible.slice(wrapAt, wrapAt + 4), ["A long line th", "at must wrap a", "t the pane wid", "th."]);
   for (const line of styled.split("\n")) assert.equal(Array.from(plain(line)).length, 16);
   assert.match(styled, /\u001b\[2m/);
   assert.match(styled, /\u001b\[1m/);
 
-  const unstyled = renderReader(state({ screen: "reader", documentText, width: 16, color: false, raw: true })).join("\n");
+  const unstyled = renderReader(state({ screen: "reader", documentText, width: 16, color: false, raw: true })).join(
+    "\n",
+  );
   assert.doesNotMatch(unstyled, /\u001b\[[0-9;]*m/);
   const missing = plain(renderReader(state({ screen: "reader", documentText: null })).join("\n"));
   assert.match(missing, /spec\.md does not exist yet/);
@@ -1660,7 +1920,10 @@ test("code and frontmatter lines are filled across the document width, and headi
   const documentText = "---\nstatus: approved\n---\n\n# Heading\n\n```ts\nconst x = 1;\n```\n\nProse.";
   const lines = renderReader(state({ screen: "reader", documentText, width: 60, height: 20, color: true }));
   const row = (text: string) => lines.find((line) => plain(line).includes(text)) ?? "";
-  const filled = (line: string) => styledChars(line).slice(1, 59).every(({ styles }) => styles.has(bg("surface1")));
+  const filled = (line: string) =>
+    styledChars(line)
+      .slice(1, 59)
+      .every(({ styles }) => styles.has(bg("surface1")));
   assert.ok(filled(row("const x = 1;")), row("const x = 1;"));
   assert.ok(filled(row("status: approved")), row("status: approved"));
   assert.ok(!filled(row("Prose.")));
@@ -1690,7 +1953,14 @@ test("refresh keeps selection by ID, chooses the nearest row, and resets scroll 
     record({ id: "NBR-0002", repository: "repo", slug: "second" }),
     record({ id: "NBR-0003", repository: "repo", slug: "third" }),
   ];
-  const current = state({ records, screen: "reader", selectedId: "NBR-0002", documentText: "same", scroll: 4, pan: 14 });
+  const current = state({
+    records,
+    screen: "reader",
+    selectedId: "NBR-0002",
+    documentText: "same",
+    scroll: 4,
+    pan: 14,
+  });
   const kept = applyRefresh(current, [...records]);
   assert.equal(kept.selectedId, "NBR-0002");
   assert.equal(kept.scroll, 4);
@@ -1750,7 +2020,10 @@ test("the filter matches the repository and slug of unrecorded rows", () => {
     ["cold-start", ["orchid/cold-start"]],
     ["coral/fast", ["coral/fast-path"]],
   ] as const) {
-    assert.deepEqual(visibleRows(state({ records, filter })).map(({ id }) => id), expected);
+    assert.deepEqual(
+      visibleRows(state({ records, filter })).map(({ id }) => id),
+      expected,
+    );
   }
   const lines = plain(renderList(state({ records, filter: "warm" })).join("\n"));
   assert.doesNotMatch(lines, /Unrecorded/);
@@ -1764,9 +2037,16 @@ test("a repository heading names the volume when known, and search matches the v
     unrecorded({ repository: "reef", slug: "draft" }),
   ];
   const lines = renderList(state({ records, width: 100 })).map((line) => inside(line).trim());
-  for (const heading of ["coral · private", "lagoon", "orchid · work", "Unrecorded"]) assert.ok(lines.includes(heading), heading);
-  assert.deepEqual(visibleRows(state({ records, filter: "work" })).map(({ id }) => id), ["NBR-0001"]);
-  assert.deepEqual(visibleRows(state({ records, filter: "PRIVATE" })).map(({ id }) => id), ["NCH-0001"]);
+  for (const heading of ["coral · private", "lagoon", "orchid · work", "Unrecorded"])
+    assert.ok(lines.includes(heading), heading);
+  assert.deepEqual(
+    visibleRows(state({ records, filter: "work" })).map(({ id }) => id),
+    ["NBR-0001"],
+  );
+  assert.deepEqual(
+    visibleRows(state({ records, filter: "PRIVATE" })).map(({ id }) => id),
+    ["NCH-0001"],
+  );
 });
 
 test("changes of one repository in several volumes get one heading per volume", () => {
@@ -1779,7 +2059,10 @@ test("changes of one repository in several volumes get one heading per volume", 
   const lines = renderList(state({ records, width: 100 })).map((line) => inside(line).trim());
   const headings = lines.filter((line) => line.startsWith("orchid"));
   assert.deepEqual(headings, ["orchid", "orchid · private", "orchid · work"]);
-  assert.deepEqual(visibleRows(state({ records })).map(({ id }) => id), ["NBR-0004", "NBR-0002", "NBR-0001", "NBR-0003"]);
+  assert.deepEqual(
+    visibleRows(state({ records })).map(({ id }) => id),
+    ["NBR-0004", "NBR-0002", "NBR-0001", "NBR-0003"],
+  );
 });
 
 test("the open/all toggle hides and shows done and abandoned unrecorded rows", () => {
@@ -1789,10 +2072,19 @@ test("the open/all toggle hides and shows done and abandoned unrecorded rows", (
     unrecorded({ repository: "demo", slug: "abandoned", spec: "abandoned" }),
   ];
   const initial = state({ records });
-  assert.deepEqual(visibleRows(initial).map(({ id }) => id), ["demo/open"]);
+  assert.deepEqual(
+    visibleRows(initial).map(({ id }) => id),
+    ["demo/open"],
+  );
   const toggled = handleKey(initial, "a").state;
-  assert.deepEqual(visibleRows(toggled).map(({ id }) => id), ["demo/abandoned", "demo/done", "demo/open"]);
-  assert.deepEqual(visibleRows(handleKey(toggled, "a").state).map(({ id }) => id), ["demo/open"]);
+  assert.deepEqual(
+    visibleRows(toggled).map(({ id }) => id),
+    ["demo/abandoned", "demo/done", "demo/open"],
+  );
+  assert.deepEqual(
+    visibleRows(handleKey(toggled, "a").state).map(({ id }) => id),
+    ["demo/open"],
+  );
 });
 
 test("moving the selection crosses from recorded to unrecorded rows in display order", () => {
@@ -1838,24 +2130,26 @@ test("the recorded loader reads changes through the in-memory Logbook", async ()
   const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] });
   const rows = await loadRecorded(logbook);
   assert.deepEqual(logbook.calls, [{ operation: "list" }]);
-  assert.deepEqual(rows, [{
-    id: "NBR-0001",
-    repository: "demo",
-    slug: "first",
-    ticket: null,
-    statuses: { spec: "approved", plan: "draft", tasks: "missing" },
-    volume: null,
-    mergeRequestStatus: null,
-    mergeRequest: null,
-    branch: null,
-    remote: null,
-    blockedBy: [],
-    queued: false,
-    targetMachine: null,
-    claimedBy: null,
-    harnessType: null,
-    source: { type: "recorded" },
-  }]);
+  assert.deepEqual(rows, [
+    {
+      id: "NBR-0001",
+      repository: "demo",
+      slug: "first",
+      ticket: null,
+      statuses: { spec: "approved", plan: "draft", tasks: "missing" },
+      volume: null,
+      mergeRequestStatus: null,
+      mergeRequest: null,
+      branch: null,
+      remote: null,
+      blockedBy: [],
+      queued: false,
+      targetMachine: null,
+      claimedBy: null,
+      harnessType: null,
+      source: { type: "recorded" },
+    },
+  ]);
 });
 
 test("the recorded loader reads the remote, branch, and merge request link", async () => {
@@ -1866,7 +2160,9 @@ test("the recorded loader reads the remote, branch, and merge request link", asy
     mergeRequest: "https://github.com/example/demo/pull/7",
     mergeRequestStatus: "open",
   };
-  const [row, bare] = await loadRecorded(createInMemoryLogbook({ changes: [delegated, listed("NBR-0003", "demo", "bare")] }));
+  const [row, bare] = await loadRecorded(
+    createInMemoryLogbook({ changes: [delegated, listed("NBR-0003", "demo", "bare")] }),
+  );
   assert.equal(row.remote, "git@github.com:example/demo.git");
   assert.equal(row.branch, "feat/NBR-0002-delegated");
   assert.equal(row.mergeRequest, "https://github.com/example/demo/pull/7");
@@ -1885,7 +2181,10 @@ test("the card lists the pills and every set fact of a recorded change in order,
       ticket: "ABC-1",
       plan: "draft",
       tasks: "missing",
-      blockedBy: [{ id: "NLO-0011", reason: "approved" }, { id: "NBR-0099", reason: "not in the Logbook" }],
+      blockedBy: [
+        { id: "NLO-0011", reason: "approved" },
+        { id: "NBR-0099", reason: "not in the Logbook" },
+      ],
     }),
     volume: "work",
     mergeRequestStatus: "open",
@@ -1906,12 +2205,21 @@ test("the card lists the pills and every set fact of a recorded change in order,
     "Blocked by NBR-0099 (not in the Logbook)",
   ]);
   const narrow = cardLines(full, 20);
-  assert.deepEqual(narrow.slice(-4), ["Blocked by NLO-0011 ", "(approved)", "Blocked by NBR-0099 ", "(not in the Logbook)"]);
+  assert.deepEqual(narrow.slice(-4), [
+    "Blocked by NLO-0011 ",
+    "(approved)",
+    "Blocked by NBR-0099 ",
+    "(not in the Logbook)",
+  ]);
   for (const line of narrow) assert.ok(Array.from(line).length <= 20);
 });
 
 test("the card leaves out facts that are not set and shows no merge request for an unrecorded change", () => {
-  const some: ChangeRow = { ...record({ id: "NBR-0001", repository: "demo", slug: "first" }), branch: "feat/first", mergeRequestStatus: null };
+  const some: ChangeRow = {
+    ...record({ id: "NBR-0001", repository: "demo", slug: "first" }),
+    branch: "feat/first",
+    mergeRequestStatus: null,
+  };
   assert.deepEqual(cardLines(some, 80), [
     "NBR-0001 first",
     "[spec approved] [plan approved] [tasks draft]",
@@ -1919,7 +2227,11 @@ test("the card leaves out facts that are not set and shows no merge request for 
     "Branch     feat/first",
   ]);
   const draft = {
-    ...unrecorded({ repository: "demo", slug: "draft" }), volume: "ignored", branch: "ignored", remote: "ignored", mergeRequest: "ignored",
+    ...unrecorded({ repository: "demo", slug: "draft" }),
+    volume: "ignored",
+    branch: "ignored",
+    remote: "ignored",
+    mergeRequest: "ignored",
   };
   assert.deepEqual(cardLines(draft, 80), [
     "demo/draft",
@@ -1938,19 +2250,20 @@ test("a recorded row shows its merge request status at 60 columns or more", asyn
   const open = { ...listed("NBR-0001", "demo", "first"), mergeRequestStatus: "open" };
   const none = listed("NBR-0002", "demo", "second");
   const logbook = createInMemoryLogbook({ changes: [open, none] });
-  const records = [
-    ...await loadRecorded(logbook),
-    unrecorded({ repository: "demo", slug: "third" }),
-  ];
+  const records = [...(await loadRecorded(logbook)), unrecorded({ repository: "demo", slug: "third" })];
   const lines = renderList(state({ records, showAll: true, height: 12, width: 80 })).map(inside);
   assert.ok(lines.includes("> NBR-0001 first  ● ○ · [mr open]"), lines.join("\n"));
   assert.ok(lines.includes("  NBR-0002 second  ● ○ ·"), lines.join("\n"));
   assert.ok(lines.includes("  demo/third  ○ · ·"), lines.join("\n"));
   // A row that does not fit cuts its slug and keeps its cells on the row.
   const long = { ...records[1], slug: "a-slug-long-enough-to-wrap-the-row-at-sixty-cols" };
-  const wrapped = renderList(state({ records: [records[0], long, records[2]], showAll: true, height: 12, width: 60 }))
-    .map(inside);
-  assert.ok(wrapped.some((line) => /^ {2}NBR-0002 a-slug-long-.+…  ● ○ ·$/.test(line)), wrapped.join("\n"));
+  const wrapped = renderList(
+    state({ records: [records[0], long, records[2]], showAll: true, height: 12, width: 60 }),
+  ).map(inside);
+  assert.ok(
+    wrapped.some((line) => /^ {2}NBR-0002 a-slug-long-.+…  ● ○ ·$/.test(line)),
+    wrapped.join("\n"),
+  );
   assert.ok(wrapped.includes("  demo/third  ○ · ·"), wrapped.join("\n"));
   const short = plain(renderList(state({ records, showAll: true, height: 12, width: 50 })).join("\n"));
   assert.match(short, /> NBR-0001 {2}● ○ ·/);
@@ -1978,18 +2291,19 @@ test("blocked rows show the marker before mr only for open recorded changes at 6
     documents: { spec: "abandoned", plan: "draft", tasks: "missing" },
   };
   const logbook = createInMemoryLogbook({ changes: [blockedOpen, unblockedOpen, blockedDone, blockedAbandoned] });
-  const records = [
-    ...await loadRecorded(logbook),
-    unrecorded({ repository: "demo", slug: "unrecorded" }),
-  ];
+  const records = [...(await loadRecorded(logbook)), unrecorded({ repository: "demo", slug: "unrecorded" })];
   const lines = renderList(state({ records, showAll: true, height: 16, width: 60 })).map(inside);
   assert.ok(lines.includes("> NBR-0010 blocked  ● ○ · [blocked] [mr open]"), lines.join("\n"));
   assert.ok(lines.includes("  NBR-0011 unblocked  ● ○ · [mr open]"), lines.join("\n"));
   // A row that does not fit cuts its slug and keeps every pill.
   const long = { ...records[0], slug: "blocked-with-a-slug-long-enough-to-wrap-it" };
-  const wrapped = renderList(state({ records: [long, ...records.slice(1)], showAll: true, height: 16, width: 60 }))
-    .map(inside);
-  assert.ok(wrapped.some((line) => /^> NBR-0010 blocked-with.{3,}…  ● ○ · \[blocked\] \[mr open\]$/.test(line)), wrapped.join("\n"));
+  const wrapped = renderList(state({ records: [long, ...records.slice(1)], showAll: true, height: 16, width: 60 })).map(
+    inside,
+  );
+  assert.ok(
+    wrapped.some((line) => /^> NBR-0010 blocked-with.{3,}…  ● ○ · \[blocked\] \[mr open\]$/.test(line)),
+    wrapped.join("\n"),
+  );
   const unblockedRow = lines.findIndex((line) => line.includes("NBR-0011 unblocked"));
   const doneRow = lines.findIndex((line) => line.includes("NBR-0012 done"));
   const abandonedRow = lines.findIndex((line) => line.includes("NBR-0013 abandoned"));
@@ -2038,8 +2352,10 @@ test("queued and claimed rows show their badge after blocked and before mr at 60
     harnessType: "pi",
     documents: { spec: "abandoned", plan: "approved", tasks: "approved" },
   };
-  const logbook = createInMemoryLogbook({ changes: [queuedOpen, claimedOpen, blockedQueued, claimedDone, queuedAbandoned] });
-  const records = [...await loadRecorded(logbook), unrecorded({ repository: "demo", slug: "unrecorded" })];
+  const logbook = createInMemoryLogbook({
+    changes: [queuedOpen, claimedOpen, blockedQueued, claimedDone, queuedAbandoned],
+  });
+  const records = [...(await loadRecorded(logbook)), unrecorded({ repository: "demo", slug: "unrecorded" })];
   const lines = renderList(state({ records, showAll: true, height: 20, width: 99 })).map(plain);
   const row = (id: string) => lines.find((line) => line.includes(id)) ?? "";
   assert.match(row("NBR-0020"), /NBR-0020 queued  ● ○ · \[Queued for laptop-1\] \[pi\] *(│|$)/);
@@ -2079,7 +2395,11 @@ test("queued workflow lines and pills show the target machine", () => {
 test("queued harness and review pills show the recorded model and request", async () => {
   const queued = {
     ...record({
-      id: "NBR-0025", repository: "demo", slug: "queued", harnessModel: "opus", reviewRequest: true,
+      id: "NBR-0025",
+      repository: "demo",
+      slug: "queued",
+      harnessModel: "opus",
+      reviewRequest: true,
     }),
     queued: true,
     harnessType: "claude",
@@ -2099,17 +2419,34 @@ test("queued harness and review pills show the recorded model and request", asyn
   assert.equal(changeRowLines(old, undefined, 120, false)[0].includes("claude ·"), false);
   assert.equal(changeRowLines(old, undefined, 120, false)[0].includes("[review]"), false);
   assert.ok(cardLines(old, 120).some((line) => /Harness\s+claude$/.test(line)));
-  assert.equal(cardLines(old, 120).some((line) => /Review\s+requested/.test(line)), false);
+  assert.equal(
+    cardLines(old, 120).some((line) => /Review\s+requested/.test(line)),
+    false,
+  );
 
-  const loaded = await loadRecorded(createInMemoryLogbook({ changes: [{
-    ...listed("NBR-0026", "demo", "loaded"), harnessType: "claude", harnessModel: "opus", reviewRequest: true,
-  }] }));
+  const loaded = await loadRecorded(
+    createInMemoryLogbook({
+      changes: [
+        {
+          ...listed("NBR-0026", "demo", "loaded"),
+          harnessType: "claude",
+          harnessModel: "opus",
+          reviewRequest: true,
+        },
+      ],
+    }),
+  );
   assert.equal(loaded[0].harnessModel, "opus");
   assert.equal(loaded[0].reviewRequest, true);
 });
 
 test("queued harness pills show known and unknown values on rows and cards", () => {
-  for (const [harnessType, tone] of [["claude", "info"], ["pi", "info"], ["copilot", "neutral"], ["codex", "neutral"]] as const) {
+  for (const [harnessType, tone] of [
+    ["claude", "info"],
+    ["pi", "info"],
+    ["copilot", "neutral"],
+    ["codex", "neutral"],
+  ] as const) {
     const queued = { ...record({ id: "NBR-0025", repository: "demo", slug: "queued" }), queued: true, harnessType };
     const row = changeRowLines(queued, undefined, 120, false)[0];
     const card = cardLines(queued, 100);
@@ -2124,7 +2461,11 @@ test("queued harness pills show known and unknown values on rows and cards", () 
   }
 
   for (const harnessType of [null, ""] as const) {
-    const queued = { ...record({ id: "NBR-0026", repository: "demo", slug: "missing-harness" }), queued: true, harnessType };
+    const queued = {
+      ...record({ id: "NBR-0026", repository: "demo", slug: "missing-harness" }),
+      queued: true,
+      harnessType,
+    };
     const row = changeRowLines(queued, undefined, 120, false)[0];
     const card = cardLines(queued, 100);
     assert.match(row, /\[no harness\]/);
@@ -2137,30 +2478,72 @@ test("queued harness pills show known and unknown values on rows and cards", () 
 
   const noColor = colorDepth({ NO_COLOR: "1", COLORTERM: "truecolor" }) === "none";
   assert.equal(noColor, true);
-  const known = changeRowLines({ ...record({ id: "NBR-0027", repository: "demo", slug: "known" }), queued: true, harnessType: "claude" }, undefined, 120, !noColor)[0];
-  const missing = changeRowLines({ ...record({ id: "NBR-0028", repository: "demo", slug: "missing" }), queued: true }, undefined, 120, !noColor)[0];
+  const known = changeRowLines(
+    { ...record({ id: "NBR-0027", repository: "demo", slug: "known" }), queued: true, harnessType: "claude" },
+    undefined,
+    120,
+    !noColor,
+  )[0];
+  const missing = changeRowLines(
+    { ...record({ id: "NBR-0028", repository: "demo", slug: "missing" }), queued: true },
+    undefined,
+    120,
+    !noColor,
+  )[0];
   assert.match(known, /\[claude\]/);
   assert.match(missing, /\[no harness\]/);
 });
 
 test("the card shows concise queued and claimed notes below the Blocked by line", async () => {
-  const logbook = createInMemoryLogbook({ changes: [
-    { ...listed("NBR-0020", "demo", "queued"), queued: true, branch: "feat/q", harnessType: "claude", prerequisites: [{ id: "NLO-0011", status: "approved" }] },
-    { ...listed("NBR-0021", "demo", "claimed"), queued: true, claimedBy: "laptop-1", branch: "feat/c", harnessType: "pi" },
-    { ...listed("NBR-0022", "demo", "plain") },
-    { ...listed("NBR-0023", "demo", "done"), queued: true, claimedBy: "laptop-1", harnessType: "pi", documents: { spec: "done", plan: "approved", tasks: "approved" } },
-  ] });
+  const logbook = createInMemoryLogbook({
+    changes: [
+      {
+        ...listed("NBR-0020", "demo", "queued"),
+        queued: true,
+        branch: "feat/q",
+        harnessType: "claude",
+        prerequisites: [{ id: "NLO-0011", status: "approved" }],
+      },
+      {
+        ...listed("NBR-0021", "demo", "claimed"),
+        queued: true,
+        claimedBy: "laptop-1",
+        branch: "feat/c",
+        harnessType: "pi",
+      },
+      { ...listed("NBR-0022", "demo", "plain") },
+      {
+        ...listed("NBR-0023", "demo", "done"),
+        queued: true,
+        claimedBy: "laptop-1",
+        harnessType: "pi",
+        documents: { spec: "done", plan: "approved", tasks: "approved" },
+      },
+    ],
+  });
   const records = await loadRecorded(logbook);
-  const details = (id: string) => cardLines(records.find((record) => record.id === id), 100);
+  const details = (id: string) =>
+    cardLines(
+      records.find((record) => record.id === id),
+      100,
+    );
   const queued = details("NBR-0020");
   assert.deepEqual(queued.slice(-2), ["Blocked by NLO-0011 (approved)", "Queued"]);
   assert.equal(details("NBR-0021").at(-1), "Claimed by laptop-1");
   assert.doesNotMatch(`${queued.at(-1)} ${details("NBR-0021").at(-1)}`, /branch/i);
   assert.doesNotMatch(details("NBR-0022").join("\n"), /Queued|Claimed by/);
   assert.doesNotMatch(details("NBR-0023").join("\n"), /Claimed by/);
-  const reader = plain(renderReader(state({
-    screen: "reader", records, selectedId: "NBR-0021", documentText: "# Document", width: 99,
-  })).join("\n"));
+  const reader = plain(
+    renderReader(
+      state({
+        screen: "reader",
+        records,
+        selectedId: "NBR-0021",
+        documentText: "# Document",
+        width: 99,
+      }),
+    ).join("\n"),
+  );
   assert.match(reader, /Claimed by laptop-1/);
   assert.doesNotMatch(reader, /Claimed by laptop-1, branch/);
 });
@@ -2192,7 +2575,10 @@ test("the card shows Harness for open, done, and abandoned changes only when set
   assert.match(abandonedLines.join("\n"), /Harness\s+pi/);
   assert.doesNotMatch(cardLines(missing, 120).join("\n"), /Harness/);
   const orderedFacts = openLines.filter((line) => /^(Branch|Remote|MR|Harness)\s/.test(line));
-  assert.deepEqual(orderedFacts.map((line) => line.trim().split(/\s+/)[0]), ["Branch", "Remote", "MR", "Harness"]);
+  assert.deepEqual(
+    orderedFacts.map((line) => line.trim().split(/\s+/)[0]),
+    ["Branch", "Remote", "MR", "Harness"],
+  );
 });
 
 test("the reader shows blocking prerequisites and drops the line after refresh", async () => {
@@ -2201,10 +2587,14 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
     { id: "NCH-0009", status: "abandoned" },
     { id: "NBR-0099", status: null },
   ];
-  const blockedLogbook = createInMemoryLogbook({ changes: [{
-    ...listed("NBR-0023", "demo", "prerequisite-gate"),
-    prerequisites,
-  }] });
+  const blockedLogbook = createInMemoryLogbook({
+    changes: [
+      {
+        ...listed("NBR-0023", "demo", "prerequisite-gate"),
+        prerequisites,
+      },
+    ],
+  });
   const [blocked] = await loadRecorded(blockedLogbook);
   const current = state({
     screen: "reader",
@@ -2224,10 +2614,14 @@ test("the reader shows blocking prerequisites and drops the line after refresh",
   assert.equal(readerLines[firstBlocker + 4], "◆ Document", "the card sits above the switcher and the document");
   assert.equal(readerLines.filter((line) => line.startsWith("Blocked by")).length, 3);
 
-  const unblockedLogbook = createInMemoryLogbook({ changes: [{
-    ...listed("NBR-0023", "demo", "prerequisite-gate"),
-    prerequisites: prerequisites.map(({ id }) => ({ id, status: "done" })),
-  }] });
+  const unblockedLogbook = createInMemoryLogbook({
+    changes: [
+      {
+        ...listed("NBR-0023", "demo", "prerequisite-gate"),
+        prerequisites: prerequisites.map(({ id }) => ({ id, status: "done" })),
+      },
+    ],
+  });
   const [unblocked] = await loadRecorded(unblockedLogbook);
   const refreshed = applyRefresh(current, [unblocked]);
   assert.doesNotMatch(plain(renderReader(refreshed).join("\n")), /Blocked by/);
@@ -2241,9 +2635,14 @@ test("the recorded loader ignores deprecated paths and drops entries without sta
     ...listed("NBR-0004", "demo", "incomplete"),
     documents: { spec: "approved", plan: "draft", tasks: undefined },
   };
-  const logbook = createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first"), outside, absolute, incomplete] });
+  const logbook = createInMemoryLogbook({
+    changes: [listed("NBR-0001", "demo", "first"), outside, absolute, incomplete],
+  });
   assert.equal(outside.path, "../x");
-  assert.deepEqual((await loadRecorded(logbook)).map(({ id }) => id), ["NBR-0001", "NBR-0002", "NBR-0003"]);
+  assert.deepEqual(
+    (await loadRecorded(logbook)).map(({ id }) => id),
+    ["NBR-0001", "NBR-0002", "NBR-0003"],
+  );
 });
 
 test("the recorded loader reports Logbook list failures", async () => {
@@ -2287,10 +2686,12 @@ test("a failing or invalid Logbook list keeps the last rows, shows the error, an
 });
 
 test("refresh keeps read warnings and prior sync items when volumes fails", async () => {
-  const previous = [{
-    name: "private",
-    sync: { state: "synced" as const, ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
-  }];
+  const previous = [
+    {
+      name: "private",
+      sync: { state: "synced" as const, ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
+    },
+  ];
   const logbook = createInMemoryLogbook({
     changes: [listed("NBR-0001", "demo", "first")],
     volumeRecords: previous,
@@ -2303,7 +2704,10 @@ test("refresh keeps read warnings and prior sync items when volumes fails", asyn
 
   assert.deepEqual(current.syncVolumes, previous);
   assert.equal(current.warning, "list warning; volume warning");
-  assert.deepEqual(logbook.calls.map(({ operation }) => operation), ["list", "volumes"]);
+  assert.deepEqual(
+    logbook.calls.map(({ operation }) => operation),
+    ["list", "volumes"],
+  );
 
   logbook.failures.volumes = "Logbook volumes failed: unavailable";
   logbook.readWarnings.list = [];
@@ -2319,9 +2723,10 @@ test("refresh keeps read warnings and prior sync items when volumes fails", asyn
   const recoveredVolumes = await loadVolumes(logbook, current.syncVolumes ?? []);
   current = applySyncRefresh(applyLoad(current, recoveredRows), recoveredRows.warnings, recoveredVolumes);
   assert.equal(current.warning, undefined);
-  assert.deepEqual(logbook.calls.map(({ operation }) => operation), [
-    "list", "volumes", "list", "volumes", "list", "volumes",
-  ]);
+  assert.deepEqual(
+    logbook.calls.map(({ operation }) => operation),
+    ["list", "volumes", "list", "volumes", "list", "volumes"],
+  );
 });
 
 test("a failing unrecorded loader keeps the last unrecorded rows and the recorded rows still load", async () => {
@@ -2337,7 +2742,10 @@ test("a failing unrecorded loader keeps the last unrecorded rows and the recorde
   let current = applyLoad(state(), await loadRows(source, []));
   fail = true;
   current = applyLoad(current, await loadRows(source, current.records));
-  assert.deepEqual(visibleRows(current).map(({ id }) => id), ["NBR-0001", "demo/draft"]);
+  assert.deepEqual(
+    visibleRows(current).map(({ id }) => id),
+    ["NBR-0001", "demo/draft"],
+  );
   assert.equal(current.error, "tmp unreadable");
 });
 
@@ -2383,7 +2791,9 @@ test("the unrecorded loader lists each change folder with the status of its thre
       source: { type: "unrecorded", folder },
     });
     assert.deepEqual(
-      visibleRows(state({ records: rows })).map(({ id, statuses }) => `${id} ${statuses.spec}/${statuses.plan}/${statuses.tasks}`),
+      visibleRows(state({ records: rows })).map(
+        ({ id, statuses }) => `${id} ${statuses.spec}/${statuses.plan}/${statuses.tasks}`,
+      ),
       ["demo/sample approved/invalid/missing", "zeta/later approved/approved/draft"],
     );
   } finally {
@@ -2403,14 +2813,19 @@ test("the unrecorded loader gives no rows and no error without a nautilus-bridge
 test("the unrecorded loader skips a linked folder and a change with a linked document", async () => {
   const temporary = await temporaryFolder();
   try {
-    const elsewhere = await seedUnrecorded(join(temporary, "elsewhere"), "demo/target", { spec: frontmatter("approved") });
+    const elsewhere = await seedUnrecorded(join(temporary, "elsewhere"), "demo/target", {
+      spec: frontmatter("approved"),
+    });
     await seedUnrecorded(temporary, "demo/safe", { spec: frontmatter("draft") });
     await mkdir(join(temporary, "nautilus-bridge", "linked"), { recursive: true });
     await symlink(join(elsewhere, ".."), join(temporary, "nautilus-bridge", "linked", "repository"));
     await symlink(elsewhere, join(temporary, "nautilus-bridge", "demo", "linked-folder"));
     const linkedDocument = await seedUnrecorded(temporary, "demo/linked-spec", {});
     await symlink(join(elsewhere, "spec.md"), join(linkedDocument, "spec.md"));
-    assert.deepEqual((await loadUnrecorded(temporary)).map(({ id }) => id), ["demo/safe"]);
+    assert.deepEqual(
+      (await loadUnrecorded(temporary)).map(({ id }) => id),
+      ["demo/safe"],
+    );
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -2604,7 +3019,10 @@ test("the reader shows a recorded tasks document listed as missing without an er
 });
 
 test("the split layout shows a recorded tasks document listed as missing without an error", async () => {
-  const ready = { ...listed("NBR-0001", "demo", "ready"), documents: { spec: "approved", plan: "approved", tasks: "draft" } };
+  const ready = {
+    ...listed("NBR-0001", "demo", "ready"),
+    documents: { spec: "approved", plan: "approved", tasks: "draft" },
+  };
   const logbook = createInMemoryLogbook({ changes: [ready, listed("NBR-0002", "demo", "open")] });
   const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ width: 120, height: 24 }));
   await driver.refresh();
@@ -2621,11 +3039,17 @@ test("the split layout shows a recorded tasks document listed as missing without
   assert.match(plain(split.join("\n")), /tasks\.md does not exist yet/);
   assert.equal(hasErrorLine(split), false);
   assert.equal(driver.state.error, undefined);
-  assert.deepEqual(documentCalls(logbook, "tasks").map(({ changeId }) => changeId), ["NBR-0001"]);
+  assert.deepEqual(
+    documentCalls(logbook, "tasks").map(({ changeId }) => changeId),
+    ["NBR-0001"],
+  );
 });
 
 test("an abandoned change shown with a reads no missing tasks document", async () => {
-  const abandoned = { ...listed("NBR-0003", "demo", "dropped"), documents: { spec: "abandoned", plan: "missing", tasks: "missing" } };
+  const abandoned = {
+    ...listed("NBR-0003", "demo", "dropped"),
+    documents: { spec: "abandoned", plan: "missing", tasks: "missing" },
+  };
   const logbook = createInMemoryLogbook({ changes: [abandoned] });
   logbook.failures.document = "NBR-0003 has no tasks";
   const driver = viewerDriver(viewSource(logbook, "/tmp/nautilus-view-test"), state({ width: 120, height: 24 }));
@@ -2652,10 +3076,17 @@ test("a refresh reads a tasks document once the list no longer marks it missing"
 
   logbook.changes[0].documents.tasks = "draft";
   logbook.documents["NBR-0001"] = {
-    tasks: { text: "---\nstatus: draft\n---\n\n# Recorded tasks\n", body: "# Recorded tasks\n", status: "draft", frontmatter: { status: "draft" } },
+    tasks: {
+      text: "---\nstatus: draft\n---\n\n# Recorded tasks\n",
+      body: "# Recorded tasks\n",
+      status: "draft",
+      frontmatter: { status: "draft" },
+    },
   };
   await driver.refresh();
-  assert.deepEqual(documentCalls(logbook, "tasks"), [{ operation: "document", changeId: "NBR-0001", document: "tasks" }]);
+  assert.deepEqual(documentCalls(logbook, "tasks"), [
+    { operation: "document", changeId: "NBR-0001", document: "tasks" },
+  ]);
   const reader = renderReader(driver.state);
   assert.match(plain(reader.join("\n")), /◆ Recorded tasks/);
   assert.equal(hasErrorLine(reader), false);
@@ -2697,7 +3128,10 @@ function refusingProcesses(starts: string[] = []): ViewerProcesses {
   };
 }
 
-async function runInTerminal(options: TerminalOptions, onRawMode?: () => void): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
+async function runInTerminal(
+  options: TerminalOptions,
+  onRawMode?: () => void,
+): Promise<{ code: number; stdout: string; stderr: string; raw: boolean }> {
   const saved = {
     inputTTY: process.stdin.isTTY,
     outputTTY: process.stdout.isTTY,
@@ -2753,22 +3187,25 @@ test("the viewer reads the delegation pause on refresh and writes nothing to its
   const columns = process.stdout.columns;
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
   try {
-    const result = await runInTerminal({
-      logbook: { command: "logbook", args: [], available: true, overridden: false },
-      temporaryDirectory: "/nowhere/tmp",
-      logbookApi: createInMemoryLogbook(),
-      startWatcher: {
-        command: "node",
-        args: ["bridge.ts", "watch"],
-        directory,
-        enabled: false,
-        watcherRunning: () => false,
+    const result = await runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        startWatcher: {
+          command: "node",
+          args: ["bridge.ts", "watch"],
+          directory,
+          enabled: false,
+          watcherRunning: () => false,
+        },
+        readDelegationPaused: () => {
+          reads += 1;
+          return readDelegationPause(directory).paused;
+        },
       },
-      readDelegationPaused: () => {
-        reads += 1;
-        return readDelegationPause(directory).paused;
-      },
-    }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200));
+      () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200),
+    );
 
     assert.equal(result.code, 0);
     assert.ok(reads >= 2, `read the pause at startup and on refresh; reads=${reads}`);
@@ -2794,40 +3231,46 @@ test("d runs pause or resume with the watcher on, off, and with --no-watch", asy
     for (const item of cases) {
       let paused = item.paused;
       const calls: Array<{ command: string; args: string[] }> = [];
-      const result = await runInTerminal({
-        logbook: { command: "logbook", args: [], available: true, overridden: false },
-        temporaryDirectory: "/nowhere/tmp",
-        logbookApi: createInMemoryLogbook(),
-        ...(item.watcher === "no-watch" ? {} : {
-          startWatcher: {
-            command: "node",
-            args: ["bridge.ts", "watch"],
-            directory: "/state",
-            enabled: item.watcher === "on",
-            watcherRunning: () => item.watcher === "on",
-            spawn: () => assert.fail("the watcher must not start a child in this test"),
-          },
-        }),
-        readDelegationPaused: () => paused,
-        delegationPause: {
-          spawn: (command, args) => {
-            calls.push({ command, args });
-            const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
-            child.stderr = new EventEmitter();
-            child.kill = () => true;
-            setTimeout(() => {
-              paused = !paused;
-              child.emit("exit", 0, null);
-              setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 100);
-            }, 10);
-            return child as unknown as import("../../../src/stations/viewer/delegation-pause.ts").DelegationPauseChild;
+      const result = await runInTerminal(
+        {
+          logbook: { command: "logbook", args: [], available: true, overridden: false },
+          temporaryDirectory: "/nowhere/tmp",
+          logbookApi: createInMemoryLogbook(),
+          ...(item.watcher === "no-watch"
+            ? {}
+            : {
+                startWatcher: {
+                  command: "node",
+                  args: ["bridge.ts", "watch"],
+                  directory: "/state",
+                  enabled: item.watcher === "on",
+                  watcherRunning: () => item.watcher === "on",
+                  spawn: () => assert.fail("the watcher must not start a child in this test"),
+                },
+              }),
+          readDelegationPaused: () => paused,
+          delegationPause: {
+            spawn: (command, args) => {
+              calls.push({ command, args });
+              const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
+              child.stderr = new EventEmitter();
+              child.kill = () => true;
+              setTimeout(() => {
+                paused = !paused;
+                child.emit("exit", 0, null);
+                setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 100);
+              }, 10);
+              return child as unknown as import("../../../src/stations/viewer/delegation-pause.ts").DelegationPauseChild;
+            },
           },
         },
-      }, () => setTimeout(() => {
-        process.stdin.emit("keypress", "l", { name: "l" });
-        process.stdin.emit("keypress", "d", { name: "d" });
-        process.stdin.emit("keypress", "d", { name: "d" });
-      }, 0));
+        () =>
+          setTimeout(() => {
+            process.stdin.emit("keypress", "l", { name: "l" });
+            process.stdin.emit("keypress", "d", { name: "d" });
+            process.stdin.emit("keypress", "d", { name: "d" });
+          }, 0),
+      );
 
       assert.equal(result.code, 0, item.name);
       assert.deepEqual(calls, [{ command: "bridge", args: ["watch", item.expected] }], item.name);
@@ -2846,38 +3289,44 @@ test("a failed d command stays visible and keeps a viewer error line after the n
   const columns = process.stdout.columns;
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 160 });
   try {
-    const result = await runInTerminal({
-      logbook: { command: "logbook", args: [], available: true, overridden: false },
-      temporaryDirectory: "/nowhere/tmp",
-      logbookApi: createInMemoryLogbook(),
-      now: () => new Date("2026-11-24T10:00:00.000Z"),
-      readWatcherLog: async () => undefined,
-      startWatcher: {
-        command: "node",
-        args: ["bridge.ts", "watch"],
-        directory,
-        enabled: false,
-        watcherRunning: () => false,
-        spawn: () => { assert.fail("the disabled watcher must not start"); },
-      },
-      delegationPause: {
-        spawn: () => {
-          const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
-          child.stderr = new EventEmitter();
-          child.kill = () => true;
-          setTimeout(() => {
-            child.stderr.emit("data", "first error\nlast pause failure\n");
-            child.emit("exit", 1, null);
-            setTimeout(() => process.stdin.emit("keypress", "down", { name: "down" }), 20);
-            setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 60);
-          }, 10);
-          return child as unknown as import("../../../src/stations/viewer/delegation-pause.ts").DelegationPauseChild;
+    const result = await runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        now: () => new Date("2026-11-24T10:00:00.000Z"),
+        readWatcherLog: async () => undefined,
+        startWatcher: {
+          command: "node",
+          args: ["bridge.ts", "watch"],
+          directory,
+          enabled: false,
+          watcherRunning: () => false,
+          spawn: () => {
+            assert.fail("the disabled watcher must not start");
+          },
+        },
+        delegationPause: {
+          spawn: () => {
+            const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: () => boolean };
+            child.stderr = new EventEmitter();
+            child.kill = () => true;
+            setTimeout(() => {
+              child.stderr.emit("data", "first error\nlast pause failure\n");
+              child.emit("exit", 1, null);
+              setTimeout(() => process.stdin.emit("keypress", "down", { name: "down" }), 20);
+              setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 60);
+            }, 10);
+            return child as unknown as import("../../../src/stations/viewer/delegation-pause.ts").DelegationPauseChild;
+          },
         },
       },
-    }, () => setTimeout(() => {
-      process.stdin.emit("keypress", "l", { name: "l" });
-      process.stdin.emit("keypress", "d", { name: "d" });
-    }, 0));
+      () =>
+        setTimeout(() => {
+          process.stdin.emit("keypress", "l", { name: "l" });
+          process.stdin.emit("keypress", "d", { name: "d" });
+        }, 0),
+    );
 
     assert.equal(result.code, 0);
     assert.match(plain(result.stdout), /last pause failure/);
@@ -2894,25 +3343,31 @@ test("a watcher running elsewhere becomes a neutral viewer log line", async () =
   const directory = await mkdtemp(join(tmpdir(), "bridge-view-foreign-watcher-"));
   const beforeNames = await readdir(directory);
   try {
-    const result = await runInTerminal({
-      logbook: { command: "logbook", args: [], available: true, overridden: false },
-      temporaryDirectory: "/nowhere/tmp",
-      logbookApi: createInMemoryLogbook(),
-      now: () => new Date("2026-11-24T10:00:00.000Z"),
-      readWatcherLog: async () => undefined,
-      startWatcher: {
-        command: "node",
-        args: ["bridge.ts", "watch"],
-        directory,
-        enabled: false,
-        watcherRunning: () => true,
-        spawn: () => { assert.fail("a foreign watcher must not start another child"); },
+    const result = await runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        now: () => new Date("2026-11-24T10:00:00.000Z"),
+        readWatcherLog: async () => undefined,
+        startWatcher: {
+          command: "node",
+          args: ["bridge.ts", "watch"],
+          directory,
+          enabled: false,
+          watcherRunning: () => true,
+          spawn: () => {
+            assert.fail("a foreign watcher must not start another child");
+          },
+        },
       },
-    }, () => setTimeout(() => {
-      process.stdin.emit("keypress", "l", { name: "l" });
-      process.stdin.emit("keypress", "w", { name: "w" });
-      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
-    }, 0));
+      () =>
+        setTimeout(() => {
+          process.stdin.emit("keypress", "l", { name: "l" });
+          process.stdin.emit("keypress", "w", { name: "w" });
+          setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+        }, 0),
+    );
 
     assert.equal(result.code, 0);
     assert.match(plain(result.stdout), /notice\]?\s+viewer\s+The watcher runs elsewhere/);
@@ -2926,24 +3381,30 @@ test("the viewer keeps a watcher start failure in its log", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bridge-view-watcher-start-"));
   const beforeNames = await readdir(directory);
   try {
-    const result = await runInTerminal({
-      logbook: { command: "logbook", args: [], available: true, overridden: false },
-      temporaryDirectory: "/nowhere/tmp",
-      logbookApi: createInMemoryLogbook(),
-      now: () => new Date("2026-11-24T10:00:00.000Z"),
-      readWatcherLog: async () => undefined,
-      startWatcher: {
-        command: "node",
-        args: ["bridge.ts", "watch"],
-        directory,
-        enabled: true,
-        watcherRunning: () => false,
-        spawn: () => { throw new Error("cannot spawn watcher"); },
+    const result = await runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        now: () => new Date("2026-11-24T10:00:00.000Z"),
+        readWatcherLog: async () => undefined,
+        startWatcher: {
+          command: "node",
+          args: ["bridge.ts", "watch"],
+          directory,
+          enabled: true,
+          watcherRunning: () => false,
+          spawn: () => {
+            throw new Error("cannot spawn watcher");
+          },
+        },
       },
-    }, () => setTimeout(() => {
-      process.stdin.emit("keypress", "l", { name: "l" });
-      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
-    }, 0));
+      () =>
+        setTimeout(() => {
+          process.stdin.emit("keypress", "l", { name: "l" });
+          setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+        }, 0),
+    );
 
     assert.equal(result.code, 0);
     assert.match(plain(result.stdout), /error\s+viewer Watcher start failed: cannot spawn watcher/);
@@ -2963,17 +3424,21 @@ test("the viewer neither reads a stored readiness.json nor starts a readiness ch
   process.env.XDG_STATE_HOME = stateHome;
   const starts: string[] = [];
   try {
-    const result = await runInTerminal({
-      logbook: { command: "logbook", args: [], available: true, overridden: false },
-      processes: refusingProcesses(starts),
-      temporaryDirectory: "/nowhere/tmp",
-      logbookApi: createInMemoryLogbook(),
-      now: () => new Date("2026-11-24T10:00:00.000Z"),
-      readWatcherLog: async () => undefined,
-    }, () => setTimeout(() => {
-      for (const key of ["r", "s", "l", "r", "s"]) process.stdin.emit("keypress", key, { name: key });
-      setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
-    }, 0));
+    const result = await runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        processes: refusingProcesses(starts),
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        now: () => new Date("2026-11-24T10:00:00.000Z"),
+        readWatcherLog: async () => undefined,
+      },
+      () =>
+        setTimeout(() => {
+          for (const key of ["r", "s", "l", "r", "s"]) process.stdin.emit("keypress", key, { name: key });
+          setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+        }, 0),
+    );
 
     assert.equal(result.code, 0);
     assert.deepEqual(starts, []);
@@ -2995,18 +3460,22 @@ test("each viewer refresh reads volumes and shows Logbook read warnings", async 
     readWarnings: { list: ["list sync warning"], volumes: ["volume sync warning"] },
     volumeRecords: [{ name: "private", sync: { state: "ahead", ahead: 1, behind: 0, lastFetchSecondsAgo: 12 } }],
   });
-  const resultPromise = runInTerminal({
-    logbook: { command: "logbook", args: [], available: true, overridden: false },
-    temporaryDirectory: "/nowhere/tmp",
-    logbookApi,
-  }, () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200));
+  const resultPromise = runInTerminal(
+    {
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi,
+    },
+    () => setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 2_200),
+  );
 
   const result = await resultPromise;
 
   assert.equal(result.code, 0);
-  assert.deepEqual(logbookApi.calls.map(({ operation }) => operation), [
-    "check", "list", "volumes", "list", "volumes",
-  ]);
+  assert.deepEqual(
+    logbookApi.calls.map(({ operation }) => operation),
+    ["check", "list", "volumes", "list", "volumes"],
+  );
   assert.match(result.stdout, /(?:⚠ |warning: )list sync warning; volume sync warning/);
 });
 
@@ -3031,7 +3500,10 @@ async function runWithSyncAges(ages: number[], quitAfterReads: number) {
       }, 50);
     }
     if (!result.ok) return result;
-    return { ...result, value: result.value.map((volume) => ({ ...volume, sync: { ...volume.sync!, lastFetchSecondsAgo: age } })) };
+    return {
+      ...result,
+      value: result.value.map((volume) => ({ ...volume, sync: { ...volume.sync!, lastFetchSecondsAgo: age } })),
+    };
   };
   const columns = process.stdout.columns;
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
@@ -3057,7 +3529,10 @@ function framesOf(stdout: string): string[] {
   assert.notEqual(start, -1);
   const off = stdout.lastIndexOf(SCREEN_OFF);
   const end = off < 0 ? stdout.length : off;
-  return stdout.slice(start + SCREEN_ON.length, end).split("\u001b[?2026h").slice(1);
+  return stdout
+    .slice(start + SCREEN_ON.length, end)
+    .split("\u001b[?2026h")
+    .slice(1);
 }
 
 test("a running viewer redraws a changed frame without clearing the screen", async () => {
@@ -3096,8 +3571,12 @@ test("a forced sync runs once without blocking keys", async () => {
   const originalList = logbookApi.list.bind(logbookApi);
   let releaseList!: () => void;
   let signalStarted!: () => void;
-  const pendingList = new Promise<void>((resolve) => { releaseList = resolve; });
-  const syncStarted = new Promise<void>((resolve) => { signalStarted = resolve; });
+  const pendingList = new Promise<void>((resolve) => {
+    releaseList = resolve;
+  });
+  const syncStarted = new Promise<void>((resolve) => {
+    signalStarted = resolve;
+  });
   logbookApi.list = async (options) => {
     if (options?.syncNow) {
       signalStarted();
@@ -3108,28 +3587,31 @@ test("a forced sync runs once without blocking keys", async () => {
   const columns = process.stdout.columns;
   Object.defineProperty(process.stdout, "columns", { configurable: true, value: 150 });
   let forced = false;
-  const resultPromise = runInTerminal({
-    logbook: { command: "logbook", args: [], available: true, overridden: false },
-    temporaryDirectory: "/nowhere/tmp",
-    logbookApi,
-  }, () => {
-    setTimeout(() => process.stdin.emit("keypress", "s", { name: "s" }), 0);
-    void syncStarted.then(() => {
-      forced = true;
-      process.stdin.emit("keypress", "j", { name: "j" });
-      process.stdin.emit("keypress", "s", { name: "s" });
+  const resultPromise = runInTerminal(
+    {
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi,
+    },
+    () => {
+      setTimeout(() => process.stdin.emit("keypress", "s", { name: "s" }), 0);
+      void syncStarted.then(() => {
+        forced = true;
+        process.stdin.emit("keypress", "j", { name: "j" });
+        process.stdin.emit("keypress", "s", { name: "s" });
+        setTimeout(() => {
+          releaseList();
+          setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
+        }, 20);
+      });
       setTimeout(() => {
-        releaseList();
-        setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 30);
-      }, 20);
-    });
-    setTimeout(() => {
-      if (!forced) {
-        releaseList();
-        process.stdin.emit("keypress", "q", { name: "q" });
-      }
-    }, 1_000);
-  });
+        if (!forced) {
+          releaseList();
+          process.stdin.emit("keypress", "q", { name: "q" });
+        }
+      }, 1_000);
+    },
+  );
 
   try {
     const result = await resultPromise;
@@ -3137,7 +3619,10 @@ test("a forced sync runs once without blocking keys", async () => {
     assert.match(result.stdout, /syncing…/);
     assert.match(plain(result.stdout), /▌ NBR-0002/);
     assert.equal(logbookApi.calls.filter(({ operation, syncNow }) => operation === "list" && syncNow).length, 1);
-    assert.equal(logbookApi.calls.some(({ operation }) => ["record", "done", "claim", "queue", "unqueue"].includes(operation)), false);
+    assert.equal(
+      logbookApi.calls.some(({ operation }) => ["record", "done", "claim", "queue", "unqueue"].includes(operation)),
+      false,
+    );
   } finally {
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
@@ -3152,11 +3637,16 @@ test("a stale document load is dropped after the selected document changes", () 
     documentKind: "plan",
     documentText: "current document",
   });
-  const stale = applyDocumentLoad(current, 2, {
-    id: 1,
-    selectedId: "NBR-0001",
-    documentKind: "spec",
-  }, { text: "late document" });
+  const stale = applyDocumentLoad(
+    current,
+    2,
+    {
+      id: 1,
+      selectedId: "NBR-0001",
+      documentKind: "spec",
+    },
+    { text: "late document" },
+  );
   assert.strictEqual(stale, current);
 });
 
@@ -3187,7 +3677,15 @@ test("in the split layout a read for an earlier selection is dropped and the cur
 
 test("a document read keeps scroll and pan for unchanged text and resets them for new text or another change", () => {
   const records = [record({ id: "NBR-0001", repository: "demo", slug: "first" })];
-  const current = state({ records, width: 120, height: 30, documentText: "same", documentFor: "NBR-0001", scroll: 4, pan: 14 });
+  const current = state({
+    records,
+    width: 120,
+    height: 30,
+    documentText: "same",
+    documentFor: "NBR-0001",
+    scroll: 4,
+    pan: 14,
+  });
   const request = { id: 3, selectedId: "NBR-0001", documentKind: "spec" as const };
   assert.equal(applyDocumentLoad(current, 3, request, { text: "same" }).scroll, 4);
   assert.equal(applyDocumentLoad(current, 3, request, { text: "same" }).pan, 14);
@@ -3226,7 +3724,12 @@ test("PgDn and PgUp page by the rows the document panel shows", () => {
   assert.equal(handleKey({ ...single, scroll: 30 }, "pageup").state.scroll, 10);
   const split = state({
     records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
-    screen: "reader", documentText, documentFor: "NBR-0001", width: 120, height: 24, error: "boom",
+    screen: "reader",
+    documentText,
+    documentFor: "NBR-0001",
+    width: 120,
+    height: 24,
+    error: "boom",
   });
   // 22 rows below the tab bar, minus three card rows, the switcher, and the
   // error line.
@@ -3246,7 +3749,15 @@ test("tabs and control characters in a document cannot move the layout", () => {
   const documentText = "a\tb\u001b[2Jc\u0007d\u001b[31mred";
   for (const current of [
     state({ screen: "reader", documentText, width: 80, raw: true }),
-    state({ records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })], documentText, documentFor: "NBR-0001", width: 120, height: 20, color: true, raw: true }),
+    state({
+      records: [record({ id: "NBR-0001", repository: "demo", slug: "first" })],
+      documentText,
+      documentFor: "NBR-0001",
+      width: 120,
+      height: 20,
+      color: true,
+      raw: true,
+    }),
   ]) {
     const lines = render(current);
     for (const line of lines) assert.equal(Array.from(plain(line)).length, current.width);
@@ -3388,10 +3899,13 @@ test("an error while drawing stops the watcher and restores the terminal before 
       return undefined;
     },
   });
-  const result = await runWithChild({
-    logbookApi: createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] }),
-    readWatcherFailures: () => failing,
-  }, () => {});
+  const result = await runWithChild(
+    {
+      logbookApi: createInMemoryLogbook({ changes: [listed("NBR-0001", "demo", "first")] }),
+      readWatcherFailures: () => failing,
+    },
+    () => {},
+  );
   assert.equal(result.code, 4);
   assertRestored(result);
   assert.match(result.stderr, /ERROR: drawing failed\n$/);
@@ -3411,75 +3925,91 @@ test("the log screen steps through kept days, skips gaps, and stays on an earlie
   const press = (key: string) => process.stdin.emit("keypress", key, { name: key });
   const waitForDate = async (day: string, requestCount: number) => {
     const deadline = Date.now() + 2_000;
-    while (requested.length < requestCount || requested[requestCount - 1] !== day || !writtenSoFar().includes(`Watcher log ${day}`)) {
+    while (
+      requested.length < requestCount ||
+      requested[requestCount - 1] !== day ||
+      !writtenSoFar().includes(`Watcher log ${day}`)
+    ) {
       if (Date.now() >= deadline) throw new Error(`viewer did not show ${day}; reads=${requested.join(",")}`);
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
   };
   let sequenceFailure: unknown;
   try {
-    const resultPromise = runInTerminal({
-      logbook: { command: "logbook", args: [], available: true, overridden: false },
-      temporaryDirectory: "/nowhere/tmp",
-      logbookApi: createInMemoryLogbook(),
-      now: () => currentDate,
-      startWatcher: {
-        command: "node",
-        args: ["bridge.ts", "watch"],
-        directory,
-        enabled: false,
-        watcherRunning: () => false,
-        spawn: () => { assert.fail("--no-watch must not spawn a watcher"); },
+    const resultPromise = runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        now: () => currentDate,
+        startWatcher: {
+          command: "node",
+          args: ["bridge.ts", "watch"],
+          directory,
+          enabled: false,
+          watcherRunning: () => false,
+          spawn: () => {
+            assert.fail("--no-watch must not spawn a watcher");
+          },
+        },
+        readWatcherLog: async (date) => {
+          const day = date.toISOString().slice(0, 10);
+          requested.push(day);
+          return `${day} log line\n`;
+        },
       },
-      readWatcherLog: async (date) => {
-        const day = date.toISOString().slice(0, 10);
-        requested.push(day);
-        return `${day} log line\n`;
+      () => {
+        void (async () => {
+          try {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            press("l");
+            await waitForDate("2026-11-25", 1);
+            press("[");
+            await waitForDate("2026-11-24", 2);
+            press("[");
+            await waitForDate("2026-11-20", 3);
+            press("[");
+            await waitForDate("2026-11-19", 4);
+            press("[");
+            await waitForDate("2026-11-18", 5);
+            press("[");
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            press("]");
+            await waitForDate("2026-11-19", 6);
+            press("]");
+            await waitForDate("2026-11-20", 7);
+            press("]");
+            await waitForDate("2026-11-24", 8);
+            currentDate = new Date("2026-11-26T00:00:01Z");
+            await new Promise((resolve) => setTimeout(resolve, 2_100));
+            assert.ok(!requested.includes("2026-11-26"), "an earlier day does not refresh to today");
+            press("]");
+            await waitForDate("2026-11-26", 9);
+            press("]");
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            press("q");
+          } catch (error) {
+            sequenceFailure = error;
+            press("q");
+          }
+        })();
       },
-    }, () => {
-      void (async () => {
-        try {
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          press("l");
-          await waitForDate("2026-11-25", 1);
-          press("[");
-          await waitForDate("2026-11-24", 2);
-          press("[");
-          await waitForDate("2026-11-20", 3);
-          press("[");
-          await waitForDate("2026-11-19", 4);
-          press("[");
-          await waitForDate("2026-11-18", 5);
-          press("[");
-          await new Promise((resolve) => setTimeout(resolve, 20));
-          press("]");
-          await waitForDate("2026-11-19", 6);
-          press("]");
-          await waitForDate("2026-11-20", 7);
-          press("]");
-          await waitForDate("2026-11-24", 8);
-          currentDate = new Date("2026-11-26T00:00:01Z");
-          await new Promise((resolve) => setTimeout(resolve, 2_100));
-          assert.ok(!requested.includes("2026-11-26"), "an earlier day does not refresh to today");
-          press("]");
-          await waitForDate("2026-11-26", 9);
-          press("]");
-          await new Promise((resolve) => setTimeout(resolve, 20));
-          press("q");
-        } catch (error) {
-          sequenceFailure = error;
-          press("q");
-        }
-      })();
-    });
+    );
 
     const result = await resultPromise;
 
     assert.equal(result.code, 0);
     assert.equal(sequenceFailure, undefined, String(sequenceFailure));
     assert.deepEqual(requested, [
-      "2026-11-25", "2026-11-24", "2026-11-20", "2026-11-19", "2026-11-18",
-      "2026-11-19", "2026-11-20", "2026-11-24", "2026-11-26",
+      "2026-11-25",
+      "2026-11-24",
+      "2026-11-20",
+      "2026-11-19",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-24",
+      "2026-11-26",
     ]);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -3489,27 +4019,32 @@ test("the log screen steps through kept days, skips gaps, and stays on an earlie
 test("the log screen reads the new UTC day's file after midnight with --no-watch", async () => {
   let currentDate = new Date("2026-11-20T23:59:59Z");
   const requested: string[] = [];
-  const resultPromise = runInTerminal({
-    logbook: { command: "logbook", args: [], available: true, overridden: false },
-    temporaryDirectory: "/nowhere/tmp",
-    logbookApi: createInMemoryLogbook(),
-    now: () => currentDate,
-    startWatcher: {
-      command: "node",
-      args: ["bridge.ts", "watch"],
-      directory: "/state",
-      enabled: false,
-      watcherRunning: () => false,
-      spawn: () => { assert.fail("--no-watch must not spawn a watcher"); },
+  const resultPromise = runInTerminal(
+    {
+      logbook: { command: "logbook", args: [], available: true, overridden: false },
+      temporaryDirectory: "/nowhere/tmp",
+      logbookApi: createInMemoryLogbook(),
+      now: () => currentDate,
+      startWatcher: {
+        command: "node",
+        args: ["bridge.ts", "watch"],
+        directory: "/state",
+        enabled: false,
+        watcherRunning: () => false,
+        spawn: () => {
+          assert.fail("--no-watch must not spawn a watcher");
+        },
+      },
+      readWatcherLog: async (date) => {
+        const day = date.toISOString().slice(0, 10);
+        requested.push(day);
+        if (requested.length === 1) currentDate = new Date("2026-11-21T00:00:01Z");
+        else setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 0);
+        return `${day} log line\n`;
+      },
     },
-    readWatcherLog: async (date) => {
-      const day = date.toISOString().slice(0, 10);
-      requested.push(day);
-      if (requested.length === 1) currentDate = new Date("2026-11-21T00:00:01Z");
-      else setTimeout(() => process.stdin.emit("keypress", "q", { name: "q" }), 0);
-      return `${day} log line\n`;
-    },
-  }, () => queueMicrotask(() => process.stdin.emit("keypress", "l", { name: "l" })));
+    () => queueMicrotask(() => process.stdin.emit("keypress", "l", { name: "l" })),
+  );
 
   const result = await resultPromise;
 
@@ -3520,11 +4055,13 @@ test("the log screen reads the new UTC day's file after midnight with --no-watch
 });
 
 test("a startup problem returns before the viewer starts its watcher", async () => {
-  const logbookApi = createInMemoryLogbook({ checkResult: {
-    ok: true,
-    errors: [],
-    warnings: ["no volumes are registered. Create one with: logbook init <name>"],
-  } });
+  const logbookApi = createInMemoryLogbook({
+    checkResult: {
+      ok: true,
+      errors: [],
+      warnings: ["no volumes are registered. Create one with: logbook init <name>"],
+    },
+  });
   let spawns = 0;
   const result = await runInTerminal({
     logbook: { command: "logbook", args: [], available: true, overridden: false },
@@ -3534,7 +4071,10 @@ test("a startup problem returns before the viewer starts its watcher", async () 
       command: "node",
       args: ["bridge.ts", "watch"],
       directory: "/state",
-      spawn: () => { spawns += 1; throw new Error("must not spawn"); },
+      spawn: () => {
+        spawns += 1;
+        throw new Error("must not spawn");
+      },
     },
   });
   assert.equal(result.code, 3);
@@ -3543,11 +4083,13 @@ test("a startup problem returns before the viewer starts its watcher", async () 
 });
 
 test("without a Logbook volume the viewer exits with code 3, names logbook init, and draws no screen", async () => {
-  const logbookApi = createInMemoryLogbook({ checkResult: {
-    ok: true,
-    errors: [],
-    warnings: ["no volumes are registered. Create one with: logbook init <name>"],
-  } });
+  const logbookApi = createInMemoryLogbook({
+    checkResult: {
+      ok: true,
+      errors: [],
+      warnings: ["no volumes are registered. Create one with: logbook init <name>"],
+    },
+  });
   const result = await runInTerminal({
     logbook: { command: "logbook", args: [], available: true, overridden: false },
     temporaryDirectory: "/nowhere/tmp",
@@ -3557,7 +4099,10 @@ test("without a Logbook volume the viewer exits with code 3, names logbook init,
   assert.equal(result.stderr, "The Logbook has no volume. Create one with `logbook init <name>`.\n");
   assert.equal(result.stdout, "");
   assert.equal(result.raw, false);
-  assert.deepEqual(logbookApi.calls.map(({ operation }) => operation), ["check"]);
+  assert.deepEqual(
+    logbookApi.calls.map(({ operation }) => operation),
+    ["check"],
+  );
 });
 
 test("the viewer starts with an old changes/ folder, other warnings, Logbook errors, or when check cannot run", async () => {
@@ -3581,10 +4126,17 @@ test("a volume that is not a Git repository still shows its changes", async () =
       changes: [listed("NBR-0001", "demo", "first")],
       checkResult: { ok: true, errors: [], warnings: ["volume 'work' is not a Git repository"] },
     });
-    assert.equal(await startupProblem({ command: "logbook", args: [], available: true, overridden: false }, logbook), undefined);
+    assert.equal(
+      await startupProblem({ command: "logbook", args: [], available: true, overridden: false }, logbook),
+      undefined,
+    );
     const rows = await loadRows(viewSource(logbook, temporary), []);
     const expected = {
-      ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }), mergeRequestStatus: null, mergeRequest: null, branch: null, remote: null,
+      ...record({ id: "NBR-0001", repository: "demo", slug: "first", tasks: "missing", plan: "draft" }),
+      mergeRequestStatus: null,
+      mergeRequest: null,
+      branch: null,
+      remote: null,
       volume: null,
       queued: false,
       targetMachine: null,
@@ -3655,7 +4207,10 @@ test("the unrecorded loader skips a linked nautilus-bridge folder and folders it
     await mkdir(join(temporary, "nautilus-bridge", "closed", "hidden"), { recursive: true });
     await chmod(join(temporary, "nautilus-bridge", "closed"), 0o000);
     try {
-      assert.deepEqual((await loadUnrecorded(temporary)).map(({ id }) => id), ["demo/sample"]);
+      assert.deepEqual(
+        (await loadUnrecorded(temporary)).map(({ id }) => id),
+        ["demo/sample"],
+      );
     } finally {
       await chmod(join(temporary, "nautilus-bridge", "closed"), 0o700);
     }

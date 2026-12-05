@@ -123,7 +123,10 @@ export function prepareReviewFolder(temporaryDirectory: string, review: ReviewRe
     for (const entry of readdirSync(folder)) rmSync(join(folder, entry), { recursive: true, force: true });
     writeRecord(folder, review);
   } catch (error) {
-    return { ok: false, error: `Could not prepare the review report folder ${folder}: ${error instanceof Error ? error.message : String(error)}` };
+    return {
+      ok: false,
+      error: `Could not prepare the review report folder ${folder}: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
   return { ok: true, folder };
 }
@@ -156,7 +159,8 @@ export function readReviewRecord(folder: string): ReviewRecord | undefined {
   if (!item) return undefined;
   const strings = ["repository", "change", "commit", "merge_base", "base", "started_at"] as const;
   if (strings.some((key) => typeof item[key] !== "string")) return undefined;
-  if (!Array.isArray(item.axes) || !item.axes.every((axis) => typeof axis === "string" && SEGMENT.test(axis))) return undefined;
+  if (!Array.isArray(item.axes) || !item.axes.every((axis) => typeof axis === "string" && SEGMENT.test(axis)))
+    return undefined;
   if (typeof item.uncommitted_changes !== "boolean") return undefined;
   if (Number.isNaN(Date.parse(item.started_at as string))) return undefined;
   if (item.started_by !== undefined && item.started_by !== "watcher" && item.started_by !== "command") return undefined;
@@ -197,7 +201,10 @@ export function updateReviewRecord(
   try {
     writeRecord(folder, { ...current, ...fields });
   } catch (error) {
-    return { ok: false, error: `Could not write ${join(folder, REVIEW_FILE)}: ${error instanceof Error ? error.message : String(error)}` };
+    return {
+      ok: false,
+      error: `Could not write ${join(folder, REVIEW_FILE)}: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
   return { ok: true };
 }
@@ -328,7 +335,12 @@ export function runningReviews(temporaryDirectory: string): Review[] {
 }
 
 // Whether a report folder exists for the commit, whoever started its review.
-export function reviewFolderExists(temporaryDirectory: string, repositoryId: string, change: string, commit: string): boolean {
+export function reviewFolderExists(
+  temporaryDirectory: string,
+  repositoryId: string,
+  change: string,
+  commit: string,
+): boolean {
   try {
     lstatSync(reviewFolder(temporaryDirectory, repositoryId, change, commit));
     return true;

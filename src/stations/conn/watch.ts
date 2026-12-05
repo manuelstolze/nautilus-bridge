@@ -8,7 +8,14 @@ import { classifyFailure, type FailureClass } from "../../shared/failure-class.t
 import { createLogbook, type Change, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { machineName } from "../../shared/machine.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
-import { bridgeVersion as readBridgeVersion, checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES, parseVersion, type BridgeVersion } from "../../shared/versions.ts";
+import {
+  bridgeVersion as readBridgeVersion,
+  checkModuleVersion,
+  logbookVersionMessage,
+  MODULE_VERSION_RANGES,
+  parseVersion,
+  type BridgeVersion,
+} from "../../shared/versions.ts";
 import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts";
 import {
   delegationPausePath,
@@ -41,7 +48,15 @@ import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
 import { printWatchLog, type WatchLogOptions } from "./watch-log.ts";
 import { appendToDailyLog, DailyLogWriteError, openDailyLog, type DailyLog } from "../../shared/daily-log.ts";
-import { toLine, toRecord, watchEvent, WATCHER_LOG, WATCHER_SUBJECT, type Subject, type WatchEvent } from "../../shared/watch-events.ts";
+import {
+  toLine,
+  toRecord,
+  watchEvent,
+  WATCHER_LOG,
+  WATCHER_SUBJECT,
+  type Subject,
+  type WatchEvent,
+} from "../../shared/watch-events.ts";
 
 export type WatchDependencies = {
   runner: Runner;
@@ -66,7 +81,12 @@ export type WatchDependencies = {
   // Reads the Bridge version at startup and before each poll.
   bridgeVersion?: () => BridgeVersion;
   // Reads harness token usage for a change that this machine marked done.
-  readUsage?: (worktreePath: string, changeId: string, homeDirectory: string, harnessType: string) => Promise<DelegationUsage>;
+  readUsage?: (
+    worktreePath: string,
+    changeId: string,
+    homeDirectory: string,
+    harnessType: string,
+  ) => Promise<DelegationUsage>;
   // The host name for the machine name; the system's by default.
   hostname?: () => string;
   // Delegates a claimed change as `bridge delegate` would; the helm's
@@ -88,14 +108,32 @@ const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
 const DEFAULT_MAX_REVIEWS = 1;
-export const WATCH_OPTIONS = ["--interval", "--max-agents", "--max-reviews", "--backend", "--once", "--pause", "--resume", "--status", "--json", "--stop", "--log", "--date", "--follow", "--help", "-h"] as const;
+export const WATCH_OPTIONS = [
+  "--interval",
+  "--max-agents",
+  "--max-reviews",
+  "--backend",
+  "--once",
+  "--pause",
+  "--resume",
+  "--status",
+  "--json",
+  "--stop",
+  "--log",
+  "--date",
+  "--follow",
+  "--help",
+  "-h",
+] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
 // Why the backend cannot be used, or undefined when it answers.
 function backendProblem(runner: Runner, backend: Backend): string | undefined {
-  const probe = backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
-  if (probe.code !== 0) return `${backend} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
+  const probe =
+    backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
+  if (probe.code !== 0)
+    return `${backend} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
   return backend === "hc" ? hcVersionProblem(runner) : undefined;
 }
 
@@ -165,14 +203,23 @@ function usage(): string {
   ].join("\n");
 }
 
-type WatchArguments = { interval: number; maxAgents: number; maxReviews: number; once: boolean; backend?: Backend | undefined };
+type WatchArguments = {
+  interval: number;
+  maxAgents: number;
+  maxReviews: number;
+  once: boolean;
+  backend?: Backend | undefined;
+};
 type WatchToggle = { toggle: "pause" | "resume" | "status" | "stop"; json: boolean };
 const TOGGLES = { "--pause": "pause", "--resume": "resume", "--status": "status", "--stop": "stop" } as const;
 const JSON_ONLY_WITH_STATUS = "--json can only be used with --status or --log";
 
-function parseArguments(args: string[]): WatchArguments | WatchToggle | { log: WatchLogOptions } | { help: true } | { error: string } {
+function parseArguments(
+  args: string[],
+): WatchArguments | WatchToggle | { log: WatchLogOptions } | { help: true } | { error: string } {
   if (args.includes("--log")) return parseLogArguments(args);
-  if (args.includes("--date") || args.includes("--follow")) return { error: "--date and --follow can only be used with --log" };
+  if (args.includes("--date") || args.includes("--follow"))
+    return { error: "--date and --follow can only be used with --log" };
   const toggle = args.find((argument): argument is keyof typeof TOGGLES => Object.hasOwn(TOGGLES, argument));
   const json = args.includes("--json");
   if (toggle) {
@@ -191,7 +238,7 @@ function parseArguments(args: string[]): WatchArguments | WatchToggle | { log: W
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
-    if (argument.startsWith("-") && !WATCH_OPTIONS.includes(argument as typeof WATCH_OPTIONS[number])) {
+    if (argument.startsWith("-") && !WATCH_OPTIONS.includes(argument as (typeof WATCH_OPTIONS)[number])) {
       return { error: `unknown option: ${argument}` };
     }
     if (argument === "--once") {
@@ -318,10 +365,12 @@ function takeLock(path: string, processId: number, isAlive: (processId: number) 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       writeFileSync(path, `${processId}\n`, { flag: "wx" });
-      if (readLock(path) !== String(processId)) return { refused: `another watcher took the lock ${path} at the same time`, code: "refused" };
+      if (readLock(path) !== String(processId))
+        return { refused: `another watcher took the lock ${path} at the same time`, code: "refused" };
       return { path, processId, takenOver };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return { refused: `cannot take the lock ${path}: ${errorMessage(error)}`, code: "external" };
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST")
+        return { refused: `cannot take the lock ${path}: ${errorMessage(error)}`, code: "external" };
     }
     let owner: number | undefined;
     let text: string;
@@ -332,11 +381,16 @@ function takeLock(path: string, processId: number, isAlive: (processId: number) 
       return { refused: `cannot read the lock ${path}: ${errorMessage(error)}`, code: "external" };
     }
     if (owner !== undefined && owner !== processId && isAlive(owner)) {
-      return { refused: `another watcher runs on this machine with process ID ${owner} (lock ${path})`, code: "refused", owner };
+      return {
+        refused: `another watcher runs on this machine with process ID ${owner} (lock ${path})`,
+        code: "refused",
+        owner,
+      };
     }
     takenOver = owner ?? 0;
     try {
-      if (readLock(path) !== text) return { refused: `another watcher took the lock ${path} at the same time`, code: "refused" };
+      if (readLock(path) !== text)
+        return { refused: `another watcher took the lock ${path} at the same time`, code: "refused" };
       rmSync(path, { force: true });
     } catch (error) {
       return { refused: `cannot replace the lock ${path}: ${errorMessage(error)}`, code: "external" };
@@ -410,9 +464,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     try {
       mkdirSync(directory, { recursive: true });
       before = readDelegationPause(directory);
-      changed = parsed.toggle === "pause"
-        ? pauseDelegation(directory, date)
-        : resumeDelegation(directory);
+      changed = parsed.toggle === "pause" ? pauseDelegation(directory, date) : resumeDelegation(directory);
     } catch (error) {
       const path = delegationPausePath(directory);
       return refuse("external", `cannot update delegation pause state ${path}: ${errorMessage(error)}`);
@@ -437,17 +489,26 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   if (!machine.ok) return refuse("usage", machine.error);
   const modules = discoverModules(environment, homeDirectory);
   if (modules.logbook.available) {
-    const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) => runner.run(command, commandArgs));
-    if (!version.supported) return refuse("module-version-unsupported", logbookVersionMessage(version), {
-      module: "logbook",
-      version: version.version ?? "unknown",
-      supported_range: MODULE_VERSION_RANGES.logbook,
-    });
+    const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) =>
+      runner.run(command, commandArgs),
+    );
+    if (!version.supported)
+      return refuse("module-version-unsupported", logbookVersionMessage(version), {
+        module: "logbook",
+        version: version.version ?? "unknown",
+        supported_range: MODULE_VERSION_RANGES.logbook,
+      });
   }
-  if (!modules.logbook.available) return refuse("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.");
+  if (!modules.logbook.available)
+    return refuse(
+      "logbook-unavailable",
+      "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.",
+    );
   let chartsWarning: string | undefined;
   if (modules.charts.available) {
-    const version = await checkModuleVersion(modules.charts, "charts", (command, commandArgs) => runner.run(command, commandArgs));
+    const version = await checkModuleVersion(modules.charts, "charts", (command, commandArgs) =>
+      runner.run(command, commandArgs),
+    );
     if (!version.supported) {
       chartsWarning = `Charts was skipped because ${version.reason}.`;
       modules.charts = { ...modules.charts, available: false, unavailableReason: version.reason };
@@ -461,10 +522,13 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   let pinnedTemplates: { delegate: string; review: string } | undefined;
   if (!parsed.once) {
     try {
-      pinnedTemplates = (dependencies.readTemplates ?? (() => ({
-        delegate: readDelegateTemplate(),
-        review: readReviewTemplate(),
-      })))();
+      pinnedTemplates = (
+        dependencies.readTemplates ??
+        (() => ({
+          delegate: readDelegateTemplate(),
+          review: readReviewTemplate(),
+        }))
+      )();
     } catch (error) {
       return refuse("external", errorMessage(error));
     }
@@ -476,7 +540,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   }
   if (missing.size === HOST_TOOLS.length) {
     const details = HOST_TOOLS.map((tool) => `${tool}: ${missing.get(tool)}`).join("; ");
-    return refuse("external", `neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`);
+    return refuse(
+      "external",
+      `neither gh nor glab is available (${details}). The watcher needs at least one of them logged in.`,
+    );
   }
   // The watcher runs inside Herdr TUI or herdr-core. A once run starts
   // without either and only skips the cleanup. Outside both it asks hc
@@ -484,7 +551,10 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   // only when hc does not answer.
   const detected = detectBackend(environment);
   if (!parsed.backend && !detected && !parsed.once) {
-    return refuse("not-in-herdr", `${NOT_IN_HERDR_MESSAGE} Outside both, start it with --backend hc or --backend herdr.`);
+    return refuse(
+      "not-in-herdr",
+      `${NOT_IN_HERDR_MESSAGE} Outside both, start it with --backend hc or --backend herdr.`,
+    );
   }
   let backend: Backend = parsed.backend ?? detected ?? "hc";
   let herdrProblem = backendProblem(runner, backend);
@@ -556,12 +626,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     notedThisPoll.set(key, value);
   };
 
-  const logbook = dependencies.logbook ?? createLogbook(
-    modules.logbook,
-    moduleTransport((command, commandArgs, env) => Promise.resolve(
-      runner.run(command, commandArgs, env ? { env } : undefined),
-    )),
-  );
+  const logbook =
+    dependencies.logbook ??
+    createLogbook(
+      modules.logbook,
+      moduleTransport((command, commandArgs, env) =>
+        Promise.resolve(runner.run(command, commandArgs, env ? { env } : undefined)),
+      ),
+    );
   let stopping = false;
   const temporaryDirectory = dependencies.temporaryDirectory ?? tmpdir();
   const chartsModule = modules.charts.available ? modules.charts : undefined;
@@ -615,24 +687,28 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     machine: machine.name,
     maxAgents: parsed.maxAgents,
     maxReviews: parsed.maxReviews,
-    delegate: dependencies.delegate ??
-      ((request, watchLogbook) => delegateQueued(request, watchLogbook, {
-        runner,
-        environment,
-        homeDirectory,
-        backend,
-        template: pinnedTemplates?.delegate,
-      })),
+    delegate:
+      dependencies.delegate ??
+      ((request, watchLogbook) =>
+        delegateQueued(request, watchLogbook, {
+          runner,
+          environment,
+          homeDirectory,
+          backend,
+          template: pinnedTemplates?.delegate,
+        })),
     temporaryDirectory,
-    review: dependencies.review ??
-      ((request, watchLogbook) => reviewForWatcher(request, watchLogbook, {
-        runner,
-        environment,
-        homeDirectory,
-        temporaryDirectory,
-        backend,
-        template: pinnedTemplates?.review,
-      })),
+    review:
+      dependencies.review ??
+      ((request, watchLogbook) =>
+        reviewForWatcher(request, watchLogbook, {
+          runner,
+          environment,
+          homeDirectory,
+          temporaryDirectory,
+          backend,
+          template: pinnedTemplates?.review,
+        })),
     paneState: dependencies.paneState ?? ((pane) => paneStateFor(backend, runner, pane)),
     stateDirectory: directory,
     now,
@@ -687,10 +763,27 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     : { delegate: true, review: true, cleanup: true, ownClaimsOnly: true };
   try {
     try {
-      const started = { machine: machine.name, processId, backend, backendName: BACKEND_NAMES[backend], backendFromOption: parsed.backend !== undefined };
-      log(watchEvent.started(parsed.once
-        ? { mode: "once", ...started }
-        : { mode: "loop", ...started, interval: parsed.interval, maxAgents: parsed.maxAgents, maxReviews: parsed.maxReviews, delegationPaused: delegationPausedAtStart }));
+      const started = {
+        machine: machine.name,
+        processId,
+        backend,
+        backendName: BACKEND_NAMES[backend],
+        backendFromOption: parsed.backend !== undefined,
+      };
+      log(
+        watchEvent.started(
+          parsed.once
+            ? { mode: "once", ...started }
+            : {
+                mode: "loop",
+                ...started,
+                interval: parsed.interval,
+                maxAgents: parsed.maxAgents,
+                maxReviews: parsed.maxReviews,
+                delegationPaused: delegationPausedAtStart,
+              },
+        ),
+      );
       for (const warning of startupWarnings) log(watchEvent.startupWarning(warning));
       if (lock) tookOver(lock);
       for (const [tool, detail] of missing) {
@@ -736,7 +829,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         // the poll; the watcher tries the whole poll again on its own backoff.
         if (failure.kind === "stop" || !backoff) return stop(error, failure.failure);
         try {
-          const subject: Subject = error instanceof WatchStop && error.subject !== WATCH ? { change: error.subject } : "watcher";
+          const subject: Subject =
+            error instanceof WatchStop && error.subject !== WATCH ? { change: error.subject } : "watcher";
           const retry = backoff.fail("watcher", failure.message, now());
           log(watchEvent.retrying(subject, retry.reason, retry.attempts, retry.waitMs, retry.nextTry));
         } catch (logError) {
@@ -783,16 +877,22 @@ function reportStatus(
   const since = pause.paused && "since" in pause ? pause.since : null;
   const warnings = pause.paused && "warning" in pause ? [pause.warning] : [];
   if (json) {
-    stdout(`${JSON.stringify({
-      watcher_running: running,
-      delegation_paused: pause.paused,
-      delegation_paused_since: since,
-      warnings,
-    })}\n`);
+    stdout(
+      `${JSON.stringify({
+        watcher_running: running,
+        delegation_paused: pause.paused,
+        delegation_paused_since: since,
+        warnings,
+      })}\n`,
+    );
     return 0;
   }
   for (const warning of warnings) stderr(`bridge watch: warning: ${warning}\n`);
-  const delegation = !pause.paused ? "delegation on" : since ? `delegation paused since ${clockTime(since)}` : "delegation paused";
+  const delegation = !pause.paused
+    ? "delegation on"
+    : since
+      ? `delegation paused since ${clockTime(since)}`
+      : "delegation paused";
   stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n`);
   return 0;
 }
@@ -818,13 +918,16 @@ async function stopWatcher(
   }
   const now = dependencies.now ?? (() => new Date());
   const sleep = dependencies.sleep ?? defaultSleep;
-  const kill = dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
+  const kill =
+    dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
   appendSideEvent(directory, watchEvent.stopRequested(owner), now(), stderr);
   try {
     kill(owner, "SIGTERM");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-      return refuse("external", `cannot stop the watcher with process ID ${owner}: ${errorMessage(error)}`, { process_id: owner });
+      return refuse("external", `cannot stop the watcher with process ID ${owner}: ${errorMessage(error)}`, {
+        process_id: owner,
+      });
     }
   }
   const started = now().getTime();
@@ -866,7 +969,8 @@ function noteBridgeVersion(
   }
   const started = parseVersion(startVersion)!;
   const version = parseVersion(current.version)!;
-  const newer = version.major > started.major ||
+  const newer =
+    version.major > started.major ||
     (version.major === started.major && version.minor > started.minor) ||
     (version.major === started.major && version.minor === started.minor && version.patch > started.patch);
   if (newer) {
@@ -877,7 +981,12 @@ function noteBridgeVersion(
 type PollContext = {
   runner: Runner;
   homeDirectory: string;
-  readUsage(worktreePath: string, changeId: string, homeDirectory: string, harnessType: string): Promise<DelegationUsage>;
+  readUsage(
+    worktreePath: string,
+    changeId: string,
+    homeDirectory: string,
+    harnessType: string,
+  ): Promise<DelegationUsage>;
   // The watcher's backend, for cleanup and the end of reviews.
   backend: Backend;
   logbook: Logbook;
@@ -959,7 +1068,13 @@ type CleanupLock = { take(): boolean; release(): void };
 // The steps of a poll after the refresh. A once run turns delegation and
 // reviews off, and cleanup without Herdr; it holds the lock only while it
 // cleans up.
-type PollSteps = { delegate: boolean; review: boolean; cleanup: boolean; cleanupLock?: CleanupLock; ownClaimsOnly?: boolean };
+type PollSteps = {
+  delegate: boolean;
+  review: boolean;
+  cleanup: boolean;
+  cleanupLock?: CleanupLock;
+  ownClaimsOnly?: boolean;
+};
 
 function refreshesHere(change: Change, machine: string): boolean {
   return change.claimedBy === null || change.claimedBy === machine;
@@ -968,15 +1083,17 @@ function refreshesHere(change: Change, machine: string): boolean {
 async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   const listed = await context.logbook.list();
   // Also when the list failed: the warning says why.
-  for (const warning of listed.warnings) context.note(watchEvent.logbookWarning("watcher", warning), `${WATCH} list warning ${warning}`);
+  for (const warning of listed.warnings)
+    context.note(watchEvent.logbookWarning("watcher", warning), `${WATCH} list warning ${warning}`);
   if (!listed.ok) throw new WatchStop(WATCH, listed.error, listed.failure);
   // Changes on the host of a missing tool are skipped without a line.
   const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
   // The list as this poll leaves it, for the delegation step.
   const current = new Map(listed.value.map((change) => [change.id, change]));
-  const refreshable = tracked.filter((item) => item.documents.spec === "approved" &&
-    (!steps.ownClaimsOnly || refreshesHere(item, context.machine)));
+  const refreshable = tracked.filter(
+    (item) => item.documents.spec === "approved" && (!steps.ownClaimsOnly || refreshesHere(item, context.machine)),
+  );
   const { failures } = context;
   const cache = newPollCache();
   for (const change of refreshable) {
@@ -997,10 +1114,18 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
     // A change marked done in this poll is cleaned up in the same poll.
     if (result.outcome === "done") {
       merged.push({ ...change, mergeRequestStatus: "merged" });
-      current.set(change.id, { ...change, mergeRequestStatus: "merged", documents: { ...change.documents, spec: "done" } });
+      current.set(change.id, {
+        ...change,
+        mergeRequestStatus: "merged",
+        documents: { ...change.documents, spec: "done" },
+      });
       if (change.claimedBy === context.machine) await logChangeUsage(context, cache, change);
     } else if (result.outcome === "recorded" && result.status) {
-      current.set(change.id, { ...change, mergeRequest: result.url ?? change.mergeRequest, mergeRequestStatus: result.status });
+      current.set(change.id, {
+        ...change,
+        mergeRequest: result.url ?? change.mergeRequest,
+        mergeRequestStatus: result.status,
+      });
     }
   }
   if (steps.cleanup && merged.length > 0 && (steps.cleanupLock?.take() ?? true)) {
@@ -1035,7 +1160,11 @@ async function poll(context: PollContext, steps: PollSteps): Promise<void> {
   await reviewStep({ ...context, reachable: (change) => reachable(context, change) }, [...current.values()]);
 }
 
-async function logChangeUsage(context: PollContext, cache: ReturnType<typeof newPollCache>, change: Change): Promise<void> {
+async function logChangeUsage(
+  context: PollContext,
+  cache: ReturnType<typeof newPollCache>,
+  change: Change,
+): Promise<void> {
   let worktreePath: string | undefined;
   try {
     worktreePath = findChangeWorktree({ ...context, cache }, change)?.worktree.path;
@@ -1064,16 +1193,18 @@ async function logChangeUsage(context: PollContext, cache: ReturnType<typeof new
       reason: errorMessage(error),
     };
   }
-  context.log(watchEvent.usage(change.id, {
-    harnessType: usage.harnessType,
-    sessions: usage.sessions,
-    status: usage.status,
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    cacheReadInputTokens: usage.cacheReadInputTokens,
-    cacheCreationInputTokens: usage.cacheCreationInputTokens,
-    ...(usage.reason ? { reason: usage.reason } : {}),
-  }));
+  context.log(
+    watchEvent.usage(change.id, {
+      harnessType: usage.harnessType,
+      sessions: usage.sessions,
+      status: usage.status,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadInputTokens: usage.cacheReadInputTokens,
+      cacheCreationInputTokens: usage.cacheCreationInputTokens,
+      ...(usage.reason ? { reason: usage.reason } : {}),
+    }),
+  );
 }
 
 // Failures
@@ -1092,7 +1223,8 @@ function classify(error: unknown): Classified {
     const failure = error.failure ?? bridgeError("external", message);
     return { kind: error.kind === "data" ? "skip" : classifyFailure(failure), message, failure };
   }
-  if (error instanceof ChartCommandError) return { kind: classifyFailure(error.failure), message, failure: error.failure };
+  if (error instanceof ChartCommandError)
+    return { kind: classifyFailure(error.failure), message, failure: error.failure };
   return { kind: "retry", message, failure: bridgeError("external", message) };
 }
 

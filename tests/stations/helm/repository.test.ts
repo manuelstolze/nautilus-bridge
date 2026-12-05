@@ -64,7 +64,16 @@ function fetchCall(): Call {
 
 test("findRepository returns the resolved ticket key from its Charts lookup", () => {
   const runner = new FakeRunner([
-    { code: 0, stdout: JSON.stringify({ local_path: "/tmp", local_path_status: "ok", resolved_ticket_key: "ABC", default_branch: "develop" }), stderr: "" },
+    {
+      code: 0,
+      stdout: JSON.stringify({
+        local_path: "/tmp",
+        local_path_status: "ok",
+        resolved_ticket_key: "ABC",
+        default_branch: "develop",
+      }),
+      stderr: "",
+    },
     { code: 0, stdout: "/tmp\n", stderr: "" },
   ]);
 
@@ -74,18 +83,19 @@ test("findRepository returns the resolved ticket key from its Charts lookup", ()
     ticketKey: "ABC",
     defaultBranch: "develop",
   });
-  assert.deepEqual(runner.calls, [
-    { command: "charts", args: ["show", "sample", "--json"] },
-    REPOSITORY_ROOT,
-  ]);
+  assert.deepEqual(runner.calls, [{ command: "charts", args: ["show", "sample", "--json"] }, REPOSITORY_ROOT]);
 });
 
 test("findRepository keeps a typed Charts error when no path can replace it", () => {
-  const runner = new FakeRunner([{
-    code: 1,
-    stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down", details: { repository: "sample" } } }),
-    stderr: "",
-  }]);
+  const runner = new FakeRunner([
+    {
+      code: 1,
+      stdout: JSON.stringify({
+        error: { code: "charts-error", message: "Charts is down", details: { repository: "sample" } },
+      }),
+      stderr: "",
+    },
+  ]);
 
   assert.deepEqual(findRepository(runner, modules(true), "sample", undefined), {
     ok: false,
@@ -112,10 +122,13 @@ test("findRepository returns no ticket key when Charts is unavailable", () => {
     ticketKey: null,
     defaultBranch: "trunk",
   });
-  assert.deepEqual(runner.calls, [REPOSITORY_ROOT, {
-    command: "git",
-    args: ["-C", "/tmp", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-  }]);
+  assert.deepEqual(runner.calls, [
+    REPOSITORY_ROOT,
+    {
+      command: "git",
+      args: ["-C", "/tmp", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    },
+  ]);
 });
 
 test("findRepository returns no ticket key for an unlisted repository or Charts error", () => {
@@ -191,11 +204,13 @@ test("resolveBase reports a fetch failure with the repository, base, and Git err
 });
 
 test("resolveBase removes credentials from Git errors", () => {
-  const runner = new FakeRunner([{
-    code: 128,
-    stdout: "",
-    stderr: "fatal: Authentication failed for 'https://user:secret@example.test/demo.git'",
-  }]);
+  const runner = new FakeRunner([
+    {
+      code: 128,
+      stdout: "",
+      stderr: "fatal: Authentication failed for 'https://user:secret@example.test/demo.git'",
+    },
+  ]);
 
   const result = resolveBase(runner, REPOSITORY, BASE, true);
 
@@ -218,9 +233,15 @@ test("resolveBase reports a timeout from either Git call as a failure", () => {
 
     assert.equal(result.ok, false);
     if (!result.ok) {
-      assert.equal(result.error, `Could not fetch ${BASE} from origin in ${REPOSITORY}: spawnSync git ETIMEDOUT. Nothing was delegated.`);
+      assert.equal(
+        result.error,
+        `Could not fetch ${BASE} from origin in ${REPOSITORY}: spawnSync git ETIMEDOUT. Nothing was delegated.`,
+      );
     }
-    assert.equal(runner.calls.every((call) => call.options?.timeoutMs === 60_000), true);
+    assert.equal(
+      runner.calls.every((call) => call.options?.timeoutMs === 60_000),
+      true,
+    );
   }
 });
 
@@ -258,9 +279,7 @@ test("invalidBranchName checks the literal name as refs/heads/<branch>", () => {
 
   invalidBranchName(runner, "feat/ABC-0001-slug");
 
-  assert.deepEqual(runner.calls, [
-    { command: "git", args: ["check-ref-format", "refs/heads/feat/ABC-0001-slug"] },
-  ]);
+  assert.deepEqual(runner.calls, [{ command: "git", args: ["check-ref-format", "refs/heads/feat/ABC-0001-slug"] }]);
 });
 
 test("invalidBranchName refuses a leading dash or @{ without running Git", () => {
@@ -278,8 +297,17 @@ test("baseCommitExists accepts each form of an existing base and refuses an unkn
     const repository = join(root, "repository");
     const init = spawnSync("git", ["init", "--initial-branch=main", upstream], { encoding: "utf8" });
     assert.equal(init.status, 0, init.stderr);
-    git(upstream, "-c", "user.name=Bridge test", "-c", "user.email=bridge-test@example.invalid",
-      "commit", "--allow-empty", "-m", "initial");
+    git(
+      upstream,
+      "-c",
+      "user.name=Bridge test",
+      "-c",
+      "user.email=bridge-test@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "initial",
+    );
     const clone = spawnSync("git", ["clone", upstream, repository], { encoding: "utf8" });
     assert.equal(clone.status, 0, clone.stderr);
     git(repository, "branch", "local-only");
@@ -313,8 +341,17 @@ test("repositoryHasCommits is false for a new repository and true after its firs
       args: ["-C", root, "rev-list", "-n", "1", "--all"],
     });
 
-    git(root, "-c", "user.name=Bridge test", "-c", "user.email=bridge-test@example.invalid",
-      "commit", "--allow-empty", "-m", "initial");
+    git(
+      root,
+      "-c",
+      "user.name=Bridge test",
+      "-c",
+      "user.email=bridge-test@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "initial",
+    );
     assert.equal(repositoryHasCommits(runner, root), true);
   } finally {
     await rm(root, { recursive: true, force: true });

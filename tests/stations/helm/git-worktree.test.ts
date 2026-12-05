@@ -32,7 +32,17 @@ function withRepository(body: (paths: { home: string; repository: string }) => v
   try {
     const repository = join(root, "src", "demo");
     spawnSync("git", ["init", "-q", "-b", "main", repository]);
-    git(repository, ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
+    git(repository, [
+      "-c",
+      "user.name=T",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "init",
+    ]);
     body({ home: join(root, "home"), repository });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -40,16 +50,17 @@ function withRepository(body: (paths: { home: string; repository: string }) => v
 }
 
 test("herdrStylePath uses the repository folder and the lower-cased branch with '-' for '/'", () => {
-  assert.equal(
-    herdrStylePath("/work/demo", "Feat/ABC-1-x", "/home/me"),
-    "/home/me/.herdr/worktrees/demo/feat-abc-1-x",
-  );
+  assert.equal(herdrStylePath("/work/demo", "Feat/ABC-1-x", "/home/me"), "/home/me/.herdr/worktrees/demo/feat-abc-1-x");
 });
 
 test("creates a worktree on a new branch from the base, lists it, and removes it with its branch", () => {
   withRepository(({ home, repository }) => {
     const created = createGitWorktree(systemRunner, repository, "Feat/ABC-1-x", "main", home);
-    assert.deepEqual(created, { path: join(home, ".herdr", "worktrees", "demo", "feat-abc-1-x"), branch: "Feat/ABC-1-x", linked: true });
+    assert.deepEqual(created, {
+      path: join(home, ".herdr", "worktrees", "demo", "feat-abc-1-x"),
+      branch: "Feat/ABC-1-x",
+      linked: true,
+    });
     assert.equal(git(created.path, ["rev-parse", "--abbrev-ref", "HEAD"]), "Feat/ABC-1-x");
     assert.deepEqual(listGitWorktrees(systemRunner, repository), [
       { path: repository, branch: "main", linked: false },
@@ -75,7 +86,8 @@ test("a failing Git command raises a WorktreeError", () => {
   withRepository(({ home, repository }) => {
     assert.throws(() => createGitWorktree(systemRunner, repository, "feat/new", "no-such-base", home), WorktreeError);
     assert.throws(
-      () => removeGitWorktree(systemRunner, repository, { path: join(home, "missing"), branch: "feat/none", linked: true }),
+      () =>
+        removeGitWorktree(systemRunner, repository, { path: join(home, "missing"), branch: "feat/none", linked: true }),
       WorktreeError,
     );
     assert.throws(() => listGitWorktrees(systemRunner, join(home, "no-repository")), WorktreeError);

@@ -43,20 +43,31 @@ class FakeRunner implements Runner {
         ? { code: 2, stdout: "", stderr: "error: No such remote 'origin'" }
         : { code: 0, stdout: `${this.origin}\n`, stderr: "" };
     }
-    const moduleName = command === process.execPath && args[0]?.endsWith("/logbook.js") ? "logbook"
-      : command === process.execPath && args[0]?.endsWith("/charts.js") ? "charts" : undefined;
+    const moduleName =
+      command === process.execPath && args[0]?.endsWith("/logbook.js")
+        ? "logbook"
+        : command === process.execPath && args[0]?.endsWith("/charts.js")
+          ? "charts"
+          : undefined;
     const moduleArgs = moduleName ? args.slice(1) : args;
     if (moduleName && moduleArgs[0] === "--version") {
       const version = moduleName === "logbook" ? this.logbookVersion : this.chartsVersion;
       return { code: 0, stdout: JSON.stringify({ module: moduleName, version }), stderr: "" };
     }
     const chartArgs = command === process.execPath && args[0]?.endsWith("/charts.js") ? args.slice(1) : args;
-    if ((command === "charts" || (command === process.execPath && args[0]?.endsWith("/charts.js"))) && chartArgs[0] === "show") {
-      return { code: 0, stdout: JSON.stringify({
-        local_path: this.repository,
-        local_path_status: "ok",
-        resolved_ticket_key: this.ticketKey,
-      }), stderr: "" };
+    if (
+      (command === "charts" || (command === process.execPath && args[0]?.endsWith("/charts.js"))) &&
+      chartArgs[0] === "show"
+    ) {
+      return {
+        code: 0,
+        stdout: JSON.stringify({
+          local_path: this.repository,
+          local_path_status: "ok",
+          resolved_ticket_key: this.ticketKey,
+        }),
+        stderr: "",
+      };
     }
     return { code: 2, stdout: "", stderr: `unexpected command: ${command} ${args.join(" ")}` };
   }
@@ -99,7 +110,8 @@ async function run(
     const repository = join(root, "repository");
     const logbookDirectory = join(root, "logbook");
     const charts = join(root, "charts");
-    for (const path of [repository, join(logbookDirectory, "bin"), join(charts, "bin")]) await mkdir(path, { recursive: true });
+    for (const path of [repository, join(logbookDirectory, "bin"), join(charts, "bin")])
+      await mkdir(path, { recursive: true });
     await writeFile(join(logbookDirectory, "bin", "logbook.js"), "process.exit(0);\n");
     await writeFile(join(charts, "bin", "charts.js"), "process.exit(0);\n");
     const runner = new FakeRunner(repository);
@@ -112,8 +124,12 @@ async function run(
       environment: { NAUTILUS_HOME: root, NAUTILUS_LOGBOOK: logbookDirectory, NAUTILUS_CHARTS: charts },
       homeDirectory: root,
       ...(useInMemoryLogbook ? { logbook } : {}),
-      stdout: (text: string) => { stdout += text; },
-      stderr: (text: string) => { stderr += text; },
+      stdout: (text: string) => {
+        stdout += text;
+      },
+      stderr: (text: string) => {
+        stderr += text;
+      },
     };
     const code = command === "queue" ? await runQueue(args, dependencies) : await runUnqueue(args, dependencies);
     return { code, stdout, stderr, logbook, runner };
@@ -123,7 +139,8 @@ async function run(
 }
 
 const queueArgs = (overrides: string[] = []) => ["NBR-0006", "--branch", BRANCH, "--harness-type", "pi", ...overrides];
-const writes = (logbook: InMemoryLogbook) => logbook.calls.filter((call) => ["record", "queue", "unqueue", "claim", "done"].includes(call.operation));
+const writes = (logbook: InMemoryLogbook) =>
+  logbook.calls.filter((call) => ["record", "queue", "unqueue", "claim", "done"].includes(call.operation));
 
 test("queue records the branch, harness type, and remote of an approved change, then queues it", async () => {
   const result = await run("queue", queueArgs(), [change()]);
@@ -132,13 +149,18 @@ test("queue records the branch, harness type, and remote of an approved change, 
     { operation: "record", changeId: "NBR-0006", fields: { branch: BRANCH, harnessType: "pi", remote: ORIGIN } },
     { operation: "queue", changeId: "NBR-0006" },
   ]);
-  assert.match(result.stdout, /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi, model default, review no\./);
+  assert.match(
+    result.stdout,
+    /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi, model default, review no\./,
+  );
 });
 
 test("queue records an allowed model and review request", async () => {
-  const result = await run("queue", [
-    "NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--model", "opus", "--review", "--json",
-  ], [change()]);
+  const result = await run(
+    "queue",
+    ["NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--model", "opus", "--review", "--json"],
+    [change()],
+  );
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook), [
@@ -157,18 +179,27 @@ test("queue records an allowed model and review request", async () => {
 
 test("queue clears the model and review request when default and no-review are selected", async () => {
   const queued = change({
-    queued: true, branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: true, remote: ORIGIN,
+    queued: true,
+    branch: BRANCH,
+    harnessType: "claude",
+    harnessModel: "opus",
+    reviewRequest: true,
+    remote: ORIGIN,
   });
-  const result = await run("queue", [
-    "NBR-0006", "--branch", BRANCH, "--model", "default", "--no-review", "--json",
-  ], [queued]);
+  const result = await run(
+    "queue",
+    ["NBR-0006", "--branch", BRANCH, "--model", "default", "--no-review", "--json"],
+    [queued],
+  );
 
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(writes(result.logbook), [{
-    operation: "record",
-    changeId: "NBR-0006",
-    fields: { harnessModel: "none", reviewRequest: "no" },
-  }]);
+  assert.deepEqual(writes(result.logbook), [
+    {
+      operation: "record",
+      changeId: "NBR-0006",
+      fields: { harnessModel: "none", reviewRequest: "no" },
+    },
+  ]);
   assert.equal(result.logbook.changes[0].harnessModel, null);
   assert.equal(result.logbook.changes[0].reviewRequest, false);
   const output = JSON.parse(result.stdout) as Record<string, unknown>;
@@ -178,7 +209,12 @@ test("queue clears the model and review request when default and no-review are s
 
 test("queue keeps the recorded model and review request when options are omitted", async () => {
   const queued = change({
-    queued: true, branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: true, remote: ORIGIN,
+    queued: true,
+    branch: BRANCH,
+    harnessType: "claude",
+    harnessModel: "opus",
+    reviewRequest: true,
+    remote: ORIGIN,
   });
   const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--json"], [queued]);
 
@@ -191,20 +227,29 @@ test("queue keeps the recorded model and review request when options are omitted
 
 test("queue does not resend model and review values that already match", async () => {
   const queued = change({
-    queued: true, branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: true, remote: ORIGIN,
+    queued: true,
+    branch: BRANCH,
+    harnessType: "claude",
+    harnessModel: "opus",
+    reviewRequest: true,
+    remote: ORIGIN,
   });
-  const result = await run("queue", [
-    "NBR-0006", "--branch", BRANCH, "--model", "opus", "--review", "--json",
-  ], [queued]);
+  const result = await run(
+    "queue",
+    ["NBR-0006", "--branch", BRANCH, "--model", "opus", "--review", "--json"],
+    [queued],
+  );
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook), []);
 });
 
 test("queue rejects an unknown model before recording anything", async () => {
-  const result = await run("queue", [
-    "NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--model", "gpt", "--json",
-  ], [change()]);
+  const result = await run(
+    "queue",
+    ["NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--model", "gpt", "--json"],
+    [change()],
+  );
 
   assert.equal(result.code, 1);
   assert.match(result.stdout, /unknown harness model gpt for claude/);
@@ -288,10 +333,16 @@ test("queue does not write when the target machine and values are unchanged", as
 });
 
 test("queue checks the Logbook version before its first Logbook call", async () => {
-  const result = await run("queue", queueArgs(), [change()], (runner) => {
-    runner.logbookVersion = "1.3.0";
-    runner.chartsVersion = "4.0.0";
-  }, false);
+  const result = await run(
+    "queue",
+    queueArgs(),
+    [change()],
+    (runner) => {
+      runner.logbookVersion = "1.3.0";
+      runner.chartsVersion = "4.0.0";
+    },
+    false,
+  );
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /1\.3\.0/);
@@ -305,7 +356,15 @@ test("queue checks the Logbook version before its first Logbook call", async () 
 });
 
 test("queue refuses Logbook 1.1.x", async () => {
-  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.logbookVersion = "1.1.9"; }, false);
+  const result = await run(
+    "queue",
+    queueArgs(),
+    [change()],
+    (runner) => {
+      runner.logbookVersion = "1.1.9";
+    },
+    false,
+  );
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /version 1\.1\.9 is not supported/);
@@ -314,7 +373,15 @@ test("queue refuses Logbook 1.1.x", async () => {
 });
 
 test("unqueue checks the Logbook version before its first Logbook call", async () => {
-  const result = await run("unqueue", ["NBR-0006"], [change()], (runner) => { runner.logbookVersion = "1.3.0"; }, false);
+  const result = await run(
+    "unqueue",
+    ["NBR-0006"],
+    [change()],
+    (runner) => {
+      runner.logbookVersion = "1.3.0";
+    },
+    false,
+  );
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /1\.3\.0/);
@@ -332,13 +399,18 @@ test("queue refuses tickets that do not match the repository ticket key before w
   const branch = "feat/ABC-0049-sample";
   for (const ticket of ["XYZ-77", "ABCD-1"]) {
     const args = [changeId, "--branch", branch, "--harness-type", "pi"];
-    const result = await run("queue", args, [change({ id: changeId, ticket })], (runner) => { runner.ticketKey = "ABC"; });
+    const result = await run("queue", args, [change({ id: changeId, ticket })], (runner) => {
+      runner.ticketKey = "ABC";
+    });
 
     assert.equal(result.code, 3);
     assert.match(result.stderr, new RegExp(`ticket ${ticket} does not match ticket key ABC; expected ABC-<number>`));
     assert.match(result.stderr, /Nothing was queued\./);
     assert.deepEqual(writes(result.logbook), []);
-    assert.equal(result.runner.calls.some((call) => call.command === "git" && call.args.includes("remote")), false);
+    assert.equal(
+      result.runner.calls.some((call) => call.command === "git" && call.args.includes("remote")),
+      false,
+    );
   }
 });
 
@@ -347,31 +419,78 @@ test("queue accepts tickets that match the repository ticket key", async () => {
   const branch = "feat/ABC-0049-sample";
   for (const ticket of ["ABC-0", "ABC-1234"]) {
     const args = [changeId, "--branch", branch, "--harness-type", "pi"];
-    const result = await run("queue", args, [change({ id: changeId, ticket })], (runner) => { runner.ticketKey = "ABC"; });
+    const result = await run("queue", args, [change({ id: changeId, ticket })], (runner) => {
+      runner.ticketKey = "ABC";
+    });
 
     assert.equal(result.code, 0, result.stderr);
-    assert.deepEqual(writes(result.logbook).map((call) => call.operation), ["record", "queue"]);
+    assert.deepEqual(
+      writes(result.logbook).map((call) => call.operation),
+      ["record", "queue"],
+    );
   }
 });
 
 test("queue without an origin remote records the branch and harness type only", async () => {
-  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.origin = undefined; });
+  const result = await run("queue", queueArgs(), [change()], (runner) => {
+    runner.origin = undefined;
+  });
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook)[0], {
-    operation: "record", changeId: "NBR-0006", fields: { branch: BRANCH, harnessType: "pi" },
+    operation: "record",
+    changeId: "NBR-0006",
+    fields: { branch: BRANCH, harnessType: "pi" },
   });
 });
 
 test("queue refusals use category exit codes and write nothing", async () => {
   const cases: Array<{ name: string; changes: Change[]; args?: string[]; message: RegExp; code: number }> = [
-    { name: "unapproved tasks", changes: [change({ documents: { spec: "approved", plan: "approved", tasks: "draft" } })], message: /tasks\.md must be approved/, code: 3 },
-    { name: "a done change", changes: [change({ documents: { spec: "done", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is done/, code: 3 },
-    { name: "an abandoned change", changes: [change({ documents: { spec: "abandoned", plan: "approved", tasks: "approved" } })], message: /NBR-0006 is abandoned/, code: 3 },
+    {
+      name: "unapproved tasks",
+      changes: [change({ documents: { spec: "approved", plan: "approved", tasks: "draft" } })],
+      message: /tasks\.md must be approved/,
+      code: 3,
+    },
+    {
+      name: "a done change",
+      changes: [change({ documents: { spec: "done", plan: "approved", tasks: "approved" } })],
+      message: /NBR-0006 is done/,
+      code: 3,
+    },
+    {
+      name: "an abandoned change",
+      changes: [change({ documents: { spec: "abandoned", plan: "approved", tasks: "approved" } })],
+      message: /NBR-0006 is abandoned/,
+      code: 3,
+    },
     { name: "a claimed change", changes: [change({ claimedBy: "laptop-2" })], message: /claimed by laptop-2/, code: 3 },
-    { name: "an invalid branch", changes: [change()], args: ["NBR-0006", "--branch", "bad..name", "--harness-type", "pi"], message: /not a valid Git branch name/, code: 1 },
-    { name: "a reflog form", changes: [change()], args: ["NBR-0006", "--branch", "@{-1}", "--harness-type", "pi"], message: /not a valid Git branch name/, code: 1 },
-    { name: "a leading dash", changes: [change()], args: ["NBR-0006", "--branch", "-x", "--harness-type", "pi"], message: /not a valid Git branch name/, code: 1 },
-    { name: "a different recorded branch", changes: [change({ branch: "feat/other" })], message: /already records branch feat\/other/, code: 3 },
+    {
+      name: "an invalid branch",
+      changes: [change()],
+      args: ["NBR-0006", "--branch", "bad..name", "--harness-type", "pi"],
+      message: /not a valid Git branch name/,
+      code: 1,
+    },
+    {
+      name: "a reflog form",
+      changes: [change()],
+      args: ["NBR-0006", "--branch", "@{-1}", "--harness-type", "pi"],
+      message: /not a valid Git branch name/,
+      code: 1,
+    },
+    {
+      name: "a leading dash",
+      changes: [change()],
+      args: ["NBR-0006", "--branch", "-x", "--harness-type", "pi"],
+      message: /not a valid Git branch name/,
+      code: 1,
+    },
+    {
+      name: "a different recorded branch",
+      changes: [change({ branch: "feat/other" })],
+      message: /already records branch feat\/other/,
+      code: 3,
+    },
     { name: "an unrecorded change", changes: [], message: /Change not found: NBR-0006/, code: 2 },
   ];
   for (const item of cases) {
@@ -391,23 +510,38 @@ test("queue refuses a repository without commits and writes nothing", async () =
   assert.equal(result.code, 3);
   const output = JSON.parse(result.stdout) as { error: { code: string; message: string } };
   assert.equal(output.error.code, "refused");
-  assert.match(output.error.message, /\/repository has no commits yet, so base main names no commit\. Make a first commit on main and queue again\. Nothing was queued\.$/);
+  assert.match(
+    output.error.message,
+    /\/repository has no commits yet, so base main names no commit\. Make a first commit on main and queue again\. Nothing was queued\.$/,
+  );
   assert.doesNotMatch(output.error.message, /push it to origin/);
   assert.equal(output.error.message.match(/Nothing was queued\./g)?.length, 1);
   assert.deepEqual(writes(result.logbook), []);
-  assert.deepEqual(result.logbook.changes.find((item) => item.id === "NBR-0006"), change());
+  assert.deepEqual(
+    result.logbook.changes.find((item) => item.id === "NBR-0006"),
+    change(),
+  );
 });
 
 test("queue on a repository without commits asks to push when it has an origin", async () => {
-  const result = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = ""; });
+  const result = await run("queue", queueArgs(), [change()], (runner) => {
+    runner.firstCommit = "";
+  });
   assert.equal(result.code, 3);
-  assert.match(result.stderr, /has no commits yet, so base main names no commit\. Make a first commit on main, push it to origin, and queue again\. Nothing was queued\./);
+  assert.match(
+    result.stderr,
+    /has no commits yet, so base main names no commit\. Make a first commit on main, push it to origin, and queue again\. Nothing was queued\./,
+  );
   assert.deepEqual(writes(result.logbook), []);
 });
 
 test("queue queues as before when the check for commits fails", async () => {
-  const failed = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = undefined; });
-  const withCommits = await run("queue", queueArgs(), [change()], (runner) => { runner.firstCommit = "abc123\n"; });
+  const failed = await run("queue", queueArgs(), [change()], (runner) => {
+    runner.firstCommit = undefined;
+  });
+  const withCommits = await run("queue", queueArgs(), [change()], (runner) => {
+    runner.firstCommit = "abc123\n";
+  });
   assert.equal(failed.code, 0, failed.stderr);
   assert.equal(failed.stdout, withCommits.stdout);
   assert.deepEqual(writes(failed.logbook), writes(withCommits.logbook));
@@ -441,7 +575,9 @@ test("queue JSON failures include typed codes and details", async () => {
     {
       name: "ticket-mismatch",
       changes: [change({ ticket: "XYZ-77" })],
-      configure: (runner) => { runner.ticketKey = "ABC"; },
+      configure: (runner) => {
+        runner.ticketKey = "ABC";
+      },
       code: 3,
       category: "refused",
       details: {},
@@ -464,7 +600,9 @@ test("queue JSON failures include typed codes and details", async () => {
     {
       name: "module-version-unsupported",
       changes: [change()],
-      configure: (runner) => { runner.logbookVersion = "1.3.0"; },
+      configure: (runner) => {
+        runner.logbookVersion = "1.3.0";
+      },
       code: 4,
       category: "external",
       details: { module: "logbook", version: "1.3.0", supported_range: "^2.0" },
@@ -473,7 +611,9 @@ test("queue JSON failures include typed codes and details", async () => {
   for (const item of cases) {
     const result = await run("queue", item.args ?? queueArgs(["--json"]), item.changes, item.configure);
     assert.equal(result.code, item.code, item.name);
-    const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+    const output = JSON.parse(result.stdout) as {
+      error: { code: string; message: string; details: Record<string, unknown> };
+    };
     assert.equal(output.error.code, item.name);
     for (const [key, value] of Object.entries(item.details)) {
       assert.deepEqual(output.error.details[key], value, `${item.name}: ${key}`);
@@ -518,7 +658,9 @@ test("unqueue uses usage and not-found category exit codes", async () => {
 
   const missing = await run("unqueue", ["NBR-0007", "--json"], [change()]);
   assert.equal(missing.code, 2);
-  const output = JSON.parse(missing.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+  const output = JSON.parse(missing.stdout) as {
+    error: { code: string; message: string; details: Record<string, unknown> };
+  };
   assert.equal(output.error.code, "change-not-found");
   assert.equal(output.error.message, "Change not found: NBR-0007");
   assert.deepEqual(output.error.details, { change: "NBR-0007" });
@@ -535,7 +677,9 @@ test("unqueue removes the queue flag and target machine", async () => {
 test("unqueue on a claimed change keeps the typed Logbook error", async () => {
   const result = await run("unqueue", ["NBR-0006", "--json"], [change({ queued: true, claimedBy: "laptop-2" })]);
   assert.equal(result.code, 3);
-  const output = JSON.parse(result.stdout) as { error: { code: string; message: string; details: Record<string, unknown> } };
+  const output = JSON.parse(result.stdout) as {
+    error: { code: string; message: string; details: Record<string, unknown> };
+  };
   assert.equal(output.error.code, "claim-held");
   assert.equal(output.error.message, "cannot unqueue NBR-0006: it is claimed by laptop-2");
   assert.deepEqual(output.error.details, { change: "NBR-0006", claimed_by: "laptop-2" });

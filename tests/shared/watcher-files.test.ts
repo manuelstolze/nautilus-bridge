@@ -77,12 +77,24 @@ test("watcherRunning checks the process ID in the machine lock", async () => {
     await mkdir(directory, { recursive: true });
     const path = watcherLockPath(directory);
     await writeFile(path, "4242\n");
-    assert.equal(watcherRunning(directory, (processId) => processId === 4242), true);
-    assert.equal(watcherRunning(directory, (processId) => processId !== 4242), false);
+    assert.equal(
+      watcherRunning(directory, (processId) => processId === 4242),
+      true,
+    );
+    assert.equal(
+      watcherRunning(directory, (processId) => processId !== 4242),
+      false,
+    );
     await writeFile(path, "\n");
-    assert.equal(watcherRunning(directory, () => assert.fail("empty lock has no process ID")), false);
+    assert.equal(
+      watcherRunning(directory, () => assert.fail("empty lock has no process ID")),
+      false,
+    );
     await rm(path);
-    assert.equal(watcherRunning(directory, () => assert.fail("missing lock has no process ID")), false);
+    assert.equal(
+      watcherRunning(directory, () => assert.fail("missing lock has no process ID")),
+      false,
+    );
   });
 });
 
@@ -91,14 +103,29 @@ test("watcherLockOwner returns the live process ID in the lock, and no owner oth
     await mkdir(directory, { recursive: true });
     const path = watcherLockPath(directory);
     await writeFile(path, "4242\n");
-    assert.equal(watcherLockOwner(directory, (processId) => processId === 4242), 4242);
-    assert.equal(watcherLockOwner(directory, () => false), undefined);
+    assert.equal(
+      watcherLockOwner(directory, (processId) => processId === 4242),
+      4242,
+    );
+    assert.equal(
+      watcherLockOwner(directory, () => false),
+      undefined,
+    );
     await writeFile(path, "watcher\n");
-    assert.equal(watcherLockOwner(directory, () => assert.fail("non-numeric lock has no process ID")), undefined);
+    assert.equal(
+      watcherLockOwner(directory, () => assert.fail("non-numeric lock has no process ID")),
+      undefined,
+    );
     await writeFile(path, "");
-    assert.equal(watcherLockOwner(directory, () => assert.fail("empty lock has no process ID")), undefined);
+    assert.equal(
+      watcherLockOwner(directory, () => assert.fail("empty lock has no process ID")),
+      undefined,
+    );
     await rm(path);
-    assert.equal(watcherLockOwner(directory, () => assert.fail("missing lock has no process ID")), undefined);
+    assert.equal(
+      watcherLockOwner(directory, () => assert.fail("missing lock has no process ID")),
+      undefined,
+    );
   });
 });
 
@@ -110,19 +137,28 @@ test("processIsAlive finds this process and not a process that has exited", () =
 const STATE: WatcherState = {
   updatedAt: "2026-11-17T10:05:00.000Z",
   watcher: {
-    class: "retry", reason: "Logbook list failed: broken", since: "2026-11-17T10:00:00.000Z",
-    attempts: 2, nextTry: "2026-11-17T10:15:00.000Z",
+    class: "retry",
+    reason: "Logbook list failed: broken",
+    since: "2026-11-17T10:00:00.000Z",
+    attempts: 2,
+    nextTry: "2026-11-17T10:15:00.000Z",
   },
   hosts: {
     "github.com": {
-      class: "retry", reason: "gh pr list failed: HTTP 502", since: "2026-11-17T09:55:00.000Z",
-      attempts: 1, nextTry: "2026-11-17T10:10:00.000Z",
+      class: "retry",
+      reason: "gh pr list failed: HTTP 502",
+      since: "2026-11-17T09:55:00.000Z",
+      attempts: 1,
+      nextTry: "2026-11-17T10:10:00.000Z",
     },
   },
   changes: {
     "NBR-0006": {
-      class: "retry", reason: "Logbook record failed: push failed", since: "2026-11-17T10:05:00.000Z",
-      attempts: 1, nextTry: "2026-11-17T10:10:00.000Z",
+      class: "retry",
+      reason: "Logbook record failed: push failed",
+      since: "2026-11-17T10:05:00.000Z",
+      attempts: 1,
+      nextTry: "2026-11-17T10:10:00.000Z",
     },
   },
   needsOwner: { "NBR-0007": { reason: "Could not create the Herdr worktree", since: "2026-11-17T10:05:00.000Z" } },

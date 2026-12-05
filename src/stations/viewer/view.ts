@@ -44,9 +44,7 @@ export type ViewLayout = "split" | "single";
 
 // A recorded change is read by its ID through the Logbook. An unrecorded
 // change is a folder in the temporary folder.
-export type RowSource =
-  | { type: "recorded" }
-  | { type: "unrecorded"; folder: string };
+export type RowSource = { type: "recorded" } | { type: "unrecorded"; folder: string };
 
 export type ChangeRow = {
   id: string;
@@ -161,11 +159,13 @@ export function visibleRows(state: Pick<ViewState, "records" | "showAll" | "filt
         value.toLocaleLowerCase().includes(filter),
       );
     })
-    .sort((left, right) =>
-      Number(isUnrecorded(left)) - Number(isUnrecorded(right)) ||
-      left.repository.localeCompare(right.repository) ||
-      (left.volume ?? "").localeCompare(right.volume ?? "") ||
-      (isUnrecorded(left) ? left.slug.localeCompare(right.slug) : left.id.localeCompare(right.id)));
+    .sort(
+      (left, right) =>
+        Number(isUnrecorded(left)) - Number(isUnrecorded(right)) ||
+        left.repository.localeCompare(right.repository) ||
+        (left.volume ?? "").localeCompare(right.volume ?? "") ||
+        (isUnrecorded(left) ? left.slug.localeCompare(right.slug) : left.id.localeCompare(right.id)),
+    );
 }
 
 function isUnrecorded(record: ChangeRow): boolean {
@@ -190,7 +190,8 @@ function moveSelection(state: ViewState, direction: -1 | 1): ViewState {
   const rows = visibleRows(state);
   if (rows.length === 0) return { ...state, selectedId: null };
   const index = selectedIndex(rows, state.selectedId);
-  const next = index < 0 ? (direction > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, index + direction));
+  const next =
+    index < 0 ? (direction > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, index + direction));
   return { ...state, selectedId: rows[next].id };
 }
 
@@ -356,7 +357,10 @@ function readerKey(state: ViewState, key: string): KeyResult {
     return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
   }
   if (lower === "l") return openLog(state);
-  const back = lower === "escape" || key === "\u001b" || lower === "q" ||
+  const back =
+    lower === "escape" ||
+    key === "\u001b" ||
+    lower === "q" ||
     (state.layout === "split" && (lower === "shift-tab" || lower === "h"));
   if (back) return { state: { ...state, screen: "list" } };
   const documentKind = documentForKey(state, key);
@@ -419,7 +423,7 @@ export function parseLogEntry(line: string): LogEntry | null {
   const spec = knownEvent(name);
   const status = name === "bridge.watch.mr.status" ? String(attributes["merge_request.status"]) : undefined;
   const merged = status === "merged";
-  const event = status === undefined ? spec?.label ?? "event" : merged ? "merged" : `mr ${status}`;
+  const event = status === undefined ? (spec?.label ?? "event") : merged ? "merged" : `mr ${status}`;
   return {
     time: record.Timestamp.slice(11, 19),
     subject: String(attributes["change.id"] ?? attributes["host.name"] ?? WATCHER_SUBJECT),
@@ -496,12 +500,20 @@ function logTimestamp(text: string | undefined): number {
 function logLinesForDisplay(state: ViewState): LogItem[] {
   const lines = state.logLines.map((line, index) => {
     const record = parseLogRecord(line);
-    return { item: { line, entry: parseLogEntry(line) }, index, time: logTimestamp(record === "unreadable" ? undefined : record.Timestamp) };
+    return {
+      item: { line, entry: parseLogEntry(line) },
+      index,
+      time: logTimestamp(record === "unreadable" ? undefined : record.Timestamp),
+    };
   });
   if ((state.logDay ?? "today") === "today") {
     const notices = (state.viewerNotices ?? []).filter((notice) => notice.time.slice(0, 10) === state.logDate);
     for (const [index, notice] of notices.entries()) {
-      lines.push({ item: { line: notice.text, entry: noticeEntry(notice) }, index: state.logLines.length + index, time: logTimestamp(notice.time) });
+      lines.push({
+        item: { line: notice.text, entry: noticeEntry(notice) },
+        index: state.logLines.length + index,
+        time: logTimestamp(notice.time),
+      });
     }
   }
   return lines.sort((left, right) => left.time - right.time || left.index - right.index).map(({ item }) => item);
@@ -527,11 +539,18 @@ function logHeaders(state: ViewState): string[] {
   if (state.logNotice) headers.push(...wrapLine(state.logNotice, width));
   const watcherReason = "reason" in state.watcher ? state.watcher.reason : undefined;
   if (state.watcher.status === "error" || watcherReason) {
-    headers.push(...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, width)
-      .map((line) => paint(line, ["danger"], state.color)));
+    headers.push(
+      ...wrapLine(`Watcher stopped on error: ${errorMessage(watcherReason ?? "unknown error")}`, width).map((line) =>
+        paint(line, ["danger"], state.color),
+      ),
+    );
   }
   if (state.logError) {
-    headers.push(...wrapLine(`Log read error: ${errorMessage(state.logError)}`, width).map((line) => paint(line, ["danger"], state.color)));
+    headers.push(
+      ...wrapLine(`Log read error: ${errorMessage(state.logError)}`, width).map((line) =>
+        paint(line, ["danger"], state.color),
+      ),
+    );
   }
   return headers;
 }
@@ -553,7 +572,12 @@ function withLogScroll(state: ViewState, next: ViewState): ViewState {
 }
 
 export function applyLog(state: ViewState, date: string, text: string | undefined, error?: string): ViewState {
-  const lines = text === undefined ? [] : printable(text).replace(/\r?\n$/, "").split(/\r?\n/);
+  const lines =
+    text === undefined
+      ? []
+      : printable(text)
+          .replace(/\r?\n$/, "")
+          .split(/\r?\n/);
   const next = { ...state, logDate: date, logExists: text !== undefined, logLines: lines, logError: error };
   return withLogScroll(state, next);
 }
@@ -582,12 +606,15 @@ function logKey(state: ViewState, key: string): KeyResult {
     };
   }
   if (lower === "up" || lower === "k") return { state: { ...next, logScroll: Math.max(0, next.logScroll - 1) } };
-  if (lower === "down" || lower === "j") return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + 1) } };
+  if (lower === "down" || lower === "j")
+    return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + 1) } };
   if (lower === "pageup" || lower === "pgup") {
     return { state: { ...next, logScroll: Math.max(0, next.logScroll - Math.max(1, logPageSize(next))) } };
   }
   if (lower === "pagedown" || lower === "pgdn") {
-    return { state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + Math.max(1, logPageSize(next))) } };
+    return {
+      state: { ...next, logScroll: Math.min(maxLogScroll(next), next.logScroll + Math.max(1, logPageSize(next))) },
+    };
   }
   if (key === "g") return { state: { ...next, logScroll: 0 } };
   if (key === "G") return { state: { ...next, logScroll: maxLogScroll(next) } };
@@ -616,8 +643,7 @@ function rowNames(record: ChangeRow): string[] {
 }
 
 function isBlocked(record: ChangeRow): boolean {
-  return !isUnrecorded(record) && record.blockedBy.length > 0 &&
-    !["done", "abandoned"].includes(record.statuses.spec);
+  return !isUnrecorded(record) && record.blockedBy.length > 0 && !["done", "abandoned"].includes(record.statuses.spec);
 }
 
 // The queue and claim state of an open recorded change.
@@ -650,19 +676,30 @@ function reviewRequestPill(record: ChangeRow, color: boolean): string | undefine
   return pillText("review", "info", color);
 }
 
-const MERGE_REQUEST_TONES: Record<string, Tone> = { merged: "success", open: "info", draft: "warning", closed: "neutral" };
+const MERGE_REQUEST_TONES: Record<string, Tone> = {
+  merged: "success",
+  open: "info",
+  draft: "warning",
+  closed: "neutral",
+};
 const VERDICT_TONES: Record<Verdict, Tone> = { clean: "success", findings: "warning", incomplete: "neutral" };
 
 // The latest review's verdict as a pill; none for a change without a review.
 function reviewPill(record: ChangeRow, color: boolean): string | undefined {
-  return record.review ? pillText(`review ${record.review.verdict}`, VERDICT_TONES[record.review.verdict], color) : undefined;
+  return record.review
+    ? pillText(`review ${record.review.verdict}`, VERDICT_TONES[record.review.verdict], color)
+    : undefined;
 }
 
 // The merge request status as a pill; none without a merge request status.
 function mergeRequestPill(record: ChangeRow, color: boolean): string | undefined {
   const status = isUnrecorded(record) ? undefined : record.mergeRequestStatus;
   if (!status) return undefined;
-  return pillText(`mr ${status}`, Object.hasOwn(MERGE_REQUEST_TONES, status) ? MERGE_REQUEST_TONES[status] : "neutral", color);
+  return pillText(
+    `mr ${status}`,
+    Object.hasOwn(MERGE_REQUEST_TONES, status) ? MERGE_REQUEST_TONES[status] : "neutral",
+    color,
+  );
 }
 
 // The pills of a change after its documents: blocked, queued or claimed,
@@ -689,7 +726,12 @@ function workflowLine(record: ChangeRow): string | undefined {
 // the document, blocked, queued or claimed, and merge request pills, then
 // the facts that are set with dim labels, the Blocked by lines, and the
 // queued or claimed line. Every line wraps to the width.
-export function cardLines(record: ChangeRow | undefined, width: number, color = false, focus: Focus = "only"): string[] {
+export function cardLines(
+  record: ChangeRow | undefined,
+  width: number,
+  color = false,
+  focus: Focus = "only",
+): string[] {
   if (!record) return [fitText(headingText("No change selected", focus, color), Math.max(1, width)).trimEnd()];
   const facts: Array<[string, string | null | undefined]> = [
     ["Repository", record.repository],
@@ -701,11 +743,14 @@ export function cardLines(record: ChangeRow | undefined, width: number, color = 
       ["Branch", record.branch],
       ["Remote", record.remote],
       ["MR", record.mergeRequest],
-      ["Harness", record.harnessType
-        ? record.harnessModel && record.harnessModel !== "none"
-          ? `${record.harnessType}, model ${record.harnessModel}`
-          : record.harnessType
-        : null],
+      [
+        "Harness",
+        record.harnessType
+          ? record.harnessModel && record.harnessModel !== "none"
+            ? `${record.harnessType}, model ${record.harnessModel}`
+            : record.harnessType
+          : null,
+      ],
     );
   }
   if (record.reviewRequest) facts.push(["Review", "requested"]);
@@ -716,7 +761,10 @@ export function cardLines(record: ChangeRow | undefined, width: number, color = 
   return cardText({
     title: isUnrecorded(record) ? record.id : `${record.id} ${record.slug}`,
     pills: [
-      ...docPillsText(DOCUMENT_KINDS.map((kind) => [kind, record.statuses[kind]]), color),
+      ...docPillsText(
+        DOCUMENT_KINDS.map((kind) => [kind, record.statuses[kind]]),
+        color,
+      ),
       ...changePills(record, color),
     ],
     facts: facts.filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== ""),
@@ -729,7 +777,10 @@ export function cardLines(record: ChangeRow | undefined, width: number, color = 
 
 // The document cells for spec, plan, and tasks, in that order.
 function documentCells(record: ChangeRow, color: boolean): string {
-  return docCellsText(DOCUMENT_KINDS.map((kind) => record.statuses[kind]), color);
+  return docCellsText(
+    DOCUMENT_KINDS.map((kind) => record.statuses[kind]),
+    color,
+  );
 }
 
 // The cells and pills of a row.
@@ -805,7 +856,9 @@ export function changeRowLines(
   if (!isUnrecorded(record)) {
     const room = width - visibleWidth(`${record.id}   ${status}`);
     if (room >= MIN_SLUG + 1) {
-      const slug = Array.from(record.slug).slice(0, room - 1).join("");
+      const slug = Array.from(record.slug)
+        .slice(0, room - 1)
+        .join("");
       return [`${record.id} ${slug}…  ${status}`, ...markerLines];
     }
   }
@@ -848,7 +901,8 @@ function listBody(state: ViewState, rows: ChangeRow[], ruleWidth: number, width:
 // rows, scrolled so the selected row stays in view. Section headings are
 // strips on the darker surface, and the selected row is filled.
 function changesContent(state: ViewState, ruleWidth: number, width: number, height: number, error: boolean): string[] {
-  const headers = error && state.error ? [fitText(` ${paint(`Error: ${state.error}`, ["danger"], state.color)}`, width)] : [];
+  const headers =
+    error && state.error ? [fitText(` ${paint(`Error: ${state.error}`, ["danger"], state.color)}`, width)] : [];
   const rowWidth = Math.max(1, width - 3);
   let body = listBody(state, visibleRows(state), ruleWidth, rowWidth);
   const bodyHeight = Math.max(0, height - headers.length);
@@ -859,10 +913,18 @@ function changesContent(state: ViewState, ruleWidth: number, width: number, heig
   } else {
     body = body.slice(0, bodyHeight);
   }
-  return [...headers, ...body.map((line) => {
-    if (line.section) return sectionText(line.text, width, state.color);
-    return selectedRowText(fitText(line.text, rowWidth).trimEnd(), width, line.id !== undefined && line.id === state.selectedId, state.color);
-  })];
+  return [
+    ...headers,
+    ...body.map((line) => {
+      if (line.section) return sectionText(line.text, width, state.color);
+      return selectedRowText(
+        fitText(line.text, rowWidth).trimEnd(),
+        width,
+        line.id !== undefined && line.id === state.selectedId,
+        state.color,
+      );
+    }),
+  ];
 }
 
 // A section heading as a strip on the darker surface.
@@ -903,12 +965,16 @@ const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · m raw · PgUp/Dn · 1-3 
 // stopping.
 export function watcherPill(watcher: WatcherState, failures?: WatcherFailures): { label: string; tone: Tone } {
   switch (watcher.status) {
-    case "on": return failures?.watcher
-      ? { label: `retrying since ${clockTime(failures.watcher.since)}`, tone: "warning" }
-      : { label: "watcher on", tone: "success" };
-    case "off": return { label: "watcher off", tone: "neutral" };
-    case "error": return { label: "stopped on error", tone: "danger" };
-    case "stopping": return { label: "stopping…", tone: "neutral" };
+    case "on":
+      return failures?.watcher
+        ? { label: `retrying since ${clockTime(failures.watcher.since)}`, tone: "warning" }
+        : { label: "watcher on", tone: "success" };
+    case "off":
+      return { label: "watcher off", tone: "neutral" };
+    case "error":
+      return { label: "stopped on error", tone: "danger" };
+    case "stopping":
+      return { label: "stopping…", tone: "neutral" };
   }
 }
 
@@ -927,9 +993,7 @@ function helpLine(
     delegationPaused?: boolean;
   } = { color: true },
 ): string {
-  const keys = width < 40
-    ? (base.startsWith("j/k") || base.startsWith("s sync") ? "s sync q" : "↑↓ j/k")
-    : base;
+  const keys = width < 40 ? (base.startsWith("j/k") || base.startsWith("s sync") ? "s sync q" : "↑↓ j/k") : base;
   const status = watcherPill(watcher, options.failures);
   return statusBarText({
     keys,
@@ -982,7 +1046,13 @@ export type SplitSizes = { left: number; right: number; area: number; card: numb
 // at least 44 columns; with split false there is none. The card fits its
 // content and shrinks first when the screen is short; the document keeps at
 // least three rows.
-export function splitSizes(width: number, height: number, cardHeight: number, reservedRows = 0, split = true): SplitSizes {
+export function splitSizes(
+  width: number,
+  height: number,
+  cardHeight: number,
+  reservedRows = 0,
+  split = true,
+): SplitSizes {
   const screenWidth = Math.max(0, width);
   const area = Math.max(0, height - TAB_ROWS - 1 - Math.max(0, reservedRows));
   const left = split ? Math.min(screenWidth, Math.max(LEFT_MIN_WIDTH, Math.floor(screenWidth / 3))) : 0;
@@ -1024,7 +1094,8 @@ function documentContent(state: ViewState, area: DocumentArea): string[] {
 export type SurfaceView = { lines: string[]; width: number; height: number; tone: Token; padding: number };
 
 // A screen's surfaces, side by side in a row or stacked in a column.
-export type LayoutView = SurfaceView | { direction: "row" | "column"; width: number; height: number; children: LayoutView[] };
+export type LayoutView =
+  SurfaceView | { direction: "row" | "column"; width: number; height: number; children: LayoutView[] };
 
 // A screen between the tab bar and the status bar: its surfaces and the
 // status bar's text.
@@ -1046,8 +1117,20 @@ function readerColumn(state: ViewState, geometry: { sizes: SplitSizes; card: str
   const { right, area, card, document } = geometry.sizes;
   return column(right, area, [
     { lines: geometry.card, width: right, height: card, tone: "surface1", padding: 1 },
-    { lines: [switcherText(state.documentKind, right, state.color, selectedRecord(state)?.review !== undefined)], width: right, height: Math.min(SWITCHER_ROWS, area), tone: "surface0", padding: 0 },
-    { lines: documentContent(state, documentArea(state, geometry)), width: right, height: document, tone: "base", padding: 1 },
+    {
+      lines: [switcherText(state.documentKind, right, state.color, selectedRecord(state)?.review !== undefined)],
+      width: right,
+      height: Math.min(SWITCHER_ROWS, area),
+      tone: "surface0",
+      padding: 0,
+    },
+    {
+      lines: documentContent(state, documentArea(state, geometry)),
+      width: right,
+      height: document,
+      tone: "base",
+      padding: 1,
+    },
   ]);
 }
 
@@ -1067,8 +1150,10 @@ function rawDocumentLines(text: string, width: number, color: boolean): Rendered
     const inFrontmatter = frontmatter;
     const wrapped = wrapLine(line, width);
     if (!color) result.push(...wrapped.map((part) => ({ text: part, mode: "wrap" as const })));
-    else if (inFrontmatter) result.push(...wrapped.map((part) => ({ text: `${DIM}${part}${RESET}`, mode: "wrap" as const })));
-    else if (/^#{1,6}\s/.test(line)) result.push(...wrapped.map((part) => ({ text: `${BOLD}${part}${RESET}`, mode: "wrap" as const })));
+    else if (inFrontmatter)
+      result.push(...wrapped.map((part) => ({ text: `${DIM}${part}${RESET}`, mode: "wrap" as const })));
+    else if (/^#{1,6}\s/.test(line))
+      result.push(...wrapped.map((part) => ({ text: `${BOLD}${part}${RESET}`, mode: "wrap" as const })));
     else result.push(...wrapped.map((part) => ({ text: part, mode: "wrap" as const })));
     if (frontmatter && index > 0 && line === "---") frontmatter = false;
   }
@@ -1081,7 +1166,11 @@ export function cachedDocumentLines(state: ViewState, width: number): RenderedLi
   const split = layoutFor(state.width) === "split";
   if (split && !state.selectedId) return [{ text: "No change selected", mode: "wrap" }];
   const documentText = split && state.documentFor !== state.selectedId ? "" : state.documentText;
-  const text = documentText ?? (state.documentKind === "review" ? "This change has no review. Run `bridge review` for it." : `${state.documentKind}.md does not exist yet`);
+  const text =
+    documentText ??
+    (state.documentKind === "review"
+      ? "This change has no review. Run `bridge review` for it."
+      : `${state.documentKind}.md does not exist yet`);
   const key = JSON.stringify([text, width, state.color, state.color ? getColorDepth() : "none", state.raw]);
   const cached = RENDERED_DOCUMENT_CACHE.get(key);
   if (cached) return cached;
@@ -1096,9 +1185,12 @@ export function cachedDocumentLines(state: ViewState, width: number): RenderedLi
 
 function maxDocumentPan(state: ViewState, width: number): number {
   if (state.raw) return 0;
-  const widest = Math.max(0, ...cachedDocumentLines(state, width)
-    .filter((line) => line.mode === "pan")
-    .map((line) => visibleWidth(line.text)));
+  const widest = Math.max(
+    0,
+    ...cachedDocumentLines(state, width)
+      .filter((line) => line.mode === "pan")
+      .map((line) => visibleWidth(line.text)),
+  );
   return Math.max(0, widest - width);
 }
 
@@ -1152,11 +1244,23 @@ export function logView(state: ViewState): ScreenView {
   const pill = watcherPill(state.watcher, state.failures);
   const filters = [state.logChangeFilter, state.logProblemsOnly ? "problems" : undefined].filter(Boolean).join(" · ");
   const title = `Watcher log ${state.logDate}${filters ? ` · ${filters}` : ""}`;
-  const strip = stripText(` ${headingText(title, "only", state.color)}`, pillText(pill.label, pill.tone, state.color), width, "surface1", state.color);
+  const strip = stripText(
+    ` ${headingText(title, "only", state.color)}`,
+    pillText(pill.label, pill.tone, state.color),
+    width,
+    "surface1",
+    state.color,
+  );
   return {
     body: column(width, height, [
       { lines: [strip], width, height: Math.min(LOG_STRIP_ROWS, height), tone: "surface1", padding: 0 },
-      { lines: [...headers, ...content.slice(start, start + contentHeight)], width, height: Math.max(0, height - LOG_STRIP_ROWS), tone: "surface0", padding: 1 },
+      {
+        lines: [...headers, ...content.slice(start, start + contentHeight)],
+        width,
+        height: Math.max(0, height - LOG_STRIP_ROWS),
+        tone: "surface0",
+        padding: 1,
+      },
     ]),
     help: stateHelpLine(state, LOG_HELP, "Esc/l back"),
   };
@@ -1208,7 +1312,7 @@ export function terminalKey(text: string | undefined, key: TerminalKey): string 
     case "escape":
     case "return":
     case "backspace":
-      return key.name === "return" ? "enter" : key.name ?? "";
+      return key.name === "return" ? "enter" : (key.name ?? "");
     default:
       return text || key.name || "";
   }
@@ -1378,14 +1482,21 @@ export async function readReviewDocument(temporaryDirectory: string, row: Change
     `# Review: ${review.verdict}`,
     "",
     `Commit \`${record.commit}\` against merge base \`${record.merge_base}\` with \`${record.base}\`, started ${record.started_at}.`,
-    ...(record.uncommitted_changes ? ["", "The worktree had uncommitted changes that this review does not cover."] : []),
+    ...(record.uncommitted_changes
+      ? ["", "The worktree had uncommitted changes that this review does not cover."]
+      : []),
     "",
     `Report folder: \`${review.folder}\``,
   ];
   for (const axis of review.axes) {
     const title = `${axis.axis.charAt(0).toUpperCase()}${axis.axis.slice(1)}`;
     if (axis.state !== "read") {
-      parts.push("", `# ${title}: ${AXIS_STATE_TEXT[axis.state]}`, "", `The axis file \`${axis.path}\` is ${AXIS_STATE_TEXT[axis.state]}.`);
+      parts.push(
+        "",
+        `# ${title}: ${AXIS_STATE_TEXT[axis.state]}`,
+        "",
+        `The axis file \`${axis.path}\` is ${AXIS_STATE_TEXT[axis.state]}.`,
+      );
       continue;
     }
     let text: string;
@@ -1477,8 +1588,13 @@ export function applyDocumentLoad(
   request: DocumentLoad,
   result: DocumentResult,
 ): ViewState {
-  if (request.id !== currentLoadId || !showsDocument(state) ||
-    state.selectedId !== request.selectedId || state.documentKind !== request.documentKind) return state;
+  if (
+    request.id !== currentLoadId ||
+    !showsDocument(state) ||
+    state.selectedId !== request.selectedId ||
+    state.documentKind !== request.documentKind
+  )
+    return state;
   const unchanged = state.documentFor === request.selectedId && state.documentText === result.text;
   return {
     ...state,
@@ -1557,7 +1673,7 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--help" || argument === "-h") return { help: true };
-    if (argument.startsWith("-") && !VIEW_OPTIONS.includes(argument as typeof VIEW_OPTIONS[number])) {
+    if (argument.startsWith("-") && !VIEW_OPTIONS.includes(argument as (typeof VIEW_OPTIONS)[number])) {
       return { error: `unknown option: ${argument}` };
     }
     if (argument === "--no-watch") {
@@ -1581,17 +1697,18 @@ export function parseViewArguments(args: string[]): ParsedViewArguments | { help
   }
   if (noWatch && interval !== undefined) return { error: "--interval cannot be used with --no-watch" };
   if (noWatch && maxAgents !== undefined) return { error: "--max-agents cannot be used with --no-watch" };
-  return { noWatch, ...(interval === undefined ? {} : { interval }), ...(maxAgents === undefined ? {} : { maxAgents }) };
+  return {
+    noWatch,
+    ...(interval === undefined ? {} : { interval }),
+    ...(maxAgents === undefined ? {} : { maxAgents }),
+  };
 }
 
 // The viewer needs at least one registered Logbook volume. Other warnings and
 // errors in the Logbook's content do not stop it. If check cannot run, refresh
 // shows the list errors. The warning text comes from `logbook check` and is
 // checked against its output (NBR-0036, T01).
-export async function startupProblem(
-  location: ModuleLocation,
-  logbook: Logbook,
-): Promise<BridgeError | undefined> {
+export async function startupProblem(location: ModuleLocation, logbook: Logbook): Promise<BridgeError | undefined> {
   if (!location.available) return bridgeError("logbook-unavailable", "The Logbook command was not found.");
   const result = await logbook.check();
   if (!result.ok) return undefined;

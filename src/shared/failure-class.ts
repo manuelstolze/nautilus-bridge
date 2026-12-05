@@ -13,10 +13,7 @@ const STOP_CODES: ReadonlySet<string> = new Set([
   "unsupported-runtime",
 ]);
 
-const SKIP_CODES: ReadonlySet<string> = new Set([
-  "repository-unavailable",
-  "entry-not-found",
-]);
+const SKIP_CODES: ReadonlySet<string> = new Set(["repository-unavailable", "entry-not-found"]);
 
 // Classifies a failure by its error code. `external`, `remote-unreachable`,
 // and every code that is not a stop or skip code are retried. Lock errors and

@@ -4,7 +4,12 @@ import { InMemoryHerdr, PICKER_OUTPUT } from "./in-memory-herdr.ts";
 
 function clock(): { now: () => number; advance: (milliseconds: number) => void } {
   let time = 0;
-  return { now: () => time, advance: (milliseconds) => { time += milliseconds; } };
+  return {
+    now: () => time,
+    advance: (milliseconds) => {
+      time += milliseconds;
+    },
+  };
 }
 
 function output(herdr: InMemoryHerdr, args: string[]): Record<string, any> {
@@ -15,19 +20,34 @@ function output(herdr: InMemoryHerdr, args: string[]): Record<string, any> {
 
 test("the in-memory Herdr answers worktree commands in the shapes the helm parses", () => {
   const herdr = new InMemoryHerdr(clock().now);
-  const created = output(herdr, ["worktree", "create", "--cwd", "/repo", "--branch", "feat/x", "--base", "main", "--no-focus"]);
+  const created = output(herdr, [
+    "worktree",
+    "create",
+    "--cwd",
+    "/repo",
+    "--branch",
+    "feat/x",
+    "--base",
+    "main",
+    "--no-focus",
+  ]);
   assert.equal(created.worktree.path, "/worktrees/feat-x");
   assert.equal(typeof created.root_pane.pane_id, "string");
   assert.equal(typeof created.root_pane.workspace_id, "string");
 
   const listed = output(herdr, ["worktree", "list", "--cwd", "/repo"]);
-  assert.deepEqual(listed.worktrees, [{ branch: "feat/x", path: "/worktrees/feat-x", open_workspace_id: created.root_pane.workspace_id }]);
+  assert.deepEqual(listed.worktrees, [
+    { branch: "feat/x", path: "/worktrees/feat-x", open_workspace_id: created.root_pane.workspace_id },
+  ]);
 
   const opened = output(herdr, ["worktree", "open", "--path", "/worktrees/feat-x", "--no-focus"]);
   assert.equal(opened.worktree.path, "/worktrees/feat-x");
   assert.equal(opened.workspace.id, opened.root_pane.workspace_id);
   assert.notEqual(opened.root_pane.pane_id, created.root_pane.pane_id);
-  assert.deepEqual(herdr.panes.map((pane) => pane.id), [opened.root_pane.pane_id]);
+  assert.deepEqual(
+    herdr.panes.map((pane) => pane.id),
+    [opened.root_pane.pane_id],
+  );
 });
 
 test("the in-memory Herdr answers pane commands in the shapes the helm parses", () => {
@@ -37,15 +57,28 @@ test("the in-memory Herdr answers pane commands in the shapes the helm parses", 
   const pane = herdr.addPane(worktree, { agent: "pi", changes: [{ at: 1_000, status: "blocked" }] });
 
   const panes = output(herdr, ["pane", "list"]).panes;
-  assert.deepEqual(panes, [{ pane_id: pane.id, workspace_id: worktree.workspaceId, cwd: worktree.path, foreground_cwd: worktree.path, agent: "pi" }]);
+  assert.deepEqual(panes, [
+    {
+      pane_id: pane.id,
+      workspace_id: worktree.workspaceId,
+      cwd: worktree.path,
+      foreground_cwd: worktree.path,
+      agent: "pi",
+    },
+  ]);
   assert.deepEqual(output(herdr, ["pane", "get", pane.id]).pane, {
-    pane_id: pane.id, agent_status: "idle", workspace_id: worktree.workspaceId, agent: "pi",
+    pane_id: pane.id,
+    agent_status: "idle",
+    workspace_id: worktree.workspaceId,
+    agent: "pi",
   });
   time.advance(1_000);
   assert.equal(output(herdr, ["pane", "get", pane.id]).pane.agent_status, "blocked");
 
   assert.deepEqual(output(herdr, ["pane", "process-info", "--pane", pane.id]).process_info, {
-    shell_pid: 100, foreground_process_group_id: 200, foreground_processes: [{ argv0: "pi", name: "node" }],
+    shell_pid: 100,
+    foreground_process_group_id: 200,
+    foreground_processes: [{ argv0: "pi", name: "node" }],
   });
   assert.equal(herdr.run("herdr", ["pane", "get", "pane-none"]).code, 1);
 });
@@ -65,7 +98,10 @@ test("the in-memory Herdr shows the harness picker until a key answers it", () =
 test("the in-memory Herdr starts an agent in a plain shell and refuses an invalid agent name", () => {
   const herdr = new InMemoryHerdr(clock().now);
   const pane = herdr.addPane(herdr.addWorktree("feat/x", "/worktrees/feat-x"), { content: "shell" });
-  assert.equal(output(herdr, ["pane", "process-info", "--pane", pane.id]).process_info.foreground_process_group_id, 100);
+  assert.equal(
+    output(herdr, ["pane", "process-info", "--pane", pane.id]).process_info.foreground_process_group_id,
+    100,
+  );
   assert.equal(herdr.run("herdr", ["agent", "start", "Bad_Name", "--kind", "pi", "--pane", pane.id]).code, 1);
   assert.equal(herdr.run("herdr", ["agent", "start", "nbr-0006", "--kind", "pi", "--pane", pane.id]).code, 0);
   assert.equal(pane.agent, "pi");
@@ -83,7 +119,8 @@ test("the in-memory Herdr refuses an over-long line like Herdr until the line li
   assert.deepEqual(JSON.parse(refused.stderr), {
     error: {
       code: "pane_send_failed",
-      message: "input contains a 1101-byte line but the terminal is in canonical mode with a 1024-byte limit; wait for the shell prompt and retry",
+      message:
+        "input contains a 1101-byte line but the terminal is in canonical mode with a 1024-byte limit; wait for the shell prompt and retry",
     },
     id: "cli:request",
   });
@@ -106,5 +143,9 @@ test("the in-memory Herdr records every call in order and refuses other commands
     { command: "herdr", args: ["tab", "list"] },
     { command: "git", args: ["status"] },
   ]);
-  assert.deepEqual(herdr.herdrCalls(), [["pane", "list"], ["pane", "list"], ["tab", "list"]]);
+  assert.deepEqual(herdr.herdrCalls(), [
+    ["pane", "list"],
+    ["pane", "list"],
+    ["tab", "list"],
+  ]);
 });

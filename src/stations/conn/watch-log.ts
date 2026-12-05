@@ -30,7 +30,10 @@ export const FOLLOW_POLL_MS = 500;
 // Prints the day's file. With --follow it then checks the file size every
 // 500 ms, prints each new whole line, and moves to the next day's file when
 // the UTC date changes, until it is interrupted.
-export async function printWatchLog(options: WatchLogOptions, dependencies: WatchLogDependencies): Promise<WatchLogResult> {
+export async function printWatchLog(
+  options: WatchLogOptions,
+  dependencies: WatchLogDependencies,
+): Promise<WatchLogResult> {
   const day = options.date ?? utcDay(dependencies.now());
   if (options.date !== undefined && !existsSync(dayPath(dependencies.directory, day))) {
     return { usage: `no watcher log for ${day}` };
@@ -98,7 +101,11 @@ function readNew(reader: Reader, print: (line: string, number: number) => void):
   }
 }
 
-async function follow(reader: Reader, print: (line: string, number: number) => void, dependencies: WatchLogDependencies): Promise<void> {
+async function follow(
+  reader: Reader,
+  print: (line: string, number: number) => void,
+  dependencies: WatchLogDependencies,
+): Promise<void> {
   const interrupt = new AbortController();
   const stopListening = dependencies.onSignal(() => interrupt.abort());
   try {

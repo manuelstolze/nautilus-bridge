@@ -6,7 +6,7 @@ export const HARNESS_TYPES = [
   { name: "pi", key: "p" },
   { name: "claude", key: "c" },
 ] as const;
-export type HarnessType = typeof HARNESS_TYPES[number]["name"];
+export type HarnessType = (typeof HARNESS_TYPES)[number]["name"];
 export const DEFAULT_HARNESS_TYPE: HarnessType = HARNESS_TYPES[0].name;
 export const HARNESS_TYPE_NAMES = HARNESS_TYPES.map((agent) => agent.name);
 

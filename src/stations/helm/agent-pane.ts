@@ -148,29 +148,47 @@ async function prepare(
     status = pane.status;
     if (pane.agent) {
       if (options.harnessTypeGiven && pane.agent !== options.harnessType) {
-        return failure(`The worktree's agent is '${pane.agent}'. Resume it without --harness-type or with --harness-type ${pane.agent}. No prompt was sent.`, {
-          agent: pane.agent, workspace, worktree: worktreePath, agent_status: status,
-        });
+        return failure(
+          `The worktree's agent is '${pane.agent}'. Resume it without --harness-type or with --harness-type ${pane.agent}. No prompt was sent.`,
+          {
+            agent: pane.agent,
+            workspace,
+            worktree: worktreePath,
+            agent_status: status,
+          },
+        );
       }
       agent = pane.agent;
       found = { agent };
     }
     if (status === "working" || status === "blocked") {
       return failure(`The existing worktree has an agent with status '${status}'. No prompt was sent.`, {
-        ...found, workspace, worktree: worktreePath, agent_status: status,
+        ...found,
+        workspace,
+        worktree: worktreePath,
+        agent_status: status,
       });
     }
     if (!options.resume) {
       return failure(`The existing worktree has status '${status}'. Ask the owner before using --resume.`, {
-        ...found, workspace, worktree: worktreePath, agent_status: status,
+        ...found,
+        workspace,
+        worktree: worktreePath,
+        agent_status: status,
       });
     }
     // Sending checks the agent in the foreground, so do not guess an agent Herdr
     // does not name.
     if (pane.hasAgent && !(pane.agent && isHarnessType(pane.agent)) && !options.harnessTypeGiven) {
-      return failure(`The worktree's agent is unknown. Resume it with --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`, {
-        ...found, workspace, worktree: worktreePath, agent_status: status,
-      });
+      return failure(
+        `The worktree's agent is unknown. Resume it with --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`,
+        {
+          ...found,
+          workspace,
+          worktree: worktreePath,
+          agent_status: status,
+        },
+      );
     }
     mode = "resumed";
     if (paneId && !pane.hasAgent) needsReadyWait = true;
@@ -178,7 +196,10 @@ async function prepare(
       const openResult = runner.run("herdr", ["worktree", "open", "--path", worktreePath, "--no-focus"]);
       if (openResult.code !== 0) {
         return failure(`Could not open the existing worktree: ${(openResult.stderr || openResult.stdout).trim()}`, {
-          ...found, workspace, worktree: worktreePath, agent_status: "missing",
+          ...found,
+          workspace,
+          worktree: worktreePath,
+          agent_status: "missing",
         });
       }
       try {
@@ -188,20 +209,32 @@ async function prepare(
         workspace = opened.workspace ?? workspace;
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error), {
-          ...found, worktree: worktreePath, agent_status: "missing",
+          ...found,
+          worktree: worktreePath,
+          agent_status: "missing",
         });
       }
       if (!paneId) {
         return failure("Herdr opened the worktree but returned no root pane.", {
-          ...found, workspace, worktree: worktreePath, agent_status: "missing",
+          ...found,
+          workspace,
+          worktree: worktreePath,
+          agent_status: "missing",
         });
       }
       needsReadyWait = true;
     }
   } else {
     const createResult = runner.run("herdr", [
-      "worktree", "create", "--cwd", options.repositoryPath, "--branch", options.branch,
-      "--base", options.base, "--no-focus",
+      "worktree",
+      "create",
+      "--cwd",
+      options.repositoryPath,
+      "--branch",
+      options.branch,
+      "--base",
+      options.base,
+      "--no-focus",
     ]);
     if (createResult.code !== 0) {
       return failure(`Could not create the Herdr worktree: ${(createResult.stderr || createResult.stdout).trim()}`);
@@ -223,7 +256,10 @@ async function prepare(
 
   if (!paneId) {
     return failure("No Herdr pane is available for this worktree.", {
-      ...found, workspace, worktree: worktreePath, agent_status: status,
+      ...found,
+      workspace,
+      worktree: worktreePath,
+      agent_status: status,
     });
   }
 
@@ -235,21 +271,36 @@ async function prepare(
     const prepared = await prepareAgent(runner, paneId, promptAgent, options.herdrName, options.timeoutMs, runtime);
     if (prepared.error) {
       return failure(prepared.error, {
-        ...found, workspace: prepared.workspace ?? workspace, worktree: worktreePath, agent_status: prepared.status,
+        ...found,
+        workspace: prepared.workspace ?? workspace,
+        worktree: worktreePath,
+        agent_status: prepared.status,
       });
     }
     const ready = await waitForAgent(runner, paneId, Math.max(0, sendDeadline - runtime.now()), runtime);
     status = ready.status;
     workspace = ready.workspace ?? workspace;
     if (ready.timedOut) {
-      return failure(`No ready agent appeared within ${options.timeoutMs / 1000} seconds. Check the Herdr workspace before continuing.`, {
-        ...found, workspace, worktree: worktreePath, agent_status: status,
-      });
+      return failure(
+        `No ready agent appeared within ${options.timeoutMs / 1000} seconds. Check the Herdr workspace before continuing.`,
+        {
+          ...found,
+          workspace,
+          worktree: worktreePath,
+          agent_status: status,
+        },
+      );
     }
     if (status !== "idle") {
-      return failure(`The Herdr agent became '${status}' before the prompt was sent. No prompt was sent.${blocked(runner, paneId, promptAgent, status)}`, {
-        ...found, workspace, worktree: worktreePath, agent_status: status,
-      });
+      return failure(
+        `The Herdr agent became '${status}' before the prompt was sent. No prompt was sent.${blocked(runner, paneId, promptAgent, status)}`,
+        {
+          ...found,
+          workspace,
+          worktree: worktreePath,
+          agent_status: status,
+        },
+      );
     }
   }
 
@@ -347,7 +398,12 @@ async function startPicker(
   paneId: string,
   pickerPath: string,
   timeoutMs: number,
-): Promise<{ status: AgentStatus; agent?: string | undefined; workspace?: string | undefined; error?: string | undefined }> {
+): Promise<{
+  status: AgentStatus;
+  agent?: string | undefined;
+  workspace?: string | undefined;
+  error?: string | undefined;
+}> {
   const deadline = runtime.now() + timeoutMs;
   let started = false;
   while (true) {
@@ -356,14 +412,20 @@ async function startPicker(
     if (!started && shellInForeground(runner, paneId)) {
       const run = runner.run("herdr", ["pane", "run", paneId, shellQuoted(pickerPath)]);
       if (run.code !== 0) {
-        return { ...current, error: `Could not start the harness picker in the review tab: ${(run.stderr || run.stdout).trim()}` };
+        return {
+          ...current,
+          error: `Could not start the harness picker in the review tab: ${(run.stderr || run.stdout).trim()}`,
+        };
       }
       started = true;
       continue;
     }
     const remaining = deadline - runtime.now();
     if (remaining <= 0) {
-      return { ...current, error: `The review tab showed no shell, picker, or agent within ${timeoutMs / 1000} seconds. Check the Herdr workspace.` };
+      return {
+        ...current,
+        error: `The review tab showed no shell, picker, or agent within ${timeoutMs / 1000} seconds. Check the Herdr workspace.`,
+      };
     }
     await runtime.sleep(Math.min(POLL_INTERVAL_MS, remaining));
   }
@@ -376,8 +438,15 @@ async function openReviewTab(
 ): Promise<{ ok: true; tab: ReviewTab } | PaneFailure> {
   const details: PaneDetails = { workspace: options.workspace, worktree: options.worktreePath };
   const created = runner.run("herdr", [
-    "tab", "create", "--workspace", options.workspace, "--cwd", options.worktreePath,
-    "--label", options.label, "--no-focus",
+    "tab",
+    "create",
+    "--workspace",
+    options.workspace,
+    "--cwd",
+    options.worktreePath,
+    "--label",
+    options.label,
+    "--no-focus",
   ]);
   if (created.code !== 0) {
     return failure(`Could not open a Herdr tab: ${(created.stderr || created.stdout).trim()}`, details);
@@ -389,7 +458,8 @@ async function openReviewTab(
     const rootPane = record(result.root_pane);
     paneId = typeof rootPane?.pane_id === "string" ? rootPane.pane_id : undefined;
     const tab = record(result.tab);
-    tabId = typeof tab?.tab_id === "string" ? tab.tab_id : typeof rootPane?.tab_id === "string" ? rootPane.tab_id : undefined;
+    tabId =
+      typeof tab?.tab_id === "string" ? tab.tab_id : typeof rootPane?.tab_id === "string" ? rootPane.tab_id : undefined;
   } catch (error) {
     return failure(error instanceof Error ? error.message : String(error), details);
   }
@@ -398,7 +468,14 @@ async function openReviewTab(
   const picker = await startPicker(runner, runtime, paneId, options.pickerPath ?? PICKER_PATH, options.timeoutMs);
   if (picker.error) return failure(picker.error, { ...details, agent_status: picker.status });
   if (options.harnessType) {
-    const prepared = await prepareAgent(runner, paneId, options.harnessType, options.herdrName, options.timeoutMs, runtime);
+    const prepared = await prepareAgent(
+      runner,
+      paneId,
+      options.harnessType,
+      options.herdrName,
+      options.timeoutMs,
+      runtime,
+    );
     if (prepared.error) return failure(prepared.error, { ...details, agent_status: prepared.status });
   }
 
@@ -422,24 +499,46 @@ async function openReviewTab(
           }
           const remaining = deadline - runtime.now();
           if (remaining <= 0) {
-            return failure(`No harness type was picked in the review tab within ${options.timeoutMs / 1000} seconds. No prompt was sent.`, {
-              ...details, agent_status: current.status,
-            });
+            return failure(
+              `No harness type was picked in the review tab within ${options.timeoutMs / 1000} seconds. No prompt was sent.`,
+              {
+                ...details,
+                agent_status: current.status,
+              },
+            );
           }
           await runtime.sleep(Math.min(POLL_INTERVAL_MS, remaining));
         }
         const ready = await waitForAgent(runner, readyPaneId, Math.max(0, deadline - runtime.now()), runtime);
         if (ready.timedOut) {
-          return failure(`No ready agent appeared in the review tab within ${options.timeoutMs / 1000} seconds. No prompt was sent.`, {
-            ...details, agent: agent, agent_status: ready.status,
-          });
+          return failure(
+            `No ready agent appeared in the review tab within ${options.timeoutMs / 1000} seconds. No prompt was sent.`,
+            {
+              ...details,
+              agent: agent,
+              agent_status: ready.status,
+            },
+          );
         }
         if (ready.status !== "idle") {
-          return failure(`The review agent became '${ready.status}' before the prompt was sent. No prompt was sent.${blocked(runner, readyPaneId, agent, ready.status)}`, {
-            ...details, agent: agent, agent_status: ready.status,
-          });
+          return failure(
+            `The review agent became '${ready.status}' before the prompt was sent. No prompt was sent.${blocked(runner, readyPaneId, agent, ready.status)}`,
+            {
+              ...details,
+              agent: agent,
+              agent_status: ready.status,
+            },
+          );
         }
-        const sent = await sendPrompt({ runner, paneId: readyPaneId, agent, prompt, deadline, workspace: options.workspace, runtime });
+        const sent = await sendPrompt({
+          runner,
+          paneId: readyPaneId,
+          agent,
+          prompt,
+          deadline,
+          workspace: options.workspace,
+          runtime,
+        });
         if (!sent.sent) return failure(sent.message, { ...details, agent, agent_status: sent.status ?? ready.status });
         const final = getPaneStatus(runner, readyPaneId);
         return { ok: true, harnessType: agent, status: final.status === "missing" ? ready.status : final.status };
@@ -477,8 +576,11 @@ function isLineLimitRefusal(result: CommandResult): boolean {
   try {
     const response = record(JSON.parse(result.stderr));
     const error = record(response?.error);
-    return error?.code === "pane_send_failed" && typeof error.message === "string" &&
-      HERDR_LINE_LIMIT_MESSAGE.test(error.message);
+    return (
+      error?.code === "pane_send_failed" &&
+      typeof error.message === "string" &&
+      HERDR_LINE_LIMIT_MESSAGE.test(error.message)
+    );
   } catch {
     return false;
   }
@@ -500,7 +602,10 @@ function parsedOutput(output: string, label: string): unknown {
 }
 
 // `herdr worktree create` and `herdr worktree open` answer in the same shape.
-function openedWorktree(output: string, label: string): { paneId?: string | undefined; worktreePath?: string | undefined; workspace?: string | undefined } {
+function openedWorktree(
+  output: string,
+  label: string,
+): { paneId?: string | undefined; worktreePath?: string | undefined; workspace?: string | undefined } {
   const result = herdrResult(output, label);
   const rootPane = record(result.root_pane);
   const worktree = record(result.worktree);
@@ -508,9 +613,12 @@ function openedWorktree(output: string, label: string): { paneId?: string | unde
   return {
     paneId: typeof rootPane?.pane_id === "string" ? rootPane.pane_id : undefined,
     worktreePath: typeof worktree?.path === "string" ? resolve(worktree.path) : undefined,
-    workspace: typeof workspace?.id === "string"
-      ? workspace.id
-      : typeof rootPane?.workspace_id === "string" ? rootPane.workspace_id : undefined,
+    workspace:
+      typeof workspace?.id === "string"
+        ? workspace.id
+        : typeof rootPane?.workspace_id === "string"
+          ? rootPane.workspace_id
+          : undefined,
   };
 }
 
@@ -523,7 +631,13 @@ function extractPane(value: unknown): JsonRecord | undefined {
 function getPaneStatus(
   runner: Runner,
   paneId: string,
-): { status: AgentStatus; agent?: string | undefined; hasAgent?: boolean | undefined; workspace?: string | undefined; error?: string | undefined } {
+): {
+  status: AgentStatus;
+  agent?: string | undefined;
+  hasAgent?: boolean | undefined;
+  workspace?: string | undefined;
+  error?: string | undefined;
+} {
   const result = runner.run("herdr", ["pane", "get", paneId]);
   if (result.code !== 0) return { status: "unknown", error: "could not read the Herdr pane status" };
   try {
@@ -531,14 +645,16 @@ function getPaneStatus(
     const pane = extractPane(payload);
     if (!pane) return { status: "unknown", error: "Herdr returned no pane details" };
     const value = pane.agent_status;
-    const status: AgentStatus = value === "idle" || value === "working" || value === "blocked" || value === "done"
-      ? value
-      : value === "missing" ? "missing" : "unknown";
+    const status: AgentStatus =
+      value === "idle" || value === "working" || value === "blocked" || value === "done"
+        ? value
+        : value === "missing"
+          ? "missing"
+          : "unknown";
     const workspace = typeof pane.workspace_id === "string" ? pane.workspace_id : undefined;
     const session = record(pane.agent_session);
-    const agent = typeof pane.agent === "string"
-      ? pane.agent
-      : typeof session?.agent === "string" ? session.agent : undefined;
+    const agent =
+      typeof pane.agent === "string" ? pane.agent : typeof session?.agent === "string" ? session.agent : undefined;
     return { status, agent, hasAgent: Boolean(agent || session), workspace };
   } catch (error) {
     return { status: "unknown", error: `Herdr returned invalid pane details: ${failureText(error, result.stdout)}` };
@@ -546,10 +662,7 @@ function getPaneStatus(
 }
 
 function worktreeList(runner: Runner, repositoryPath: string): JsonRecord[] {
-  const output = successful(
-    runner.run("herdr", ["worktree", "list", "--cwd", repositoryPath]),
-    "herdr worktree list",
-  );
+  const output = successful(runner.run("herdr", ["worktree", "list", "--cwd", repositoryPath]), "herdr worktree list");
   const result = herdrResult(output, "herdr worktree list");
   if (!Array.isArray(result.worktrees)) throw new Error("herdr worktree list returned no worktree list");
   return result.worktrees.map(record).filter((item): item is JsonRecord => Boolean(item));
@@ -563,24 +676,40 @@ function findPane(
   runner: Runner,
   worktree: JsonRecord,
   worktreePath: string,
-): { paneId?: string | undefined; status: AgentStatus; agent?: string | undefined; hasAgent?: boolean | undefined; workspace?: string | undefined; error?: string | undefined } {
-  const workspaceId = typeof worktree.open_workspace_id === "string"
-    ? worktree.open_workspace_id
-    : undefined;
+): {
+  paneId?: string | undefined;
+  status: AgentStatus;
+  agent?: string | undefined;
+  hasAgent?: boolean | undefined;
+  workspace?: string | undefined;
+  error?: string | undefined;
+} {
+  const workspaceId = typeof worktree.open_workspace_id === "string" ? worktree.open_workspace_id : undefined;
   const list = runner.run("herdr", ["pane", "list"]);
   if (list.code !== 0) {
-    return { status: "unknown", workspace: workspaceId, error: "could not list Herdr panes; refusing to assume the agent is missing" };
+    return {
+      status: "unknown",
+      workspace: workspaceId,
+      error: "could not list Herdr panes; refusing to assume the agent is missing",
+    };
   }
   try {
     const result = herdrResult(list.stdout, "herdr pane list");
     if (!Array.isArray(result.panes)) {
-      return { status: "unknown", workspace: workspaceId, error: "Herdr returned no pane list; refusing to assume the agent is missing" };
+      return {
+        status: "unknown",
+        workspace: workspaceId,
+        error: "Herdr returned no pane list; refusing to assume the agent is missing",
+      };
     }
     const matching = result.panes
       .map(record)
       .filter((pane): pane is JsonRecord => Boolean(pane))
-      .filter((pane) => (!workspaceId || pane.workspace_id === workspaceId) &&
-        (samePath(pane.cwd, worktreePath) || samePath(pane.foreground_cwd, worktreePath)));
+      .filter(
+        (pane) =>
+          (!workspaceId || pane.workspace_id === workspaceId) &&
+          (samePath(pane.cwd, worktreePath) || samePath(pane.foreground_cwd, worktreePath)),
+      );
     if (matching.length === 0) return { status: "missing", workspace: workspaceId };
 
     const namedAgents = matching.filter((pane) => typeof pane.agent === "string" || record(pane.agent_session));
@@ -637,8 +766,7 @@ async function waitForAgent(
 }
 
 type PromptSendResult =
-  | { sent: true }
-  | { sent: false; message: string; workspace?: string | undefined; status?: AgentStatus | undefined };
+  { sent: true } | { sent: false; message: string; workspace?: string | undefined; status?: AgentStatus | undefined };
 
 type PromptSendOptions = {
   runner: Runner;
@@ -663,7 +791,8 @@ async function sendPrompt({
   let foreground = checkForegroundAgent(runner, paneId, agent);
   const timedOut = (): PromptSendResult => ({
     sent: false,
-    message: `No prompt was sent because the terminal still had the ${HERDR_LINE_LIMIT_BYTES}-byte line limit when the timeout ended. ` +
+    message:
+      `No prompt was sent because the terminal still had the ${HERDR_LINE_LIMIT_BYTES}-byte line limit when the timeout ended. ` +
       `Check workspace '${currentWorkspace ?? "(unknown)"}'.`,
     workspace: currentWorkspace,
   });
@@ -714,10 +843,7 @@ function paneShowsPicker(runner: Runner, paneId: string): boolean {
   return lines.at(-1)?.includes(PICKER_MARKER) ?? false;
 }
 
-function readPaneProcessInfo(
-  runner: Runner,
-  paneId: string,
-): { info?: JsonRecord; reason?: string } {
+function readPaneProcessInfo(runner: Runner, paneId: string): { info?: JsonRecord; reason?: string } {
   const result = runner.run("herdr", ["pane", "process-info", "--pane", paneId]);
   if (result.code !== 0) {
     return { reason: (result.stderr || result.stdout).trim() || "process-info failed" };
@@ -762,7 +888,10 @@ function blocked(runner: Runner, paneId: string, harness: HarnessType, status: A
     const result = runner.run("herdr", ["pane", "read", paneId, "--source", "recent-unwrapped", "--format", "text"]);
     return result.code === 0
       ? { ok: true, text: result.stdout }
-      : { ok: false, error: (result.stderr || result.stdout).trim() || `herdr pane read exited with code ${result.code}` };
+      : {
+          ok: false,
+          error: (result.stderr || result.stdout).trim() || `herdr pane read exited with code ${result.code}`,
+        };
   });
 }
 

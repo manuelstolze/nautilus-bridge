@@ -40,11 +40,7 @@ export function harnessModels(
   };
 }
 
-export function isKnownModel(
-  type: HarnessType,
-  name: string,
-  models = harnessModels().models,
-): boolean {
+export function isKnownModel(type: HarnessType, name: string, models = harnessModels().models): boolean {
   return models[type].includes(name);
 }
 

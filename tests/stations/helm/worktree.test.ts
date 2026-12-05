@@ -76,7 +76,9 @@ test("the helm reuses a single repository workspace or creates one without focus
   const created = ensureRepositoryWorkspace(machine, REPOSITORY);
   assert.equal(created, "workspace-1");
   assert.deepEqual(machine.herdr.herdrCalls(), [
-    ["workspace", "list"], ["--version"], ["workspace", "create", "--cwd", REPOSITORY, "--no-focus"],
+    ["workspace", "list"],
+    ["--version"],
+    ["workspace", "create", "--cwd", REPOSITORY, "--no-focus"],
   ]);
 
   const existing = new Machine();
@@ -84,7 +86,8 @@ test("the helm reuses a single repository workspace or creates one without focus
   existing.herdr.addRepositoryWorkspace("other-parent", "/repositories/other");
   assert.equal(ensureRepositoryWorkspace(existing, REPOSITORY), "repo-parent");
   assert.deepEqual(existing.herdr.herdrCalls(), [
-    ["workspace", "list"], ["--version"],
+    ["workspace", "list"],
+    ["--version"],
     ["worktree", "list", "--workspace", "repo-parent"],
     ["worktree", "list", "--workspace", "other-parent"],
   ]);
@@ -98,7 +101,8 @@ test("the helm skips a change's open child workspace when it finds the repositor
   child.repoRoot = REPOSITORY;
   assert.equal(ensureRepositoryWorkspace(machine, REPOSITORY), "repo-parent");
   assert.deepEqual(machine.herdr.herdrCalls(), [
-    ["workspace", "list"], ["--version"],
+    ["workspace", "list"],
+    ["--version"],
     ["worktree", "list", "--workspace", "repo-parent"],
   ]);
 });
@@ -107,48 +111,66 @@ test("the helm refuses ambiguous repository workspaces and other Herdr failures"
   const ambiguous = new Machine();
   ambiguous.herdr.addRepositoryWorkspace("repo-one", REPOSITORY);
   ambiguous.herdr.addRepositoryWorkspace("repo-two", REPOSITORY);
-  assert.throws(() => ensureRepositoryWorkspace(ambiguous, REPOSITORY),
-    (error: unknown) => error instanceof WorktreeError && /More than one open Herdr repository workspace/.test(error.message));
-  assert.equal(ambiguous.herdr.herdrCalls().some((args) => args[1] === "create"), false);
+  assert.throws(
+    () => ensureRepositoryWorkspace(ambiguous, REPOSITORY),
+    (error: unknown) =>
+      error instanceof WorktreeError && /More than one open Herdr repository workspace/.test(error.message),
+  );
+  assert.equal(
+    ambiguous.herdr.herdrCalls().some((args) => args[1] === "create"),
+    false,
+  );
 
   const answeringFailure = new Machine();
   answeringFailure.herdr.failures["workspace list"] = { stderr: "server is down" };
-  assert.throws(() => ensureRepositoryWorkspace(answeringFailure, REPOSITORY),
-    (error: unknown) => error instanceof WorktreeError
-      && !(error instanceof HerdrUnavailableError)
-      && error.message === "herdr workspace list failed: server is down");
+  assert.throws(
+    () => ensureRepositoryWorkspace(answeringFailure, REPOSITORY),
+    (error: unknown) =>
+      error instanceof WorktreeError &&
+      !(error instanceof HerdrUnavailableError) &&
+      error.message === "herdr workspace list failed: server is down",
+  );
   assert.deepEqual(answeringFailure.herdr.herdrCalls(), [["workspace", "list"]]);
 
   const createFailure = new Machine();
   createFailure.herdr.failures["workspace create"] = { stderr: "cannot create workspace" };
-  assert.throws(() => ensureRepositoryWorkspace(createFailure, REPOSITORY),
-    (error: unknown) => error instanceof WorktreeError && error.message === "herdr workspace create failed: cannot create workspace");
+  assert.throws(
+    () => ensureRepositoryWorkspace(createFailure, REPOSITORY),
+    (error: unknown) =>
+      error instanceof WorktreeError && error.message === "herdr workspace create failed: cannot create workspace",
+  );
 });
 
 test("the helm refuses a Herdr CLI below the confirmed minimum", () => {
   const machine = new Machine();
   machine.herdr.version = "0.9.4";
-  assert.throws(() => ensureRepositoryWorkspace(machine, REPOSITORY),
-    (error: unknown) => error instanceof WorktreeError
-      && !(error instanceof HerdrUnavailableError)
-      && error.message.includes("needs Herdr CLI ^0.9.5"));
+  assert.throws(
+    () => ensureRepositoryWorkspace(machine, REPOSITORY),
+    (error: unknown) =>
+      error instanceof WorktreeError &&
+      !(error instanceof HerdrUnavailableError) &&
+      error.message.includes("needs Herdr CLI ^0.9.5"),
+  );
   assert.deepEqual(machine.herdr.herdrCalls(), [["workspace", "list"], ["--version"]]);
 });
 
 test("the helm classifies a missing Herdr CLI and server_not_running as unavailable", () => {
   const missing = new Machine();
   missing.herdr.missingCli = true;
-  assert.throws(() => ensureRepositoryWorkspace(missing, REPOSITORY),
-    (error: unknown) => error instanceof HerdrUnavailableError && /ENOENT/.test(error.message));
+  assert.throws(
+    () => ensureRepositoryWorkspace(missing, REPOSITORY),
+    (error: unknown) => error instanceof HerdrUnavailableError && /ENOENT/.test(error.message),
+  );
   assert.deepEqual(missing.herdr.herdrCalls(), [["workspace", "list"]]);
 
   for (const stream of ["stdout", "stderr"] as const) {
     const stopped = new Machine();
     const refusal = JSON.stringify({ error: { code: "server_not_running" } });
     stopped.herdr.failures["workspace list"] = { [stream]: refusal };
-    assert.throws(() => ensureRepositoryWorkspace(stopped, REPOSITORY),
-      (error: unknown) => error instanceof HerdrUnavailableError
-        && error.message.includes("server_not_running"));
+    assert.throws(
+      () => ensureRepositoryWorkspace(stopped, REPOSITORY),
+      (error: unknown) => error instanceof HerdrUnavailableError && error.message.includes("server_not_running"),
+    );
     assert.deepEqual(stopped.herdr.herdrCalls(), [["workspace", "list"]]);
   }
 });
@@ -156,8 +178,11 @@ test("the helm classifies a missing Herdr CLI and server_not_running as unavaila
 test("the helm reports a Herdr failure with the command's message", () => {
   const machine = machineWithWorktree();
   machine.herdr.failures["worktree list"] = { stderr: "herdr is not running" };
-  assert.throws(() => listWorktrees(machine, cache(), REPOSITORY),
-    (error: unknown) => error instanceof WorktreeError && error.message === "herdr worktree list failed: herdr is not running");
+  assert.throws(
+    () => listWorktrees(machine, cache(), REPOSITORY),
+    (error: unknown) =>
+      error instanceof WorktreeError && error.message === "herdr worktree list failed: herdr is not running",
+  );
 });
 
 test("the helm inspects a clean, uncommitted, and unpushed worktree", () => {
@@ -179,8 +204,11 @@ test("the helm inspects a clean, uncommitted, and unpushed worktree", () => {
   assert.equal(commitsAfter(machine, worktree, SHA), 2);
 
   machine.git.set("rev-list", ok("not a count"));
-  assert.throws(() => commitsAfter(machine, worktree, SHA),
-    (error: unknown) => error instanceof WorktreeError && error.message === "git rev-list returned no count: not a count");
+  assert.throws(
+    () => commitsAfter(machine, worktree, SHA),
+    (error: unknown) =>
+      error instanceof WorktreeError && error.message === "git rev-list returned no count: not a count",
+  );
 });
 
 test("the helm fetches a missing merge request head and reports a failed fetch", () => {
@@ -202,7 +230,10 @@ test("the helm removes the workspace, the worktree, and the branch, and refreshe
   findRepository(machine, answers, BRANCH);
   const [worktree] = listWorktrees(machine, answers, REPOSITORY);
   removeWorktree(machine, answers, REPOSITORY, worktree);
-  assert.deepEqual(machine.herdr.worktrees.map(({ branch }) => branch), ["main"]);
+  assert.deepEqual(
+    machine.herdr.worktrees.map(({ branch }) => branch),
+    ["main"],
+  );
   assert.equal(machine.herdr.panes.length, 0);
   assert.equal(answers.worktrees.size, 0);
   assert.equal(answers.linkedRoots, undefined);
@@ -222,8 +253,10 @@ test("the helm removes the workspace, the worktree, and the branch, and refreshe
   machine.git.set("fetch", failed("could not reach origin"));
   assert.equal(refreshRemoteRefs(machine, REPOSITORY, "main", BRANCH, TIMEOUT)?.stderr, "could not reach origin");
   machine.git.set("remote", failed("not a repository"));
-  assert.throws(() => hasOrigin(machine, REPOSITORY),
-    (error: unknown) => error instanceof WorktreeError && error.message === "git remote failed: not a repository");
+  assert.throws(
+    () => hasOrigin(machine, REPOSITORY),
+    (error: unknown) => error instanceof WorktreeError && error.message === "git remote failed: not a repository",
+  );
 });
 
 test("the helm opens a worktree without a workspace before it removes it", () => {
@@ -232,8 +265,9 @@ test("the helm opens a worktree without a workspace before it removes it", () =>
   const answers = cache();
   const [worktree] = listWorktrees(machine, answers, REPOSITORY);
   removeWorktree(machine, answers, REPOSITORY, worktree);
-  assert.deepEqual(machine.herdr.herdrCalls().map((args) => args.slice(0, 2).join(" ")), [
-    "worktree list", "worktree open", "worktree remove",
-  ]);
+  assert.deepEqual(
+    machine.herdr.herdrCalls().map((args) => args.slice(0, 2).join(" ")),
+    ["worktree list", "worktree open", "worktree remove"],
+  );
   assert.equal(machine.herdr.worktrees.length, 0);
 });

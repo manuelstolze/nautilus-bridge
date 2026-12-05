@@ -36,7 +36,9 @@ export class RefreshError extends Error {
 }
 
 export function hostError(error: unknown): RefreshError {
-  return error instanceof RefreshError ? error : new RefreshError("host", error instanceof Error ? error.message : String(error));
+  return error instanceof RefreshError
+    ? error
+    : new RefreshError("host", error instanceof Error ? error.message : String(error));
 }
 
 // The output of a successful host command. A failed command whose tool needs
@@ -46,7 +48,8 @@ function hostOutput(tool: "gh" | "glab", result: CommandResult, label: string): 
     return successful(result, label);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (toolLoginFailure(tool, result)) throw new RefreshError("host", message, bridgeError("unauthenticated", message));
+    if (toolLoginFailure(tool, result))
+      throw new RefreshError("host", message, bridgeError("unauthenticated", message));
     throw error;
   }
 }
@@ -132,38 +135,78 @@ export function findMergeRequest(
     if (toolForHost(location.host) === "gh") {
       const label = "gh pr list";
       const fields = `url,state,isDraft,createdAt,isCrossRepository,labels${options.headSha ? ",headRefOid,baseRefName" : ""}`;
-      const output = hostOutput("gh", runner.run("gh", [
-        "pr", "list", "--repo", `${location.host}/${location.path}`, "--head", branch,
-        "--state", "all", "--json", fields,
-      ], { timeoutMs: HOST_TIMEOUT_MS }), label);
-      const own = hostList(output, label).filter((item) => !field<boolean>(item, "isCrossRepository", "boolean", label));
+      const output = hostOutput(
+        "gh",
+        runner.run(
+          "gh",
+          [
+            "pr",
+            "list",
+            "--repo",
+            `${location.host}/${location.path}`,
+            "--head",
+            branch,
+            "--state",
+            "all",
+            "--json",
+            fields,
+          ],
+          { timeoutMs: HOST_TIMEOUT_MS },
+        ),
+        label,
+      );
+      const own = hostList(output, label).filter(
+        (item) => !field<boolean>(item, "isCrossRepository", "boolean", label),
+      );
       found = own.map((item) => ({
         url: field<string>(item, "url", "string", label),
         status: githubStatus(field(item, "state", "string", label), field(item, "isDraft", "boolean", label)),
         createdAt: createdAt(field(item, "createdAt", "string", label), label),
         labels: labelNames(item),
-        ...(options.headSha ? {
-          headSha: field<string>(item, "headRefOid", "string", label),
-          targetBranch: targetBranchField(item, "baseRefName", label),
-        } : {}),
+        ...(options.headSha
+          ? {
+              headSha: field<string>(item, "headRefOid", "string", label),
+              targetBranch: targetBranchField(item, "baseRefName", label),
+            }
+          : {}),
       }));
     } else {
       const label = "glab mr list";
-      const output = hostOutput("glab", runner.run("glab", [
-        "mr", "list", "--repo", `https://${location.host}/${location.path}`, "--source-branch", branch,
-        "--all", "--output", "json",
-      ], { timeoutMs: HOST_TIMEOUT_MS }), label);
-      const own = hostList(output, label).filter((item) =>
-        field<number>(item, "source_project_id", "number", label) === field<number>(item, "target_project_id", "number", label));
+      const output = hostOutput(
+        "glab",
+        runner.run(
+          "glab",
+          [
+            "mr",
+            "list",
+            "--repo",
+            `https://${location.host}/${location.path}`,
+            "--source-branch",
+            branch,
+            "--all",
+            "--output",
+            "json",
+          ],
+          { timeoutMs: HOST_TIMEOUT_MS },
+        ),
+        label,
+      );
+      const own = hostList(output, label).filter(
+        (item) =>
+          field<number>(item, "source_project_id", "number", label) ===
+          field<number>(item, "target_project_id", "number", label),
+      );
       found = own.map((item) => ({
         url: field<string>(item, "web_url", "string", label),
         status: gitlabStatus(field(item, "state", "string", label), gitlabDraft(item, label)),
         createdAt: createdAt(field(item, "created_at", "string", label), label),
         labels: labelNames(item),
-        ...(options.headSha ? {
-          headSha: field<string>(item, "sha", "string", label),
-          targetBranch: targetBranchField(item, "target_branch", label),
-        } : {}),
+        ...(options.headSha
+          ? {
+              headSha: field<string>(item, "sha", "string", label),
+              targetBranch: targetBranchField(item, "target_branch", label),
+            }
+          : {}),
       }));
     }
   } catch (error) {

@@ -7,10 +7,7 @@ import { Box } from "ink";
 import { h, Line, TabBar, WarningLine, type Tab } from "../parts.ts";
 import { screenTab, warningMessage, type ViewState } from "../../view.ts";
 
-export const VIEWER_TABS: Tab[] = [
-  { label: "Changes" },
-  { key: "l", label: "Log" },
-];
+export const VIEWER_TABS: Tab[] = [{ label: "Changes" }, { key: "l", label: "Log" }];
 
 // help is the status bar's text, which view.ts builds with statusBarText.
 export type ScreenFrameProps = { state: ViewState; help: string; children?: React.ReactNode };

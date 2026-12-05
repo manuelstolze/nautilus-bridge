@@ -63,7 +63,10 @@ const VALUE_OPTIONS = new Set(["--name", "--cwd", "--on", "--label", "--parent",
 
 // Splits hc's options from its positional arguments; for `run`, everything
 // after the first positional argument is the program's argv.
-function parse(args: string[], stopAtProgram: boolean): { options: Map<string, string[]>; flags: Set<string>; positional: string[] } {
+function parse(
+  args: string[],
+  stopAtProgram: boolean,
+): { options: Map<string, string[]>; flags: Set<string>; positional: string[] } {
   const options = new Map<string, string[]>();
   const flags = new Set<string>();
   const positional: string[] = [];
@@ -72,7 +75,7 @@ function parse(args: string[], stopAtProgram: boolean): { options: Map<string, s
     if (stopAtProgram && positional.length > 0) {
       positional.push(argument);
     } else if (VALUE_OPTIONS.has(argument)) {
-      options.set(argument, [...options.get(argument) ?? [], args[index + 1]]);
+      options.set(argument, [...(options.get(argument) ?? []), args[index + 1]]);
       index += 1;
     } else if (argument.startsWith("--")) {
       flags.add(argument);
@@ -84,10 +87,12 @@ function parse(args: string[], stopAtProgram: boolean): { options: Map<string, s
 }
 
 function labelsOf(values: string[] | undefined): Record<string, string> {
-  return Object.fromEntries((values ?? []).map((value) => {
-    const at = value.indexOf("=");
-    return [value.slice(0, at), value.slice(at + 1)];
-  }));
+  return Object.fromEntries(
+    (values ?? []).map((value) => {
+      const at = value.indexOf("=");
+      return [value.slice(0, at), value.slice(at + 1)];
+    }),
+  );
 }
 
 export class InMemoryHc implements Runner {
@@ -123,18 +128,26 @@ export class InMemoryHc implements Runner {
   }
 
   terminal(reference: string): HcTerminal | undefined {
-    return this.terminals.find((terminal) => terminal.address === reference) ??
-      this.terminals.find((terminal) => terminal.name === reference && terminal.state === "live");
+    return (
+      this.terminals.find((terminal) => terminal.address === reference) ??
+      this.terminals.find((terminal) => terminal.name === reference && terminal.state === "live")
+    );
   }
 
   hcCalls(): string[][] {
     return this.calls.filter((call) => call.command === "hc").map((call) => call.args);
   }
 
-  run(command: string, args: string[], options?: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv }): CommandResult {
+  run(
+    command: string,
+    args: string[],
+    options?: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv },
+  ): CommandResult {
     this.calls.push({ command, args });
     if (command !== "hc") {
-      return this.fallback ? this.fallback.run(command, args, options) : result(2, "", `unexpected command: ${command}`);
+      return this.fallback
+        ? this.fallback.run(command, args, options)
+        : result(2, "", `unexpected command: ${command}`);
     }
     this.applyChanges();
     const name = (args[0] === "server" ? `server ${args[1]}` : args[0]) as HcCommand;
@@ -148,7 +161,11 @@ export class InMemoryHc implements Runner {
       case "--version":
         return result(0, `hc ${this.version}\n`);
       case "server status":
-        return json({ core: { id: "core", name: "test" }, live: this.terminals.filter((item) => item.state === "live").length, version: this.version });
+        return json({
+          core: { id: "core", name: "test" },
+          live: this.terminals.filter((item) => item.state === "live").length,
+          version: this.version,
+        });
       case "run": {
         const { options: values, flags, positional } = parse(rest, true);
         if (positional.length === 0) return hcError(1, "usage", "nothing to run");
@@ -159,7 +176,7 @@ export class InMemoryHc implements Runner {
         const { changes, ...fresh } = this.newTerminal;
         const terminal = this.addTerminal({
           ...fresh,
-          changes: [...changes ?? []],
+          changes: [...(changes ?? [])],
           name: wanted,
           cwd: values.get("--cwd")?.[0] ?? "/",
           argv: positional,
@@ -168,13 +185,21 @@ export class InMemoryHc implements Runner {
           keep: flags.has("--keep"),
           background: flags.has("--bg"),
         });
-        return json({ address: terminal.address, agent: positional[0], cwd: terminal.cwd, name: terminal.name, state: "live", turn: 0 });
+        return json({
+          address: terminal.address,
+          agent: positional[0],
+          cwd: terminal.cwd,
+          name: terminal.name,
+          state: "live",
+          turn: 0,
+        });
       }
       case "ls": {
         const { options: values, flags } = parse(rest, false);
         const wanted = labelsOf(values.get("--label"));
         const matching = this.terminals.filter((terminal) =>
-          Object.entries(wanted).every(([key, value]) => terminal.labels[key] === value));
+          Object.entries(wanted).every(([key, value]) => terminal.labels[key] === value),
+        );
         const shown = flags.has("--all") ? matching : matching.filter((terminal) => terminal.state === "live");
         return json({
           hidden_finished: matching.length - shown.length,
@@ -201,9 +226,10 @@ export class InMemoryHc implements Runner {
           name: terminal.name,
           parent: terminal.parent,
           state: terminal.state,
-          status: terminal.state === "live" && terminal.status
-            ? { app: appOf(terminal.argv[0]), state: terminal.status }
-            : null,
+          status:
+            terminal.state === "live" && terminal.status
+              ? { app: appOf(terminal.argv[0]), state: terminal.status }
+              : null,
           turn: terminal.sent.length,
         });
       }

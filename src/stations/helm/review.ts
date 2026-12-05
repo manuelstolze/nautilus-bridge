@@ -6,17 +6,37 @@ import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCo
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
 import { pathIsWithin, unsafeUnrecordedPath } from "../../shared/paths.ts";
-import { axisFile, prepareReviewFolder, updateReviewRecord, type PaneState, type ReviewRecord, type ReviewStarter } from "../../shared/review-report.ts";
+import {
+  axisFile,
+  prepareReviewFolder,
+  updateReviewRecord,
+  type PaneState,
+  type ReviewRecord,
+  type ReviewStarter,
+} from "../../shared/review-report.ts";
 import { CHANGE_ID, type Environment, type ModuleDiscovery, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { findRepository } from "../../shared/repository.ts";
-import { createReviewTabs, reviewPaneState, type AgentStatus, type ReviewTab, type ReviewTabs, type Runtime } from "./agent-pane.ts";
+import {
+  createReviewTabs,
+  reviewPaneState,
+  type AgentStatus,
+  type ReviewTab,
+  type ReviewTabs,
+  type Runtime,
+} from "./agent-pane.ts";
 export { reviewPaneState } from "./agent-pane.ts";
 import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { listGitWorktrees } from "./git-worktree.ts";
 import { createHcReviewTabs, ensureRepositorySpace, hcReviewPaneState, hcVersionProblem } from "./hc-agent-pane.ts";
 export { hcReviewPaneState } from "./hc-agent-pane.ts";
-import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
+import {
+  HARNESS_TYPE_NAMES,
+  HERDR_AGENT_NAME,
+  herdrAgentName,
+  isHarnessType,
+  type HarnessType,
+} from "./harness-types.ts";
 import { documentReading, fillTemplate, oneLinePrompt, templateSection } from "./helm.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { invalidBranchName } from "./repository.ts";
@@ -39,7 +59,8 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 // The review axes, in template order: one `# Axis: <name>` section each. A
 // new axis is one more section, and its agent writes one more file.
 export function reviewAxes(template: string): string[] {
-  return template.split(/\r?\n/)
+  return template
+    .split(/\r?\n/)
     .filter((line) => line.startsWith(AXIS_HEADING))
     .map((line) => line.slice(AXIS_HEADING.length).trim());
 }
@@ -80,7 +101,14 @@ export function renderReviewPrompt(template: string, axis: string, values: Revie
 }
 
 export const REVIEW_OPTIONS = [
-  "--harness-type", "--repo-path", "--branch", "--base", "--json", "--unrecorded", "--help", "-h",
+  "--harness-type",
+  "--repo-path",
+  "--branch",
+  "--base",
+  "--json",
+  "--unrecorded",
+  "--help",
+  "-h",
 ] as const;
 const REVIEW_VALUE_OPTIONS = ["--harness-type", "--repo-path", "--branch", "--base"] as const;
 
@@ -131,8 +159,7 @@ export type ReviewReport = {
 };
 
 export type ReviewCommandResult =
-  | { kind: "help"; code: 0 }
-  | { kind: "report"; code: number; report: ReviewReport; json: boolean };
+  { kind: "help"; code: 0 } | { kind: "report"; code: number; report: ReviewReport; json: boolean };
 
 export type ReviewDependencies = {
   runner: Runner;
@@ -179,7 +206,7 @@ export function parseReviewOptions(args: string[]): ReviewOptions | "help" {
   const valueOptions = new Set<string>(REVIEW_VALUE_OPTIONS);
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (argument.startsWith("-") && !REVIEW_OPTIONS.includes(argument as typeof REVIEW_OPTIONS[number])) {
+    if (argument.startsWith("-") && !REVIEW_OPTIONS.includes(argument as (typeof REVIEW_OPTIONS)[number])) {
       throw new Error(`unknown option: ${argument}`);
     }
     if (argument === "--json") {
@@ -205,7 +232,9 @@ export function parseReviewOptions(args: string[]): ReviewOptions | "help" {
   if (unrecorded) {
     const match = /^[a-z0-9]+(?:-[a-z0-9]+)*\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(changeId);
     if (!match || /^[0-9]{4}$/.test(match[1])) {
-      throw new Error("unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only");
+      throw new Error(
+        "unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only",
+      );
     }
   } else if (!CHANGE_ID.test(changeId)) {
     throw new Error("change ID must be <KEY>-<NNNN>, for example NBR-0006");
@@ -234,7 +263,11 @@ function forward(code: string, message: string, details: Partial<ReviewReport> =
   return { ok: false, message, error: moduleError(code, message, details), ...details };
 }
 
-function git(runner: Runner, worktree: string, args: string[]): { ok: true; output: string } | { ok: false; error: string } {
+function git(
+  runner: Runner,
+  worktree: string,
+  args: string[],
+): { ok: true; output: string } | { ok: false; error: string } {
   const result = runner.run("git", ["-C", worktree, ...args]);
   return result.code === 0
     ? { ok: true, output: result.stdout.trim() }
@@ -245,7 +278,8 @@ function git(runner: Runner, worktree: string, args: string[]): { ok: true; outp
 // else the ref as given.
 function baseRef(runner: Runner, worktree: string, base: string): string | undefined {
   for (const ref of [`origin/${base}`, base]) {
-    if (runner.run("git", ["-C", worktree, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).code === 0) return ref;
+    if (runner.run("git", ["-C", worktree, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).code === 0)
+      return ref;
   }
   return undefined;
 }
@@ -281,7 +315,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
       return stop("refused", "The unrecorded change path is outside the temporary folder.", details);
     }
     if (!isDirectory(changePath)) {
-      return stop("unrecorded-change-not-found", `The unrecorded change was not found at ${changePath}. Unrecorded changes do not survive a restart.`, details);
+      return stop(
+        "unrecorded-change-not-found",
+        `The unrecorded change was not found at ${changePath}. Unrecorded changes do not survive a restart.`,
+        details,
+      );
     }
     const unsafe = unsafeUnrecordedPath(temporaryRoot, changePath);
     if (unsafe) return stop("refused", `The unrecorded change folder is not safe to read: ${unsafe}.`, details);
@@ -293,17 +331,26 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
     });
   } else {
     if (!modules.logbook.available) {
-      return stop("logbook-unavailable", "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.", details);
+      return stop(
+        "logbook-unavailable",
+        "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK. For an unrecorded change, pass --unrecorded.",
+        details,
+      );
     }
     const shown = await dependencies.logbook.show(options.changeId);
-    if (!shown.ok) return forward(shown.failure?.code ?? "external", shown.error, { ...details, ...shown.failure?.details });
+    if (!shown.ok)
+      return forward(shown.failure?.code ?? "external", shown.error, { ...details, ...shown.failure?.details });
     const change = shown.value;
     repositoryId = change.repository.trim();
     changeKey = options.changeId;
     recordedHarnessType = change.harnessType;
     if (change.branch) {
       if (branch !== undefined && branch !== change.branch) {
-        return stop("branch-mismatch", `The Logbook records branch ${change.branch}, but --branch names ${branch}. Nothing was reviewed.`, details);
+        return stop(
+          "branch-mismatch",
+          `The Logbook records branch ${change.branch}, but --branch names ${branch}. Nothing was reviewed.`,
+          details,
+        );
       }
       branch = change.branch;
     }
@@ -320,7 +367,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   let harnessType: HarnessType | undefined = options.harnessType;
   if (!harnessType && recordedHarnessType) {
     if (!isHarnessType(recordedHarnessType)) {
-      return stop("usage", `The recorded harness type '${recordedHarnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type.`, details);
+      return stop(
+        "usage",
+        `The recorded harness type '${recordedHarnessType}' is not one of: ${HARNESS_TYPE_NAMES.join(", ")}. Pass --harness-type.`,
+        details,
+      );
     }
     harnessType = recordedHarnessType;
   }
@@ -335,7 +386,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   }
 
   const repository = findRepository(runner, modules, repositoryId, options.repoPath);
-  if (!repository.ok) return forward(repository.failure?.code ?? "repository-unavailable", repository.error, { ...details, ...repository.failure?.details });
+  if (!repository.ok)
+    return forward(repository.failure?.code ?? "repository-unavailable", repository.error, {
+      ...details,
+      ...repository.failure?.details,
+    });
   details.repository = repositoryId;
   const warnings = repository.warning ? [repository.warning] : [];
   if (warnings.length) details.warnings = warnings;
@@ -360,13 +415,24 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   let worktreePath: string;
   let workspace = "";
   try {
-    const found = (backend === "hc"
-      ? listGitWorktrees(runner, repository.path)
-      : listWorktrees(runner, { worktrees: new Map() }, repository.path)).filter((item) => item.branch === branch);
+    const found = (
+      backend === "hc"
+        ? listGitWorktrees(runner, repository.path)
+        : listWorktrees(runner, { worktrees: new Map() }, repository.path)
+    ).filter((item) => item.branch === branch);
     if (found.length === 0) {
-      return stop("worktree-missing", `No worktree for branch ${branch} exists on this machine in ${repository.path}. Delegate the change or open its worktree first. Nothing was reviewed.`, details);
+      return stop(
+        "worktree-missing",
+        `No worktree for branch ${branch} exists on this machine in ${repository.path}. Delegate the change or open its worktree first. Nothing was reviewed.`,
+        details,
+      );
     }
-    if (found.length > 1) return stop("external", `More than one ${backend === "hc" ? "Git" : "Herdr"} worktree uses branch ${branch}.`, details);
+    if (found.length > 1)
+      return stop(
+        "external",
+        `More than one ${backend === "hc" ? "Git" : "Herdr"} worktree uses branch ${branch}.`,
+        details,
+      );
     worktreePath = found[0].path;
     details.worktree = worktreePath;
     if (backend === "herdr") {
@@ -382,19 +448,29 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   // the base.
   const base = options.base ?? repository.defaultBranch;
   const ref = baseRef(runner, worktreePath, base);
-  if (!ref) return stop("usage", `Base ${base} does not name a commit in ${worktreePath}. Nothing was reviewed.`, details);
+  if (!ref)
+    return stop("usage", `Base ${base} does not name a commit in ${worktreePath}. Nothing was reviewed.`, details);
   details.base = ref;
   const head = git(runner, worktreePath, ["rev-parse", "HEAD"]);
   if (!head.ok) return stop("external", `Could not read the worktree's head commit: ${head.error}`, details);
   const mergeBase = git(runner, worktreePath, ["merge-base", ref, head.output]);
-  if (!mergeBase.ok) return stop("external", `Could not find the merge base of ${head.output} and ${ref}: ${mergeBase.error}`, details);
+  if (!mergeBase.ok)
+    return stop("external", `Could not find the merge base of ${head.output} and ${ref}: ${mergeBase.error}`, details);
   const status = git(runner, worktreePath, ["status", "--porcelain", "--untracked-files=all"]);
   if (!status.ok) return stop("external", `Could not read the worktree's status: ${status.error}`, details);
-  Object.assign(details, { commit: head.output, merge_base: mergeBase.output, uncommitted_changes: status.output !== "" });
+  Object.assign(details, {
+    commit: head.output,
+    merge_base: mergeBase.output,
+    uncommitted_changes: status.output !== "",
+  });
   // The watcher reviews the merge request's head commit only, so a worktree
   // with other commits waits until they are pushed.
   if (options.commit !== undefined && options.commit !== head.output) {
-    return stop("refused", `The worktree's head commit ${head.output} is not the merge request's head commit ${options.commit}. Nothing was reviewed.`, details);
+    return stop(
+      "refused",
+      `The worktree's head commit ${head.output} is not the merge request's head commit ${options.commit}. Nothing was reviewed.`,
+      details,
+    );
   }
 
   let template: string;
@@ -404,7 +480,11 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
     axes = reviewAxes(template);
     if (axes.length === 0) throw new Error("the review prompt template has no axis");
   } catch (error) {
-    return stop("external", `Could not read the review prompt template: ${error instanceof Error ? error.message : String(error)}`, details);
+    return stop(
+      "external",
+      `Could not read the review prompt template: ${error instanceof Error ? error.message : String(error)}`,
+      details,
+    );
   }
 
   // The report folder is checked and prepared before any tab opens.
@@ -425,17 +505,21 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
 
   let prompts: string[];
   try {
-    prompts = axes.map((axis) => oneLinePrompt(renderReviewPrompt(template, axis, {
-      change: options.changeId,
-      worktree_path: worktreePath,
-      branch,
-      base: ref,
-      commit: head.output,
-      merge_base: mergeBase.output,
-      document_reading: reading,
-      axis_file: axisFile(prepared.folder, axis),
-      uncommitted_changes: record.uncommitted_changes,
-    })));
+    prompts = axes.map((axis) =>
+      oneLinePrompt(
+        renderReviewPrompt(template, axis, {
+          change: options.changeId,
+          worktree_path: worktreePath,
+          branch,
+          base: ref,
+          commit: head.output,
+          merge_base: mergeBase.output,
+          document_reading: reading,
+          axis_file: axisFile(prepared.folder, axis),
+          uncommitted_changes: record.uncommitted_changes,
+        }),
+      ),
+    );
   } catch (error) {
     return stop("external", error instanceof Error ? error.message : String(error), details);
   }
@@ -468,20 +552,26 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   // The panes, Herdr pane IDs or hc addresses, go into review.json before
   // any prompt is sent, so the watcher can tell when an axis's agent stops
   // working.
-  const panes = Object.fromEntries(opened.flatMap((entry) => entry.tab ? [[entry.axis, entry.tab.pane]] : []));
+  const panes = Object.fromEntries(opened.flatMap((entry) => (entry.tab ? [[entry.axis, entry.tab.pane]] : [])));
   const recorded = updateReviewRecord(dependencies.temporaryDirectory, prepared.folder, { panes });
   if (!recorded.ok) details.warnings = [...(details.warnings ?? []), recorded.error];
   for (const [index, entry] of opened.entries()) {
     if (!entry.tab) continue;
     const sent = await entry.tab.send(prompts[index]);
     if (sent.ok) Object.assign(entry.report, { ok: true, harness_type: sent.harnessType, agent_status: sent.status });
-    else Object.assign(entry.report, { message: sent.message, agent_status: sent.details.agent_status, harness_type: sent.details.agent });
+    else
+      Object.assign(entry.report, {
+        message: sent.message,
+        agent_status: sent.details.agent_status,
+        harness_type: sent.details.agent,
+      });
   }
   const tabs = opened.map((entry) => entry.report);
   details.tabs = tabs;
   const failed = tabs.filter((tab) => !tab.ok);
   if (failed.length > 0) {
-    const message = `Review started in ${tabs.length - failed.length} of ${tabs.length} tabs. ` +
+    const message =
+      `Review started in ${tabs.length - failed.length} of ${tabs.length} tabs. ` +
       failed.map((tab) => `${tab.axis}: ${tab.message ?? "failed"}`).join(" ");
     return stop("external", message, details);
   }
@@ -503,7 +593,11 @@ const realRuntime: Runtime = {
 };
 
 // The review tabs of the backend: Herdr tabs, or hc terminals.
-export function reviewTabsFor(backend: Backend | undefined, runner: Runner, runtime: Runtime = realRuntime): ReviewTabs {
+export function reviewTabsFor(
+  backend: Backend | undefined,
+  runner: Runner,
+  runtime: Runtime = realRuntime,
+): ReviewTabs {
   return backend === "hc" ? createHcReviewTabs({ runner, runtime }) : createReviewTabs({ runner, runtime });
 }
 
@@ -533,25 +627,29 @@ export async function reviewForWatcher(
   logbook: Logbook,
   context: WatcherReviewContext,
 ): Promise<ReviewReport> {
-  return review({
-    changeId: request.changeId,
-    unrecorded: false,
-    repoPath: request.repoPath,
-    json: false,
-    startedBy: "watcher",
-    commit: request.commit,
-  }, {
-    runner: context.runner,
-    environment: context.environment,
-    homeDirectory: context.homeDirectory,
-    templatePath: context.templatePath ?? REVIEW_TEMPLATE_PATH,
-    template: context.template,
-    temporaryDirectory: context.temporaryDirectory,
-    logbook,
-    modules: context.modules,
-    backend: context.backend,
-    reviewTabs: context.reviewTabs ?? reviewTabsFor(context.backend ?? detectBackend(context.environment), context.runner),
-  });
+  return review(
+    {
+      changeId: request.changeId,
+      unrecorded: false,
+      repoPath: request.repoPath,
+      json: false,
+      startedBy: "watcher",
+      commit: request.commit,
+    },
+    {
+      runner: context.runner,
+      environment: context.environment,
+      homeDirectory: context.homeDirectory,
+      templatePath: context.templatePath ?? REVIEW_TEMPLATE_PATH,
+      template: context.template,
+      temporaryDirectory: context.temporaryDirectory,
+      logbook,
+      modules: context.modules,
+      backend: context.backend,
+      reviewTabs:
+        context.reviewTabs ?? reviewTabsFor(context.backend ?? detectBackend(context.environment), context.runner),
+    },
+  );
 }
 
 export async function runReviewCommand(

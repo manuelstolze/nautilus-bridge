@@ -47,7 +47,7 @@ function findOnPath(name: string, pathValue: string | undefined): boolean {
 export const MODULE_NAMES = ["logbook", "charts", "lookout"] as const;
 
 function locateModule(
-  name: typeof MODULE_NAMES[number],
+  name: (typeof MODULE_NAMES)[number],
   environment: Environment,
   homeDirectory: string,
 ): ModuleLocation {
@@ -71,10 +71,7 @@ function locateModule(
   };
 }
 
-export function discoverModules(
-  environment: Environment = process.env,
-  homeDirectory = homedir(),
-): ModuleDiscovery {
+export function discoverModules(environment: Environment = process.env, homeDirectory = homedir()): ModuleDiscovery {
   return {
     logbook: locateModule("logbook", environment, homeDirectory),
     charts: locateModule("charts", environment, homeDirectory),

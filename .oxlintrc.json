@@ -1,9 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "eslint",
-    "typescript"
-  ],
+  "plugins": ["eslint", "typescript"],
   "categories": {
     "correctness": "off"
   },
@@ -11,9 +8,7 @@
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": [
-    "node_modules/**"
-  ],
+  "ignorePatterns": ["node_modules/**"],
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",
@@ -79,16 +74,7 @@
           {
             "from": "package",
             "package": "node:test",
-            "name": [
-              "test",
-              "it",
-              "describe",
-              "suite",
-              "before",
-              "after",
-              "beforeEach",
-              "afterEach"
-            ]
+            "name": ["test", "it", "describe", "suite", "before", "after", "beforeEach", "afterEach"]
           }
         ]
       }
@@ -98,20 +84,14 @@
   },
   "overrides": [
     {
-      "files": [
-        "**/*.js",
-        "**/*.mjs"
-      ],
+      "files": ["**/*.js", "**/*.mjs"],
       "rules": {
         "no-undef": "error",
         "no-unused-vars": "error"
       }
     },
     {
-      "files": [
-        "src/**",
-        "scripts/**"
-      ],
+      "files": ["src/**", "scripts/**"],
       "rules": {
         "max-lines": [
           "warn",

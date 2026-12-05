@@ -13,10 +13,7 @@ export function delegationPausePath(directory: string): string {
   return join(directory, "delegation-paused");
 }
 
-export type DelegationPause =
-  | { paused: false }
-  | { paused: true; since: string }
-  | { paused: true; warning: string };
+export type DelegationPause = { paused: false } | { paused: true; since: string } | { paused: true; warning: string };
 
 function isIsoTime(value: string): boolean {
   const date = new Date(value);
@@ -152,9 +149,17 @@ function isTime(value: unknown): value is string {
 
 function retriedFailure(value: unknown): RetriedFailure | undefined {
   const item = record(value);
-  if (!item || item.class !== "retry" || typeof item.reason !== "string" || !isTime(item.since) ||
-    typeof item.attempts !== "number" || !Number.isSafeInteger(item.attempts) || item.attempts < 1 ||
-    !isTime(item.nextTry)) return undefined;
+  if (
+    !item ||
+    item.class !== "retry" ||
+    typeof item.reason !== "string" ||
+    !isTime(item.since) ||
+    typeof item.attempts !== "number" ||
+    !Number.isSafeInteger(item.attempts) ||
+    item.attempts < 1 ||
+    !isTime(item.nextTry)
+  )
+    return undefined;
   return { class: "retry", reason: item.reason, since: item.since, attempts: item.attempts, nextTry: item.nextTry };
 }
 

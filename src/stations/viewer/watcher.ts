@@ -21,9 +21,7 @@ export type WatcherSpawnOptions = {
 };
 
 export type WatcherState =
-  | { status: "on"; reason?: string }
-  | { status: "off" | "stopping" }
-  | { status: "error"; reason: string };
+  { status: "on"; reason?: string } | { status: "off" | "stopping" } | { status: "error"; reason: string };
 
 export type WatcherToggle = {
   result: "started" | "stopping" | "elsewhere";
@@ -136,7 +134,11 @@ export function createWatcherController(options: WatcherControllerOptions): Watc
   const now = options.now ?? (() => new Date());
   const readOwnError = options.lastLogLine ?? readOwnErrorLine;
   const spawn = options.spawn;
-  const kill = options.kill ?? ((child, signal) => { child.kill(signal); });
+  const kill =
+    options.kill ??
+    ((child, signal) => {
+      child.kill(signal);
+    });
   let started = false;
   let reused = false;
   let child: WatcherChild | undefined;

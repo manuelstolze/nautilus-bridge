@@ -22,8 +22,12 @@ function syncText(name: string, sync: VolumeSync, color: boolean, compact: boole
       return "";
     case "synced": {
       const status = compact
-        ? (color ? "✓" : "synced")
-        : (color ? `✓ ${ageLabel(sync.lastFetchSecondsAgo)}` : `synced ${ageLabel(sync.lastFetchSecondsAgo)}`);
+        ? color
+          ? "✓"
+          : "synced"
+        : color
+          ? `✓ ${ageLabel(sync.lastFetchSecondsAgo)}`
+          : `synced ${ageLabel(sync.lastFetchSecondsAgo)}`;
       return pillText(`${name} ${status}`, "success", color);
     }
     case "ahead": {
@@ -35,14 +39,13 @@ function syncText(name: string, sync: VolumeSync, color: boolean, compact: boole
       return pillText(`${name} ${status}`, "warning", color);
     }
     case "diverged": {
-      const status = compact ? (color ? "⚠" : "diverged") : (color ? "⚠ diverged" : "diverged");
+      const status = compact ? (color ? "⚠" : "diverged") : color ? "⚠ diverged" : "diverged";
       return pillText(`${name} ${status}`, "danger", color);
     }
     case "off":
       return pillText(`${name} off`, "neutral", color);
   }
 }
-
 
 function joinItems(items: string[]): string {
   return items.filter(Boolean).join(SEPARATOR);

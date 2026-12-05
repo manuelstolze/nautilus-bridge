@@ -31,12 +31,12 @@ const HEAD_CALL = {
 };
 
 test("defaultBranchOf uses either Charts default-branch spelling", () => {
-  for (const chartEntry of [
-    { default_branch: "develop" },
-    { "default-branch": "trunk" },
-  ]) {
+  for (const chartEntry of [{ default_branch: "develop" }, { "default-branch": "trunk" }]) {
     const runner = new FakeRunner({ code: 1, stdout: "", stderr: "" });
-    assert.equal(defaultBranchOf(runner, REPOSITORY, chartEntry), chartEntry.default_branch ?? chartEntry["default-branch"]);
+    assert.equal(
+      defaultBranchOf(runner, REPOSITORY, chartEntry),
+      chartEntry.default_branch ?? chartEntry["default-branch"],
+    );
     assert.deepEqual(runner.calls, []);
   }
 });
@@ -133,10 +133,14 @@ async function advanceRemote(value: Fixture, updates: Record<string, string>): P
 
 async function snapshot(value: Fixture): Promise<unknown> {
   const files: Record<string, string> = {};
-  for (const entry of (await readdir(value.repository, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of (await readdir(value.repository, { withFileTypes: true })).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )) {
     if (entry.isFile()) files[entry.name] = await readFile(join(value.repository, entry.name), "utf8");
   }
-  const localMain = spawnSync("git", ["-C", value.repository, "rev-parse", "--verify", "--quiet", "refs/heads/main"], { encoding: "utf8" });
+  const localMain = spawnSync("git", ["-C", value.repository, "rev-parse", "--verify", "--quiet", "refs/heads/main"], {
+    encoding: "utf8",
+  });
   return {
     head: command(value.repository, "rev-parse", "HEAD").stdout.trim(),
     currentBranch: command(value.repository, "branch", "--show-current").stdout.trim(),
@@ -166,10 +170,15 @@ test("fastForwardDefaultBranch updates a behind branch that is not checked out",
     const runner = fastForwardRunner();
 
     assert.equal(fastForwardDefaultBranch(runner, value.repository, "main", false), undefined);
-    assert.equal(command(value.repository, "rev-parse", "refs/heads/main").stdout.trim(),
-      command(value.repository, "rev-parse", "refs/remotes/origin/main").stdout.trim());
+    assert.equal(
+      command(value.repository, "rev-parse", "refs/heads/main").stdout.trim(),
+      command(value.repository, "rev-parse", "refs/remotes/origin/main").stdout.trim(),
+    );
     assert.equal(command(value.repository, "branch", "--show-current").stdout.trim(), "work");
-    assert.equal(runner.calls.some((call) => call.args.includes("update-ref")), true);
+    assert.equal(
+      runner.calls.some((call) => call.args.includes("update-ref")),
+      true,
+    );
   });
 });
 
@@ -179,10 +188,15 @@ test("fastForwardDefaultBranch fast-forwards a clean checked-out branch and its 
     const runner = fastForwardRunner();
 
     assert.equal(fastForwardDefaultBranch(runner, value.repository, "main", false), undefined);
-    assert.equal(command(value.repository, "rev-parse", "HEAD").stdout.trim(),
-      command(value.repository, "rev-parse", "refs/remotes/origin/main").stdout.trim());
+    assert.equal(
+      command(value.repository, "rev-parse", "HEAD").stdout.trim(),
+      command(value.repository, "rev-parse", "refs/remotes/origin/main").stdout.trim(),
+    );
     assert.equal(await readFile(join(value.repository, "tracked.txt"), "utf8"), "base\nremote\n");
-    assert.equal(runner.calls.some((call) => call.args.includes("merge") && call.args.includes("--ff-only")), true);
+    assert.equal(
+      runner.calls.some((call) => call.args.includes("merge") && call.args.includes("--ff-only")),
+      true,
+    );
   });
 });
 
@@ -193,7 +207,10 @@ test("fastForwardDefaultBranch uses an existing fetch without fetching again", a
     const runner = fastForwardRunner();
 
     assert.equal(fastForwardDefaultBranch(runner, value.repository, "main", true), undefined);
-    assert.equal(runner.calls.some((call) => call.args.includes("ls-remote") || call.args.includes("fetch")), false);
+    assert.equal(
+      runner.calls.some((call) => call.args.includes("ls-remote") || call.args.includes("fetch")),
+      false,
+    );
   });
 });
 
@@ -202,8 +219,10 @@ test("fastForwardDefaultBranch keeps the branch when there is no origin", async 
     command(value.repository, "remote", "remove", "origin");
     const before = await snapshot(value);
 
-    assert.equal(fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
-      "kept local main: the repository has no origin remote");
+    assert.equal(
+      fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
+      "kept local main: the repository has no origin remote",
+    );
     assert.deepEqual(await snapshot(value), before);
   });
 });
@@ -213,8 +232,10 @@ test("fastForwardDefaultBranch keeps the branch when origin has no matching bran
     command(value.origin, "update-ref", "-d", "refs/heads/main");
     const before = await snapshot(value);
 
-    assert.equal(fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
-      "kept local main: origin has no branch main");
+    assert.equal(
+      fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
+      "kept local main: origin has no branch main",
+    );
     assert.deepEqual(await snapshot(value), before);
   });
 });
@@ -223,12 +244,16 @@ test("fastForwardDefaultBranch keeps the branch after a fetch failure and strips
   await withFixture(async (value) => {
     await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
     const before = await snapshot(value);
-    const runner = fastForwardRunner((commandName, args) => commandName === "git" && args.includes("fetch")
-      ? { code: 128, stdout: "", stderr: "fatal: https://user:secret@example.invalid/repo.git unavailable" }
-      : undefined);
+    const runner = fastForwardRunner((commandName, args) =>
+      commandName === "git" && args.includes("fetch")
+        ? { code: 128, stdout: "", stderr: "fatal: https://user:secret@example.invalid/repo.git unavailable" }
+        : undefined,
+    );
 
-    assert.equal(fastForwardDefaultBranch(runner, value.repository, "main", false),
-      "kept local main: could not fetch main from origin: fatal: https://example.invalid/repo.git unavailable");
+    assert.equal(
+      fastForwardDefaultBranch(runner, value.repository, "main", false),
+      "kept local main: could not fetch main from origin: fatal: https://example.invalid/repo.git unavailable",
+    );
     assert.deepEqual(await snapshot(value), before);
     assert.equal(runner.calls.find((call) => call.args.includes("fetch"))?.options?.timeoutMs, 60_000);
   });
@@ -238,12 +263,16 @@ test("fastForwardDefaultBranch turns a fetch timeout into a warning", async () =
   await withFixture(async (value) => {
     await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
     const before = await snapshot(value);
-    const runner = fastForwardRunner((commandName, args) => commandName === "git" && args.includes("ls-remote")
-      ? { code: 1, stdout: "", stderr: "spawnSync git ETIMEDOUT" }
-      : undefined);
+    const runner = fastForwardRunner((commandName, args) =>
+      commandName === "git" && args.includes("ls-remote")
+        ? { code: 1, stdout: "", stderr: "spawnSync git ETIMEDOUT" }
+        : undefined,
+    );
 
-    assert.equal(fastForwardDefaultBranch(runner, value.repository, "main", false),
-      "kept local main: could not fetch main from origin: spawnSync git ETIMEDOUT");
+    assert.equal(
+      fastForwardDefaultBranch(runner, value.repository, "main", false),
+      "kept local main: could not fetch main from origin: spawnSync git ETIMEDOUT",
+    );
     assert.deepEqual(await snapshot(value), before);
     assert.equal(runner.calls.find((call) => call.args.includes("ls-remote"))?.options?.timeoutMs, 60_000);
   });
@@ -255,8 +284,10 @@ test("fastForwardDefaultBranch keeps the branch when no local branch exists", as
     command(value.repository, "branch", "-D", "main");
     const before = await snapshot(value);
 
-    assert.equal(fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
-      "kept local main: there is no local main");
+    assert.equal(
+      fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
+      "kept local main: there is no local main",
+    );
     assert.deepEqual(await snapshot(value), before);
   });
 });
@@ -268,8 +299,10 @@ test("fastForwardDefaultBranch keeps a branch with commits missing from origin",
     await advanceRemote(value, { "tracked.txt": "remote\n" });
     const before = await snapshot(value);
 
-    assert.equal(fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
-      "kept local main: it has commits that origin/main does not contain");
+    assert.equal(
+      fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
+      "kept local main: it has commits that origin/main does not contain",
+    );
     assert.deepEqual(await snapshot(value), before);
   });
 });
@@ -280,8 +313,10 @@ test("fastForwardDefaultBranch keeps a dirty checked-out branch", async () => {
     await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
     const before = await snapshot(value);
 
-    assert.equal(fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
-      "kept local main: the main checkout has uncommitted changes");
+    assert.equal(
+      fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
+      "kept local main: the main checkout has uncommitted changes",
+    );
     assert.deepEqual(await snapshot(value), before);
   });
 });
@@ -295,10 +330,15 @@ test("fastForwardDefaultBranch keeps a branch checked out in another worktree", 
     await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
     const before = await snapshot(value);
 
-    assert.equal(fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
-      `kept local main: it is checked out in ${resolvedLinked}`);
+    assert.equal(
+      fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false),
+      `kept local main: it is checked out in ${resolvedLinked}`,
+    );
     assert.deepEqual(await snapshot(value), before);
-    assert.equal(command(linked, "rev-parse", "HEAD").stdout.trim(), command(value.repository, "rev-parse", "refs/heads/main").stdout.trim());
+    assert.equal(
+      command(linked, "rev-parse", "HEAD").stdout.trim(),
+      command(value.repository, "rev-parse", "refs/heads/main").stdout.trim(),
+    );
   });
 });
 
@@ -308,7 +348,10 @@ test("fastForwardDefaultBranch keeps a checked-out branch when an untracked file
     await writeFile(join(value.repository, "new-file.txt"), "local untracked\n");
     const before = await snapshot(value);
 
-    assert.match(fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false) ?? "", /^kept local main: git refused the fast-forward:/);
+    assert.match(
+      fastForwardDefaultBranch(fastForwardRunner(), value.repository, "main", false) ?? "",
+      /^kept local main: git refused the fast-forward:/,
+    );
     assert.deepEqual(await snapshot(value), before);
   });
 });
@@ -320,6 +363,8 @@ test("fastForwardDefaultBranch turns a thrown runner error into one warning", ()
     },
   };
 
-  assert.equal(fastForwardDefaultBranch(runner, REPOSITORY, "main", false),
-    "kept local main: could not update from origin: fatal: https://example.invalid/repo.git unavailable");
+  assert.equal(
+    fastForwardDefaultBranch(runner, REPOSITORY, "main", false),
+    "kept local main: could not update from origin: fatal: https://example.invalid/repo.git unavailable",
+  );
 });

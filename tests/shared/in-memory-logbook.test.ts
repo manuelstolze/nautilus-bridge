@@ -46,39 +46,55 @@ const keyRecord = {
 
 function scriptedLogbook() {
   const responses: CommandResult[] = [
-    { code: 0, stdout: JSON.stringify({
-      id: change.id,
-      volume: change.volume,
-      repository: change.repository,
-      slug: change.slug,
-      ticket: change.ticket,
-      remote: change.remote,
-      branch: change.branch,
-      merge_request: change.mergeRequest,
-      merge_request_status: change.mergeRequestStatus,
-      prerequisites: change.prerequisites,
-      documents: Object.fromEntries(Object.entries(change.documents).map(([name, status]) => [name, { status }])),
-    }), stderr: "" },
-    { code: 0, stdout: JSON.stringify([{
-      id: change.id,
-      volume: change.volume,
-      repository: change.repository,
-      slug: change.slug,
-      ticket: change.ticket,
-      remote: change.remote,
-      branch: change.branch,
-      merge_request: change.mergeRequest,
-      merge_request_status: change.mergeRequestStatus,
-      prerequisites: change.prerequisites,
-      documents: Object.fromEntries(Object.entries(change.documents).map(([name, status]) => [name, { status }])),
-    }]), stderr: "" },
+    {
+      code: 0,
+      stdout: JSON.stringify({
+        id: change.id,
+        volume: change.volume,
+        repository: change.repository,
+        slug: change.slug,
+        ticket: change.ticket,
+        remote: change.remote,
+        branch: change.branch,
+        merge_request: change.mergeRequest,
+        merge_request_status: change.mergeRequestStatus,
+        prerequisites: change.prerequisites,
+        documents: Object.fromEntries(Object.entries(change.documents).map(([name, status]) => [name, { status }])),
+      }),
+      stderr: "",
+    },
+    {
+      code: 0,
+      stdout: JSON.stringify([
+        {
+          id: change.id,
+          volume: change.volume,
+          repository: change.repository,
+          slug: change.slug,
+          ticket: change.ticket,
+          remote: change.remote,
+          branch: change.branch,
+          merge_request: change.mergeRequest,
+          merge_request_status: change.mergeRequestStatus,
+          prerequisites: change.prerequisites,
+          documents: Object.fromEntries(Object.entries(change.documents).map(([name, status]) => [name, { status }])),
+        },
+      ]),
+      stderr: "",
+    },
     { code: 0, stdout: JSON.stringify({ frontmatter: document.frontmatter, body: document.body }), stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["record warning"] } }), stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: change.id, sync: { warnings: ["done warning"] } }), stderr: "" },
-    { code: 0, stdout: JSON.stringify([{
-      name: "work",
-      sync: { state: "synced", ahead: 0, behind: 0, last_fetch_seconds_ago: 12 },
-    }]), stderr: "" },
+    {
+      code: 0,
+      stdout: JSON.stringify([
+        {
+          name: "work",
+          sync: { state: "synced", ahead: 0, behind: 0, last_fetch_seconds_ago: 12 },
+        },
+      ]),
+      stderr: "",
+    },
     { code: 0, stdout: JSON.stringify([keyRecord]), stderr: "" },
   ];
   return createLogbook(
@@ -92,10 +108,12 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
     changes: [change],
     documents: { [change.id]: { spec: document } },
     syncWarnings: { record: ["record warning"], done: ["done warning"] },
-    volumeRecords: [{
-      name: "work",
-      sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
-    }],
+    volumeRecords: [
+      {
+        name: "work",
+        sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: 12 },
+      },
+    ],
     keyRecords: [keyRecord, { ...keyRecord, repository: "other", key: "OTH" }],
   });
   const npm = scriptedLogbook();
@@ -108,10 +126,16 @@ test("the in-memory Logbook matches parsed operations and returns configured fai
   assert.deepEqual(await memory.record(change.id, fields), await npm.record(change.id, fields));
   assert.deepEqual(await memory.done(change.id), await npm.done(change.id));
   assert.deepEqual(await memory.volumes(), await npm.volumes());
-  assert.deepEqual(await memory.keys({ repository: keyRecord.repository }), await npm.keys({ repository: keyRecord.repository }));
-  assert.deepEqual(memory.calls.filter(({ operation }) => operation === "record" || operation === "done").map(({ operation }) => operation), [
-    "record", "done",
-  ]);
+  assert.deepEqual(
+    await memory.keys({ repository: keyRecord.repository }),
+    await npm.keys({ repository: keyRecord.repository }),
+  );
+  assert.deepEqual(
+    memory.calls
+      .filter(({ operation }) => operation === "record" || operation === "done")
+      .map(({ operation }) => operation),
+    ["record", "done"],
+  );
 
   memory.failures.show = "configured failure";
   assert.deepEqual(await memory.show(change.id), {

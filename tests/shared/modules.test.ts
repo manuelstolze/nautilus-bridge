@@ -88,29 +88,42 @@ test("runs PATH and checkout commands with JSON arguments and reads typed failur
       { command: "logbook", args: ["show", "NBR-0001", "--json"] },
       { command: process.execPath, args: [script, "show", "NBR-0001", "--json"] },
     ]);
-    assert.deepEqual(moduleFailure({
-      code: 1,
-      stdout: JSON.stringify({ error: {
+    assert.deepEqual(
+      moduleFailure(
+        {
+          code: 1,
+          stdout: JSON.stringify({
+            error: {
+              code: "claim-held",
+              message: "another machine holds the claim",
+              details: { change: "NBR-0001" },
+            },
+          }),
+          stderr: "",
+        },
+        "logbook claim",
+      ),
+      {
         code: "claim-held",
+        category: "refused",
         message: "another machine holds the claim",
         details: { change: "NBR-0001" },
-      } }),
-      stderr: "",
-    }, "logbook claim"), {
-      code: "claim-held",
-      category: "refused",
-      message: "another machine holds the claim",
-      details: { change: "NBR-0001" },
-    });
+      },
+    );
   });
 });
 
 test("forwards an unknown Logbook code unchanged in --json output with exit code 4", () => {
-  const failure = moduleFailure({
-    code: 1,
-    stdout: JSON.stringify({ error: { code: "volume-locked", message: "the volume is locked", details: { volume: "private" } } }),
-    stderr: "",
-  }, "logbook queue");
+  const failure = moduleFailure(
+    {
+      code: 1,
+      stdout: JSON.stringify({
+        error: { code: "volume-locked", message: "the volume is locked", details: { volume: "private" } },
+      }),
+      stderr: "",
+    },
+    "logbook queue",
+  );
 
   assert.equal(failure.category, "external");
   assert.equal(errorExitCode(failure), 4);

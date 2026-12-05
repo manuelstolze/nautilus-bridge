@@ -13,20 +13,28 @@ test("counts delegation and resume sessions once, and leaves review sessions out
   try {
     const sessions = join(home, ".claude", "projects", WORKTREE.replace(/[^a-zA-Z0-9]/g, "-"));
     await mkdir(sessions, { recursive: true });
-    await writeFile(join(sessions, "delegate.jsonl"), [
-      userMessage("Opening: delegate\nChange: NBR-0120"),
-      assistantMessage("reply-one", claudeUsage(3, 4, 5, 6)),
-      assistantMessage("reply-one", claudeUsage(3, 4, 5, 6)),
-      assistantMessage("reply-one", claudeUsage(3, 4, 5, 6)),
-    ].join("\n"));
-    await writeFile(join(sessions, "resume.jsonl"), [
-      userMessage("Opening: resume\nChange: NBR-0120"),
-      assistantMessage("reply-two", claudeUsage(7, 8, 9, 10)),
-    ].join("\n"));
-    await writeFile(join(sessions, "review.jsonl"), [
-      userMessage("Opening: review\nChange: NBR-0120"),
-      assistantMessage("review-reply", claudeUsage(100, 200, 300, 400)),
-    ].join("\n"));
+    await writeFile(
+      join(sessions, "delegate.jsonl"),
+      [
+        userMessage("Opening: delegate\nChange: NBR-0120"),
+        assistantMessage("reply-one", claudeUsage(3, 4, 5, 6)),
+        assistantMessage("reply-one", claudeUsage(3, 4, 5, 6)),
+        assistantMessage("reply-one", claudeUsage(3, 4, 5, 6)),
+      ].join("\n"),
+    );
+    await writeFile(
+      join(sessions, "resume.jsonl"),
+      [userMessage("Opening: resume\nChange: NBR-0120"), assistantMessage("reply-two", claudeUsage(7, 8, 9, 10))].join(
+        "\n",
+      ),
+    );
+    await writeFile(
+      join(sessions, "review.jsonl"),
+      [
+        userMessage("Opening: review\nChange: NBR-0120"),
+        assistantMessage("review-reply", claudeUsage(100, 200, 300, 400)),
+      ].join("\n"),
+    );
 
     const result = await readDelegationUsage(WORKTREE, CHANGE, home, "claude");
 
@@ -49,16 +57,22 @@ test("counts Pi sessions and joins the harnesses that have usage", async () => {
   try {
     const claudeSessions = join(home, ".claude", "projects", WORKTREE.replace(/[^a-zA-Z0-9]/g, "-"));
     await mkdir(claudeSessions, { recursive: true });
-    await writeFile(join(claudeSessions, "delegate.jsonl"), [
-      userMessage("Opening: delegate\nChange: NBR-0120"),
-      assistantMessage("claude-reply", claudeUsage(1, 2, 3, 4)),
-    ].join("\n"));
+    await writeFile(
+      join(claudeSessions, "delegate.jsonl"),
+      [
+        userMessage("Opening: delegate\nChange: NBR-0120"),
+        assistantMessage("claude-reply", claudeUsage(1, 2, 3, 4)),
+      ].join("\n"),
+    );
     const sessions = join(home, ".pi", "agent", "sessions", `--${WORKTREE.replace(/\//g, "-")}--`);
     await mkdir(sessions, { recursive: true });
-    await writeFile(join(sessions, "resume.jsonl"), [
-      userMessage("Opening: resume\nChange: NBR-0120"),
-      piAssistantMessage("pi-reply", { input: 11, output: 12, cacheRead: 13, cacheWrite: 14 }),
-    ].join("\n"));
+    await writeFile(
+      join(sessions, "resume.jsonl"),
+      [
+        userMessage("Opening: resume\nChange: NBR-0120"),
+        piAssistantMessage("pi-reply", { input: 11, output: 12, cacheRead: 13, cacheWrite: 14 }),
+      ].join("\n"),
+    );
 
     const result = await readDelegationUsage(WORKTREE, CHANGE, home, "claude");
 
@@ -86,10 +100,12 @@ test("reports partial reads and unavailable usage with null token counts", async
 
     const sessions = join(home, ".claude", "projects", WORKTREE.replace(/[^a-zA-Z0-9]/g, "-"));
     await mkdir(sessions, { recursive: true });
-    await writeFile(join(sessions, "delegate.jsonl"), [
-      userMessage("Opening: delegate\nChange: NBR-0120"),
-      assistantMessage("reply-one", claudeUsage(3, 4, 5, 6)),
-    ].join("\n"));
+    await writeFile(
+      join(sessions, "delegate.jsonl"),
+      [userMessage("Opening: delegate\nChange: NBR-0120"), assistantMessage("reply-one", claudeUsage(3, 4, 5, 6))].join(
+        "\n",
+      ),
+    );
     await mkdir(join(sessions, "unreadable.jsonl"));
 
     const partial = await readDelegationUsage(WORKTREE, CHANGE, home, "claude");

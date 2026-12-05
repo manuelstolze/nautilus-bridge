@@ -4,7 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { COMMAND_LOG, describeCommandEvents, recordingRunner, type CommandLogContext } from "../../src/shared/command-log.ts";
+import {
+  COMMAND_LOG,
+  describeCommandEvents,
+  recordingRunner,
+  type CommandLogContext,
+} from "../../src/shared/command-log.ts";
 import { logFileName } from "../../src/shared/daily-log.ts";
 import { parseLogRecord, type LogRecord } from "../../src/shared/log-record.ts";
 import { discoverModules } from "../../src/shared/modules.ts";
@@ -31,19 +36,28 @@ function runnerReturning(result: CommandResult): Runner {
 
 function records(directory: string): LogRecord[] {
   const path = join(directory, logFileName(COMMAND_LOG, NOW));
-  return readFileSync(path, "utf8").trimEnd().split("\n").map((line) => {
-    const parsed = parseLogRecord(line);
-    assert.notEqual(parsed, "unreadable");
-    return parsed as LogRecord;
-  });
+  return readFileSync(path, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line) => {
+      const parsed = parseLogRecord(line);
+      assert.notEqual(parsed, "unreadable");
+      return parsed as LogRecord;
+    });
 }
 
 const modules = discoverModules({ PATH: "" }, "/nonexistent");
-const failure = { code: 1, stdout: JSON.stringify({ error: { code: "change-not-found", message: "no change NBR-0119" } }), stderr: "" };
+const failure = {
+  code: 1,
+  stdout: JSON.stringify({ error: { code: "change-not-found", message: "no change NBR-0119" } }),
+  stderr: "",
+};
 
 test("a failed Logbook call becomes one record with the listed attributes", async () => {
   await withDirectory(async (directory) => {
-    const runner = recordingRunner(runnerReturning(failure), modules, context(directory), () => assert.fail("no warning"));
+    const runner = recordingRunner(runnerReturning(failure), modules, context(directory), () =>
+      assert.fail("no warning"),
+    );
     const result = runner.run("logbook", ["show", "NBR-0119", "--document", "spec", "--json"]);
     assert.deepEqual(result, failure);
     const [record, ...rest] = records(directory);
@@ -64,7 +78,12 @@ test("a failed Logbook call becomes one record with the listed attributes", asyn
 
 test("a failed Charts call is recorded and a command that is no module is not", async () => {
   await withDirectory(async (directory) => {
-    const runner = recordingRunner(runnerReturning(failure), modules, context(directory, { command: "prepare", firstArgument: "nautilus-bridge" }), () => {});
+    const runner = recordingRunner(
+      runnerReturning(failure),
+      modules,
+      context(directory, { command: "prepare", firstArgument: "nautilus-bridge" }),
+      () => {},
+    );
     runner.run("git", ["status"]);
     runner.run("charts", ["show", "NBR", "--json"]);
     const [record, ...rest] = records(directory);
@@ -77,7 +96,12 @@ test("a failed Charts call is recorded and a command that is no module is not", 
 
 test("successful module calls create no file", async () => {
   await withDirectory(async (directory) => {
-    const runner = recordingRunner(runnerReturning({ code: 0, stdout: "{}", stderr: "" }), modules, context(directory), () => {});
+    const runner = recordingRunner(
+      runnerReturning({ code: 0, stdout: "{}", stderr: "" }),
+      modules,
+      context(directory),
+      () => {},
+    );
     runner.run("logbook", ["list", "--json"]);
     assert.equal(existsSync(join(directory, logFileName(COMMAND_LOG, NOW))), false);
     assert.deepEqual(readdirSync(directory), []);
@@ -86,7 +110,10 @@ test("successful module calls create no file", async () => {
 
 test("a module override is matched by its script path", async () => {
   await withDirectory(async (directory) => {
-    const overridden = { ...modules, logbook: { command: "/usr/bin/node", args: ["/checkout/bin/logbook.js"], available: true, overridden: true } };
+    const overridden = {
+      ...modules,
+      logbook: { command: "/usr/bin/node", args: ["/checkout/bin/logbook.js"], available: true, overridden: true },
+    };
     const runner = recordingRunner(runnerReturning(failure), overridden, context(directory), () => {});
     runner.run("/usr/bin/node", ["/other/script.js", "x"]);
     assert.equal(existsSync(join(directory, logFileName(COMMAND_LOG, NOW))), false);
@@ -135,7 +162,11 @@ test("a recorded failure removes old commands days and leaves watch days alone",
     writeFileSync(join(directory, "watch-2026-11-01.jsonl"), "");
     const runner = recordingRunner(runnerReturning(failure), modules, context(directory), () => {});
     runner.run("logbook", ["list", "--json"]);
-    assert.deepEqual(readdirSync(directory).sort(), ["commands-2026-12-03.jsonl", "commands-2026-12-04.jsonl", "watch-2026-11-01.jsonl"]);
+    assert.deepEqual(readdirSync(directory).sort(), [
+      "commands-2026-12-03.jsonl",
+      "commands-2026-12-04.jsonl",
+      "watch-2026-11-01.jsonl",
+    ]);
   });
 });
 
@@ -144,7 +175,9 @@ test("a log that cannot be opened gives one warning naming its path and stops re
     const blocked = join(directory, "file");
     writeFileSync(blocked, "");
     const warnings: string[] = [];
-    const runner = recordingRunner(runnerReturning(failure), modules, context(join(blocked, "state")), (line) => warnings.push(line));
+    const runner = recordingRunner(runnerReturning(failure), modules, context(join(blocked, "state")), (line) =>
+      warnings.push(line),
+    );
     assert.deepEqual(runner.run("logbook", ["list", "--json"]), failure);
     runner.run("logbook", ["list", "--json"]);
     assert.equal(warnings.length, 1);
@@ -154,7 +187,10 @@ test("a log that cannot be opened gives one warning naming its path and stops re
 
 test("describeCommandEvents lists both events with their attributes", () => {
   const events = describeCommandEvents();
-  assert.deepEqual(events.map((event) => event.name), ["bridge.command.module_failed", "bridge.command.log.retention_failed"]);
+  assert.deepEqual(
+    events.map((event) => event.name),
+    ["bridge.command.module_failed", "bridge.command.log.retention_failed"],
+  );
   assert.deepEqual(events[0]!.optional_attributes, ["change.id"]);
   assert.equal(events[0]!.severity, "WARN");
 });

@@ -8,7 +8,7 @@ import test from "node:test";
 
 const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
 const LAYOUT = fileURLToPath(new URL("../../../templates/herdr-plus-worktree.toml", import.meta.url));
-const PROMPT ="Nautilus harness type? [p] pi  [c] claude  (Enter = pi)";
+const PROMPT = "Nautilus harness type? [p] pi  [c] claude  (Enter = pi)";
 
 type PickerRun = { stdout: string; exited: boolean };
 
@@ -31,7 +31,9 @@ function runPicker(path: string, input: string | undefined, waitMs: number): Pro
     const child = spawn(PICKER, [], { env: { ...process.env, PATH: path }, stdio: ["pipe", "pipe", "inherit"] });
     let stdout = "";
     let exited = false;
-    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
     const timer = setTimeout(() => {
       child.kill();
     }, waitMs);
@@ -39,7 +41,9 @@ function runPicker(path: string, input: string | undefined, waitMs: number): Pro
       clearTimeout(timer);
       resolveRun({ stdout, exited });
     });
-    child.on("exit", (code) => { exited = code !== null; });
+    child.on("exit", (code) => {
+      exited = code !== null;
+    });
     if (input !== undefined) child.stdin.write(input);
   });
 }
@@ -50,7 +54,11 @@ function count(text: string, part: string): number {
 
 test("picker starts pi for p and Enter, and claude for c", async () => {
   await withStubs(async (path) => {
-    for (const [input, agent] of [["p", "pi"], ["\n", "pi"], ["c", "claude"]]) {
+    for (const [input, agent] of [
+      ["p", "pi"],
+      ["\n", "pi"],
+      ["c", "claude"],
+    ]) {
       const result = await runPicker(path, input, 5_000);
       assert.equal(result.exited, true, `picker did not exit for ${JSON.stringify(input)}`);
       assert.equal(count(result.stdout, PROMPT), 1);

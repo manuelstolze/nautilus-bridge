@@ -61,11 +61,12 @@ function compare(left: Version, right: Version): number {
 function supportsCaretRange(version: Version, minimum: Version): boolean {
   if (compare(version, minimum) < 0) return false;
 
-  const upperBound = minimum.major > 0
-    ? { major: minimum.major + 1, minor: 0, patch: 0 }
-    : minimum.minor > 0
-      ? { major: 0, minor: minimum.minor + 1, patch: 0 }
-      : { major: 0, minor: 0, patch: minimum.patch + 1 };
+  const upperBound =
+    minimum.major > 0
+      ? { major: minimum.major + 1, minor: 0, patch: 0 }
+      : minimum.minor > 0
+        ? { major: 0, minor: minimum.minor + 1, patch: 0 }
+        : { major: 0, minor: 0, patch: minimum.patch + 1 };
   return compare(version, upperBound) < 0;
 }
 

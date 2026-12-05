@@ -20,7 +20,11 @@ test("a real Logbook plan flowchart renders as box art", () => {
   assert.match(result.lines.join("\n"), /┌/);
   assert.match(result.lines.join("\n"), /view\.ts/);
   assert.match(result.lines.join("\n"), /marked/);
-  assert.doesNotMatch(result.lines.join("\n"), /diagram could not be rendered/, "successful output has no fallback line");
+  assert.doesNotMatch(
+    result.lines.join("\n"),
+    /diagram could not be rendered/,
+    "successful output has no fallback line",
+  );
 });
 
 test("classDef nodes appear in the legend, with color only when enabled", () => {

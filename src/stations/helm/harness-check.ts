@@ -73,7 +73,11 @@ export function blockedDetails(
     screen = { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
   if (!screen.ok) return ` The agent's screen could not be read: ${screen.error.replace(/\.$/, "")}. ${hint}`;
-  const lines = screen.text.split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim()).slice(-SCREEN_LINES);
+  const lines = screen.text
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim())
+    .slice(-SCREEN_LINES);
   if (lines.length === 0) return ` The agent's screen is empty. ${hint}`;
   return ` The agent's screen ends with:\n${lines.map((line) => `    ${line}`).join("\n")}\n${hint}`;
 }
@@ -160,7 +164,10 @@ function claudeProblem(result: CommandResult, command: string): string | undefin
 function piProblem(result: CommandResult, command: string): string | undefined {
   const text = `${result.stdout}\n${result.stderr}`;
   if (text.includes(PI_NO_MODELS)) return problem("pi", `${command} prints "${PI_NO_MODELS}"`);
-  const rows = result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const rows = result.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
   const models = rows.filter((row) => !/^provider\s+model\b/i.test(row));
   if (models.length > 0) return undefined;
   return problem("pi", `${command} listed no model: ${outputText(result) || "no output"}`);

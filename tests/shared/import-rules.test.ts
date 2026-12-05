@@ -4,7 +4,6 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-
 type SourceFile = { path: string; text: string };
 
 type Token = { kind: "word" | "string" | "template" | "punctuation"; value: string; start: number };
@@ -14,11 +13,13 @@ function sourceTokens(text: string): Token[] {
   const canStartRegex = (): boolean => {
     const previous = tokens.at(-1);
     if (!previous) return true;
-    if (previous.kind === "punctuation") return ![")", "]", "}", "++", "--",
-    ].includes(previous.value);
-    return previous.kind === "word" && [
-      "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "yield", "await",
-    ].includes(previous.value);
+    if (previous.kind === "punctuation") return ![")", "]", "}", "++", "--"].includes(previous.value);
+    return (
+      previous.kind === "word" &&
+      ["return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "yield", "await"].includes(
+        previous.value,
+      )
+    );
   };
 
   for (let index = 0; index < text.length;) {
@@ -81,9 +82,10 @@ function sourceTokens(text: string): Token[] {
       tokens.push({ kind: "word", value: text.slice(start, index), start });
       continue;
     }
-    const punctuation = text.startsWith("=>", index) || text.startsWith("++", index) || text.startsWith("--", index)
-      ? text.slice(index, index + 2)
-      : character;
+    const punctuation =
+      text.startsWith("=>", index) || text.startsWith("++", index) || text.startsWith("--", index)
+        ? text.slice(index, index + 2)
+        : character;
     tokens.push({ kind: "punctuation", value: punctuation, start: index });
     index += punctuation.length;
   }
@@ -175,7 +177,7 @@ async function readTypeScriptFiles(folder: string): Promise<SourceFile[]> {
   const files: SourceFile[] = [];
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
-    if (entry.isDirectory()) files.push(...await readTypeScriptFiles(path));
+    if (entry.isDirectory()) files.push(...(await readTypeScriptFiles(path)));
     else if (entry.isFile() && path.endsWith(".ts")) files.push({ path, text: await readFile(path, "utf8") });
   }
   return files;
@@ -192,48 +194,64 @@ const fixtures = (files: Array<{ path: string; text: string }>): SourceFile[] =>
   files.map((file) => ({ path: join(sourceRoot, file.path), text: file.text }));
 
 test("stations do not import another station", () => {
-  const violations = importViolations(fixtures([
-    { path: "stations/helm/helm.ts", text: 'import "../radio/watch.ts";' },
-  ]), sourceRoot, declaredDependencies);
+  const violations = importViolations(
+    fixtures([{ path: "stations/helm/helm.ts", text: 'import "../radio/watch.ts";' }]),
+    sourceRoot,
+    declaredDependencies,
+  );
   assert.equal(violations.length, 1);
   assert.match(violations[0], /imports station 'radio'/);
 });
 
 test("shared code does not import a station", () => {
-  const violations = importViolations(fixtures([
-    { path: "shared/modules.ts", text: 'import "../stations/helm/helm.ts";' },
-  ]), sourceRoot, declaredDependencies);
+  const violations = importViolations(
+    fixtures([{ path: "shared/modules.ts", text: 'import "../stations/helm/helm.ts";' }]),
+    sourceRoot,
+    declaredDependencies,
+  );
   assert.equal(violations.length, 1);
   assert.match(violations[0], /imports station code/);
 });
 
 test("a station can import shared code and Node modules", () => {
-  const violations = importViolations(fixtures([
-    {
-      path: "stations/helm/helm.ts",
-      text: 'import "../../shared/json.ts"; import "node:fs"; import("node:path");',
-    },
-  ]), sourceRoot, declaredDependencies);
+  const violations = importViolations(
+    fixtures([
+      {
+        path: "stations/helm/helm.ts",
+        text: 'import "../../shared/json.ts"; import "node:fs"; import("node:path");',
+      },
+    ]),
+    sourceRoot,
+    declaredDependencies,
+  );
   assert.deepEqual(violations, []);
 });
 
 test("a station can import a declared dependency and its subpath", () => {
-  const violations = importViolations(fixtures([
-    {
-      path: "stations/viewer/view.ts",
-      text: 'import "marked"; import "marked/lib/marked.esm.js";',
-    },
-  ]), sourceRoot, declaredDependencies);
+  const violations = importViolations(
+    fixtures([
+      {
+        path: "stations/viewer/view.ts",
+        text: 'import "marked"; import "marked/lib/marked.esm.js";',
+      },
+    ]),
+    sourceRoot,
+    declaredDependencies,
+  );
   assert.deepEqual(violations, []);
 });
 
 test("stations cannot import scripts or undeclared external packages", () => {
-  const violations = importViolations(fixtures([
-    {
-      path: "stations/helm/helm.ts",
-      text: 'import "../../../scripts/bridge.ts"; import("typescript");',
-    },
-  ]), sourceRoot, declaredDependencies);
+  const violations = importViolations(
+    fixtures([
+      {
+        path: "stations/helm/helm.ts",
+        text: 'import "../../../scripts/bridge.ts"; import("typescript");',
+      },
+    ]),
+    sourceRoot,
+    declaredDependencies,
+  );
   assert.equal(violations.length, 2);
   assert.match(violations[0], /outside its station and shared folders/);
   assert.match(violations[1], /non-Node module typescript/);
@@ -241,21 +259,28 @@ test("stations cannot import scripts or undeclared external packages", () => {
 
 for (const target of ["helm", "radio"]) {
   test(`the Conn may import the ${target}`, () => {
-    const violations = importViolations(fixtures([
-      { path: "stations/conn/watch.ts", text: `import "../${target}/worktree.ts";` },
-    ]), sourceRoot, declaredDependencies);
+    const violations = importViolations(
+      fixtures([{ path: "stations/conn/watch.ts", text: `import "../${target}/worktree.ts";` }]),
+      sourceRoot,
+      declaredDependencies,
+    );
     assert.deepEqual(violations, []);
   });
 }
 
-for (const [source, target] of [["helm", "conn"], ["radio", "conn"], ["radio", "helm"], ["conn", "viewer"]]) {
+for (const [source, target] of [
+  ["helm", "conn"],
+  ["radio", "conn"],
+  ["radio", "helm"],
+  ["conn", "viewer"],
+]) {
   test(`the ${source} may not import the ${target}`, () => {
     const files = fixtures([{ path: `stations/${source}/file.ts`, text: `import "../${target}/file.ts";` }]);
     const violations = importViolations(files, sourceRoot, declaredDependencies);
     assert.equal(violations.length, 1);
     assert.match(violations[0], new RegExp(`imports station '${target}'`));
     // Only the allow-list keeps the import out: widened, it allows it.
-    const widened = { ...ALLOWED_STATION_IMPORTS, [source]: [...ALLOWED_STATION_IMPORTS[source] ?? [], target] };
+    const widened = { ...ALLOWED_STATION_IMPORTS, [source]: [...(ALLOWED_STATION_IMPORTS[source] ?? []), target] };
     assert.deepEqual(importViolations(files, sourceRoot, declaredDependencies, widened), []);
   });
 }
@@ -275,8 +300,14 @@ function boundaryViolations(files: SourceFile[], boundaryFiles: readonly string[
   for (const file of files) {
     const path = relative(repositoryRoot, file.path).split(sep).join("/");
     if (!path.startsWith("src/") || boundaryFiles.includes(path)) continue;
-    if (importSpecifiers(file.text).some((specifier) => specifier === "node:child_process" || specifier === "child_process")) {
-      violations.push(`${path} imports node:child_process but is not a boundary file; inject a port instead, as ${BOUNDARY_SKILL} says`);
+    if (
+      importSpecifiers(file.text).some(
+        (specifier) => specifier === "node:child_process" || specifier === "child_process",
+      )
+    ) {
+      violations.push(
+        `${path} imports node:child_process but is not a boundary file; inject a port instead, as ${BOUNDARY_SKILL} says`,
+      );
     }
   }
   return violations;
@@ -286,10 +317,12 @@ const repositoryFixtures = (files: Array<{ path: string; text: string }>): Sourc
   files.map((file) => ({ path: join(repositoryRoot, file.path), text: file.text }));
 
 test("a source file outside the boundary files may not import node:child_process", () => {
-  const violations = boundaryViolations(repositoryFixtures([
-    { path: "src/stations/viewer/view.ts", text: 'import { spawn } from "node:child_process";' },
-    { path: "src/shared/json.ts", text: 'const { execFile } = await import("child_process");' },
-  ]));
+  const violations = boundaryViolations(
+    repositoryFixtures([
+      { path: "src/stations/viewer/view.ts", text: 'import { spawn } from "node:child_process";' },
+      { path: "src/shared/json.ts", text: 'const { execFile } = await import("child_process");' },
+    ]),
+  );
   assert.equal(violations.length, 2);
   assert.match(violations[0], /src\/stations\/viewer\/view\.ts imports node:child_process/);
   assert.match(violations[0], /\.agents\/skills\/engineering\/testing-boundaries\/SKILL\.md/);
@@ -298,12 +331,17 @@ test("a source file outside the boundary files may not import node:child_process
 
 test("boundary files, tests, scripts, and bin may import node:child_process", () => {
   const text = 'import { spawn } from "node:child_process";';
-  assert.deepEqual(boundaryViolations(repositoryFixtures([
-    { path: "src/shared/processes.ts", text },
-    { path: "tests/stations/viewer/view.test.ts", text },
-    { path: "scripts/bridge.ts", text },
-    { path: "bin/bridge.js", text },
-  ])), []);
+  assert.deepEqual(
+    boundaryViolations(
+      repositoryFixtures([
+        { path: "src/shared/processes.ts", text },
+        { path: "tests/stations/viewer/view.test.ts", text },
+        { path: "scripts/bridge.ts", text },
+        { path: "bin/bridge.js", text },
+      ]),
+    ),
+    [],
+  );
 });
 
 test("source files reach processes only through boundary files", async () => {

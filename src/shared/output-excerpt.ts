@@ -3,7 +3,10 @@ const EXCERPT_LIMIT = 200;
 const REDACTED = "[redacted]";
 const SECRET_KEYS = "token|secret|password|passwd|api_key|apikey|authorization|cookie|credential";
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
-  [new RegExp(`([\\w-]*(?:${SECRET_KEYS})[\\w-]*["']?[ \\t]*[=:][ \\t]*["']?)(?:Bearer[ \\t]+)?[^\\s,;"'&}]+`, "gi"), `$1${REDACTED}`],
+  [
+    new RegExp(`([\\w-]*(?:${SECRET_KEYS})[\\w-]*["']?[ \\t]*[=:][ \\t]*["']?)(?:Bearer[ \\t]+)?[^\\s,;"'&}]+`, "gi"),
+    `$1${REDACTED}`,
+  ],
   [/\b(Bearer[ \t]+)[^\s,;"'&}]+/gi, `$1${REDACTED}`],
   [/\b(?:ghp_|gho_|ghs_|github_pat_|glpat-|sk-|xoxb-|xoxp-)[\w-]+/g, REDACTED],
   [/[A-Za-z0-9+/]{40,}={0,2}/g, REDACTED],

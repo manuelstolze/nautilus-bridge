@@ -62,7 +62,13 @@ function output(label: string, result: CommandResult): string {
 
 // Runs a command and returns its output, or throws a WorktreeError. The Git
 // worktree module for herdr-core shares it.
-export function run(runner: Runner, label: string, command: string, args: string[], options?: { timeoutMs?: number }): string {
+export function run(
+  runner: Runner,
+  label: string,
+  command: string,
+  args: string[],
+  options?: { timeoutMs?: number },
+): string {
   return output(label, runResult(runner, command, args, options));
 }
 
@@ -126,9 +132,11 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
       throw new HerdrUnavailableError("Herdr server is unavailable: server_not_running");
     }
     const detail = (listResult.stderr || listResult.stdout).trim();
-    throw commandError("herdr", listResult, detail
-      ? `${listLabel} failed: ${detail}`
-      : `${listLabel} failed with exit code ${listResult.code}`);
+    throw commandError(
+      "herdr",
+      listResult,
+      detail ? `${listLabel} failed: ${detail}` : `${listLabel} failed with exit code ${listResult.code}`,
+    );
   }
 
   const versionProblem = herdrVersionProblem(runner);
@@ -139,7 +147,8 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
   const workspaces = listed.workspaces.map((value) => {
     const workspace = record(value);
     const id = workspace?.workspace_id;
-    if (typeof id !== "string" || id.length === 0) throw new WorktreeError(`${listLabel} returned a workspace without an ID`);
+    if (typeof id !== "string" || id.length === 0)
+      throw new WorktreeError(`${listLabel} returned a workspace without an ID`);
     return { id, linked: record(workspace?.worktree)?.is_linked_worktree === true };
   });
   // A linked checkout's workspace is a child, never the repository workspace;
@@ -160,7 +169,11 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
       const code = herdrErrorCode(result, label);
       if (code === "not_git_worktree" || code === "linked_worktree_source") continue;
       const detail = (result.stderr || result.stdout).trim();
-      throw commandError("herdr", result, detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`);
+      throw commandError(
+        "herdr",
+        result,
+        detail ? `${label} failed: ${detail}` : `${label} failed with exit code ${result.code}`,
+      );
     }
     const answer = herdrResult(result.stdout, label);
     const source = record(answer.source);
@@ -176,14 +189,17 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
   }
 
   if (matches.length > 1) {
-    throw new WorktreeError(`More than one open Herdr repository workspace matches ${expectedRoot} (${matches.join(", ")}); refusing to choose one.`);
+    throw new WorktreeError(
+      `More than one open Herdr repository workspace matches ${expectedRoot} (${matches.join(", ")}); refusing to choose one.`,
+    );
   }
   if (matches.length === 1) return matches[0];
 
   const createLabel = "herdr workspace create";
-  const created = herdrResult(run(runner, createLabel, "herdr", [
-    "workspace", "create", "--cwd", expectedRoot, "--no-focus",
-  ]), createLabel);
+  const created = herdrResult(
+    run(runner, createLabel, "herdr", ["workspace", "create", "--cwd", expectedRoot, "--no-focus"]),
+    createLabel,
+  );
   const workspaceId = record(created.workspace)?.workspace_id;
   if (typeof workspaceId !== "string" || workspaceId.length === 0) {
     throw new WorktreeError(`${createLabel} returned no workspace ID`);
@@ -191,13 +207,7 @@ export function ensureRepositoryWorkspace(runner: Runner, repository: string): s
   return workspaceId;
 }
 
-function repositoryWorktree(
-  runner: Runner,
-  label: string,
-  args: string[],
-  path: string,
-  branch: string,
-): Worktree {
+function repositoryWorktree(runner: Runner, label: string, args: string[], path: string, branch: string): Worktree {
   const answer = herdrResult(run(runner, label, "herdr", args), label);
   const item = record(answer.worktree);
   if (typeof item?.path !== "string") throw new WorktreeError(`${label} returned no worktree path`);
@@ -223,22 +233,36 @@ export function createRepositoryWorktree(
   branch: string,
   base: string,
 ): Worktree {
-  return repositoryWorktree(runner, "herdr worktree create", [
-    "worktree", "create", "--workspace", repositoryWorkspaceId,
-    "--branch", branch, "--base", base, "--path", resolve(path), "--no-focus",
-  ], path, branch);
+  return repositoryWorktree(
+    runner,
+    "herdr worktree create",
+    [
+      "worktree",
+      "create",
+      "--workspace",
+      repositoryWorkspaceId,
+      "--branch",
+      branch,
+      "--base",
+      base,
+      "--path",
+      resolve(path),
+      "--no-focus",
+    ],
+    path,
+    branch,
+  );
 }
 
 // Opens an existing branch checkout under its repository workspace.
-export function openRepositoryWorktree(
-  runner: Runner,
-  repositoryWorkspaceId: string,
-  worktree: Worktree,
-): Worktree {
-  return repositoryWorktree(runner, "herdr worktree open", [
-    "worktree", "open", "--workspace", repositoryWorkspaceId,
-    "--path", worktree.path, "--no-focus",
-  ], worktree.path, worktree.branch);
+export function openRepositoryWorktree(runner: Runner, repositoryWorkspaceId: string, worktree: Worktree): Worktree {
+  return repositoryWorktree(
+    runner,
+    "herdr worktree open",
+    ["worktree", "open", "--workspace", repositoryWorkspaceId, "--path", worktree.path, "--no-focus"],
+    worktree.path,
+    worktree.branch,
+  );
 }
 
 // The worktrees Herdr lists for the repository.
@@ -251,12 +275,14 @@ export function listWorktrees(runner: Runner, cache: WorktreeCache, repository: 
   const list = result.worktrees.flatMap((value) => {
     const item = record(value);
     if (!item || typeof item.path !== "string" || typeof item.branch !== "string") return [];
-    return [{
-      path: resolve(item.path),
-      branch: item.branch,
-      linked: item.is_linked_worktree === true,
-      workspace: typeof item.open_workspace_id === "string" ? item.open_workspace_id : undefined,
-    }];
+    return [
+      {
+        path: resolve(item.path),
+        branch: item.branch,
+        linked: item.is_linked_worktree === true,
+        workspace: typeof item.open_workspace_id === "string" ? item.open_workspace_id : undefined,
+      },
+    ];
   });
   cache.worktrees.set(repository, list);
   return list;
@@ -290,7 +316,9 @@ export function findRepository(runner: Runner, cache: WorktreeCache, branch: str
 
 // Whether the worktree holds uncommitted changes or untracked files.
 export function hasUncommittedWork(runner: Runner, worktree: Worktree): boolean {
-  return run(runner, "git status", "git", ["-C", worktree.path, "status", "--porcelain", "--untracked-files=all"]) !== "";
+  return (
+    run(runner, "git status", "git", ["-C", worktree.path, "status", "--porcelain", "--untracked-files=all"]) !== ""
+  );
 }
 
 // Makes sure the commit is in the worktree, and fetches it from origin when it
@@ -325,9 +353,10 @@ export function commitsAfter(runner: Runner, worktree: Worktree, sha: string): n
 export function openWorkspace(runner: Runner, repository: string, worktree: Worktree): string {
   if (worktree.workspace) return worktree.workspace;
   const label = "herdr worktree open";
-  const result = herdrResult(run(runner, label, "herdr", [
-    "worktree", "open", "--cwd", repository, "--path", worktree.path, "--no-focus",
-  ]), label);
+  const result = herdrResult(
+    run(runner, label, "herdr", ["worktree", "open", "--cwd", repository, "--path", worktree.path, "--no-focus"]),
+    label,
+  );
   const workspace = record(result.workspace);
   const workspaceId = workspace?.workspace_id ?? workspace?.id ?? record(result.root_pane)?.workspace_id;
   if (typeof workspaceId !== "string") throw new WorktreeError(`${label} returned no workspace`);
@@ -347,7 +376,11 @@ export function removeWorktree(runner: Runner, cache: WorktreeCache, repository:
 export function hasOrigin(runner: Runner, repository: string): boolean {
   const remotes = runResult(runner, "git", ["-C", repository, "remote"]);
   if (remotes.code !== 0) {
-    throw commandError("git", remotes, `git remote failed: ${remotes.stderr.trim() || remotes.stdout.trim() || `exit code ${remotes.code}`}`);
+    throw commandError(
+      "git",
+      remotes,
+      `git remote failed: ${remotes.stderr.trim() || remotes.stdout.trim() || `exit code ${remotes.code}`}`,
+    );
   }
   return remotes.stdout.split(/\r?\n/).includes("origin");
 }
@@ -364,17 +397,22 @@ export function refreshRemoteRefs(
 ): CommandResult | undefined {
   let fetched: CommandResult;
   try {
-    fetched = runner.run("git", [
-      "-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`,
-    ], { timeoutMs });
+    fetched = runner.run(
+      "git",
+      ["-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`],
+      { timeoutMs },
+    );
   } catch (error) {
     fetched = { code: 1, stdout: "", stderr: message(error) };
   }
   if (fetched.code !== 0) return fetched;
 
-  const remoteBranch = runResult(runner, "git", [
-    "-C", repository, "ls-remote", "--exit-code", "--heads", "origin", branch,
-  ], { timeoutMs });
+  const remoteBranch = runResult(
+    runner,
+    "git",
+    ["-C", repository, "ls-remote", "--exit-code", "--heads", "origin", branch],
+    { timeoutMs },
+  );
   if (remoteBranch.code === 2) {
     run(runner, "git update-ref", "git", ["-C", repository, "update-ref", "-d", `refs/remotes/origin/${branch}`]);
     return undefined;
@@ -385,6 +423,11 @@ export function refreshRemoteRefs(
 
 // Fast-forwards the local default branch after a removal. Returns a warning
 // to report, or undefined.
-export function fastForward(runner: Runner, repository: string, defaultBranch: string, mergedIntoDefault: boolean): string | undefined {
+export function fastForward(
+  runner: Runner,
+  repository: string,
+  defaultBranch: string,
+  mergedIntoDefault: boolean,
+): string | undefined {
   return fastForwardDefaultBranch(runner, repository, defaultBranch, mergedIntoDefault);
 }

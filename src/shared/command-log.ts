@@ -21,11 +21,19 @@ export const COMMAND_EVENTS = {
     attributes: ["reason"],
     optionalAttributes: [],
   },
-} as const satisfies Record<string, { severity: Severity; attributes: readonly string[]; optionalAttributes: readonly string[] }>;
+} as const satisfies Record<
+  string,
+  { severity: Severity; attributes: readonly string[]; optionalAttributes: readonly string[] }
+>;
 
 // The events as `bridge describe --json` lists them, in the shape of the
 // watcher's events.
-export function describeCommandEvents(): Array<{ name: string; severity: Severity; attributes: string[]; optional_attributes: string[] }> {
+export function describeCommandEvents(): Array<{
+  name: string;
+  severity: Severity;
+  attributes: string[];
+  optional_attributes: string[];
+}> {
   return Object.entries(COMMAND_EVENTS).map(([name, spec]) => ({
     name,
     severity: spec.severity,

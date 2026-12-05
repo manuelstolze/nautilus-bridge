@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -62,9 +71,18 @@ test("the Spec prompt names the specification, plan, and task list and the plan 
   const prompt = renderReviewPrompt(TEMPLATE, "spec", values("spec"));
   assert.match(prompt, /approved specification, plan, and task list/);
   assert.match(prompt, /Read the specification, plan, and task list once with these Logbook commands\./);
-  assert.match(prompt, /requirements and scope stay the same, no dependency is added, and no rule or configuration that others rely on/);
-  assert.match(prompt, /A departure from the plan within these limits is a note\. Anything else that does not match the specification, plan, or task list is a finding\./);
-  assert.match(prompt, /A changed file that no task's `Files:` line names is not a finding while the change stays within the specification's scope; a change outside the scope is still a finding\./);
+  assert.match(
+    prompt,
+    /requirements and scope stay the same, no dependency is added, and no rule or configuration that others rely on/,
+  );
+  assert.match(
+    prompt,
+    /A departure from the plan within these limits is a note\. Anything else that does not match the specification, plan, or task list is a finding\./,
+  );
+  assert.match(
+    prompt,
+    /A changed file that no task's `Files:` line names is not a finding while the change stays within the specification's scope; a change outside the scope is still a finding\./,
+  );
   assert.match(prompt, /nothing outside the specification's scope was changed/);
   assert.doesNotMatch(prompt, /CONTRIBUTING\.md/);
 });
@@ -193,7 +211,12 @@ function world(options: { worktree?: boolean; changes?: Change[] } = {}): World 
   sh(repository, ["commit", "-q", "-am", "second"]);
 
   let time = 0;
-  const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const runtime: Runtime = {
+    now: () => time,
+    sleep: async (milliseconds) => {
+      time += milliseconds;
+    },
+  };
   const herdr = new InMemoryHerdr(runtime.now);
   if (options.worktree !== false) {
     const worktree = herdr.addWorktree(BRANCH, repository, "workspace-1");
@@ -209,7 +232,8 @@ function world(options: { worktree?: boolean; changes?: Change[] } = {}): World 
       if (command === "hc") return { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
       // The Logbook only answers the version check; the in-memory Logbook
       // answers the rest.
-      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "2.0.0" }), stderr: "" };
+      if (command === "logbook")
+        return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "2.0.0" }), stderr: "" };
       const result = spawnSync(command, args, { encoding: "utf8" });
       return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
     },
@@ -259,10 +283,13 @@ test("a recorded change opens one tab per axis in its worktree, each with its ax
     const report = await review(options({ repoPath: repository }), dependencies);
     assert.equal(report.ok, true, report.message);
     const tabs = tabPanes(herdr);
-    assert.deepEqual(tabs.map(({ label, workspace }) => ({ label, workspace })), [
-      { label: "review spec", workspace: "workspace-1" },
-      { label: "review standards", workspace: "workspace-1" },
-    ]);
+    assert.deepEqual(
+      tabs.map(({ label, workspace }) => ({ label, workspace })),
+      [
+        { label: "review spec", workspace: "workspace-1" },
+        { label: "review standards", workspace: "workspace-1" },
+      ],
+    );
     for (const [index, axis] of ["spec", "standards"].entries()) {
       const { pane } = tabs[index];
       assert.equal(pane.cwd, repository);
@@ -274,9 +301,18 @@ test("a recorded change opens one tab per axis in its worktree, each with its ax
       assert.equal(prompt.includes("frontmatter.status"), false);
     }
     assert.equal(herdr.pane("pane-implementation")!.sent.length, 0);
-    assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok, tab.harness_type]), [["spec", true, "claude"], ["standards", true, "claude"]]);
+    assert.deepEqual(
+      report.tabs?.map((tab) => [tab.axis, tab.ok, tab.harness_type]),
+      [
+        ["spec", true, "claude"],
+        ["standards", true, "claude"],
+      ],
+    );
     assert.equal(report.report, join(root, "nautilus-bridge", "reviews", "demo", "NBR-0006", report.commit!));
-    assert.deepEqual(logbook.calls.map((call) => call.operation), ["show"]);
+    assert.deepEqual(
+      logbook.calls.map((call) => call.operation),
+      ["show"],
+    );
   });
 });
 
@@ -301,7 +337,10 @@ test("a review covers the branch head against its merge base and records it in r
       started_by: "command",
       panes: Object.fromEntries(report.tabs!.map((tab) => [tab.axis, tab.pane])),
     });
-    assert.deepEqual(report.tabs!.map((tab) => typeof tab.pane), ["string", "string"]);
+    assert.deepEqual(
+      report.tabs!.map((tab) => typeof tab.pane),
+      ["string", "string"],
+    );
   });
 });
 
@@ -321,7 +360,8 @@ test("uncommitted changes are recorded in review.json and named in the prompt", 
     const report = await review(options({ repoPath: repository }), dependencies);
     assert.equal(report.uncommitted_changes, true);
     assert.equal(JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")).uncommitted_changes, true);
-    for (const { pane } of tabPanes(herdr)) assert.match(pane.sent.at(-1)!, /The worktree has uncommitted changes\. Do not review them\./);
+    for (const { pane } of tabPanes(herdr))
+      assert.match(pane.sent.at(-1)!, /The worktree has uncommitted changes\. Do not review them\./);
   });
 });
 
@@ -353,7 +393,10 @@ test("a known harness that fails the harness check starts no review agent", asyn
     const report = await review(options({ repoPath: repository }), dependencies);
     assert.equal(report.ok, false);
     assert.equal(report.error?.code, "external");
-    assert.match(report.message, /^Claude is not logged in on this machine .*claude auth login.* Nothing was reviewed\.$/);
+    assert.match(
+      report.message,
+      /^Claude is not logged in on this machine .*claude auth login.* Nothing was reviewed\.$/,
+    );
     assert.deepEqual(harness.calls, ["claude"]);
     assert.equal(herdr.tabs.length, 0);
     assert.equal(existsSync(join(root, "nautilus-bridge", "reviews")), false);
@@ -380,7 +423,10 @@ test("on herdr-core a harness that fails the check starts no review terminal", a
     world.harness.answers.set("claude", { code: 1, stdout: "", stderr: "Not logged in" });
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
     assert.equal(report.ok, false);
-    assert.match(report.message, /^Claude is not logged in .*Not logged in.*claude auth login.* Nothing was reviewed\.$/);
+    assert.match(
+      report.message,
+      /^Claude is not logged in .*Not logged in.*claude auth login.* Nothing was reviewed\.$/,
+    );
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
   } finally {
     world.cleanup();
@@ -394,7 +440,10 @@ test("on herdr-core a harness that is not on PATH starts no review terminal", as
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
     assert.equal(report.ok, false);
     assert.equal(report.error?.code, "external");
-    assert.equal(report.message, "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was reviewed.");
+    assert.equal(
+      report.message,
+      "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again. Nothing was reviewed.",
+    );
     assert.deepEqual(world.harness.calls, []);
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
   } finally {
@@ -406,8 +455,12 @@ test("an unrecorded change with --branch opens the same two tabs without a Logbo
   await withWorld({}, async ({ herdr, repository, logbook, root, dependencies }) => {
     const folder = join(root, "nautilus-bridge", "demo", "sample");
     mkdirSync(folder, { recursive: true });
-    for (const name of ["spec", "plan", "tasks"]) writeFileSync(join(folder, `${name}.md`), "---\nstatus: approved\n---\n");
-    const report = await review(options({ changeId: "demo/sample", unrecorded: true, branch: BRANCH, repoPath: repository, harnessType: "pi" }), dependencies);
+    for (const name of ["spec", "plan", "tasks"])
+      writeFileSync(join(folder, `${name}.md`), "---\nstatus: approved\n---\n");
+    const report = await review(
+      options({ changeId: "demo/sample", unrecorded: true, branch: BRANCH, repoPath: repository, harnessType: "pi" }),
+      dependencies,
+    );
     assert.equal(report.ok, true, report.message);
     assert.equal(tabPanes(herdr).length, 2);
     const prompt = tabPanes(herdr)[0].pane.sent.at(-1)!;
@@ -434,7 +487,10 @@ test("without a worktree on this machine the review stops with worktree-missing 
     assert.equal(report.error?.code, "worktree-missing");
     assert.equal(errorExitCode(report.error!), 1);
     assert.match(report.message, new RegExp(`No worktree for branch ${BRANCH} exists on this machine`));
-    assert.equal(herdr.herdrCalls().some((args) => args[0] === "tab"), false);
+    assert.equal(
+      herdr.herdrCalls().some((args) => args[0] === "tab"),
+      false,
+    );
     assert.equal(existsSync(join(root, "nautilus-bridge", "reviews")), false);
   });
 });
@@ -445,7 +501,12 @@ test("with --json a missing worktree follows the shared error shape", async () =
       ["NBR-0006", "--repo-path", repository, "--json"],
       runner,
       { HERDR_ENV: "1", PATH: "" },
-      { logbook, reviewTabs: dependencies.reviewTabs, modules: NO_CHARTS, temporaryDirectory: dependencies.temporaryDirectory },
+      {
+        logbook,
+        reviewTabs: dependencies.reviewTabs,
+        modules: NO_CHARTS,
+        temporaryDirectory: dependencies.temporaryDirectory,
+      },
     );
     assert.equal(result.kind, "report");
     const { code, report, json } = result as Extract<typeof result, { kind: "report" }>;
@@ -466,7 +527,10 @@ test("an unsafe report path stops before any Herdr tab", async () => {
       assert.equal(report.ok, false);
       assert.equal(report.error?.code, "refused");
       assert.match(report.message, /is a link/);
-      assert.equal(herdr.herdrCalls().some((args) => args[0] === "tab"), false);
+      assert.equal(
+        herdr.herdrCalls().some((args) => args[0] === "tab"),
+        false,
+      );
     } finally {
       rmSync(elsewhere, { recursive: true, force: true });
     }
@@ -488,8 +552,17 @@ test("a failed second tab keeps the first and reports both outcomes", async () =
     const report = await review(options({ repoPath: repository }), dependencies);
     assert.equal(report.ok, false);
     assert.equal(report.error?.code, "external");
-    assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok]), [["spec", true], ["standards", false]]);
-    assert.match(report.message, /Review started in 1 of 2 tabs\. standards: Could not open a Herdr tab: too many tabs/);
+    assert.deepEqual(
+      report.tabs?.map((tab) => [tab.axis, tab.ok]),
+      [
+        ["spec", true],
+        ["standards", false],
+      ],
+    );
+    assert.match(
+      report.message,
+      /Review started in 1 of 2 tabs\. standards: Could not open a Herdr tab: too many tabs/,
+    );
     assert.equal(herdr.tabs.length, 1);
     assert.match(herdr.pane(herdr.tabs[0].paneId)!.sent.at(-1)!, /Spec review axis/);
   });
@@ -504,7 +577,11 @@ test("a recorded branch that differs from --branch is refused", async () => {
 });
 
 test("an unknown option is a usage error", async () => {
-  const result = await runReviewCommand(["NBR-0006", "--resume"], { run: () => ({ code: 1, stdout: "", stderr: "" }) }, {});
+  const result = await runReviewCommand(
+    ["NBR-0006", "--resume"],
+    { run: () => ({ code: 1, stdout: "", stderr: "" }) },
+    {},
+  );
   assert.equal(result.kind, "report");
   const { code, report } = result as Extract<typeof result, { kind: "report" }>;
   assert.equal(code, 1);
@@ -562,11 +639,17 @@ test("a hand-run review still reads its template file when it runs", async () =>
 test("a watcher review of another commit than the worktree's head reviews nothing", async () => {
   await withWorld({}, async ({ herdr, repository, root, dependencies }) => {
     const head = sh(repository, ["rev-parse", "HEAD"]);
-    const report = await review(options({ repoPath: repository, startedBy: "watcher", commit: "f".repeat(40) }), dependencies);
+    const report = await review(
+      options({ repoPath: repository, startedBy: "watcher", commit: "f".repeat(40) }),
+      dependencies,
+    );
     assert.equal(report.ok, false);
     assert.equal(report.error?.code, "refused");
     assert.equal(report.report, undefined);
-    assert.match(report.message, new RegExp(`head commit ${head} is not the merge request's head commit ${"f".repeat(40)}`));
+    assert.match(
+      report.message,
+      new RegExp(`head commit ${head} is not the merge request's head commit ${"f".repeat(40)}`),
+    );
     assert.equal(herdr.tabs.length, 0);
     assert.equal(existsSync(join(root, "nautilus-bridge", "reviews")), false);
 
@@ -598,9 +681,13 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
   const repository = join(root, "repository");
   mkdirSync(repository);
   for (const args of [
-    ["init", "-q", "-b", "main"], ["config", "user.email", "test@example.com"], ["config", "user.name", "Test"],
-    ["config", "commit.gpgsign", "false"], ["commit", "-q", "--allow-empty", "-m", "first"],
-  ]) sh(repository, args);
+    ["init", "-q", "-b", "main"],
+    ["config", "user.email", "test@example.com"],
+    ["config", "user.name", "Test"],
+    ["config", "commit.gpgsign", "false"],
+    ["commit", "-q", "--allow-empty", "-m", "first"],
+  ])
+    sh(repository, args);
   const home = join(root, "home");
   const worktree = createGitWorktree(gitRunner, repository, BRANCH, "main", home).path;
   writeFileSync(join(worktree, "a.txt"), "two\n");
@@ -608,13 +695,19 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
   sh(worktree, ["commit", "-q", "-m", "second"]);
 
   let time = 0;
-  const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const runtime: Runtime = {
+    now: () => time,
+    sleep: async (milliseconds) => {
+      time += milliseconds;
+    },
+  };
   const harness = harnessFake();
   const hc = new InMemoryHc(runtime.now, {
     run(command, args) {
       const checked = harnessAnswer(harness, command, args);
       if (checked) return checked;
-      if (command === "logbook") return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "2.0.0" }), stderr: "" };
+      if (command === "logbook")
+        return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "2.0.0" }), stderr: "" };
       if (command === "herdr" && herdr) return herdr.run(command, args);
       return gitRunner.run(command, args);
     },
@@ -633,7 +726,16 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
     now: () => new Date("2026-11-25T10:00:00.000Z"),
     timeoutMs: 5_000,
   };
-  return { root, repository, worktree, hc, spy, harness, dependencies, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return {
+    root,
+    repository,
+    worktree,
+    hc,
+    spy,
+    harness,
+    dependencies,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
 }
 
 const gitRunner: Runner = {
@@ -656,22 +758,54 @@ test("on herdr-core a review opens one labelled hc terminal per axis and records
     assert.equal(shell.cwd, world.repository);
     assert.deepEqual(shell.labels, { "herdr.space": "nautilus-repo-demo", "nautilus.role": "repository" });
     assert.equal(shell.keep, true);
-    assert.deepEqual(axisTerminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]), [
-      [world.worktree, ["/opt/bin/claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "spec", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
-      [world.worktree, ["/opt/bin/claude"], { "nautilus.change": "NBR-0006", "nautilus.role": "review", "nautilus.axis": "standards", "nautilus.harness": "claude", "herdr.space": "nautilus-NBR-0006" }],
-    ]);
+    assert.deepEqual(
+      axisTerminals.map((terminal) => [terminal.cwd, terminal.argv, terminal.labels]),
+      [
+        [
+          world.worktree,
+          ["/opt/bin/claude"],
+          {
+            "nautilus.change": "NBR-0006",
+            "nautilus.role": "review",
+            "nautilus.axis": "spec",
+            "nautilus.harness": "claude",
+            "herdr.space": "nautilus-NBR-0006",
+          },
+        ],
+        [
+          world.worktree,
+          ["/opt/bin/claude"],
+          {
+            "nautilus.change": "NBR-0006",
+            "nautilus.role": "review",
+            "nautilus.axis": "standards",
+            "nautilus.harness": "claude",
+            "herdr.space": "nautilus-NBR-0006",
+          },
+        ],
+      ],
+    );
     for (const [index, axis] of ["spec", "standards"].entries()) {
       const { sent } = axisTerminals[index];
       assert.equal(sent.length, 1);
       assert.match(sent[0], new RegExp(`/${axis}\\.md\``));
     }
-    assert.deepEqual(report.tabs?.map((tab) => [tab.axis, tab.ok, tab.pane, tab.harness_type]), [
-      ["spec", true, "t2", "claude"], ["standards", true, "t3", "claude"],
-    ]);
-    const recorded = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")) as { panes: Record<string, string> };
+    assert.deepEqual(
+      report.tabs?.map((tab) => [tab.axis, tab.ok, tab.pane, tab.harness_type]),
+      [
+        ["spec", true, "t2", "claude"],
+        ["standards", true, "t3", "claude"],
+      ],
+    );
+    const recorded = JSON.parse(readFileSync(join(report.report!, "review.json"), "utf8")) as {
+      panes: Record<string, string>;
+    };
     assert.deepEqual(recorded.panes, { spec: "t2", standards: "t3" });
     world.spy.assertNoHerdr();
-    assert.equal(world.hc.calls.some((call) => call.command === "herdr-app"), false);
+    assert.equal(
+      world.hc.calls.some((call) => call.command === "herdr-app"),
+      false,
+    );
     assert.equal(hcReviewPaneState(world.hc, "t2"), "working");
     axisTerminals[0].state = "finished";
     assert.equal(hcReviewPaneState(world.hc, "t2"), "gone");
@@ -687,7 +821,10 @@ test("on herdr-core a review with a live space in the main checkout starts no re
     world.hc.addTerminal({ cwd: world.repository, labels: { "herdr.space": "sp-owner" } });
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
     assert.equal(report.ok, true, report.message);
-    assert.equal(world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
+    assert.equal(
+      world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"),
+      false,
+    );
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 2);
     world.spy.assertNoHerdr();
   } finally {
@@ -698,11 +835,17 @@ test("on herdr-core a review with a live space in the main checkout starts no re
 test("on herdr-core a failed repository shell is a warning and the review still opens its terminals", async () => {
   const world = hcWorld();
   try {
-    world.hc.failures.run = { stderr: JSON.stringify({ error: { kind: "spawn", message: "no shell here" } }), times: 1 };
+    world.hc.failures.run = {
+      stderr: JSON.stringify({ error: { kind: "spawn", message: "no shell here" } }),
+      times: 1,
+    };
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
     assert.equal(report.ok, true, report.message);
     assert.match((report.warnings ?? []).join("\n"), /repository space: no shell here/);
-    assert.equal(world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"), false);
+    assert.equal(
+      world.hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "repository"),
+      false,
+    );
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 2);
     world.spy.assertNoHerdr();
   } finally {
@@ -740,8 +883,14 @@ test("a review from herdr-core of a worktree Herdr TUI holds goes ahead without 
 test("a review from Herdr TUI of a change delegated on herdr-core stops and names herdr-core", async () => {
   await withWorld({}, async ({ herdr, repository, runner, dependencies }) => {
     const hc = new InMemoryHc(() => 0);
-    hc.addTerminal({ argv: ["claude"], status: "idle", labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" } });
-    const routed: Runner = { run: (command, args) => (command === "hc" ? hc.run(command, args) : runner.run(command, args)) };
+    hc.addTerminal({
+      argv: ["claude"],
+      status: "idle",
+      labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" },
+    });
+    const routed: Runner = {
+      run: (command, args) => (command === "hc" ? hc.run(command, args) : runner.run(command, args)),
+    };
     const report = await review(options({ repoPath: repository }), { ...dependencies, runner: routed });
     assert.equal(report.ok, false);
     assert.equal(report.error?.code, "refused");
@@ -753,9 +902,16 @@ test("a review from Herdr TUI of a change delegated on herdr-core stops and name
 test("review with both HC_TERMINAL_ID and HERDR_ENV uses herdr-core, and outside both stops naming both", async () => {
   const world = hcWorld();
   try {
-    const result = await runReviewCommand(["NBR-0006", "--repo-path", world.repository, "--json"], world.hc, world.dependencies.environment, {
-      logbook: world.dependencies.logbook, modules: NO_CHARTS, temporaryDirectory: world.root,
-    });
+    const result = await runReviewCommand(
+      ["NBR-0006", "--repo-path", world.repository, "--json"],
+      world.hc,
+      world.dependencies.environment,
+      {
+        logbook: world.dependencies.logbook,
+        modules: NO_CHARTS,
+        temporaryDirectory: world.root,
+      },
+    );
     assert.equal(result.kind, "report");
     if (result.kind !== "report") return;
     assert.equal(result.report.ok, true, result.report.message);

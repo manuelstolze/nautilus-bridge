@@ -45,11 +45,13 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
     url: found?.url ?? null,
     status: found?.status ?? null,
     warnings,
-    ...(problem ? {
-      errorKind: problem.kind,
-      message: problem.message,
-      ...(problem.failure ? { failure: problem.failure } : {}),
-    } : {}),
+    ...(problem
+      ? {
+          errorKind: problem.kind,
+          message: problem.message,
+          ...(problem.failure ? { failure: problem.failure } : {}),
+        }
+      : {}),
   });
   const { remote, branch } = change;
   if (typeof branch !== "string" || typeof remote !== "string") {
@@ -71,8 +73,8 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
   }
   if (!found) return result("none");
 
-  const shouldMarkDone = found.status === "merged" &&
-    APPROVED_DOCUMENTS.every((name) => change.documents[name] === "approved");
+  const shouldMarkDone =
+    found.status === "merged" && APPROVED_DOCUMENTS.every((name) => change.documents[name] === "approved");
   const fields: { mergeRequest?: string; mergeRequestStatus?: string } = {};
   if (change.mergeRequest !== found.url) fields.mergeRequest = found.url;
   if (change.mergeRequestStatus !== found.status) fields.mergeRequestStatus = found.status;
@@ -88,7 +90,8 @@ export async function refreshChange(runner: Runner, logbook: Logbook, change: Ch
     // `logbook done` refuses a change that is already done, so read it again.
     const current = await logbook.show(id);
     warnings.push(...current.warnings);
-    if (!current.ok) return result("error", found, { kind: "logbook", message: current.error, failure: current.failure });
+    if (!current.ok)
+      return result("error", found, { kind: "logbook", message: current.error, failure: current.failure });
     if (current.value.documents.spec === "done") return result(recorded ? "recorded" : "unchanged", found);
     const done = await logbook.done(id);
     if (!done.ok) return result("error", found, { kind: "logbook", message: done.error, failure: done.failure });
