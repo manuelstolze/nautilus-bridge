@@ -105,12 +105,18 @@ The agent in hc terminal t1w became 'blocked' before the prompt was sent. No pro
 Pi may have no model: attach with hc attach t1w, then log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.
 ```
 
-### Claude and new folders
+### Claude and repository trust
 
-Claude asks whether you trust a folder the first time it starts there, and every new worktree is a new folder. Until you answer, Herdr TUI or hc reports Claude as `blocked`, and `bridge delegate` stops without sending the prompt. Either:
+Claude asks whether you trust a repository the first time it starts in it. It asks once per repository: the question names the repository's main checkout, and one yes covers every worktree of that repository. Until you answer, Herdr TUI or hc reports Claude as `blocked`, and `bridge delegate` stops without sending the prompt.
 
-- answer the question in the worktree's pane, or in its hc terminal with `hc attach <address>`, then run the same `bridge delegate` command again with `--resume`, or
-- tell Claude once to trust the folder that holds your worktrees, `~/.herdr/worktrees`, if your Claude version applies that to the folders inside it.
+To answer for a repository before Claude asks, record its [repository trust](../GLOSSARY.md) with the Bridge:
+
+- `bridge trust <local path>` records it once for the repository at that path, whatever the setting below. A linked worktree's path records it for its main checkout. `bridge-charts-onboard` offers this when it adds a repository with a local path.
+- `bridge settings --trust-repository on` turns on the per-machine setting `trustRepository` in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/settings.json`. With it on, the Bridge records the trust before Claude starts for `bridge delegate`, also with `--resume`, a watcher delegation, and `bridge review`, on Herdr TUI and herdr-core. Review records it also when the Herdr TUI picker chooses the harness later. `bridge delegate` and `bridge review` print `trusted in Claude: <path>`, and the watcher logs `bridge.watch.change.repository_trusted`. `bridge settings` shows the setting; `--trust-repository off` turns it off. A missing file or key means off, and an invalid file means off with a warning that names it.
+
+The Bridge writes `projects["<main checkout>"].hasTrustDialogAccepted: true` into Claude's own file, `~/.claude.json`, and changes nothing else there ([ADR 0042](adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md)). When the flag is already set, it writes nothing. When the write fails, it warns, and the watcher logs `bridge.watch.change.trust_warning`, and starts Claude anyway.
+
+If Claude still asks, answer the question in the worktree's pane, or in its hc terminal with `hc attach <address>`, then run the same `bridge delegate` command again with `--resume`.
 
 ### Pi needs a model
 

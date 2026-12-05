@@ -77,3 +77,15 @@ Ask the change owner to confirm, change, or drop each value in one answer. Apply
 2. For a system or external, hand the confirmed values to Charts' own `charts` skill, in the Charts repository.
 3. Never write, stage, or commit catalog files yourself. When the handoff fails, report its error and stop.
 4. When `bridge-specify` handed off the repository, return to it after the handoff.
+
+## Offer Claude's trust
+
+Skip this section for a system or external, for a repository without a local path, and when the handoff failed.
+
+After the handoff adds a repository with a local path, ask the change owner whether Claude should trust it, so that Claude starts in the repository and its worktrees without asking. On a yes, run:
+
+```sh
+bridge trust "<local path>"
+```
+
+Report whether it recorded the trust or found it already recorded. On a no, run nothing. When the command fails, report its error; the entry stays added.
