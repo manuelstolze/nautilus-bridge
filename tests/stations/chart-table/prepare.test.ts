@@ -561,7 +561,8 @@ test("reports the Logbook setup hint when no volume exists", async () => {
     items.map((item) => item.code),
     ["no-volume"],
   );
-  assert.equal(items[0].details.hint, "logbook init Demo");
+  assert.equal(items[0].message, "No Logbook volume is registered. Run logbook init Demo <path>.");
+  assert.equal(items[0].details.hint, "logbook init Demo <path>");
 });
 
 test("reports the Logbook as unavailable for recorded changes and reads no key", async () => {

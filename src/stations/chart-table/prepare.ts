@@ -406,9 +406,14 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
             });
           } else {
             const hintName = report.repository.name ?? repositoryId;
-            addNeedsOwner(report, "no-volume", `No Logbook volume is registered. Run logbook init ${hintName}.`, {
-              hint: `logbook init ${hintName}`,
-            });
+            addNeedsOwner(
+              report,
+              "no-volume",
+              `No Logbook volume is registered. Run logbook init ${hintName} <path>.`,
+              {
+                hint: `logbook init ${hintName} <path>`,
+              },
+            );
           }
         }
       }
