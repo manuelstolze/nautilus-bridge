@@ -1,0 +1,152 @@
+import { mkdirSync } from "node:fs";
+import type { ErrorCode } from "../../shared/errors.ts";
+import {
+  delegationPausePath,
+  pauseDelegation,
+  processIsAlive,
+  readDelegationPause,
+  resumeDelegation,
+  stateDirectory,
+  watcherLockOwner,
+} from "../../shared/watcher-files.ts";
+import { appendToDailyLog } from "../../shared/daily-log.ts";
+import { toRecord, watchEvent, WATCHER_LOG, type WatchEvent } from "../../shared/watch-events.ts";
+import type { WatchDependencies } from "./watch.ts";
+import { defaultSleep, errorMessage } from "./watch-support.ts";
+import type { WatchToggle } from "./watch-arguments.ts";
+
+// Runs --pause, --resume, --status, or --stop, which need no lock, Herdr,
+// Logbook, Charts, gh, or glab.
+export async function runToggle(
+  parsed: WatchToggle,
+  dependencies: WatchDependencies,
+  stdout: (text: string) => void,
+  stderr: (text: string) => void,
+  refuse: (code: ErrorCode, message: string, details?: object) => number,
+): Promise<number> {
+  const directory = dependencies.stateDirectory ?? stateDirectory(dependencies.environment, dependencies.homeDirectory);
+  if (parsed.toggle === "status") return reportStatus(directory, parsed.json, dependencies, stdout, stderr);
+  if (parsed.toggle === "stop") return await stopWatcher(directory, dependencies, stdout, stderr, refuse);
+  const date = (dependencies.now ?? (() => new Date()))();
+  let before: ReturnType<typeof readDelegationPause>;
+  let changed: boolean;
+  try {
+    mkdirSync(directory, { recursive: true });
+    before = readDelegationPause(directory);
+    changed = parsed.toggle === "pause" ? pauseDelegation(directory, date) : resumeDelegation(directory);
+  } catch (error) {
+    const path = delegationPausePath(directory);
+    return refuse("external", `cannot update delegation pause state ${path}: ${errorMessage(error)}`);
+  }
+
+  if (changed) {
+    const paused = parsed.toggle === "pause";
+    appendSideEvent(directory, paused ? watchEvent.delegationPaused() : watchEvent.delegationResumed(), date, stderr);
+    stdout(`delegation ${paused ? "paused" : "resumed"}\n`);
+    return 0;
+  }
+
+  if (parsed.toggle === "pause" && before.paused && "since" in before) {
+    stdout(`delegation already paused since ${clockTime(before.since)}\n`);
+  } else {
+    stdout(parsed.toggle === "pause" ? "delegation already paused\n" : "delegation is not paused\n");
+  }
+  return 0;
+}
+
+// Prints this machine's watcher and delegation state. An unreadable or
+// invalid pause file counts as paused, as it does for the watcher, and its
+// reason is a warning.
+function reportStatus(
+  directory: string,
+  json: boolean,
+  dependencies: WatchDependencies,
+  stdout: (text: string) => void,
+  stderr: (text: string) => void,
+): number {
+  const running = watcherLockOwner(directory, dependencies.isAlive ?? processIsAlive) !== undefined;
+  const pause = readDelegationPause(directory);
+  const since = pause.paused && "since" in pause ? pause.since : null;
+  const warnings = pause.paused && "warning" in pause ? [pause.warning] : [];
+  if (json) {
+    stdout(
+      `${JSON.stringify({
+        watcher_running: running,
+        delegation_paused: pause.paused,
+        delegation_paused_since: since,
+        warnings,
+      })}\n`,
+    );
+    return 0;
+  }
+  for (const warning of warnings) stderr(`bridge watch: warning: ${warning}\n`);
+  const delegation = !pause.paused
+    ? "delegation on"
+    : since
+      ? `delegation paused since ${clockTime(since)}`
+      : "delegation paused";
+  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n`);
+  return 0;
+}
+
+const STOP_TIMEOUT_MS = 10_000;
+const STOP_POLL_MS = 200;
+
+// Stops the watcher that holds this machine's live lock, wherever it was
+// started (ADR 0034): logs the request, sends SIGTERM once, and waits until
+// the process is gone or the time limit has passed.
+async function stopWatcher(
+  directory: string,
+  dependencies: WatchDependencies,
+  stdout: (text: string) => void,
+  stderr: (text: string) => void,
+  refuse: (code: ErrorCode, message: string, details?: object) => number,
+): Promise<number> {
+  const isAlive = dependencies.isAlive ?? processIsAlive;
+  const owner = watcherLockOwner(directory, isAlive);
+  if (owner === undefined) {
+    stdout("no watcher running\n");
+    return 0;
+  }
+  const now = dependencies.now ?? (() => new Date());
+  const sleep = dependencies.sleep ?? defaultSleep;
+  const kill =
+    dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
+  appendSideEvent(directory, watchEvent.stopRequested(owner), now(), stderr);
+  try {
+    kill(owner, "SIGTERM");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+      return refuse("external", `cannot stop the watcher with process ID ${owner}: ${errorMessage(error)}`, {
+        process_id: owner,
+      });
+    }
+  }
+  const started = now().getTime();
+  const never = new AbortController().signal;
+  while (isAlive(owner)) {
+    if (now().getTime() - started >= STOP_TIMEOUT_MS) {
+      return refuse(
+        "external",
+        `the watcher with process ID ${owner} still runs ${STOP_TIMEOUT_MS / 1000} seconds after SIGTERM`,
+        { process_id: owner },
+      );
+    }
+    await sleep(STOP_POLL_MS, never);
+  }
+  stdout("watcher stopped\n");
+  return 0;
+}
+
+// The local hour and minute of an ISO time, as HH:MM.
+function clockTime(iso: string): string {
+  const time = new Date(iso);
+  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
+}
+
+// Appends the event of --pause, --resume, or --stop, which run beside the
+// watcher: a failed append only warns (ADR 0037).
+function appendSideEvent(directory: string, event: WatchEvent, date: Date, stderr: (text: string) => void): void {
+  const warning = appendToDailyLog(directory, WATCHER_LOG, toRecord(event, date));
+  if (warning !== undefined) stderr(`bridge watch: warning: ${warning}\n`);
+}

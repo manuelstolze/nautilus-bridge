@@ -99,7 +99,14 @@ nautilus-bridge/
 │       │   ├── queued.ts        # queued delegation and stale claims
 │       │   ├── refresh.ts       # record merge requests and mark changes done
 │       │   ├── reviews.ts       # start and end watcher reviews
-│       │   └── watch.ts
+│       │   ├── watch-arguments.ts # bridge watch arguments and help
+│       │   ├── watch-control.ts # --pause, --resume, --status, and --stop
+│       │   ├── watch-failures.ts # failure classes and retries of the polls
+│       │   ├── watch-lock.ts    # one watcher per machine
+│       │   ├── watch-poll.ts    # one poll: refresh, cleanup, delegation, reviews
+│       │   ├── watch-start.ts   # the checks before the watcher starts
+│       │   ├── watch-support.ts # sleep, signals, and messages for the watcher
+│       │   └── watch.ts         # bridge watch: start, loop, and stop
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr TUI side of a delegation
 │       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
