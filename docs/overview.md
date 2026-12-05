@@ -40,7 +40,7 @@ The name comes from Captain Nemo's submarine, which carried its own charts, logb
 | --- | --- | --- | --- |
 | `nautilus-charts` | Charts | **System catalog.** Repositories, the systems they form, the external services they use, and their dependencies. Resolves local paths. | Latest tagged release `v4.0.0` |
 | `nautilus-logbook` | Logbook | **Voyage record.** The specification, plan, and task list of every change, with their statuses and approvals, kept in volumes such as `work` and `private`. | Latest tagged release `v2.0.0` |
-| `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Latest tagged release `v1.0.1` |
+| `nautilus-library` | Library | **Knowledge catalog.** Short entries on independent shelves: concepts, how-tos, spike results, reference facts, troubleshooting, contacts, meetings, and snippets. | Latest tagged release `v2.0.0` |
 | `nautilus-bridge` | Bridge | **Specification workflow.** Clarifies a change with the change owner, drafts the documents, delegates the approved change to an implementation agent, and shows changes in a viewer. See [the Bridge structure](structure.md). | Latest tagged release `v3.9.5` |
 | `nautilus-lookout` | Lookout | **Agent readiness.** Checks repositories listed by Charts and saves the latest readiness report. | Latest tagged release `v1.2.0` |
 
@@ -104,7 +104,7 @@ Independence is a design rule: a module must keep working when another one is mi
 
 ### Finding modules
 
-Workflow modules find module commands on `PATH`: `charts`, `logbook`, `library`, `bridge`, and `lookout`. The Bridge can use `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, and `NAUTILUS_LOOKOUT` to name checkouts instead. The Bridge runs those checkouts' `bin/logbook.js`, `bin/charts.js`, or `bin/lookout.js` with Node. Lookout can use `NAUTILUS_CHARTS` to name a Charts checkout. A missing command or override file means the module is not available.
+Workflow modules find module commands on `PATH`: `charts`, `logbook`, `library`, `bridge`, and `lookout`. The Bridge can use `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, `NAUTILUS_LOOKOUT`, and `NAUTILUS_LIBRARY` to name checkouts instead. The Bridge runs those checkouts' `bin/logbook.js`, `bin/charts.js`, `bin/lookout.js`, or `bin/library.js` with Node. Lookout can use `NAUTILUS_CHARTS` to name a Charts checkout. A missing command or override file means the module is not available.
 
 ### Calling modules
 
@@ -144,6 +144,7 @@ Each consumer checks the version of each provider it calls before relying on it.
 | Bridge | Logbook | `^2.0` | `MODULE_VERSION_RANGES.logbook` in `nautilus-bridge/src/shared/versions.ts` |
 | Bridge | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts` in `nautilus-bridge/src/shared/versions.ts` |
 | Bridge | Lookout | `^2.0` | `MODULE_VERSION_RANGES.lookout` in `nautilus-bridge/src/shared/versions.ts` |
+| Bridge | Library | `^2.0` | `MODULE_VERSION_RANGES.library` in `nautilus-bridge/src/shared/versions.ts`; `bridge-specify` checks it |
 | Bridge | Herdr TUI (`herdr`) | `^0.9.5` | `HERDR_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/worktree.ts` |
 | Bridge | herdr-core (`hc`) | `^0.1.22` | `HC_VERSION_RANGE` in `nautilus-bridge/src/stations/helm/hc-agent-pane.ts` |
 | Lookout | Charts | `^4.0` | `MODULE_VERSION_RANGES.charts`, in the Lookout |
@@ -182,7 +183,7 @@ flowchart TD
 
 [Approval](structure.md#approval) describes how each approval is recorded.
 
-1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge resolves the repository with `bridge prepare`, reads its instructions, looks up related knowledge in the Library, and clarifies the change with grilling and domain modeling while a subagent explores the code when the harness offers one. It drafts the specification and plan in the Logbook, under a change ID such as `NBR-0006` that combines the repository key with a number the Logbook assigns. The change owner approves both. If the Library is available and the change owner says yes to drafts, the skill drafts every candidate that passes its filters on the default shelf. It does not ask which candidates to keep or which shelf to use. It then continues to tasks in the same session; see [Specify and plan](structure.md#specify-and-plan).
+1. **Specify and plan.** The change owner asks the Bridge for a change to one target repository. The Bridge resolves the repository with `bridge prepare`, reads its instructions, looks up related knowledge in the Library, and clarifies the change with grilling and domain modeling while a subagent explores the code when the harness offers one. It drafts the specification and plan in the Logbook, under a change ID such as `NBR-0006` that combines the repository key with a number the Logbook assigns. The change owner approves both. If the Library is available in a supported version and the change owner says yes to drafts on a shelf, the skill drafts every candidate that passes its filters on that shelf. The shelf choice is part of the one offer question; it does not ask which candidates to keep. It then continues to tasks in the same session; see [Specify and plan](structure.md#specify-and-plan).
 2. **Tasks.** `bridge-specify` starts `bridge-tasks` after specification and plan approval, in a fresh-context subagent when the harness offers one. Each task names its files. The task list needs its own approval in the main session. The change owner can also start `bridge-tasks` alone; see [Tasks](structure.md#tasks).
 3. **Queue.** After task approval, `bridge-tasks` proposes queuing the change in one confirmation line. The change owner can ask for `bridge-delegate` later as a fallback; see [Queue](delegate.md#queue).
 4. **Delegate.** The watcher delegates a queued change when it is ready. As a fallback, the change owner can directly ask for `bridge-delegate`, which creates a worktree of the target repository inside Herdr TUI or herdr-core and starts the implementation agent there. The agent reads the specification and plan once, then per task only what the task's `Covers:`, `Plan:`, and `Files:` lines name, implements the tasks in order, and commits on its branch, without editing the change documents. See [Delegate](delegate.md#delegate).
@@ -265,10 +266,11 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
       ```
 
       When you add or update a repository, set its local path with `--local-path <path>`. The `bridge-charts-onboard` skill guides a new entry.
-   3. A Library shelf. The first shelf becomes the default shelf.
+   3. A Library shelf. Create a new one, or clone one you already keep in Git. Every new entry names its shelf; `library shelf list` shows the shelves:
 
       ```bash
-      library init <shelf> <path>
+      library shelf create <shelf> --path <path> --remote <url>
+      library shelf clone <shelf> --path <path> --remote <url>
       ```
 
 9. Make the skills available to your agent. Pi reads `.agents/skills/`. Claude reads the tracked skill links in each module's `.claude/skills/`; no setup is needed.

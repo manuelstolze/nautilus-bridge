@@ -11,7 +11,7 @@ The Nautilus modules are commands on `PATH`. Run `<tool> describe --json` for ev
 | `bridge` | This repository's CLI: `view`, `watch`, `delegate`, `review`, `prepare`, `specify`, `queue`, `unqueue`, and `describe` | – |
 | `logbook` | Specifications, plans, and task lists of changes | Volumes: `logbook volumes`; `list` and `show` read all volumes |
 | `charts` | Systems, repositories, externals, their dependencies, and local paths | Catalogs: `charts catalog list`. Pass `--catalog <name>` to every read except an exact-ID `show` or `find` |
-| `library` | Approved knowledge entries | Shelves: `library shelves`; `find` and `list` read all shelves |
+| `library` | Approved knowledge entries | Shelves: `library shelf list`; `find` and `list` read all shelves |
 | `lookout` | Agent readiness of repositories in Charts | – |
 | `herdr` | Workspaces, panes, and worktrees for delegated agents | Load the `herdr` skill, which Herdr installs; it is not in `.agents/skills/` |
 | `gh`, `glab` | Merge requests on GitHub and GitLab | – |
