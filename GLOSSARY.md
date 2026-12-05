@@ -327,7 +327,7 @@ The module that holds short knowledge entries on shelves; the change owner appro
 _Avoid_: Knowledge base, wiki
 
 **Shelf**:
-An independent set of Library entries with its own history, named by the change owner. One shelf is the default for new drafts.
+An independent set of Library entries with its own history and remote, named by the change owner.
 _Avoid_: Volume, catalog, folder
 
 **Sonar**:
