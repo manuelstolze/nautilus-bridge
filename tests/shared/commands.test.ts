@@ -4,7 +4,7 @@ import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
-import { BRIDGE_COMMANDS, DESCRIBE_OPTIONS, describeBridge } from "../../src/shared/commands.ts";
+import { BRIDGE_COMMANDS, describeBridge } from "../../src/shared/commands.ts";
 import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
 import type { Runner } from "../../src/shared/types.ts";
 
@@ -33,18 +33,6 @@ async function capture(run: () => Promise<number>): Promise<{ code: number; stdo
     process.stdout.write = originalStdout;
     process.stderr.write = originalStderr;
   }
-}
-
-function commandOptions(name: string): string[] {
-  const command = BRIDGE_COMMANDS.find((item) => item.name === name);
-  assert.ok(command, `missing command ${name}`);
-  const schema = command.options as { properties?: Record<string, unknown> };
-  assert.ok(schema.properties, `${name} has no options schema`);
-  return Object.keys(schema.properties).sort();
-}
-
-function isGlobalHelp(option: string): boolean {
-  return option === "--help" || option === "-h";
 }
 
 test("describes each command with summary, schemas, output fields, and error codes", () => {
@@ -196,19 +184,6 @@ test("every event a watcher writes has exactly the attribute keys describe lists
       [...entry.attributes].sort(),
       event.name,
     );
-  }
-});
-
-test("command option schemas match the options accepted by each station parser, except the global --help", () => {
-  const parserOptions: Record<string, readonly string[]> = {
-    describe: DESCRIBE_OPTIONS,
-  };
-  for (const [command, options] of Object.entries(parserOptions)) {
-    assert.ok(options.some(isGlobalHelp), `${command} parser no longer accepts --help`);
-    const parsedOptions = [
-      ...new Set(options.filter((option) => !isGlobalHelp(option)).map((option) => option.replace(/^--/, ""))),
-    ].sort();
-    assert.deepEqual(commandOptions(command), parsedOptions, command);
   }
 });
 

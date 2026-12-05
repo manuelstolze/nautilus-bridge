@@ -50,8 +50,6 @@ const jsonObject = (properties: Record<string, unknown>, required: string[] = []
   additionalProperties: false,
 });
 
-export const DESCRIBE_OPTIONS = ["--json", "--help", "-h"] as const;
-
 export const BRIDGE_COMMANDS: BridgeCommand[] = [
   {
     name: "view",
