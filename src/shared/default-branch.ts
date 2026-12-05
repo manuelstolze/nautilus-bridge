@@ -3,9 +3,7 @@ import type { JsonRecord, Runner } from "./types.ts";
 // The credentials in a remote URL must not appear in an error message.
 export function gitError(result: ReturnType<Runner["run"]>): string {
   const output = result.stderr.trim() || result.stdout.trim();
-  return output
-    ? output.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s'"]*@/gi, "$1")
-    : `Git exited with code ${result.code}`;
+  return output ? output.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s'"]*@/gi, "$1") : `Git exited with code ${result.code}`;
 }
 
 // Charts names the default branch when it provides a non-empty value. Git's
@@ -65,32 +63,39 @@ export function fastForwardDefaultBranch(
     }
 
     if (!fetched) {
-      const remoteBranch = runner.run("git", [
-        "-C", repositoryPath, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${branch}`,
-      ], FETCH_TIMEOUT);
+      const remoteBranch = runner.run(
+        "git",
+        ["-C", repositoryPath, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${branch}`],
+        FETCH_TIMEOUT,
+      );
       if (remoteBranch.code === 2) return kept(branch, `origin has no branch ${branch}`);
       if (remoteBranch.code !== 0) {
         return kept(branch, `could not fetch ${branch} from origin: ${gitError(remoteBranch)}`);
       }
 
-      const fetchedBranch = runner.run("git", [
-        "-C", repositoryPath, "fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`,
-      ], FETCH_TIMEOUT);
+      const fetchedBranch = runner.run(
+        "git",
+        ["-C", repositoryPath, "fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`],
+        FETCH_TIMEOUT,
+      );
       if (fetchedBranch.code !== 0) {
         return kept(branch, `could not fetch ${branch} from origin: ${gitError(fetchedBranch)}`);
       }
     }
 
-    const local = runner.run("git", [
-      "-C", repositoryPath, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`,
-    ]);
+    const local = runner.run("git", ["-C", repositoryPath, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
     if (local.code !== 0 || !local.stdout.trim()) {
       return kept(branch, `there is no local ${branch}`);
     }
     const localSha = local.stdout.trim();
 
     const remote = runner.run("git", [
-      "-C", repositoryPath, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`,
+      "-C",
+      repositoryPath,
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `refs/remotes/origin/${branch}`,
     ]);
     if (remote.code !== 0 || !remote.stdout.trim()) {
       return kept(branch, `origin has no branch ${branch}`);
@@ -99,7 +104,12 @@ export function fastForwardDefaultBranch(
     if (localSha === remoteSha) return undefined;
 
     const ancestor = runner.run("git", [
-      "-C", repositoryPath, "merge-base", "--is-ancestor", `refs/heads/${branch}`, `refs/remotes/origin/${branch}`,
+      "-C",
+      repositoryPath,
+      "merge-base",
+      "--is-ancestor",
+      `refs/heads/${branch}`,
+      `refs/remotes/origin/${branch}`,
     ]);
     if (ancestor.code === 1) {
       return kept(branch, `it has commits that origin/${branch} does not contain`);
@@ -128,7 +138,14 @@ export function fastForwardDefaultBranch(
       return undefined;
     }
 
-    const updated = runner.run("git", ["-C", repositoryPath, "update-ref", `refs/heads/${branch}`, remoteSha, localSha]);
+    const updated = runner.run("git", [
+      "-C",
+      repositoryPath,
+      "update-ref",
+      `refs/heads/${branch}`,
+      remoteSha,
+      localSha,
+    ]);
     if (updated.code !== 0) return kept(branch, `git refused the fast-forward: ${gitError(updated)}`);
     return undefined;
   } catch (error) {

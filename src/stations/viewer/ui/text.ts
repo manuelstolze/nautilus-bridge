@@ -55,7 +55,10 @@ export function sliceColumns(text: string, start: number, width: number): string
   while (rest.length > 0) {
     const style = STYLE.exec(rest);
     if (style) {
-      const codes = style[0].slice(2, -1).split(";").map((code) => Number(code || 0));
+      const codes = style[0]
+        .slice(2, -1)
+        .split(";")
+        .map((code) => Number(code || 0));
       if (codes.includes(0)) activeStyles.length = 0;
       if (codes.some((code) => code !== 0)) activeStyles.push(style[0]);
       if (started && column >= from && column < to) result += style[0];

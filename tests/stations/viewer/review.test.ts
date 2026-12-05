@@ -30,7 +30,11 @@ function plain(text: string): string {
 }
 
 function render(current: ViewState): string[] {
-  return renderLines(h(ViewerScreen as (props: { state: ViewState }) => React.ReactElement, { state: current }), current.width, current.height).map(plain);
+  return renderLines(
+    h(ViewerScreen as (props: { state: ViewState }) => React.ReactElement, { state: current }),
+    current.width,
+    current.height,
+  ).map(plain);
 }
 
 function listed(id: string, slug: string): Change {
@@ -128,23 +132,41 @@ async function loaded(temporary: string, changes: Change[]): Promise<ViewState> 
 
 test("a reviewed change shows its latest verdict, and an unreviewed change shows none", async () => {
   await withTemporary(async (temporary) => {
-    await seedReview(temporary, "NBR-0001", { spec: axisText("spec", "clean"), standards: axisText("standards", "clean") });
+    await seedReview(temporary, "NBR-0001", {
+      spec: axisText("spec", "clean"),
+      standards: axisText("standards", "clean"),
+    });
     await seedReview(temporary, "NBR-0002", {
       spec: axisText("spec", "clean"),
       standards: axisText("standards", "findings", ["`a.ts:1` breaks rule III (CONSTITUTION.md)"]),
     });
     await seedReview(temporary, "NBR-0003", { spec: axisText("spec", "clean") });
     const current = await loaded(temporary, [
-      listed("NBR-0001", "first"), listed("NBR-0002", "second"), listed("NBR-0003", "third"), listed("NBR-0004", "fourth"),
+      listed("NBR-0001", "first"),
+      listed("NBR-0002", "second"),
+      listed("NBR-0003", "third"),
+      listed("NBR-0004", "fourth"),
     ]);
     const verdicts = Object.fromEntries(current.records.map((row) => [row.id, row.review?.verdict]));
-    assert.deepEqual(verdicts, { "NBR-0001": "clean", "NBR-0002": "findings", "NBR-0003": "incomplete", "NBR-0004": undefined });
-    const rows = Object.fromEntries(current.records.map((row) => [row.id, changeRowLines(row, undefined, 80, false)[0]]));
+    assert.deepEqual(verdicts, {
+      "NBR-0001": "clean",
+      "NBR-0002": "findings",
+      "NBR-0003": "incomplete",
+      "NBR-0004": undefined,
+    });
+    const rows = Object.fromEntries(
+      current.records.map((row) => [row.id, changeRowLines(row, undefined, 80, false)[0]]),
+    );
     assert.match(rows["NBR-0001"], /\[review clean\]/);
     assert.match(rows["NBR-0002"], /\[review findings\]/);
     assert.match(rows["NBR-0003"], /\[review incomplete\]/);
     assert.doesNotMatch(rows["NBR-0004"], /review/);
-    const card = cardLines(current.records.find((row) => row.id === "NBR-0002"), 80).map(plain).join("\n");
+    const card = cardLines(
+      current.records.find((row) => row.id === "NBR-0002"),
+      80,
+    )
+      .map(plain)
+      .join("\n");
     assert.match(card, /Review +findings at aaaaaaa/);
   });
 });
@@ -153,11 +175,21 @@ test("an unrecorded change shows the verdict of its review, and the review folde
   await withTemporary(async (temporary) => {
     const folder = join(temporary, "nautilus-bridge", "demo", "sample");
     await mkdir(folder, { recursive: true });
-    for (const name of ["spec", "plan", "tasks"]) await writeFile(join(folder, `${name}.md`), "---\nstatus: approved\n---\n");
-    await seedReview(temporary, "sample", { spec: axisText("spec", "clean"), standards: axisText("standards", "clean") });
-    assert.deepEqual((await loadUnrecorded(temporary)).map((row) => row.id), ["demo/sample"]);
+    for (const name of ["spec", "plan", "tasks"])
+      await writeFile(join(folder, `${name}.md`), "---\nstatus: approved\n---\n");
+    await seedReview(temporary, "sample", {
+      spec: axisText("spec", "clean"),
+      standards: axisText("standards", "clean"),
+    });
+    assert.deepEqual(
+      (await loadUnrecorded(temporary)).map((row) => row.id),
+      ["demo/sample"],
+    );
     const current = await loaded(temporary, []);
-    assert.deepEqual(current.records.map((row) => [row.id, row.review?.verdict]), [["demo/sample", "clean"]]);
+    assert.deepEqual(
+      current.records.map((row) => [row.id, row.review?.verdict]),
+      [["demo/sample", "clean"]],
+    );
   });
 });
 
@@ -200,10 +232,17 @@ test("a change without a review opens a note instead of axis files", async () =>
 });
 
 test("the reader help lines name the review key", async () => {
-  const records: ChangeRow[] = [{
-    id: "NBR-0001", repository: "demo", slug: "first", ticket: null,
-    statuses: { spec: "approved", plan: "approved", tasks: "approved" }, blockedBy: [], source: { type: "recorded" },
-  }];
+  const records: ChangeRow[] = [
+    {
+      id: "NBR-0001",
+      repository: "demo",
+      slug: "first",
+      ticket: null,
+      statuses: { spec: "approved", plan: "approved", tasks: "approved" },
+      blockedBy: [],
+      source: { type: "recorded" },
+    },
+  ];
   const wide = render(state(records, { width: 160, layout: "split", screen: "reader" }));
   assert.match(wide.at(-1) ?? "", /v review/);
   const single = render(state(records, { width: 100, layout: "split", screen: "reader" }));

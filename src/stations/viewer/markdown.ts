@@ -8,7 +8,8 @@ import { RESET, sliceColumns, visibleWidth } from "./ui/text.ts";
 export type RenderedLine = { text: string; mode: "wrap" | "pan"; fill?: PaletteToken };
 
 const ANSI_STYLE = /\u001b\[[0-9;]*m/g;
-const ESCAPE_SEQUENCE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\)|[PX^_].*?(?:\u0007|\u001b\\)|[@-_])/gs;
+const ESCAPE_SEQUENCE =
+  /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\)|[PX^_].*?(?:\u0007|\u001b\\)|[@-_])/gs;
 const BOLD = "\u001b[1m";
 const ITALIC = "\u001b[3m";
 const DIM = "\u001b[2m";
@@ -102,46 +103,48 @@ function wrapStyled(text: string, width: number, firstPrefix = "", nextPrefix = 
 }
 
 function inlineText(tokens: Token[], color: boolean): string {
-  return tokens.map((token) => {
-    switch (token.type) {
-      case "text": {
-        const value = token as Tokens.Text;
-        return value.tokens ? inlineText(value.tokens, color) : value.text;
+  return tokens
+    .map((token) => {
+      switch (token.type) {
+        case "text": {
+          const value = token as Tokens.Text;
+          return value.tokens ? inlineText(value.tokens, color) : value.text;
+        }
+        case "escape":
+          return (token as Tokens.Escape).text;
+        case "strong":
+          return style(inlineText((token as Tokens.Strong).tokens, color), BOLD, color);
+        case "em":
+          return style(inlineText((token as Tokens.Em).tokens, color), ITALIC, color);
+        case "del":
+          return style(inlineText((token as Tokens.Del).tokens, color), "\u001b[9m", color);
+        case "codespan":
+          return style((token as Tokens.Codespan).text, CODE_COLOR, color);
+        case "link": {
+          const link = token as Tokens.Link;
+          const label = link.tokens.length > 0 ? inlineText(link.tokens, color) : link.text;
+          const url = style(`(${link.href})`, DIM, color);
+          return `${label} ${url}`;
+        }
+        case "image": {
+          const image = token as Tokens.Image;
+          return `${image.text} (${image.href})`;
+        }
+        case "br":
+          return "\n";
+        case "html":
+          return (token as Tokens.HTML | Tokens.Tag).text.replace(/<[^>]*>/g, "");
+        case "checkbox":
+          return (token as Tokens.Checkbox).checked ? "☑" : "☐";
+        default: {
+          const value = token as Tokens.Generic;
+          if (value.tokens) return inlineText(value.tokens, color);
+          if (typeof value.text === "string") return value.text;
+          return "";
+        }
       }
-      case "escape":
-        return (token as Tokens.Escape).text;
-      case "strong":
-        return style(inlineText((token as Tokens.Strong).tokens, color), BOLD, color);
-      case "em":
-        return style(inlineText((token as Tokens.Em).tokens, color), ITALIC, color);
-      case "del":
-        return style(inlineText((token as Tokens.Del).tokens, color), "\u001b[9m", color);
-      case "codespan":
-        return style((token as Tokens.Codespan).text, CODE_COLOR, color);
-      case "link": {
-        const link = token as Tokens.Link;
-        const label = link.tokens.length > 0 ? inlineText(link.tokens, color) : link.text;
-        const url = style(`(${link.href})`, DIM, color);
-        return `${label} ${url}`;
-      }
-      case "image": {
-        const image = token as Tokens.Image;
-        return `${image.text} (${image.href})`;
-      }
-      case "br":
-        return "\n";
-      case "html":
-        return (token as Tokens.HTML | Tokens.Tag).text.replace(/<[^>]*>/g, "");
-      case "checkbox":
-        return (token as Tokens.Checkbox).checked ? "☑" : "☐";
-      default: {
-        const value = token as Tokens.Generic;
-        if (value.tokens) return inlineText(value.tokens, color);
-        if (typeof value.text === "string") return value.text;
-        return "";
-      }
-    }
-  }).join("");
+    })
+    .join("");
 }
 
 function rendered(text: string, mode: RenderedLine["mode"] = "wrap", fill?: PaletteToken): RenderedLine {
@@ -152,7 +155,7 @@ function rendered(text: string, mode: RenderedLine["mode"] = "wrap", fill?: Pale
 // them.
 function codeLines(text: string, color: boolean): RenderedLine[] {
   const source = text.replace(/\n$/, "").split("\n");
-  return source.map((line) => color ? rendered(`  ${line}`, "pan", CODE_FILL) : rendered(`│ ${line}`, "pan"));
+  return source.map((line) => (color ? rendered(`  ${line}`, "pan", CODE_FILL) : rendered(`│ ${line}`, "pan")));
 }
 
 function renderCode(token: Tokens.Code, width: number, color: boolean): RenderedLine[] {
@@ -209,7 +212,7 @@ function renderTable(token: Tokens.Table, width: number, color: boolean): Render
   const output: RenderedLine[] = [rendered(border("┌", "┬", "┐"))];
 
   const rowLines = (row: string[]): string[] => {
-    const wrapped = row.map((cell, index) => widths[index] > 0 ? wrapStyled(cell, widths[index]) : [""]);
+    const wrapped = row.map((cell, index) => (widths[index] > 0 ? wrapStyled(cell, widths[index]) : [""]));
     const height = Math.max(1, ...wrapped.map((lines) => lines.length));
     return Array.from({ length: height }, (_, lineIndex) => {
       const content = wrapped.map((lines, index) => {
@@ -238,9 +241,7 @@ function renderList(token: Tokens.List, width: number, color: boolean, indent = 
   const leading = " ".repeat(indent);
   const firstNumber = typeof token.start === "number" ? token.start : 1;
   token.items.forEach((item, index) => {
-    const marker = item.task
-      ? `${item.checked ? "☑" : "☐"} `
-      : token.ordered ? `${firstNumber + index}. ` : "• ";
+    const marker = item.task ? `${item.checked ? "☑" : "☐"} ` : token.ordered ? `${firstNumber + index}. ` : "• ";
     const firstPrefix = `${leading}${marker}`;
     const continuation = " ".repeat(visibleWidth(firstPrefix));
     let first = true;
@@ -250,13 +251,16 @@ function renderList(token: Tokens.List, width: number, color: boolean, indent = 
         output.push(...renderList(child as Tokens.List, width, color, indent + 2));
         continue;
       }
-      const content = child.type === "paragraph"
-        ? inlineText((child as Tokens.Paragraph).tokens, color)
-        : child.type === "text"
-          ? inlineText([child], color)
-          : undefined;
+      const content =
+        child.type === "paragraph"
+          ? inlineText((child as Tokens.Paragraph).tokens, color)
+          : child.type === "text"
+            ? inlineText([child], color)
+            : undefined;
       if (content !== undefined) {
-        output.push(...wrapStyled(content, width, first ? firstPrefix : continuation, continuation).map((line) => rendered(line)));
+        output.push(
+          ...wrapStyled(content, width, first ? firstPrefix : continuation, continuation).map((line) => rendered(line)),
+        );
         first = false;
       } else {
         output.push(...renderBlock(child, width, color, indent + visibleWidth(marker)));
@@ -332,7 +336,9 @@ function wrapRawLine(line: string, width: number): string[] {
 
 function frontmatterLines(lines: string[], width: number, color: boolean): RenderedLine[] {
   return lines.flatMap((line) =>
-    wrapRawLine(line, width).map((part) => color ? rendered(`${DIM}${part}${RESET}`, "wrap", CODE_FILL) : rendered(part)),
+    wrapRawLine(line, width).map((part) =>
+      color ? rendered(`${DIM}${part}${RESET}`, "wrap", CODE_FILL) : rendered(part),
+    ),
   );
 }
 

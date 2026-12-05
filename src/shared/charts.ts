@@ -59,21 +59,24 @@ export function listCatalogs(runner: Runner, charts: ModuleLocation): string[] {
   }
   if (names.length === 0) {
     throw new ChartCommandError(
-      bridgeError("external", "No catalogs are registered. Run `charts catalog create` or `charts catalog clone` first."),
+      bridgeError(
+        "external",
+        "No catalogs are registered. Run `charts catalog create` or `charts catalog clone` first.",
+      ),
       label,
     );
   }
   return names;
 }
 
-function findChartsInCatalog(
-  runner: Runner,
-  charts: ModuleLocation,
-  text: string,
-  catalogName: string,
-): JsonRecord[] {
+function findChartsInCatalog(runner: Runner, charts: ModuleLocation, text: string, catalogName: string): JsonRecord[] {
   const label = "charts find";
-  const result = moduleTransport((command, commandArgs) => runner.run(command, commandArgs))(charts, ["find", text, "--catalog", catalogName]);
+  const result = moduleTransport((command, commandArgs) => runner.run(command, commandArgs))(charts, [
+    "find",
+    text,
+    "--catalog",
+    catalogName,
+  ]);
   if (result.code !== 0) throw new ChartCommandError(moduleFailure(result, label), label);
   const catalog = record(parseJson(successful(result, label), label));
   if (!catalog || !Array.isArray(catalog.entries)) throw new Error(`${label} returned an invalid entry list`);

@@ -62,7 +62,10 @@ test("watch reports a missing Logbook with the external exit code", async () => 
   const result = await capture(() => main(["watch"], noCommands, { PATH: "" }));
   assert.equal(result.code, 4);
   assert.equal(result.stdout, "");
-  assert.equal(result.stderr, "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.\n");
+  assert.equal(
+    result.stderr,
+    "Logbook is required but was not found. Its command is not available on PATH or through NAUTILUS_LOGBOOK.\n",
+  );
 });
 
 test("unknown commands use the usage error code", async () => {
@@ -82,7 +85,9 @@ test("bridge watch --once with a failing module writes no command log", async ()
     writeFileSync(join(logbook, "bin", "logbook.js"), "process.exit(0);\n");
     const stateHome = join(root, "state");
     const failing: Runner = { run: () => ({ code: 1, stdout: "", stderr: "logbook is down" }) };
-    const result = await capture(() => main(["watch", "--once"], failing, { NAUTILUS_LOGBOOK: logbook, XDG_STATE_HOME: stateHome, PATH: "" }));
+    const result = await capture(() =>
+      main(["watch", "--once"], failing, { NAUTILUS_LOGBOOK: logbook, XDG_STATE_HOME: stateHome, PATH: "" }),
+    );
     assert.notEqual(result.code, 0);
     const files = (() => {
       try {
@@ -91,7 +96,10 @@ test("bridge watch --once with a failing module writes no command log", async ()
         return [];
       }
     })();
-    assert.deepEqual(files.filter((name) => name.startsWith("commands-")), []);
+    assert.deepEqual(
+      files.filter((name) => name.startsWith("commands-")),
+      [],
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

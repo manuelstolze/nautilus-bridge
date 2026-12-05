@@ -63,7 +63,9 @@ test("invalid JSON and an invalid shape use the default and report a warning", (
 
 test("an unreadable config uses the default and reports a warning", () => {
   const unreadable = Object.assign(new Error("permission denied"), { code: "EACCES" });
-  const result = harnessModels({}, "/unused-home", () => { throw unreadable; });
+  const result = harnessModels({}, "/unused-home", () => {
+    throw unreadable;
+  });
 
   assert.deepEqual(result.models.pi, ["default"]);
   assert.deepEqual(result.warnings, [

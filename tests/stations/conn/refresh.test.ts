@@ -50,8 +50,13 @@ function change(overrides: Partial<Change> = {}): Change {
 
 function gh(state: string): Record<string, unknown> {
   return {
-    url: URL_ONE, state, isDraft: false, createdAt: "2026-11-12T10:00:00Z",
-    isCrossRepository: false, headRefOid: SHA, baseRefName: "main",
+    url: URL_ONE,
+    state,
+    isDraft: false,
+    createdAt: "2026-11-12T10:00:00Z",
+    isCrossRepository: false,
+    headRefOid: SHA,
+    baseRefName: "main",
   };
 }
 
@@ -86,7 +91,10 @@ test("a remote of unknown form and a missing branch are data problems", async ()
 });
 
 test("a failing Logbook write is a Logbook error", async () => {
-  const logbook = createInMemoryLogbook({ changes: [change()], failures: { record: "Logbook record failed: refused" } });
+  const logbook = createInMemoryLogbook({
+    changes: [change()],
+    failures: { record: "Logbook record failed: refused" },
+  });
   const result = await refreshChange(new FakeRunner(() => ok([gh("OPEN")])), logbook, change());
   assert.equal(result.outcome, "error");
   assert.equal(result.errorKind, "logbook");
@@ -105,12 +113,18 @@ test("a change that is already done is unchanged and not marked done again", asy
   const logbook = createInMemoryLogbook({ changes: [{ ...listed, documents: { ...listed.documents, spec: "done" } }] });
   const result = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), logbook, listed);
   assert.equal(result.outcome, "unchanged");
-  assert.deepEqual(logbook.calls.map((call) => call.operation), ["show"]);
+  assert.deepEqual(
+    logbook.calls.map((call) => call.operation),
+    ["show"],
+  );
 });
 
 test("the result names the previous and new link and status, and the sync warnings", async () => {
   const before = change({ mergeRequest: URL_ONE, mergeRequestStatus: "open" });
-  const logbook = createInMemoryLogbook({ changes: [before], syncWarnings: { record: ["push failed"], done: ["push failed again"] } });
+  const logbook = createInMemoryLogbook({
+    changes: [before],
+    syncWarnings: { record: ["push failed"], done: ["push failed again"] },
+  });
   const result = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), logbook, before);
   assert.equal(result.outcome, "done");
   assert.equal(result.previousStatus, "open");
@@ -127,7 +141,11 @@ test("the warnings of the refresh's own show are in the result, also when the sh
   assert.equal(result.outcome, "unchanged");
   assert.deepEqual(result.warnings, ["Y"]);
 
-  const failing = createInMemoryLogbook({ changes: [listed], readWarnings: { show: ["Y"] }, failures: { show: "Logbook show failed: broken" } });
+  const failing = createInMemoryLogbook({
+    changes: [listed],
+    readWarnings: { show: ["Y"] },
+    failures: { show: "Logbook show failed: broken" },
+  });
   const failed = await refreshChange(new FakeRunner(() => ok([gh("MERGED")])), failing, listed);
   assert.equal(failed.outcome, "error");
   assert.deepEqual(failed.warnings, ["Y"]);

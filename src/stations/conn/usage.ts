@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { isMissingFile } from "../../shared/files.ts";
 
 export type TokenCounts = {
   inputTokens: number | null;
@@ -18,7 +19,12 @@ export type DelegationUsage = TokenCounts & {
 };
 
 type Harness = "claude" | "pi";
-type Counts = { inputTokens: number; outputTokens: number; cacheReadInputTokens: number; cacheCreationInputTokens: number };
+type Counts = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadInputTokens: number;
+  cacheCreationInputTokens: number;
+};
 type SessionRead = { implementation: boolean; counts?: Counts; hasAssistantUsage: boolean; malformed: boolean };
 
 const EMPTY_COUNTS: Counts = {
@@ -49,7 +55,7 @@ export async function readDelegationUsage(
         files = await readdir(directory.path, { withFileTypes: true });
         anyDirectoryFound = true;
       } catch (error) {
-        if (!isMissing(error)) {
+        if (!isMissingFile(error)) {
           partial = true;
           reasons.push(`${directory.harness} session folder: ${errorText(error)}`);
         }
@@ -83,9 +89,11 @@ export async function readDelegationUsage(
     }
 
     if (!anyDirectoryFound || sessions === 0) {
-      const reason = reasons[0] ?? (anyDirectoryFound
-        ? "no readable implementation session had token counts"
-        : "no harness session folders were found");
+      const reason =
+        reasons[0] ??
+        (anyDirectoryFound
+          ? "no readable implementation session had token counts"
+          : "no harness session folders were found");
       return unavailable(recordedHarnessType, reason);
     }
 
@@ -207,10 +215,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function isTokenCount(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-function isMissing(error: unknown): boolean {
-  return isObject(error) && error.code === "ENOENT";
 }
 
 function errorText(error: unknown): string {

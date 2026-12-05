@@ -37,10 +37,10 @@ test("sync items keep volume order and show synced and ahead states as pills", (
 });
 
 test("sync items omit volumes without sync and state none", () => {
-  assert.equal(syncItems([
-    { name: "private" },
-    { name: "none", sync: { state: "none" } },
-  ], { color: true, width: 80 }), "");
+  assert.equal(
+    syncItems([{ name: "private" }, { name: "none", sync: { state: "none" } }], { color: true, width: 80 }),
+    "",
+  );
 });
 
 test("sync items show each supported state in its tone", () => {
@@ -68,7 +68,10 @@ test("synced ages use whole minutes and hours with <1m below a minute", () => {
     [undefined, "?"],
   ];
   for (const [seconds, label] of cases) {
-    const volume: LogbookVolume = { name: "private", sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: seconds } };
+    const volume: LogbookVolume = {
+      name: "private",
+      sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: seconds },
+    };
     assert.equal(plain(syncItems([volume], { color: true, width: 80 })), ` private ✓ ${label} `, `${seconds}`);
     assert.equal(syncItems([volume], { color: false, width: 80 }), `[private synced ${label}]`, `${seconds}`);
   }

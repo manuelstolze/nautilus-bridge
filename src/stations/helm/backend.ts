@@ -38,6 +38,8 @@ export function changeBackend(runner: Runner, changeId: string): Backend | undef
 export function otherBackend(runner: Runner, backend: Backend, changeId: string, nothing: string): string | undefined {
   const owner = changeBackend(runner, changeId);
   if (!owner || owner === backend) return undefined;
-  return `${changeId} was delegated on ${BACKEND_NAMES[owner]}. Run this command inside ${BACKEND_NAMES[owner]}; ` +
-    `a change stays on the backend that started it. ${nothing}`;
+  return (
+    `${changeId} was delegated on ${BACKEND_NAMES[owner]}. Run this command inside ${BACKEND_NAMES[owner]}; ` +
+    `a change stays on the backend that started it. ${nothing}`
+  );
 }

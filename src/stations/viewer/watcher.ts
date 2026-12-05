@@ -9,6 +9,7 @@ import {
 } from "../../shared/watcher-files.ts";
 import { parseLogRecord, type LogRecord } from "../../shared/log-record.ts";
 import { logFileName } from "../../shared/daily-log.ts";
+import { isMissingFile } from "../../shared/files.ts";
 import { toLine, WATCHER_LOG } from "../../shared/watch-events.ts";
 import type { ProcessHandle } from "../../shared/types.ts";
 
@@ -20,9 +21,7 @@ export type WatcherSpawnOptions = {
 };
 
 export type WatcherState =
-  | { status: "on"; reason?: string }
-  | { status: "off" | "stopping" }
-  | { status: "error"; reason: string };
+  { status: "on"; reason?: string } | { status: "off" | "stopping" } | { status: "error"; reason: string };
 
 export type WatcherToggle = {
   result: "started" | "stopping" | "elsewhere";
@@ -61,6 +60,7 @@ export function liveWatcherFailures(
   try {
     return lockHasLiveWatcher(directory, isAlive) ? readWatcherState(directory) : emptyWatcherState();
   } catch {
+    // The viewer only shows the failures; a state it cannot read shows none.
     return emptyWatcherState();
   }
 }
@@ -86,8 +86,9 @@ function readLogRecords(directory: string, date: Date): LogRecord[] {
   let text: string;
   try {
     text = readFileSync(join(directory, logFileName(WATCHER_LOG, date)), "utf8");
-  } catch {
-    return [];
+  } catch (error) {
+    if (isMissingFile(error)) return [];
+    throw error;
   }
   return text.split(/\r?\n/).flatMap((line) => {
     const record = parseLogRecord(line);
@@ -133,7 +134,11 @@ export function createWatcherController(options: WatcherControllerOptions): Watc
   const now = options.now ?? (() => new Date());
   const readOwnError = options.lastLogLine ?? readOwnErrorLine;
   const spawn = options.spawn;
-  const kill = options.kill ?? ((child, signal) => { child.kill(signal); });
+  const kill =
+    options.kill ??
+    ((child, signal) => {
+      child.kill(signal);
+    });
   let started = false;
   let reused = false;
   let child: WatcherChild | undefined;

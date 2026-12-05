@@ -102,7 +102,11 @@ export function hcTerminals(
   all = false,
 ): { ok: true; addresses: string[] } | { ok: false; error: string } {
   const listed = runner.run("hc", ["ls", "--json", ...(all ? ["--all"] : []), ...labelArguments(labels)]);
-  if (listed.code !== 0) return { ok: false, error: `hc ls failed: ${errorText(listed.stdout, listed.stderr) || `exit code ${listed.code}`}` };
+  if (listed.code !== 0)
+    return {
+      ok: false,
+      error: `hc ls failed: ${errorText(listed.stdout, listed.stderr) || `exit code ${listed.code}`}`,
+    };
   try {
     const terminals = hcAnswer(listed.stdout, "hc ls").terminals;
     if (!Array.isArray(terminals)) return { ok: false, error: "hc ls returned no terminal list" };
@@ -118,16 +122,15 @@ export function hcTerminals(
   }
 }
 
-export type RepositorySpaceResult =
-  | { ok: true; space: string; started: boolean }
-  | { ok: false; error: string };
+export type RepositorySpaceResult = { ok: true; space: string; started: boolean } | { ok: false; error: string };
 
-// A folder's real path, or its resolved path when it cannot be read.
+// A folder's real path, or its resolved path when it does not exist yet.
 function realPath(path: string): string {
   try {
     return realpathSync(path);
-  } catch {
-    return resolve(path);
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return resolve(path);
+    throw error;
   }
 }
 
@@ -146,7 +149,11 @@ export function ensureRepositorySpace(
 ): RepositorySpaceResult {
   const main = realPath(mainCheckout);
   const listed = runner.run("hc", ["ls", "--json"]);
-  if (listed.code !== 0) return { ok: false, error: `hc ls failed: ${errorText(listed.stdout, listed.stderr) || `exit code ${listed.code}`}` };
+  if (listed.code !== 0)
+    return {
+      ok: false,
+      error: `hc ls failed: ${errorText(listed.stdout, listed.stderr) || `exit code ${listed.code}`}`,
+    };
   let terminals: unknown[];
   try {
     const value = hcAnswer(listed.stdout, "hc ls").terminals;
@@ -167,12 +174,22 @@ export function ensureRepositorySpace(
   }
   const space = repositorySpaceId(repositoryId);
   const started = runner.run("hc", [
-    "run", "--bg", "--keep", "--no-parent", "--no-notify", "--json", "--cwd", mainCheckout,
+    "run",
+    "--bg",
+    "--keep",
+    "--no-parent",
+    "--no-notify",
+    "--json",
+    "--cwd",
+    mainCheckout,
     ...labelArguments({ [HERDR_SPACE_LABEL]: space, [ROLE_LABEL]: "repository" }),
     shell,
   ]);
   if (started.code !== 0) {
-    return { ok: false, error: `hc run failed for the repository space: ${errorText(started.stdout, started.stderr) || `exit code ${started.code}`}` };
+    return {
+      ok: false,
+      error: `hc run failed for the repository space: ${errorText(started.stdout, started.stderr) || `exit code ${started.code}`}`,
+    };
   }
   return { ok: true, space, started: true };
 }
@@ -191,20 +208,28 @@ export function hcTerminal(runner: Runner, address: string): HcTerminalState {
   const got = runner.run("hc", ["get", address, "--json"]);
   if (got.code !== 0) {
     const notFound = hcError(got.stdout, got.stderr)?.kind === "not_found";
-    return { status: notFound ? "missing" : "unknown", labels: {}, notFound, error: `hc get failed: ${errorText(got.stdout, got.stderr)}` };
+    return {
+      status: notFound ? "missing" : "unknown",
+      labels: {},
+      notFound,
+      error: `hc get failed: ${errorText(got.stdout, got.stderr)}`,
+    };
   }
   try {
     const terminal = hcAnswer(got.stdout, "hc get");
-    const labels = Object.fromEntries(Object.entries(record(terminal.labels) ?? {})
-      .filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+    const labels = Object.fromEntries(
+      Object.entries(record(terminal.labels) ?? {}).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
     if (terminal.state === "finished") return { status: "missing", labels };
     const value = record(terminal.status)?.state;
-    const status: AgentStatus = value === "idle" || value === "working" || value === "blocked" || value === "done"
-      ? value
-      : "unknown";
+    const status: AgentStatus =
+      value === "idle" || value === "working" || value === "blocked" || value === "done" ? value : "unknown";
     return { status, labels };
   } catch (error) {
-    const detail = error instanceof Error && error.message.includes("returned") ? error.message : outputExcerpt(got.stdout);
+    const detail =
+      error instanceof Error && error.message.includes("returned") ? error.message : outputExcerpt(got.stdout);
     return { status: "unknown", labels: {}, error: `hc returned invalid terminal details: ${detail}` };
   }
 }
@@ -213,7 +238,8 @@ export function hcTerminal(runner: Runner, address: string): HcTerminalState {
 // outside HC_VERSION_RANGE.
 export function hcVersionProblem(runner: Runner): string | undefined {
   const result = runner.run("hc", ["--version"]);
-  if (result.code !== 0) return `hc does not answer: ${errorText(result.stdout, result.stderr) || `exit code ${result.code}`}`;
+  if (result.code !== 0)
+    return `hc does not answer: ${errorText(result.stdout, result.stderr) || `exit code ${result.code}`}`;
   const version = /^hc\s+(\S+)/.exec(result.stdout.trim())?.[1];
   if (supportsVersion(version, HC_VERSION_RANGE)) return undefined;
   return `hc ${version ?? "with an unknown version"} is not supported; the Bridge needs hc ${HC_VERSION_RANGE}. Install a supported hc, for example with hc update --version 0.1.22.`;
@@ -226,7 +252,10 @@ export function hcBlocked(runner: Runner, status: AgentStatus, address: string, 
     const result = runner.run("hc", ["read", address]);
     return result.code === 0
       ? { ok: true, text: result.stdout }
-      : { ok: false, error: `hc read failed: ${errorText(result.stdout, result.stderr) || `exit code ${result.code}`}` };
+      : {
+          ok: false,
+          error: `hc read failed: ${errorText(result.stdout, result.stderr) || `exit code ${result.code}`}`,
+        };
   });
 }
 
@@ -240,15 +269,34 @@ export function hcBlocked(runner: Runner, status: AgentStatus, address: string, 
 // repository space.
 export function startHcAgent(
   runner: Runner,
-  options: { cwd: string; agent: HarnessType; labels: Labels; space?: string | undefined; name?: string | undefined; program?: string | undefined; model?: string | undefined },
+  options: {
+    cwd: string;
+    agent: HarnessType;
+    labels: Labels;
+    space?: string | undefined;
+    name?: string | undefined;
+    program?: string | undefined;
+    model?: string | undefined;
+  },
 ): { ok: true; address: string } | { ok: false; error: string } {
   const changeId = options.labels[CHANGE_LABEL];
   const space = changeId ? herdrSpaceId(changeId) : options.space;
-  if (!space) return { ok: false, error: "The hc agent pane needs the change ID or a repository space to label its terminal." };
+  if (!space)
+    return { ok: false, error: "The hc agent pane needs the change ID or a repository space to label its terminal." };
   const program = options.program ?? harnessProgram(runner, options.agent);
-  if (!program) return { ok: false, error: `Could not start '${options.agent}' in an hc terminal: ${notOnPathProblem(options.agent)} No prompt was sent.` };
+  if (!program)
+    return {
+      ok: false,
+      error: `Could not start '${options.agent}' in an hc terminal: ${notOnPathProblem(options.agent)} No prompt was sent.`,
+    };
   const started = runner.run("hc", [
-    "run", "--bg", "--no-parent", "--no-notify", "--json", "--cwd", options.cwd,
+    "run",
+    "--bg",
+    "--no-parent",
+    "--no-notify",
+    "--json",
+    "--cwd",
+    options.cwd,
     ...(options.name ? ["--name", options.name] : []),
     ...labelArguments({
       ...options.labels,
@@ -260,7 +308,10 @@ export function startHcAgent(
     ...(options.model && options.model !== "default" ? ["--model", options.model] : []),
   ]);
   if (started.code !== 0) {
-    return { ok: false, error: `Could not start '${options.agent}' in an hc terminal: ${errorText(started.stdout, started.stderr)}` };
+    return {
+      ok: false,
+      error: `Could not start '${options.agent}' in an hc terminal: ${errorText(started.stdout, started.stderr)}`,
+    };
   }
   try {
     const address = hcAnswer(started.stdout, "hc run").address;
@@ -294,7 +345,13 @@ function ready(status: AgentStatus): boolean {
   return status === "idle" || status === "done";
 }
 
-export function notReadyMessage(runner: Runner, status: AgentStatus, address: string, role: string, harness: HarnessType): string {
+export function notReadyMessage(
+  runner: Runner,
+  status: AgentStatus,
+  address: string,
+  role: string,
+  harness: HarnessType,
+): string {
   return status === "missing"
     ? `The ${role} in hc terminal ${address} exited before the prompt was sent. No prompt was sent.`
     : `The ${role} in hc terminal ${address} became '${status}' before the prompt was sent. No prompt was sent.${hcBlocked(runner, status, address, harness)}`;
@@ -310,14 +367,24 @@ export function sendHcPrompt(
   const sent = runner.run("hc", ["send", address, prompt, "--json"]);
   if (sent.code !== 0) {
     const { status } = hcTerminal(runner, address);
-    return { ok: false, error: `Could not send the prompt. The failed send was not retried: ${errorText(sent.stdout, sent.stderr)}${hcBlocked(runner, status, address, harness)}`, status };
+    return {
+      ok: false,
+      error: `Could not send the prompt. The failed send was not retried: ${errorText(sent.stdout, sent.stderr)}${hcBlocked(runner, status, address, harness)}`,
+      status,
+    };
   }
   return { ok: true, status: hcTerminal(runner, address).status };
 }
 
-export function createHcAgentPane(
-  { runner, runtime, homeDirectory = homedir() }: { runner: Runner; runtime: Runtime; homeDirectory?: string },
-): AgentPane {
+export function createHcAgentPane({
+  runner,
+  runtime,
+  homeDirectory = homedir(),
+}: {
+  runner: Runner;
+  runtime: Runtime;
+  homeDirectory?: string;
+}): AgentPane {
   return {
     async existingWorktree(repositoryPath, branch): Promise<ExistingWorktreeResult> {
       let worktrees;
@@ -353,14 +420,18 @@ async function prepare(
 
   let existing;
   try {
-    existing = listGitWorktrees(runner, options.repositoryPath).filter((worktree) => worktree.branch === options.branch);
+    existing = listGitWorktrees(runner, options.repositoryPath).filter(
+      (worktree) => worktree.branch === options.branch,
+    );
   } catch (error) {
     return failure(error instanceof Error ? error.message : String(error));
   }
   const terminals = hcTerminals(runner, labels);
   if (!terminals.ok) return failure(`${terminals.error}; refusing to assume the agent is missing`);
   if (terminals.addresses.length > 1) {
-    return failure(`More than one hc terminal is labelled ${CHANGE_LABEL}=${options.changeId} and ${ROLE_LABEL}=implementation (${terminals.addresses.join(", ")}); refusing to choose one.`);
+    return failure(
+      `More than one hc terminal is labelled ${CHANGE_LABEL}=${options.changeId} and ${ROLE_LABEL}=implementation (${terminals.addresses.join(", ")}); refusing to choose one.`,
+    );
   }
 
   let worktreePath: string;
@@ -375,33 +446,51 @@ async function prepare(
     worktreePath = existing[0].path;
     if (address) {
       const terminal = hcTerminal(runner, address);
-      if (terminal.error) return failure(`${terminal.error}; refusing to assume the agent is missing`, { worktree: worktreePath, agent_status: terminal.status });
+      if (terminal.error)
+        return failure(`${terminal.error}; refusing to assume the agent is missing`, {
+          worktree: worktreePath,
+          agent_status: terminal.status,
+        });
       status = terminal.status;
       existingLabels = terminal.labels;
       const named = terminal.labels[HARNESS_LABEL];
       if (named) {
         if (options.harnessTypeGiven && named !== options.harnessType) {
-          return failure(`The worktree's agent is '${named}'. Resume it without --harness-type or with --harness-type ${named}. No prompt was sent.`, {
-            agent: named, worktree: worktreePath, agent_status: status,
-          });
+          return failure(
+            `The worktree's agent is '${named}'. Resume it without --harness-type or with --harness-type ${named}. No prompt was sent.`,
+            {
+              agent: named,
+              worktree: worktreePath,
+              agent_status: status,
+            },
+          );
         }
         if (!isHarnessType(named) && !options.harnessTypeGiven) {
-          return failure(`The worktree's agent is unknown. Resume it with --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`, {
-            agent: named, worktree: worktreePath, agent_status: status,
-          });
+          return failure(
+            `The worktree's agent is unknown. Resume it with --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`,
+            {
+              agent: named,
+              worktree: worktreePath,
+              agent_status: status,
+            },
+          );
         }
         if (isHarnessType(named)) agent = named;
         found = { agent: named };
       }
       if (status === "working" || status === "blocked") {
         return failure(`The existing worktree has an agent with status '${status}'. No prompt was sent.`, {
-          ...found, worktree: worktreePath, agent_status: status,
+          ...found,
+          worktree: worktreePath,
+          agent_status: status,
         });
       }
     }
     if (!options.resume) {
       return failure(`The existing worktree has status '${status}'. Ask the owner before using --resume.`, {
-        ...found, worktree: worktreePath, agent_status: status,
+        ...found,
+        worktree: worktreePath,
+        agent_status: status,
       });
     }
     if (address && ready(status) && existingLabels && !(HERDR_SPACE_LABEL in existingLabels)) {
@@ -416,10 +505,18 @@ async function prepare(
     return failure(`More than one Git worktree uses branch ${options.branch}.`);
   } else {
     if (address) {
-      return failure(`hc terminal ${address} is labelled ${CHANGE_LABEL}=${options.changeId}, but no worktree uses branch ${options.branch}. No prompt was sent.`);
+      return failure(
+        `hc terminal ${address} is labelled ${CHANGE_LABEL}=${options.changeId}, but no worktree uses branch ${options.branch}. No prompt was sent.`,
+      );
     }
     try {
-      worktreePath = createGitWorktree(runner, options.repositoryPath, options.branch, options.base, homeDirectory).path;
+      worktreePath = createGitWorktree(
+        runner,
+        options.repositoryPath,
+        options.branch,
+        options.base,
+        homeDirectory,
+      ).path;
     } catch (error) {
       return failure(`Could not create the worktree: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -435,12 +532,21 @@ async function prepare(
     const waited = await waitForHcAgent(runner, address, options.timeoutMs, runtime);
     status = waited.status;
     if (waited.timedOut) {
-      return failure(`No ready agent appeared within ${options.timeoutMs / 1000} seconds. Check hc terminal ${address} before continuing.`, {
-        ...found, worktree: worktreePath, agent_status: status,
-      });
+      return failure(
+        `No ready agent appeared within ${options.timeoutMs / 1000} seconds. Check hc terminal ${address} before continuing.`,
+        {
+          ...found,
+          worktree: worktreePath,
+          agent_status: status,
+        },
+      );
     }
     if (!ready(status)) {
-      return failure(notReadyMessage(runner, status, address, "agent", agent), { ...found, worktree: worktreePath, agent_status: status });
+      return failure(notReadyMessage(runner, status, address, "agent", agent), {
+        ...found,
+        worktree: worktreePath,
+        agent_status: status,
+      });
     }
   }
 
@@ -477,9 +583,13 @@ function openReviewTerminal(
   const details: PaneDetails = { worktree: options.worktreePath };
   const agent = options.harnessType;
   if (!agent) {
-    return failure(`herdr-core has no harness picker. Pass --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`, details);
+    return failure(
+      `herdr-core has no harness picker. Pass --harness-type <${HARNESS_TYPE_NAMES.join("|")}>. No prompt was sent.`,
+      details,
+    );
   }
-  if (!options.changeId || !options.axis) return failure("An hc review terminal needs the change ID and the axis to label it.", details);
+  if (!options.changeId || !options.axis)
+    return failure("An hc review terminal needs the change ID and the axis to label it.", details);
   const started = startHcAgent(runner, {
     cwd: options.worktreePath,
     agent,
@@ -496,12 +606,21 @@ function openReviewTerminal(
       async send(prompt) {
         const waited = await waitForHcAgent(runner, address, options.timeoutMs, runtime);
         if (waited.timedOut) {
-          return failure(`No ready agent appeared in hc terminal ${address} within ${options.timeoutMs / 1000} seconds. No prompt was sent.`, {
-            ...details, agent, agent_status: waited.status,
-          });
+          return failure(
+            `No ready agent appeared in hc terminal ${address} within ${options.timeoutMs / 1000} seconds. No prompt was sent.`,
+            {
+              ...details,
+              agent,
+              agent_status: waited.status,
+            },
+          );
         }
         if (!ready(waited.status)) {
-          return failure(notReadyMessage(runner, waited.status, address, "review agent", agent), { ...details, agent, agent_status: waited.status });
+          return failure(notReadyMessage(runner, waited.status, address, "review agent", agent), {
+            ...details,
+            agent,
+            agent_status: waited.status,
+          });
         }
         const sent = sendHcPrompt(runner, address, prompt, agent);
         if (!sent.ok) return failure(sent.error, { ...details, agent, agent_status: sent.status });
@@ -528,7 +647,8 @@ export function endHcTerminals(runner: Runner, changeId: string): string | undef
   if (!terminals.ok) return terminals.error;
   for (const address of terminals.addresses) {
     const killed = runner.run("hc", ["kill", address, "--json"]);
-    if (killed.code !== 0) return `hc kill ${address} failed: ${errorText(killed.stdout, killed.stderr) || `exit code ${killed.code}`}`;
+    if (killed.code !== 0)
+      return `hc kill ${address} failed: ${errorText(killed.stdout, killed.stderr) || `exit code ${killed.code}`}`;
   }
   return undefined;
 }

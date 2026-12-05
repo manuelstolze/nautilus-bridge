@@ -22,19 +22,25 @@ test("done prerequisites do not block", () => {
 });
 
 test("blocking prerequisites keep their order and use the required reasons", () => {
-  assert.deepEqual(blockingPrerequisites([
-    { id: "NLO-0011", status: "approved" },
-    { id: "NCH-0009", status: "abandoned" },
-    { id: "NBR-0099", status: null },
-  ]), blocking);
+  assert.deepEqual(
+    blockingPrerequisites([
+      { id: "NLO-0011", status: "approved" },
+      { id: "NCH-0009", status: "abandoned" },
+      { id: "NBR-0099", status: null },
+    ]),
+    blocking,
+  );
 });
 
 test("entries without a string ID are skipped", () => {
-  assert.deepEqual(blockingPrerequisites([
-    { status: "approved" },
-    { id: 12, status: "approved" },
-    { id: "NLO-0011", status: "approved" },
-  ]), [{ id: "NLO-0011", reason: "approved" }]);
+  assert.deepEqual(
+    blockingPrerequisites([
+      { status: "approved" },
+      { id: 12, status: "approved" },
+      { id: "NLO-0011", status: "approved" },
+    ]),
+    [{ id: "NLO-0011", reason: "approved" }],
+  );
 });
 
 test("blockedMessage formats all prerequisite reasons in order", () => {

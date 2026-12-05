@@ -23,7 +23,13 @@ test("logRecord builds the five fields for a catalog event name", () => {
 });
 
 test("logRecord builds a record for an event name outside the watcher's catalog", () => {
-  const built = logRecord("bridge.command.module_failed", "ERROR", "first line\n  second line\r\nthird", { "process.pid": 7 }, TIME);
+  const built = logRecord(
+    "bridge.command.module_failed",
+    "ERROR",
+    "first line\n  second line\r\nthird",
+    { "process.pid": 7 },
+    TIME,
+  );
   assert.deepEqual(Object.keys(built), ["Timestamp", "SeverityText", "SeverityNumber", "Body", "Attributes"]);
   assert.equal(built.Timestamp, "2026-12-04T09:00:15Z");
   assert.equal(built.SeverityNumber, 17);
@@ -44,11 +50,28 @@ test("parseLogRecord returns a record, or unreadable for a broken line", () => {
   for (const broken of [
     "",
     "2026-12-04T09:00:15Z watch started",
-    "{\"Timestamp\":",
+    '{"Timestamp":',
     "[]",
-    JSON.stringify({ Timestamp: "later", SeverityText: "INFO", SeverityNumber: 9, Body: "x", Attributes: { "event.name": "x" } }),
-    JSON.stringify({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "INFO", SeverityNumber: 9, Body: "x", Attributes: {} }),
-    JSON.stringify({ Timestamp: "2026-12-04T09:00:15Z", SeverityText: "INFO", Body: "x", Attributes: { "event.name": "x" } }),
+    JSON.stringify({
+      Timestamp: "later",
+      SeverityText: "INFO",
+      SeverityNumber: 9,
+      Body: "x",
+      Attributes: { "event.name": "x" },
+    }),
+    JSON.stringify({
+      Timestamp: "2026-12-04T09:00:15Z",
+      SeverityText: "INFO",
+      SeverityNumber: 9,
+      Body: "x",
+      Attributes: {},
+    }),
+    JSON.stringify({
+      Timestamp: "2026-12-04T09:00:15Z",
+      SeverityText: "INFO",
+      Body: "x",
+      Attributes: { "event.name": "x" },
+    }),
   ]) {
     assert.equal(parseLogRecord(broken), "unreadable", broken);
   }

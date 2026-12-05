@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 import type { Instance } from "ink";
 import { bridgeError, errorExitCode, type BridgeError } from "../../../shared/errors.ts";
+import { isMissingFile } from "../../../shared/files.ts";
 import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
@@ -63,11 +64,13 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   if (!options.logbookApi && options.logbook.available) {
     const version = await checkModuleVersion(options.logbook, "logbook", run);
     if (!version.supported) {
-      return fail(bridgeError("module-version-unsupported", logbookVersionMessage(version), {
-        module: "logbook",
-        version: version.version ?? "unknown",
-        supported_range: MODULE_VERSION_RANGES.logbook,
-      }));
+      return fail(
+        bridgeError("module-version-unsupported", logbookVersionMessage(version), {
+          module: "logbook",
+          version: version.version ?? "unknown",
+          supported_range: MODULE_VERSION_RANGES.logbook,
+        }),
+      );
     }
   }
   const logbook = options.logbookApi ?? createLogbook(options.logbook, moduleTransport(run));
@@ -80,31 +83,33 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   ]);
 
   const source = viewSource(logbook, options.temporaryDirectory);
-  const [loaded, loadedVolumes] = await Promise.all([
-    loadRows(source, []),
-    loadVolumes(logbook, []),
-  ]);
+  const [loaded, loadedVolumes] = await Promise.all([loadRows(source, []), loadVolumes(logbook, [])]);
   const now = options.now ?? (() => new Date());
   const watcher = options.startWatcher
     ? createWatcherController({
-      spawn: options.processes.start,
-      ...options.startWatcher,
-      now: options.startWatcher.now ?? now,
-    })
+        spawn: options.processes.start,
+        ...options.startWatcher,
+        now: options.startWatcher.now ?? now,
+      })
     : undefined;
-  const delegationPause = createDelegationPauseController({ spawn: options.processes.start, ...options.delegationPause });
+  const delegationPause = createDelegationPauseController({
+    spawn: options.processes.start,
+    ...options.delegationPause,
+  });
   const bridgeStateDirectory = stateDirectory(process.env, homedir());
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
   const readDelegationPaused = options.readDelegationPaused ?? (() => readDelegationPause(logDirectory).paused);
   const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
-  const readWatcherLog = options.readWatcherLog ?? (async (date: Date) => {
-    try {
-      return await readFile(join(logDirectory, logFileName(WATCHER_LOG, date)), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw error;
-    }
-  });
+  const readWatcherLog =
+    options.readWatcherLog ??
+    (async (date: Date) => {
+      try {
+        return await readFile(join(logDirectory, logFileName(WATCHER_LOG, date)), "utf8");
+      } catch (error) {
+        if (isMissingFile(error)) return undefined;
+        throw error;
+      }
+    });
   const input = process.stdin;
   const output = process.stdout;
   // The colour depth comes from COLORTERM, TERM, and NO_COLOR (ADR 0025).
@@ -294,9 +299,10 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           viewState = { ...viewState, logError: errorMessage(error) };
           return;
         }
-        const target = step < 0
-          ? days.filter((value) => value < currentName).at(-1)
-          : days.find((value) => value > currentName) ?? (day === "today" ? undefined : "today");
+        const target =
+          step < 0
+            ? days.filter((value) => value < currentName).at(-1)
+            : (days.find((value) => value > currentName) ?? (day === "today" ? undefined : "today"));
         if (!target) return;
         day = target;
       }
@@ -346,7 +352,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         const documentWarnings: string[] = [];
         // The refresh re-reads the document of the current selection.
         if (showsDocument(viewState) && viewState.selectedId) {
-          const request = { id: ++documentLoad, selectedId: viewState.selectedId, documentKind: viewState.documentKind };
+          const request = {
+            id: ++documentLoad,
+            selectedId: viewState.selectedId,
+            documentKind: viewState.documentKind,
+          };
           const result = await readDocument(source, viewState);
           const errors = result.error ? [...loaded.errors, result.error] : loaded.errors;
           documentWarnings.push(...(result.warnings ?? []));
@@ -386,10 +396,11 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
             addNotice(notice, "neutral");
           }
           draw();
-          if (toggled) void toggled.settled.then(draw).catch((error) => {
-            failNotice(`Watcher start failed: ${errorMessage(error)}`);
-            draw();
-          });
+          if (toggled)
+            void toggled.settled.then(draw).catch((error) => {
+              failNotice(`Watcher start failed: ${errorMessage(error)}`);
+              draw();
+            });
         } catch (error) {
           failNotice(`Watcher start failed: ${errorMessage(error)}`);
           draw();
@@ -404,21 +415,24 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           logNotice: undefined,
         };
         draw();
-        if (completion) void completion.then(() => {
-          if (finished) return;
-          const pauseState = delegationPause.state();
-          viewState = {
-            ...viewState,
-            delegationPauseRunning: false,
-            logNotice: pauseState.status === "error" ? pauseState.reason : undefined,
-          };
-          if (pauseState.status === "error") addNotice(pauseState.reason, "danger");
-          else void refresh();
-          draw();
-        }).catch((error) => {
-          failNotice(errorMessage(error));
-          draw();
-        });
+        if (completion)
+          void completion
+            .then(() => {
+              if (finished) return;
+              const pauseState = delegationPause.state();
+              viewState = {
+                ...viewState,
+                delegationPauseRunning: false,
+                logNotice: pauseState.status === "error" ? pauseState.reason : undefined,
+              };
+              if (pauseState.status === "error") addNotice(pauseState.reason, "danger");
+              else void refresh();
+              draw();
+            })
+            .catch((error) => {
+              failNotice(errorMessage(error));
+              draw();
+            });
         return;
       }
       draw();
@@ -426,15 +440,26 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         forceSyncPending = true;
         void refresh();
       }
-      if (result.effect?.type === "load-document") void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
+      if (result.effect?.type === "load-document")
+        void loadCurrentDocument().catch((error) => {
+          void requestStop(4, error);
+        });
       if (result.effect?.type === "load-log") void refreshWatcherLog(result.effect.step).then(draw);
     };
 
     // The split layout shows the selected change's document, so it is read
     // when the viewer starts or a resize reaches the split layout.
     const syncDocument = () => {
-      if (stopping || !showsDocument(viewState) || !viewState.selectedId || viewState.documentFor === viewState.selectedId) return;
-      void loadCurrentDocument().catch((error) => { void requestStop(4, error); });
+      if (
+        stopping ||
+        !showsDocument(viewState) ||
+        !viewState.selectedId ||
+        viewState.documentFor === viewState.selectedId
+      )
+        return;
+      void loadCurrentDocument().catch((error) => {
+        void requestStop(4, error);
+      });
     };
 
     // Registered before Ink renders, so the new size reaches the state before
@@ -444,10 +469,18 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       draw();
       syncDocument();
     };
-    const onSigint = () => { void requestStop(130); };
-    const onSigterm = () => { void requestStop(143); };
-    const onSighup = () => { void requestStop(129); };
-    const onUncaught = (error: unknown) => { void requestStop(4, error); };
+    const onSigint = () => {
+      void requestStop(130);
+    };
+    const onSigterm = () => {
+      void requestStop(143);
+    };
+    const onSighup = () => {
+      void requestStop(129);
+    };
+    const onUncaught = (error: unknown) => {
+      void requestStop(4, error);
+    };
 
     try {
       emitKeypressEvents(input);

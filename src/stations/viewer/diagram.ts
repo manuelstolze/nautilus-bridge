@@ -9,8 +9,7 @@ const CLASS_DEFINITION = /^\s*classDef\s+([A-Za-z_][\w-]*)\b/gm;
 const CLASS_STATEMENT = /^\s*class\s+([\w,\s-]+?)\s+([A-Za-z_][\w-]*)\s*;?\s*$/gm;
 
 export type DiagramResult =
-  | { ok: true; lines: string[]; legend?: string | undefined }
-  | { ok: false; reason: string; source: string[] };
+  { ok: true; lines: string[]; legend?: string | undefined } | { ok: false; reason: string; source: string[] };
 
 type DiagramRenderer = (source: string, options: AsciiRenderOptions) => string;
 
@@ -48,7 +47,11 @@ function classLegend(source: string, color: boolean): string | undefined {
 
   for (const match of source.matchAll(INLINE_CLASS)) assign(match[1], match[2]);
   for (const match of source.matchAll(CLASS_STATEMENT)) {
-    for (const node of match[1].split(",").map((part) => part.trim()).filter(Boolean)) assign(node, match[2]);
+    for (const node of match[1]
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean))
+      assign(node, match[2]);
   }
 
   const colors: Record<string, string> = { new: "\u001b[32m", changed: "\u001b[33m", removed: "\u001b[31m" };
@@ -63,11 +66,13 @@ function classLegend(source: string, color: boolean): string | undefined {
 
 function errorReason(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message
-    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
-    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim() || "unknown error";
+  return (
+    message
+      .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+      .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || "unknown error"
+  );
 }
 
 export function renderDiagram(
@@ -85,7 +90,9 @@ export function renderDiagram(
     const reason = errorReason(error);
     return {
       ok: false,
-      reason: color ? `${DIM}diagram could not be rendered: ${reason}${RESET}` : `diagram could not be rendered: ${reason}`,
+      reason: color
+        ? `${DIM}diagram could not be rendered: ${reason}${RESET}`
+        : `diagram could not be rendered: ${reason}`,
       source: source.split(/\r?\n/),
     };
   }

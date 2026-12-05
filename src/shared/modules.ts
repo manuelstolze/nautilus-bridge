@@ -12,11 +12,15 @@ function expandPath(value: string, homeDirectory: string): string {
   return resolve(value);
 }
 
+// The codes of a path that is not there: missing, or under a file.
+const ABSENT_CODES = ["ENOENT", "ENOTDIR"];
+
 export function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
-  } catch {
-    return false;
+  } catch (error) {
+    if (ABSENT_CODES.includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+    throw error;
   }
 }
 
@@ -25,8 +29,10 @@ function isExecutableFile(path: string): boolean {
     if (!statSync(path).isFile()) return false;
     accessSync(path, constants.X_OK);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // A PATH folder may be missing, a file, or closed to the user.
+    if ([...ABSENT_CODES, "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+    throw error;
   }
 }
 
@@ -41,7 +47,7 @@ function findOnPath(name: string, pathValue: string | undefined): boolean {
 export const MODULE_NAMES = ["logbook", "charts", "lookout"] as const;
 
 function locateModule(
-  name: typeof MODULE_NAMES[number],
+  name: (typeof MODULE_NAMES)[number],
   environment: Environment,
   homeDirectory: string,
 ): ModuleLocation {
@@ -65,10 +71,7 @@ function locateModule(
   };
 }
 
-export function discoverModules(
-  environment: Environment = process.env,
-  homeDirectory = homedir(),
-): ModuleDiscovery {
+export function discoverModules(environment: Environment = process.env, homeDirectory = homedir()): ModuleDiscovery {
   return {
     logbook: locateModule("logbook", environment, homeDirectory),
     charts: locateModule("charts", environment, homeDirectory),

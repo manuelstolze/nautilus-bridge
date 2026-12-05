@@ -3,11 +3,17 @@ import test from "node:test";
 import { machineName } from "../../src/shared/machine.ts";
 
 test("NAUTILUS_MACHINE sets the machine name", () => {
-  assert.deepEqual(machineName({ NAUTILUS_MACHINE: "laptop-1" }, () => "Desk.Top"), { ok: true, name: "laptop-1" });
+  assert.deepEqual(
+    machineName({ NAUTILUS_MACHINE: "laptop-1" }, () => "Desk.Top"),
+    { ok: true, name: "laptop-1" },
+  );
 });
 
 test("without NAUTILUS_MACHINE the machine name is the lowercased host name", () => {
-  assert.deepEqual(machineName({}, () => "Desk.Top"), { ok: true, name: "desk.top" });
+  assert.deepEqual(
+    machineName({}, () => "Desk.Top"),
+    { ok: true, name: "desk.top" },
+  );
 });
 
 test("an invalid machine name is an error that names the value and NAUTILUS_MACHINE", () => {

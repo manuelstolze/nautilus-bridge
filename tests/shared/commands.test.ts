@@ -3,11 +3,7 @@ import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
-import {
-  BRIDGE_COMMANDS,
-  DESCRIBE_OPTIONS,
-  describeBridge,
-} from "../../src/shared/commands.ts";
+import { BRIDGE_COMMANDS, DESCRIBE_OPTIONS, describeBridge } from "../../src/shared/commands.ts";
 import { DELEGATE_OPTIONS } from "../../src/stations/helm/helm.ts";
 import { QUEUE_OPTIONS, UNQUEUE_OPTIONS } from "../../src/stations/helm/queue.ts";
 import { REVIEW_OPTIONS } from "../../src/stations/helm/review.ts";
@@ -71,25 +67,37 @@ test("describes each command with summary, schemas, output fields, and error cod
     assert.ok(command);
     assert.ok("model" in (command.options.properties as Record<string, unknown>));
   }
-  assert.deepEqual(description.errors.map((error) => error.code), Object.keys(ERROR_CODES));
-  assert.deepEqual(description.errors.map(({ code, category, exit_code, meaning }) => ({
-    code,
-    category,
-    exit_code,
-    meaning,
-  })), Object.entries(ERROR_CODES).map(([code, value]) => ({
-    code,
-    category: value.category,
-    exit_code: value.exitCode,
-    meaning: value.meaning,
-  })));
-  assert.deepEqual(description.commands.map((command) => command.name), BRIDGE_COMMANDS.map((command) => command.name));
+  assert.deepEqual(
+    description.errors.map((error) => error.code),
+    Object.keys(ERROR_CODES),
+  );
+  assert.deepEqual(
+    description.errors.map(({ code, category, exit_code, meaning }) => ({
+      code,
+      category,
+      exit_code,
+      meaning,
+    })),
+    Object.entries(ERROR_CODES).map(([code, value]) => ({
+      code,
+      category: value.category,
+      exit_code: value.exitCode,
+      meaning: value.meaning,
+    })),
+  );
+  assert.deepEqual(
+    description.commands.map((command) => command.name),
+    BRIDGE_COMMANDS.map((command) => command.name),
+  );
   for (const command of description.commands) {
     assert.ok(command.summary.trim(), `${command.name} has no summary`);
     assert.equal(command.arguments.type, "array", `${command.name} has no argument schema`);
     assert.equal(command.options.type, "object", `${command.name} has no option schema`);
     assert.ok(command.errors.length > 0, `${command.name} has no error codes`);
-    assert.ok(command.errors.every((code) => Object.hasOwn(ERROR_CODES, code)), `${command.name} lists an unknown error code`);
+    assert.ok(
+      command.errors.every((code) => Object.hasOwn(ERROR_CODES, code)),
+      `${command.name} lists an unknown error code`,
+    );
   }
 });
 
@@ -142,7 +150,10 @@ test("the watch entry lists --log, --date, --follow and every catalog event with
   assert.ok(watch);
   const options = watch.options.properties as Record<string, unknown>;
   for (const option of ["log", "date", "follow"]) assert.ok(option in options, option);
-  assert.deepEqual(watch.events?.map((event) => event.name), Object.keys(WATCH_EVENTS));
+  assert.deepEqual(
+    watch.events?.map((event) => event.name),
+    Object.keys(WATCH_EVENTS),
+  );
   for (const event of watch.events ?? []) {
     const spec = WATCH_EVENTS[event.name as keyof typeof WATCH_EVENTS];
     assert.equal(event.severity, spec.severity, event.name);
@@ -160,12 +171,21 @@ test("the watch entry lists --log, --date, --follow and every catalog event with
 });
 
 test("every event a watcher writes has exactly the attribute keys describe lists", () => {
-  const events = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp")
-    .commands.find((command) => command.name === "watch")?.events ?? [];
+  const events =
+    describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp").commands.find(
+      (command) => command.name === "watch",
+    )?.events ?? [];
   const described = new Map(events.map((event) => [event.name, event]));
   const time = new Date("2026-12-04T09:00:00Z");
   const samples = [
-    watchEvent.started({ mode: "once", machine: "m", processId: 1, backend: "hc", backendName: "herdr-core", backendFromOption: false }),
+    watchEvent.started({
+      mode: "once",
+      machine: "m",
+      processId: 1,
+      backend: "hc",
+      backendName: "herdr-core",
+      backendFromOption: false,
+    }),
     watchEvent.delegated("NBR-0001", "b", "claude"),
     watchEvent.hostSkipped("NBR-0001", "github.com", "down"),
     watchEvent.retrying({ host: "github.com" }, "down", 1, 60_000, time),
@@ -177,7 +197,11 @@ test("every event a watcher writes has exactly the attribute keys describe lists
   for (const event of samples) {
     const entry = described.get(event.name)!;
     const keys = Object.keys(toRecord(event, time).Attributes).filter((key) => key !== "event.name");
-    assert.deepEqual(keys.filter((key) => !entry.optional_attributes.includes(key)).sort(), [...entry.attributes].sort(), event.name);
+    assert.deepEqual(
+      keys.filter((key) => !entry.optional_attributes.includes(key)).sort(),
+      [...entry.attributes].sort(),
+      event.name,
+    );
   }
 });
 
@@ -195,7 +219,9 @@ test("command option schemas match the options accepted by each station parser, 
   };
   for (const [command, options] of Object.entries(parserOptions)) {
     assert.ok(options.some(isGlobalHelp), `${command} parser no longer accepts --help`);
-    const parsedOptions = [...new Set(options.filter((option) => !isGlobalHelp(option)).map((option) => option.replace(/^--/, "")))].sort();
+    const parsedOptions = [
+      ...new Set(options.filter((option) => !isGlobalHelp(option)).map((option) => option.replace(/^--/, ""))),
+    ].sort();
     assert.deepEqual(commandOptions(command), parsedOptions, command);
   }
 });
@@ -227,16 +253,26 @@ test("describe JSON and top-level help list the same commands", async () => {
   const description = JSON.parse(described.stdout) as ReturnType<typeof describeBridge>;
 
   const help = await capture(() => main(["--help"], noCommands, {}));
-  const helpNames = [...new Set(help.stdout.split(/\r?\n/).flatMap((line) => {
-    const match = /^(?:Usage: )?\s*bridge\s+([a-z][a-z-]*)\b/.exec(line);
-    return match ? [match[1]] : [];
-  }))];
+  const helpNames = [
+    ...new Set(
+      help.stdout.split(/\r?\n/).flatMap((line) => {
+        const match = /^(?:Usage: )?\s*bridge\s+([a-z][a-z-]*)\b/.exec(line);
+        return match ? [match[1]] : [];
+      }),
+    ),
+  ];
 
   assert.equal(description.version, version);
   assert.deepEqual(Object.keys(description.harness_models).sort(), ["claude", "pi"]);
   assert.ok(Array.isArray(description.warnings));
-  assert.deepEqual(description.commands.map((command) => command.name), helpNames);
-  assert.deepEqual(helpNames, BRIDGE_COMMANDS.map((command) => command.name));
+  assert.deepEqual(
+    description.commands.map((command) => command.name),
+    helpNames,
+  );
+  assert.deepEqual(
+    helpNames,
+    BRIDGE_COMMANDS.map((command) => command.name),
+  );
 });
 
 test("prepare help shows the repository usage without running module commands", async () => {
@@ -252,8 +288,9 @@ test("describe and prepare help name no removed key codes and the Logbook as the
   // Built from parts, so a search for the removed codes finds no stale use.
   const removedCodes = new RegExp(["conflict", "drift", "invalid"].map((name) => `key-${name}`).join("|"));
   for (const text of [described.stdout, help.stdout]) assert.doesNotMatch(text, removedCodes);
-  const prepare = (JSON.parse(described.stdout) as ReturnType<typeof describeBridge>).commands
-    .find((command) => command.name === "prepare");
+  const prepare = (JSON.parse(described.stdout) as ReturnType<typeof describeBridge>).commands.find(
+    (command) => command.name === "prepare",
+  );
   assert.match(JSON.stringify(prepare?.output), /key from its Logbook key record/);
 });
 
@@ -265,11 +302,18 @@ test("describe without --json prints each command's usage as prose", async () =>
   const lines = result.stdout.split("\n").map((line) => line.trim());
   for (const command of BRIDGE_COMMANDS) {
     for (const form of command.usage) {
-      assert.ok(lines.some((line) => line.replace(/^Usage: /, "") === `bridge ${command.name}${form ? ` ${form}` : ""}`), `${command.name} ${form}`);
+      assert.ok(
+        lines.some((line) => line.replace(/^Usage: /, "") === `bridge ${command.name}${form ? ` ${form}` : ""}`),
+        `${command.name} ${form}`,
+      );
     }
     assert.ok(lines.includes(`${command.name}: ${command.summary}`), command.name);
   }
-  for (const code of Object.keys(ERROR_CODES)) assert.ok(lines.some((line) => line.startsWith(`${code} (`)), code);
+  for (const code of Object.keys(ERROR_CODES))
+    assert.ok(
+      lines.some((line) => line.startsWith(`${code} (`)),
+      code,
+    );
 });
 
 test("describe rejects unknown options", async () => {
@@ -287,7 +331,10 @@ test("readiness is not a Bridge command; only specify's --readiness names it", a
 
   const described = await capture(() => main(["describe", "--json"], noCommands, {}));
   const description = JSON.parse(described.stdout) as ReturnType<typeof describeBridge>;
-  assert.equal(description.commands.some((command) => command.name === "readiness"), false);
+  assert.equal(
+    description.commands.some((command) => command.name === "readiness"),
+    false,
+  );
   const others = { ...description, commands: description.commands.filter((command) => command.name !== "specify") };
   assert.doesNotMatch(JSON.stringify(others), /readiness/i);
 });
@@ -298,12 +345,19 @@ test("the specify entry lists its argument, options, output fields, and error co
   assert.ok(specify);
   assert.equal((specify.arguments.prefixItems as Array<{ title: string }>)[0].title, "repository-id");
   assert.deepEqual(Object.keys(specify.options.properties as Record<string, unknown>).sort(), [
-    "harness-type", "json", "readiness",
+    "harness-type",
+    "json",
+    "readiness",
   ]);
   assert.deepEqual(specify.options.required, ["readiness"]);
   assert.deepEqual(Object.keys(specify.output?.fields ?? {}), ["repository", "backend", "harness_type", "space"]);
   assert.deepEqual(specify.errors, [
-    "usage", "unknown-repository", "repository-unavailable", "external", "not-in-herdr", "unsupported-runtime",
+    "usage",
+    "unknown-repository",
+    "repository-unavailable",
+    "external",
+    "not-in-herdr",
+    "unsupported-runtime",
   ]);
 
   const help = await capture(() => main(["--help"], noCommands, {}));
@@ -348,7 +402,8 @@ test("describe shows a key of 3 to 5 characters in every change ID pattern", () 
   const patterns = description.commands.flatMap((command) =>
     ((command.arguments.prefixItems ?? []) as Array<{ title?: string; pattern?: string }>)
       .filter((item) => item.title === "change-id")
-      .map((item) => ({ name: command.name, pattern: item.pattern ?? "" })));
+      .map((item) => ({ name: command.name, pattern: item.pattern ?? "" })),
+  );
   assert.deepEqual(patterns.map((item) => item.name).sort(), ["delegate", "queue", "review", "unqueue"]);
   for (const { name, pattern } of patterns) {
     assert.match(pattern, /\[A-Z\]\[A-Z0-9\]\{2,4\}-\[0-9\]\{4\}/, name);
@@ -362,17 +417,34 @@ test("describe shows a key of 3 to 5 characters in every change ID pattern", () 
 test("describe lists the command log's events under the one-shot commands only", () => {
   const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
   for (const name of ["delegate", "review", "prepare", "specify", "queue", "unqueue"]) {
-    const event = description.commands.find((command) => command.name === name)?.events
-      ?.find((candidate) => candidate.name === "bridge.command.module_failed");
-    assert.deepEqual(event, {
-      name: "bridge.command.module_failed",
-      severity: "WARN",
-      attributes: ["bridge.command", "module", "module.args", "process.exit.code", "error.code", "reason", "process.pid"],
-      optional_attributes: ["change.id"],
-    }, name);
+    const event = description.commands
+      .find((command) => command.name === name)
+      ?.events?.find((candidate) => candidate.name === "bridge.command.module_failed");
+    assert.deepEqual(
+      event,
+      {
+        name: "bridge.command.module_failed",
+        severity: "WARN",
+        attributes: [
+          "bridge.command",
+          "module",
+          "module.args",
+          "process.exit.code",
+          "error.code",
+          "reason",
+          "process.pid",
+        ],
+        optional_attributes: ["change.id"],
+      },
+      name,
+    );
   }
   for (const name of ["watch", "view"]) {
     const events = description.commands.find((command) => command.name === name)?.events ?? [];
-    assert.equal(events.some((event) => event.name.startsWith("bridge.command.")), false, name);
+    assert.equal(
+      events.some((event) => event.name.startsWith("bridge.command.")),
+      false,
+      name,
+    );
   }
 });

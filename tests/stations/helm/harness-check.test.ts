@@ -73,7 +73,10 @@ test("Claude fails when claude auth status reports loggedIn: false", () => {
 });
 
 test("a nonzero exit code fails the check and quotes the harness's text", () => {
-  const claude = harnessCheckProblem(runnerFor(answer(1, JSON.stringify({ loggedIn: false }), "Not logged in")), "claude");
+  const claude = harnessCheckProblem(
+    runnerFor(answer(1, JSON.stringify({ loggedIn: false }), "Not logged in")),
+    "claude",
+  );
   assert.match(claude ?? "", /Claude is not logged in.*exit code 1: Not logged in.*claude auth login/);
   const pi = harnessCheckProblem(runnerFor(answer(2, "", "boom")), "pi");
   assert.match(pi ?? "", /Pi has no model.*exit code 2: boom.*\/login/);
@@ -82,7 +85,10 @@ test("a nonzero exit code fails the check and quotes the harness's text", () => 
 test("a missing command fails the check", () => {
   const spawned = harnessCheckProblem(runnerFor(answer(1, "", "spawnSync pi ENOENT")), "pi");
   assert.match(spawned ?? "", /Pi .*spawnSync pi ENOENT.*\/login/);
-  const thrown = harnessCheckProblem(runnerFor(Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" })), "claude");
+  const thrown = harnessCheckProblem(
+    runnerFor(Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" })),
+    "claude",
+  );
   assert.match(thrown ?? "", /Claude .*could not run: spawn claude ENOENT.*claude auth login/);
 });
 
@@ -102,15 +108,28 @@ test("a harness that is not on PATH fails the check without its status command",
   const answers = [answer(1, ""), answer(0, ""), answer(0, "claude\n")];
   for (const lookup of answers) {
     const calls: Array<{ command: string; args: string[] }> = [];
-    const runner: Runner = { run(command, args) { calls.push({ command, args }); return lookup; } };
+    const runner: Runner = {
+      run(command, args) {
+        calls.push({ command, args });
+        return lookup;
+      },
+    };
     assert.deepEqual(harnessCheck(runner, "claude"), {
       ok: false,
-      problem: "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again.",
+      problem:
+        "Claude is not on this machine's PATH (command -v claude finds nothing). Install it or add it to PATH, then try again.",
     });
     assert.deepEqual(calls, [LOOKUP("claude")]);
   }
-  const thrown: Runner = { run() { throw new Error("spawn sh ENOENT"); } };
-  assert.match(harnessCheckProblem(thrown, "pi") ?? "", /^Pi is not on this machine's PATH \(command -v pi finds nothing\)/);
+  const thrown: Runner = {
+    run() {
+      throw new Error("spawn sh ENOENT");
+    },
+  };
+  assert.match(
+    harnessCheckProblem(thrown, "pi") ?? "",
+    /^Pi is not on this machine's PATH \(command -v pi finds nothing\)/,
+  );
 });
 
 test("the lookup takes the first line of command -v as the absolute path", () => {
@@ -118,24 +137,36 @@ test("the lookup takes the first line of command -v as the absolute path", () =>
   assert.equal(harnessProgram(runner, "claude"), "/home/me/.local/bin/claude");
 });
 
-const SCREEN = { ok: true as const, text: "one\n\ntwo\nthree   \n\nfour\nfive\nNo API key found for the selected model\n\n" };
+const SCREEN = {
+  ok: true as const,
+  text: "one\n\ntwo\nthree   \n\nfour\nfive\nNo API key found for the selected model\n\n",
+};
 
 test("a blocked failure quotes the last 5 non-blank screen lines, then the hint", () => {
   const details = blockedDetails("pi", "blocked", { kind: "herdr" }, () => SCREEN);
-  assert.equal(details, [
-    " The agent's screen ends with:",
-    "    two",
-    "    three",
-    "    four",
-    "    five",
-    "    No API key found for the selected model",
-    "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.",
-  ].join("\n"));
+  assert.equal(
+    details,
+    [
+      " The agent's screen ends with:",
+      "    two",
+      "    three",
+      "    four",
+      "    five",
+      "    No API key found for the selected model",
+      "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.",
+    ].join("\n"),
+  );
 });
 
 test("the blocked hint names the folder trust only for Claude", () => {
-  assert.match(blockedDetails("claude", "blocked", { kind: "herdr" }, () => SCREEN), /trust the folder; answer it in the pane/);
-  assert.match(blockedDetails("claude", "blocked", { kind: "hc", address: "t1" }, () => SCREEN), /trust the folder; answer it with hc attach t1/);
+  assert.match(
+    blockedDetails("claude", "blocked", { kind: "herdr" }, () => SCREEN),
+    /trust the folder; answer it in the pane/,
+  );
+  assert.match(
+    blockedDetails("claude", "blocked", { kind: "hc", address: "t1" }, () => SCREEN),
+    /trust the folder; answer it with hc attach t1/,
+  );
   for (const place of [{ kind: "herdr" as const }, { kind: "hc" as const, address: "t1" }]) {
     const pi = blockedDetails("pi", "blocked", place, () => SCREEN);
     assert.match(pi, /\/login/);
@@ -144,15 +175,32 @@ test("the blocked hint names the folder trust only for Claude", () => {
 });
 
 test("an unreadable screen is reported and the hint is still given", () => {
-  const failed = blockedDetails("pi", "blocked", { kind: "hc", address: "t1" }, () => ({ ok: false, error: "hc read failed: gone" }));
-  assert.match(failed, /^ The agent's screen could not be read: hc read failed: gone\. Pi may have no model: attach with hc attach t1, then log in/);
-  const thrown = blockedDetails("claude", "blocked", { kind: "herdr" }, () => { throw new Error("spawn herdr ENOENT"); });
+  const failed = blockedDetails("pi", "blocked", { kind: "hc", address: "t1" }, () => ({
+    ok: false,
+    error: "hc read failed: gone",
+  }));
+  assert.match(
+    failed,
+    /^ The agent's screen could not be read: hc read failed: gone\. Pi may have no model: attach with hc attach t1, then log in/,
+  );
+  const thrown = blockedDetails("claude", "blocked", { kind: "herdr" }, () => {
+    throw new Error("spawn herdr ENOENT");
+  });
   assert.match(thrown, /could not be read: spawn herdr ENOENT\. The agent may be asking whether to trust the folder/);
-  assert.match(blockedDetails("pi", "blocked", { kind: "herdr" }, () => ({ ok: true, text: "\n \n" })), /^ The agent's screen is empty\. Pi may have no model/);
+  assert.match(
+    blockedDetails("pi", "blocked", { kind: "herdr" }, () => ({ ok: true, text: "\n \n" })),
+    /^ The agent's screen is empty\. Pi may have no model/,
+  );
 });
 
 test("other statuses get no details and no screen read", () => {
   let reads = 0;
-  assert.equal(blockedDetails("claude", "working", { kind: "herdr" }, () => { reads += 1; return SCREEN; }), "");
+  assert.equal(
+    blockedDetails("claude", "working", { kind: "herdr" }, () => {
+      reads += 1;
+      return SCREEN;
+    }),
+    "",
+  );
   assert.equal(reads, 0);
 });

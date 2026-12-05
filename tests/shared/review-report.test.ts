@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -44,8 +53,14 @@ function reviewRecord(overrides: Partial<ReviewRecord> = {}): ReviewRecord {
   };
 }
 
-function axisText(axis: string, verdict: string, findings: string[] = [], notes: string[] = [], commit = COMMIT): string {
-  const list = (items: string[]) => items.length ? items.map((item) => `- ${item}`).join("\n") : "None.";
+function axisText(
+  axis: string,
+  verdict: string,
+  findings: string[] = [],
+  notes: string[] = [],
+  commit = COMMIT,
+): string {
+  const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`).join("\n") : "None.");
   return `---\naxis: ${axis}\ncommit: ${commit}\nverdict: ${verdict}\n---\n\n## Findings\n\n${list(findings)}\n\n## Notes\n\n${list(notes)}\n`;
 }
 
@@ -82,7 +97,9 @@ test("a review folder rejects names that are not one path segment or not a commi
 });
 
 test("parsing an axis file reads its verdict, findings, and notes", () => {
-  const report = parseAxisReport(axisText("spec", "findings", ["`src/a.ts:3` misses R2 (spec R2)"], ["T04 split in two commits"]));
+  const report = parseAxisReport(
+    axisText("spec", "findings", ["`src/a.ts:3` misses R2 (spec R2)"], ["T04 split in two commits"]),
+  );
   assert.deepEqual(report, {
     axis: "spec",
     commit: COMMIT,
@@ -99,7 +116,10 @@ test("an axis file that breaks the format, names another axis or commit, or is c
   assert.equal(parseAxisReport(axisText("spec", "clean", ["`a:1` wrong"])), undefined);
   assert.equal(parseAxisReport("---\naxis: spec\ncommit: x\nverdict: clean\n---\n\n## Notes\n"), undefined);
   assert.equal(parseAxisReport(axisText("standards", "clean"), { axis: "spec", commit: COMMIT }), undefined);
-  assert.equal(parseAxisReport(axisText("spec", "clean", [], [], OTHER_COMMIT), { axis: "spec", commit: COMMIT }), undefined);
+  assert.equal(
+    parseAxisReport(axisText("spec", "clean", [], [], OTHER_COMMIT), { axis: "spec", commit: COMMIT }),
+    undefined,
+  );
 });
 
 test("the verdict is clean only when every axis file says clean", () => {
@@ -119,7 +139,10 @@ test("the verdict is findings when one axis file says findings", () => {
   try {
     const folder = prepared(root);
     writeFileSync(axisFile(folder, "spec"), axisText("spec", "clean"));
-    writeFileSync(axisFile(folder, "standards"), axisText("standards", "findings", ["`a.ts:1` breaks rule III (CONSTITUTION.md)"]));
+    writeFileSync(
+      axisFile(folder, "standards"),
+      axisText("standards", "findings", ["`a.ts:1` breaks rule III (CONSTITUTION.md)"]),
+    );
     assert.equal(readReview(root, folder)?.verdict, "findings");
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -133,11 +156,17 @@ test("the verdict is incomplete while an axis file is missing or unreadable", ()
     writeFileSync(axisFile(folder, "spec"), axisText("spec", "findings", ["`a:1` x (spec)"]));
     const missing = readReview(root, folder);
     assert.equal(missing?.verdict, "incomplete");
-    assert.deepEqual(missing?.axes.map((axis) => axis.state), ["read", "missing"]);
+    assert.deepEqual(
+      missing?.axes.map((axis) => axis.state),
+      ["read", "missing"],
+    );
     writeFileSync(axisFile(folder, "standards"), "garbage");
     const unreadable = readReview(root, folder);
     assert.equal(unreadable?.verdict, "incomplete");
-    assert.deepEqual(unreadable?.axes.map((axis) => axis.state), ["read", "unreadable"]);
+    assert.deepEqual(
+      unreadable?.axes.map((axis) => axis.state),
+      ["read", "unreadable"],
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -317,7 +346,10 @@ test("a watcher review runs until its end is written, and the end survives a new
   try {
     const folder = watcherReview(root);
     prepared(root, { commit: OTHER_COMMIT, change: "NBR-0001" });
-    assert.deepEqual(runningReviews(root).map((review) => review.folder), [folder]);
+    assert.deepEqual(
+      runningReviews(root).map((review) => review.folder),
+      [folder],
+    );
     const ended = { verdict: "incomplete" as const, at: "2026-11-25T11:00:00.000Z" };
     assert.deepEqual(updateReviewRecord(root, folder, { ended }), { ok: true });
     const record = readReviewRecord(folder)!;
@@ -353,7 +385,53 @@ test("the latest review across several commits is found whatever its commit or s
     const latest = latestReview(root, "nautilus-bridge", "NBR-0072");
     assert.equal(latest?.record.commit, OTHER_COMMIT);
     assert.equal(latest?.verdict, "findings");
-    assert.deepEqual(latest?.axes.map((axis) => axis.path), [axisFile(newest, "spec"), axisFile(newest, "standards")]);
+    assert.deepEqual(
+      latest?.axes.map((axis) => axis.path),
+      [axisFile(newest, "spec"), axisFile(newest, "standards")],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a review.json that cannot be read for another reason than missing is thrown", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    rmSync(join(folder, "review.json"));
+    assert.equal(readReviewRecord(folder), undefined);
+    mkdirSync(join(folder, "review.json"));
+    assert.throws(() => readReviewRecord(folder), { code: "EISDIR" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a change review folder that cannot be listed for another reason than missing is thrown", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    const changeFolder = join(folder, "..");
+    rmSync(changeFolder, { recursive: true, force: true });
+    writeFileSync(changeFolder, "not a folder");
+    assert.throws(() => latestReview(root, "nautilus-bridge", "NBR-0072"), { code: "ENOTDIR" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an axis file that is a folder is unreadable, and the review stays incomplete", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    writeFileSync(axisFile(folder, "spec"), axisText("spec", "clean"));
+    mkdirSync(axisFile(folder, "standards"));
+    const review = readReview(root, folder);
+    assert.equal(review?.verdict, "incomplete");
+    assert.deepEqual(
+      review?.axes.map((axis) => axis.state),
+      ["read", "unreadable"],
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

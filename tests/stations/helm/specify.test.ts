@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import "../../shared/temporary-state.ts";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +59,12 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   symlinkSync(join(checkout, "scripts", "bridge.ts"), entryLink);
 
   let time = 0;
-  const runtime: Runtime = { now: () => time, sleep: async (milliseconds) => { time += milliseconds; } };
+  const runtime: Runtime = {
+    now: () => time,
+    sleep: async (milliseconds) => {
+      time += milliseconds;
+    },
+  };
   const hc = new InMemoryHc(runtime.now);
   const herdr = new InMemoryHerdr(runtime.now);
   const harness = new Map<string, CommandResult>();
@@ -63,7 +77,8 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
       calls.push({ command, args });
       if (command === "hc") return hc.run(command, args);
       if (command === "herdr") return herdr.run(command, args);
-      if (command === "sh" && args[1] === 'command -v "$1"') return { code: 0, stdout: `/opt/bin/${args[3]}\n`, stderr: "" };
+      if (command === "sh" && args[1] === 'command -v "$1"')
+        return { code: 0, stdout: `/opt/bin/${args[3]}\n`, stderr: "" };
       if (command === "/opt/bin/claude") {
         return harness.get("claude") ?? { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
       }
@@ -77,13 +92,18 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
         const entry = charts.get(args[1]);
         return entry
           ? { code: 0, stdout: JSON.stringify(entry), stderr: "" }
-          : { code: 2, stdout: JSON.stringify({ error: { code: "entry-not-found", message: `no entry ${args[1]}` } }), stderr: "" };
+          : {
+              code: 2,
+              stdout: JSON.stringify({ error: { code: "entry-not-found", message: `no entry ${args[1]}` } }),
+              stderr: "",
+            };
       }
       return { code: 127, stdout: "", stderr: `unexpected command: ${command}` };
     },
   };
-  return body({ root, repository, checkout, entryLink, hc, herdr, runner, calls, runtime, harness, charts })
-    .finally(() => rmSync(root, { recursive: true, force: true }));
+  return body({ root, repository, checkout, entryLink, hc, herdr, runner, calls, runtime, harness, charts }).finally(
+    () => rmSync(root, { recursive: true, force: true }),
+  );
 }
 
 function modules(chartsAvailable = true): ModuleDiscovery {
@@ -94,7 +114,11 @@ function modules(chartsAvailable = true): ModuleDiscovery {
   };
 }
 
-function dependencies(world: World, backend: "hc" | "herdr", overrides: Partial<SpecifyDependencies> = {}): SpecifyDependencies {
+function dependencies(
+  world: World,
+  backend: "hc" | "herdr",
+  overrides: Partial<SpecifyDependencies> = {},
+): SpecifyDependencies {
   return {
     runner: world.runner,
     environment: {},
@@ -110,7 +134,10 @@ function dependencies(world: World, backend: "hc" | "herdr", overrides: Partial<
 
 // No pane, tab, terminal, or workspace was opened on either backend.
 function assertNothingOpened(world: World): void {
-  assert.deepEqual(world.calls.filter(({ command }) => command === "hc" || command === "herdr"), []);
+  assert.deepEqual(
+    world.calls.filter(({ command }) => command === "hc" || command === "herdr"),
+    [],
+  );
   assert.equal(world.hc.terminals.length, 0);
   assert.equal(world.herdr.tabs.length, 0);
 }
@@ -142,7 +169,10 @@ test("a repository that Charts does not list gives unknown-repository and opens 
 
 test("without Charts, specify gives the Charts-unavailable error and opens nothing", async () => {
   await withWorld(async (world) => {
-    const result = await runSpecifyCommand(["demo", "--readiness"], dependencies(world, "herdr", { modules: modules(false) }));
+    const result = await runSpecifyCommand(
+      ["demo", "--readiness"],
+      dependencies(world, "herdr", { modules: modules(false) }),
+    );
     assert.equal(result.kind, "report");
     if (result.kind !== "report") return;
     assert.equal(result.report.error?.code, "repository-unavailable");
@@ -186,9 +216,17 @@ test("on herdr-core, the session is a terminal in the repository space, in the B
     // The repository space is the repository's own shell in its main checkout.
     const repositoryShell = world.hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "repository");
     assert.equal(repositoryShell?.cwd, world.repository);
-    assert.deepEqual(specifyJson(result.report), { repository: "demo", backend: "hc", harness_type: "claude", space: "nautilus-repo-demo" });
+    assert.deepEqual(specifyJson(result.report), {
+      repository: "demo",
+      backend: "hc",
+      harness_type: "claude",
+      space: "nautilus-repo-demo",
+    });
     assert.match(result.report.message, /^Specify session for demo opened in herdr-app space nautilus-repo-demo/);
-    assert.equal(world.calls.some(({ command }) => command === "herdr"), false);
+    assert.equal(
+      world.calls.some(({ command }) => command === "herdr"),
+      false,
+    );
   });
 });
 
@@ -220,17 +258,32 @@ test("on Herdr TUI, the session is a tab in the repository workspace, in the Bri
     assert.equal(result.kind, "report");
     if (result.kind !== "report") return;
     assert.equal(result.report.ok, true, result.report.message);
-    const created = world.calls.filter(({ command, args }) => command === "herdr" && args[0] === "tab" && args[1] === "create");
+    const created = world.calls.filter(
+      ({ command, args }) => command === "herdr" && args[0] === "tab" && args[1] === "create",
+    );
     assert.equal(created.length, 1);
     const args = created[0].args;
     assert.equal(args[args.indexOf("--workspace") + 1], "workspace-demo");
     assert.equal(args[args.indexOf("--cwd") + 1], world.checkout);
-    assert.equal(world.calls.some(({ command, args: herdrArgs }) => command === "herdr" && herdrArgs[0] === "worktree" && herdrArgs[1] !== "list"), false);
+    assert.equal(
+      world.calls.some(
+        ({ command, args: herdrArgs }) => command === "herdr" && herdrArgs[0] === "worktree" && herdrArgs[1] !== "list",
+      ),
+      false,
+    );
     const pane = world.herdr.panes.find((item) => item.id === world.herdr.tabs[0].paneId);
     assert.deepEqual(pane?.sent, [REQUEST]);
-    assert.deepEqual(specifyJson(result.report), { repository: "demo", backend: "herdr", harness_type: "claude", space: "workspace-demo" });
+    assert.deepEqual(specifyJson(result.report), {
+      repository: "demo",
+      backend: "herdr",
+      harness_type: "claude",
+      space: "workspace-demo",
+    });
     assert.match(result.report.message, /^Specify session for demo opened in Herdr TUI workspace workspace-demo/);
-    assert.equal(world.calls.some(({ command }) => command === "hc"), false);
+    assert.equal(
+      world.calls.some(({ command }) => command === "hc"),
+      false,
+    );
   });
 });
 
@@ -243,8 +296,10 @@ test("the Bridge checkout is found from the entry file through a symlink", async
 });
 
 test("the prompt template is the one-line readiness request", () => {
-  assert.equal(readFileSync(SPECIFY_READINESS_TEMPLATE_PATH, "utf8").trim(),
-    "Use the bridge-specify skill: make the repository {{repository}} agent-ready (readiness request).");
+  assert.equal(
+    readFileSync(SPECIFY_READINESS_TEMPLATE_PATH, "utf8").trim(),
+    "Use the bridge-specify skill: make the repository {{repository}} agent-ready (readiness request).",
+  );
 });
 
 test("bridge specify --json prints exactly the repository, backend, harness type, and space", async () => {
@@ -268,7 +323,12 @@ test("bridge specify --json prints exactly the repository, backend, harness type
       process.stdout.write = original;
     }
     assert.equal(code, 0, stdout);
-    assert.deepEqual(JSON.parse(stdout), { repository: "demo", backend: "hc", harness_type: "claude", space: "nautilus-repo-demo" });
+    assert.deepEqual(JSON.parse(stdout), {
+      repository: "demo",
+      backend: "hc",
+      harness_type: "claude",
+      space: "nautilus-repo-demo",
+    });
     const session = world.hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "specify");
     assert.equal(session?.cwd, realpathSync(fileURLToPath(new URL("../../..", import.meta.url))));
     assert.deepEqual(session?.sent, [REQUEST]);

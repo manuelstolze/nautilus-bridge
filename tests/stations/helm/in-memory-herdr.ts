@@ -65,9 +65,20 @@ export type NewPane = Partial<Omit<HerdrPane, "workspaceId" | "sent" | "keys">> 
 };
 
 export type HerdrCommand =
-  | "worktree list" | "worktree create" | "worktree open" | "worktree remove" | "workspace list" | "workspace create"
-  | "pane list" | "pane get" | "pane read" | "pane run" | "pane send-text" | "pane process-info"
-  | "agent start" | "tab create";
+  | "worktree list"
+  | "worktree create"
+  | "worktree open"
+  | "worktree remove"
+  | "workspace list"
+  | "workspace create"
+  | "pane list"
+  | "pane get"
+  | "pane read"
+  | "pane run"
+  | "pane send-text"
+  | "pane process-info"
+  | "agent start"
+  | "tab create";
 
 // A refusal: Herdr's output, and how many calls it refuses (all by default).
 export type HerdrFailure = { stdout?: string; stderr?: string; times?: number };
@@ -170,29 +181,49 @@ export class InMemoryHerdr implements Runner {
           const parent = this.repositoryWorkspaces.find((candidate) => candidate.workspaceId === workspaceId);
           const child = this.worktrees.find((candidate) => candidate.workspaceId === workspaceId);
           const repoRoot = parent?.cwd ?? child?.repoRoot ?? child?.path;
-          if (!repoRoot) return result(1, "", JSON.stringify({ error: { code: "not_git_worktree", message: "not a Git worktree" } }));
+          if (!repoRoot)
+            return result(
+              1,
+              "",
+              JSON.stringify({ error: { code: "not_git_worktree", message: "not a Git worktree" } }),
+            );
           // Like Herdr 0.9.5, a linked child lists its repository with the parent as source.
           const sourceWorkspaceId = child?.linked
-            ? this.repositoryWorkspaces.find((candidate) => candidate.cwd === repoRoot)?.workspaceId ?? null
+            ? (this.repositoryWorkspaces.find((candidate) => candidate.cwd === repoRoot)?.workspaceId ?? null)
             : workspaceId;
-          return json({ source: { repo_root: repoRoot, source_workspace_id: sourceWorkspaceId }, worktrees: this.worktrees
-            .filter((worktree) => (worktree.repoRoot ?? worktree.path) === repoRoot)
-            .map(({ branch, path, workspaceId: openWorkspaceId, linked }) => ({
-              branch, path, open_workspace_id: openWorkspaceId, is_linked_worktree: linked,
-            })) });
+          return json({
+            source: { repo_root: repoRoot, source_workspace_id: sourceWorkspaceId },
+            worktrees: this.worktrees
+              .filter((worktree) => (worktree.repoRoot ?? worktree.path) === repoRoot)
+              .map(({ branch, path, workspaceId: openWorkspaceId, linked }) => ({
+                branch,
+                path,
+                open_workspace_id: openWorkspaceId,
+                is_linked_worktree: linked,
+              })),
+          });
         }
-        return json({ worktrees: this.worktrees.map(({ branch, path, workspaceId, linked }) => ({
-          branch, path, open_workspace_id: workspaceId, is_linked_worktree: linked,
-        })) });
+        return json({
+          worktrees: this.worktrees.map(({ branch, path, workspaceId, linked }) => ({
+            branch,
+            path,
+            open_workspace_id: workspaceId,
+            is_linked_worktree: linked,
+          })),
+        });
       }
       case "workspace list":
-        return json({ workspaces: [
-          ...this.repositoryWorkspaces.map(({ workspaceId }) => ({ workspace_id: workspaceId })),
-          ...this.worktrees.filter((worktree) => worktree.workspaceId).map((worktree) => ({
-            workspace_id: worktree.workspaceId,
-            worktree: { is_linked_worktree: worktree.linked === true, repo_root: worktree.repoRoot },
-          })),
-        ] });
+        return json({
+          workspaces: [
+            ...this.repositoryWorkspaces.map(({ workspaceId }) => ({ workspace_id: workspaceId })),
+            ...this.worktrees
+              .filter((worktree) => worktree.workspaceId)
+              .map((worktree) => ({
+                workspace_id: worktree.workspaceId,
+                worktree: { is_linked_worktree: worktree.linked === true, repo_root: worktree.repoRoot },
+              })),
+          ],
+        });
       case "workspace create": {
         const cwd = rest[rest.indexOf("--cwd") + 1];
         if (!cwd) return result(1, "", "workspace create needs --cwd");
@@ -222,7 +253,10 @@ export class InMemoryHerdr implements Runner {
           worktree.linked = true;
         }
         const pane = this.openRootPane(worktree);
-        return json({ root_pane: { pane_id: pane.id, workspace_id: pane.workspaceId }, worktree: { path: worktree.path } });
+        return json({
+          root_pane: { pane_id: pane.id, workspace_id: pane.workspaceId },
+          worktree: { path: worktree.path },
+        });
       }
       case "worktree open": {
         const path = rest[rest.indexOf("--path") + 1];
@@ -230,7 +264,9 @@ export class InMemoryHerdr implements Runner {
         if (!worktree) return result(1, "", `no worktree at ${path}`);
         if (rest.includes("--workspace")) {
           worktree.parentWorkspaceId = rest[rest.indexOf("--workspace") + 1];
-          worktree.repoRoot = this.repositoryWorkspaces.find((candidate) => candidate.workspaceId === worktree.parentWorkspaceId)?.cwd;
+          worktree.repoRoot = this.repositoryWorkspaces.find(
+            (candidate) => candidate.workspaceId === worktree.parentWorkspaceId,
+          )?.cwd;
           worktree.linked = true;
         }
         const pane = this.openRootPane(worktree);
@@ -245,12 +281,15 @@ export class InMemoryHerdr implements Runner {
         const cwd = rest[rest.indexOf("--cwd") + 1];
         const label = rest.includes("--label") ? rest[rest.indexOf("--label") + 1] : undefined;
         // A tab opens in a worktree's workspace or in a repository workspace.
-        const repositoryWorkspace = this.repositoryWorkspaces.find((candidate) => candidate.workspaceId === workspaceId);
-        const worktree = this.worktrees.find((candidate) => candidate.workspaceId === workspaceId) ??
+        const repositoryWorkspace = this.repositoryWorkspaces.find(
+          (candidate) => candidate.workspaceId === workspaceId,
+        );
+        const worktree =
+          this.worktrees.find((candidate) => candidate.workspaceId === workspaceId) ??
           (repositoryWorkspace ? { branch: "", path: repositoryWorkspace.cwd, workspaceId } : undefined);
         if (!worktree) return result(1, "", `no workspace ${workspaceId}`);
         const tabId = `${workspaceId}:t${this.nextId++}`;
-        const pane = this.addPane(worktree, { cwd, ...this.newTabPane, changes: [...this.newTabPane.changes ?? []] });
+        const pane = this.addPane(worktree, { cwd, ...this.newTabPane, changes: [...(this.newTabPane.changes ?? [])] });
         this.tabs.push({ id: tabId, workspaceId, label, paneId: pane.id });
         return json({
           root_pane: { pane_id: pane.id, workspace_id: workspaceId, tab_id: tabId },
@@ -258,24 +297,28 @@ export class InMemoryHerdr implements Runner {
         });
       }
       case "pane list":
-        return json({ panes: this.panes.map((pane) => ({
-          pane_id: pane.id,
-          workspace_id: pane.workspaceId,
-          cwd: pane.cwd,
-          foreground_cwd: pane.foregroundCwd ?? pane.cwd,
-          agent: pane.agent,
-          agent_session: pane.agentSession,
-        })) });
+        return json({
+          panes: this.panes.map((pane) => ({
+            pane_id: pane.id,
+            workspace_id: pane.workspaceId,
+            cwd: pane.cwd,
+            foreground_cwd: pane.foregroundCwd ?? pane.cwd,
+            agent: pane.agent,
+            agent_session: pane.agentSession,
+          })),
+        });
       case "pane get": {
         const pane = this.pane(rest[0]);
         if (!pane) return result(1, "", "pane not found");
-        return json({ pane: {
-          pane_id: pane.id,
-          agent_status: pane.status,
-          workspace_id: pane.workspaceId,
-          agent: pane.agent,
-          agent_session: pane.agentSession,
-        } });
+        return json({
+          pane: {
+            pane_id: pane.id,
+            agent_status: pane.status,
+            workspace_id: pane.workspaceId,
+            agent: pane.agent,
+            agent_session: pane.agentSession,
+          },
+        });
       }
       case "pane read": {
         const pane = this.pane(rest[0]);
@@ -296,23 +339,30 @@ export class InMemoryHerdr implements Runner {
       case "pane process-info": {
         const pane = this.pane(rest[rest.indexOf("--pane") + 1]);
         if (!pane) return result(1, "", "pane not found");
-        const agent = pane.agent ?? (typeof pane.agentSession?.agent === "string" ? pane.agentSession.agent : undefined);
-        const derived = agent === "pi"
-          ? [{ argv0: "pi", name: "node" }]
-          : agent === "claude" ? [{ argv0: "claude", name: "claude" }] : [];
+        const agent =
+          pane.agent ?? (typeof pane.agentSession?.agent === "string" ? pane.agentSession.agent : undefined);
+        const derived =
+          agent === "pi"
+            ? [{ argv0: "pi", name: "node" }]
+            : agent === "claude"
+              ? [{ argv0: "claude", name: "claude" }]
+              : [];
         const shellGroup = pane.foregroundIsShell ?? pane.content === "shell";
-        return json({ process_info: {
-          shell_pid: SHELL_PID,
-          foreground_process_group_id: shellGroup ? SHELL_PID : PROGRAM_PID,
-          foreground_processes: pane.foregroundProcesses ?? derived,
-        } });
+        return json({
+          process_info: {
+            shell_pid: SHELL_PID,
+            foreground_process_group_id: shellGroup ? SHELL_PID : PROGRAM_PID,
+            foreground_processes: pane.foregroundProcesses ?? derived,
+          },
+        });
       }
       case "agent start": {
         const agentName = rest[0];
         const kind = rest[rest.indexOf("--kind") + 1];
         const pane = this.pane(rest[rest.indexOf("--pane") + 1]);
         if (!pane) return result(1, "", "pane not found");
-        if (!AGENT_NAME.test(agentName)) return result(1, "", JSON.stringify({ error: { code: "invalid_agent_name" } }));
+        if (!AGENT_NAME.test(agentName))
+          return result(1, "", JSON.stringify({ error: { code: "invalid_agent_name" } }));
         this.startAgent(pane, kind);
         return result(0, "{}");
       }
@@ -348,7 +398,7 @@ export class InMemoryHerdr implements Runner {
       if (this.panes[index].workspaceId === worktree.workspaceId) this.panes.splice(index, 1);
     }
     worktree.workspaceId = workspaceId ?? worktree.workspaceId ?? `workspace-${this.nextId++}`;
-    return this.addPane(worktree, { ...pane, changes: [...pane.changes ?? []], workspaceId: worktree.workspaceId });
+    return this.addPane(worktree, { ...pane, changes: [...(pane.changes ?? [])], workspaceId: worktree.workspaceId });
   }
 
   private startAgent(pane: HerdrPane, agent: string): void {

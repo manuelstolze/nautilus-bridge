@@ -32,7 +32,9 @@ import { ensureRepositoryWorkspace, WorktreeError } from "./worktree.ts";
 // No change exists yet, so it has no change label, no worktree, and no claim;
 // the session only clarifies and drafts (constitution rule IV).
 
-export const SPECIFY_READINESS_TEMPLATE_PATH = fileURLToPath(new URL("../../../templates/specify-readiness.txt", import.meta.url));
+export const SPECIFY_READINESS_TEMPLATE_PATH = fileURLToPath(
+  new URL("../../../templates/specify-readiness.txt", import.meta.url),
+);
 
 export const SPECIFY_OPTIONS = ["--readiness", "--harness-type", "--json", "--help", "-h"] as const;
 
@@ -71,8 +73,7 @@ export type SpecifyDependencies = {
 };
 
 export type SpecifyCommandResult =
-  | { kind: "help"; code: 0 }
-  | { kind: "report"; code: number; report: SpecifyReport; json: boolean };
+  { kind: "help"; code: 0 } | { kind: "report"; code: number; report: SpecifyReport; json: boolean };
 
 export function specifyUsage(): string {
   return [
@@ -139,7 +140,10 @@ function forward(code: string, message: string, details: Partial<SpecifyReport> 
 // A Herdr agent name for the session, used only when the agent must be
 // started in a plain shell.
 function specifyAgentName(repository: string): string {
-  const name = `specify-${repository}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 32);
+  const name = `specify-${repository}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "-")
+    .slice(0, 32);
   return HERDR_AGENT_NAME.test(name) ? name : "specify";
 }
 
@@ -157,22 +161,41 @@ export async function specify(options: SpecifyOptions, dependencies: SpecifyDepe
   const modules = dependencies.modules ?? discoverModules(environment, dependencies.homeDirectory ?? homedir());
   const charts = modules.charts.available
     ? await checkModuleVersion(modules.charts, "charts", (command, args) => runner.run(command, args))
-    : { supported: false, reason: modules.charts.unavailableReason ?? "its command is not available on PATH or through NAUTILUS_CHARTS" };
+    : {
+        supported: false,
+        reason: modules.charts.unavailableReason ?? "its command is not available on PATH or through NAUTILUS_CHARTS",
+      };
   if (!charts.supported) {
-    return stop("repository-unavailable", `Charts is required to find the repository's space, but it is unavailable: ${charts.reason}. No session was opened.`, details);
+    return stop(
+      "repository-unavailable",
+      `Charts is required to find the repository's space, but it is unavailable: ${charts.reason}. No session was opened.`,
+      details,
+    );
   }
   let repositoryPath: string;
   try {
     const shown = showChart(runner, modules.charts, repository);
-    if (!shown.listed) return stop("unknown-repository", `Charts lists no repository with ID ${repository}. No session was opened.`, details);
+    if (!shown.listed)
+      return stop(
+        "unknown-repository",
+        `Charts lists no repository with ID ${repository}. No session was opened.`,
+        details,
+      );
     const { local_path: localPath, local_path_status: status } = shown.entry;
     if (status !== "ok" || typeof localPath !== "string" || !isDirectory(localPath)) {
-      return stop("repository-unavailable", `Charts has no usable local path for ${repository} (${String(status ?? "unknown")}). No session was opened.`, details);
+      return stop(
+        "repository-unavailable",
+        `Charts has no usable local path for ${repository} (${String(status ?? "unknown")}). No session was opened.`,
+        details,
+      );
     }
     repositoryPath = resolve(localPath);
   } catch (error) {
     const failure = error instanceof ChartCommandError ? error.failure : undefined;
-    return forward(failure?.code ?? "external", error instanceof Error ? error.message : String(error), { ...details, ...failure?.details });
+    return forward(failure?.code ?? "external", error instanceof Error ? error.message : String(error), {
+      ...details,
+      ...failure?.details,
+    });
   }
 
   // The harness check comes before anything opens.
@@ -189,10 +212,21 @@ export async function specify(options: SpecifyOptions, dependencies: SpecifyDepe
     cwd = bridgeCheckout(dependencies.entryPath);
     prompt = specifyPrompt(dependencies.template ?? readFileSync(SPECIFY_READINESS_TEMPLATE_PATH, "utf8"), repository);
   } catch (error) {
-    return stop("external", `Could not prepare the specify session: ${error instanceof Error ? error.message : String(error)}`, details);
+    return stop(
+      "external",
+      `Could not prepare the specify session: ${error instanceof Error ? error.message : String(error)}`,
+      details,
+    );
   }
 
-  const session = { repository, repositoryPath, cwd, prompt, harnessType: options.harnessType, program: checked.program };
+  const session = {
+    repository,
+    repositoryPath,
+    cwd,
+    prompt,
+    harnessType: options.harnessType,
+    program: checked.program,
+  };
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const runtime = dependencies.runtime ?? realRuntime;
   return backend === "hc"
@@ -244,10 +278,18 @@ async function openHcSession(
   if (!started.ok) return stop("external", started.error, details);
   const waited = await waitForHcAgent(runner, started.address, timeoutMs, runtime);
   if (waited.timedOut) {
-    return stop("external", `No ready agent appeared in hc terminal ${started.address} within ${timeoutMs / 1000} seconds. No prompt was sent.`, details);
+    return stop(
+      "external",
+      `No ready agent appeared in hc terminal ${started.address} within ${timeoutMs / 1000} seconds. No prompt was sent.`,
+      details,
+    );
   }
   if (!ready(waited.status)) {
-    return stop("external", notReadyMessage(runner, waited.status, started.address, "specify agent", session.harnessType), details);
+    return stop(
+      "external",
+      notReadyMessage(runner, waited.status, started.address, "specify agent", session.harnessType),
+      details,
+    );
   }
   const sent = sendHcPrompt(runner, started.address, session.prompt, session.harnessType);
   if (!sent.ok) return stop("external", sent.error, details);
@@ -267,7 +309,11 @@ async function openHerdrSession(
     workspace = ensureRepositoryWorkspace(runner, session.repositoryPath);
   } catch (error) {
     const failure = error instanceof WorktreeError ? error.failure : undefined;
-    return forward(failure?.code ?? "external", `${error instanceof Error ? error.message : String(error)} No session was opened.`, details);
+    return forward(
+      failure?.code ?? "external",
+      `${error instanceof Error ? error.message : String(error)} No session was opened.`,
+      details,
+    );
   }
   details.space = workspace;
   const tab = await tabs.open({
@@ -293,7 +339,10 @@ function opened(details: Partial<SpecifyReport>, place: string): SpecifyReport {
   };
 }
 
-export async function runSpecifyCommand(args: string[], dependencies: SpecifyDependencies): Promise<SpecifyCommandResult> {
+export async function runSpecifyCommand(
+  args: string[],
+  dependencies: SpecifyDependencies,
+): Promise<SpecifyCommandResult> {
   let options: SpecifyOptions | "help";
   try {
     options = parseSpecifyOptions(args);
@@ -307,8 +356,18 @@ export async function runSpecifyCommand(args: string[], dependencies: SpecifyDep
 }
 
 // The four fields of R4 for --json.
-export function specifyJson(report: SpecifyReport): { repository?: string | undefined; backend?: Backend | undefined; harness_type?: HarnessType | undefined; space?: string | undefined } {
-  return { repository: report.repository, backend: report.backend, harness_type: report.harness_type, space: report.space };
+export function specifyJson(report: SpecifyReport): {
+  repository?: string | undefined;
+  backend?: Backend | undefined;
+  harness_type?: HarnessType | undefined;
+  space?: string | undefined;
+} {
+  return {
+    repository: report.repository,
+    backend: report.backend,
+    harness_type: report.harness_type,
+    space: report.space,
+  };
 }
 
 export function specifyText(report: SpecifyReport): string {

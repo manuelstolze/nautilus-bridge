@@ -55,7 +55,18 @@ async function logRun(state: string, args: string[], extra: Partial<WatchDepende
   return { code, stdout, stderr };
 }
 
-const STARTED = watchEvent.started({ mode: "loop", interval: 300, maxAgents: 3, maxReviews: 1, delegationPaused: false, machine: "wsl", processId: 42, backend: "hc", backendName: "herdr-core", backendFromOption: false });
+const STARTED = watchEvent.started({
+  mode: "loop",
+  interval: 300,
+  maxAgents: 3,
+  maxReviews: 1,
+  delegationPaused: false,
+  machine: "wsl",
+  processId: 42,
+  backend: "hc",
+  backendName: "herdr-core",
+  backendFromOption: false,
+});
 const DELEGATED = watchEvent.delegated("NBR-0117", "feat/NBR-0117_viewer-filter", "claude");
 const WARNING = watchEvent.versionChanged("3.5.0", "3.6.0");
 
@@ -68,12 +79,15 @@ test("--log prints today's events as the watcher's standard output lines", async
     ]);
     const run = await logRun(state, ["--log"]);
     assert.equal(run.code, 0, run.stderr);
-    assert.equal(run.stdout, [
-      "2026-12-04T09:00:00Z watch started, interval 300 seconds, machine wsl, max agents 3, max reviews 1, process ID 42, backend herdr-core",
-      "2026-12-04T09:00:15Z NBR-0117 delegated feat/NBR-0117_viewer-filter with harness type claude",
-      "2026-12-04T09:05:02Z watch warning: the Bridge changed from 3.5.0 to 3.6.0 since this watcher started; restart it to use 3.6.0",
-      "",
-    ].join("\n"));
+    assert.equal(
+      run.stdout,
+      [
+        "2026-12-04T09:00:00Z watch started, interval 300 seconds, machine wsl, max agents 3, max reviews 1, process ID 42, backend herdr-core",
+        "2026-12-04T09:00:15Z NBR-0117 delegated feat/NBR-0117_viewer-filter with harness type claude",
+        "2026-12-04T09:05:02Z watch warning: the Bridge changed from 3.5.0 to 3.6.0 since this watcher started; restart it to use 3.6.0",
+        "",
+      ].join("\n"),
+    );
   });
 });
 
@@ -84,8 +98,11 @@ test("--log --date prints a kept earlier day, and --json prints the stored lines
     writeDay(state, "2026-12-04", [record(STARTED, "2026-12-04T09:00:00Z")]);
     const readable = await logRun(state, ["--log", "--date", "2026-12-01"]);
     assert.equal(readable.code, 0, readable.stderr);
-    assert.equal(readable.stdout, "2026-12-01T08:00:00Z NBR-0117 delegated feat/NBR-0117_viewer-filter with harness type claude\n" +
-      "2026-12-01T08:01:00Z watch warning: the Bridge changed from 3.5.0 to 3.6.0 since this watcher started; restart it to use 3.6.0\n");
+    assert.equal(
+      readable.stdout,
+      "2026-12-01T08:00:00Z NBR-0117 delegated feat/NBR-0117_viewer-filter with harness type claude\n" +
+        "2026-12-01T08:01:00Z watch warning: the Bridge changed from 3.5.0 to 3.6.0 since this watcher started; restart it to use 3.6.0\n",
+    );
     const json = await logRun(state, ["--log", "--json", "--date", "2026-12-01"]);
     assert.equal(json.code, 0, json.stderr);
     assert.equal(json.stdout, `${lines.join("\n")}\n`);
@@ -162,23 +179,34 @@ test("--log --follow prints an event appended after it started, and one on the n
         waits.push(milliseconds);
         sleeps += 1;
         time += milliseconds;
-        if (sleeps === 1) appendFileSync(join(state, "watch-2026-12-04.jsonl"), `${record(DELEGATED, "2026-12-04T23:59:58Z")}\n`);
+        if (sleeps === 1)
+          appendFileSync(join(state, "watch-2026-12-04.jsonl"), `${record(DELEGATED, "2026-12-04T23:59:58Z")}\n`);
         if (sleeps === 3) {
           // Half a line first: only whole lines print.
           const line = `${record(WARNING, "2026-12-05T00:00:00Z")}\n`;
           writeFileSync(join(state, "watch-2026-12-05.jsonl"), line.slice(0, 20));
           time = Date.parse("2026-12-05T00:00:00.500Z");
         }
-        if (sleeps === 4) appendFileSync(join(state, "watch-2026-12-05.jsonl"), `${record(WARNING, "2026-12-05T00:00:00Z")}\n`.slice(20));
+        if (sleeps === 4)
+          appendFileSync(
+            join(state, "watch-2026-12-05.jsonl"),
+            `${record(WARNING, "2026-12-05T00:00:00Z")}\n`.slice(20),
+          );
         if (sleeps === 5) handler?.();
       },
     });
     assert.equal(run.code, 0, run.stderr);
-    assert.deepEqual(run.stdout.split("\n").filter(Boolean).map((line) => line.split(" ").slice(0, 3).join(" ")), [
-      "2026-12-04T23:59:00Z watch started,",
-      "2026-12-04T23:59:58Z NBR-0117 delegated",
-      "2026-12-05T00:00:00Z watch warning:",
-    ]);
+    assert.deepEqual(
+      run.stdout
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split(" ").slice(0, 3).join(" ")),
+      [
+        "2026-12-04T23:59:00Z watch started,",
+        "2026-12-04T23:59:58Z NBR-0117 delegated",
+        "2026-12-05T00:00:00Z watch warning:",
+      ],
+    );
     assert.ok(waits.every((wait) => wait === 500));
     assert.equal(handler, undefined);
   });
@@ -200,6 +228,9 @@ test("--log --follow waits for today's file when it does not exist yet", async (
       },
     });
     assert.equal(run.code, 0, run.stderr);
-    assert.equal(run.stdout, "2026-12-04T10:00:00Z NBR-0117 delegated feat/NBR-0117_viewer-filter with harness type claude\n");
+    assert.equal(
+      run.stdout,
+      "2026-12-04T10:00:00Z NBR-0117 delegated feat/NBR-0117_viewer-filter with harness type claude\n",
+    );
   });
 });

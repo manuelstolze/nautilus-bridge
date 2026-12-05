@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isMissingFile } from "./files.ts";
 
 export type HarnessType = "claude" | "pi";
 export type HarnessModels = Record<HarnessType, string[]>;
@@ -39,11 +40,7 @@ export function harnessModels(
   };
 }
 
-export function isKnownModel(
-  type: HarnessType,
-  name: string,
-  models = harnessModels().models,
-): boolean {
+export function isKnownModel(type: HarnessType, name: string, models = harnessModels().models): boolean {
   return models[type].includes(name);
 }
 
@@ -67,8 +64,4 @@ function parsePiModels(content: string): { ok: true; models: string[] } | { ok: 
 
 function isModelId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.trim() === value && !/\s/.test(value);
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

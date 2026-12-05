@@ -11,6 +11,10 @@ Write helpers below their callers as `function` declarations. JavaScript hoistin
 
 Apply this convention to new code and to code that a change adds, moves, or substantially rewrites. Leave untouched existing code in its current order.
 
+## File size
+
+The linter warns about each source file over 500 lines, counting every line. The warning never fails the check, and test files are not checked. A file over the limit is a candidate for a split by responsibility: split it when a change already reworks it, not only to clear the warning.
+
 ## Example
 
 The exported entry point comes first. Its helpers follow below it in call order.

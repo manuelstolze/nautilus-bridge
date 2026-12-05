@@ -105,7 +105,8 @@ function chartsRepository(context: CleanupContext, change: Change): ChartReposit
       return NOT_LISTED;
     }
     const entry = answer.entry;
-    const path = entry.local_path_status === "ok" && typeof entry.local_path === "string" ? entry.local_path : undefined;
+    const path =
+      entry.local_path_status === "ok" && typeof entry.local_path === "string" ? entry.local_path : undefined;
     const chart = { ...(path ? { path } : {}), entry };
     context.cache.chartsPaths.set(change.repository, chart);
     return chart;
@@ -179,8 +180,9 @@ export function findChangeWorktree(context: CleanupContext, change: Change): Cha
   }
   const repository = chartsAnswer?.path ?? helm(id, () => findRepository(runner, cache, branch));
   if (!repository) return undefined;
-  const worktree = helm(id, () => onHc ? listGitWorktrees(runner, repository) : listWorktrees(runner, cache, repository))
-    .find((item) => item.branch === branch);
+  const worktree = helm(id, () =>
+    onHc ? listGitWorktrees(runner, repository) : listWorktrees(runner, cache, repository),
+  ).find((item) => item.branch === branch);
   if (!worktree) return undefined;
   return { ...(chartsAnswer ? { chartsAnswer } : {}), repository, worktree };
 }
@@ -196,7 +198,11 @@ export function chartsSkipped(context: { chartsUnavailableReason?: string }): st
 // change. Inside herdr-core, only hc is asked: hc terminals of the change mean
 // herdr-core, and without one the checkout is kept, since it may belong to
 // Herdr TUI.
-function removalBackend(context: CleanupContext, change: Change, worktree: Worktree): { backend: Backend } | { skip: string } {
+function removalBackend(
+  context: CleanupContext,
+  change: Change,
+  worktree: Worktree,
+): { backend: Backend } | { skip: string } {
   const { runner } = context;
   if (context.backend !== "hc") {
     return { backend: !worktree.workspace && hcHoldsChange(runner, change.id) ? "hc" : "herdr" };
@@ -258,11 +264,21 @@ export function cleanUp(context: CleanupContext, change: Change): void {
   if (chartsAnswer) chartsAnswer.defaultBranch = defaultBranch;
   if (refreshFailure) {
     if (decision.base === defaultBranch) {
-      context.log(watchEvent.cleanupKeptLocal(id, defaultBranch, `could not fetch ${defaultBranch} from origin: ${gitError(refreshFailure)}`));
+      context.log(
+        watchEvent.cleanupKeptLocal(
+          id,
+          defaultBranch,
+          `could not fetch ${defaultBranch} from origin: ${gitError(refreshFailure)}`,
+        ),
+      );
       return;
     }
     const message = `git fetch failed: ${refreshFailure.stderr.trim() || refreshFailure.stdout.trim() || `exit code ${refreshFailure.code}`}`;
-    throw new WatchStop(id, message, toolLoginFailure("git", refreshFailure) ? bridgeError("unauthenticated", message) : undefined);
+    throw new WatchStop(
+      id,
+      message,
+      toolLoginFailure("git", refreshFailure) ? bridgeError("unauthenticated", message) : undefined,
+    );
   }
   const warning = fastForward(runner, repository, defaultBranch, decision.base === defaultBranch);
   if (warning) context.log(watchEvent.cleanupWarning(id, warning));

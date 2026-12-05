@@ -29,12 +29,14 @@ const noArguments = {
 
 const changeIdArguments = {
   type: "array",
-  prefixItems: [{
-    type: "string",
-    title: "change-id",
-    description: "a recorded change ID in the form <KEY>-<NNNN>",
-    pattern: "^[A-Z][A-Z0-9]{2,4}-[0-9]{4}$",
-  }],
+  prefixItems: [
+    {
+      type: "string",
+      title: "change-id",
+      description: "a recorded change ID in the form <KEY>-<NNNN>",
+      pattern: "^[A-Z][A-Z0-9]{2,4}-[0-9]{4}$",
+    },
+  ],
   items: false,
   minItems: 1,
   maxItems: 1,
@@ -64,42 +66,85 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     output: {
       type: "object",
       fields: {
-        error: "the view prints nothing on standard output and takes no --json; an error's message goes to standard error",
+        error:
+          "the view prints nothing on standard output and takes no --json; an error's message goes to standard error",
       },
     },
-    errors: ["usage", "refused", "external", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
+    errors: [
+      "usage",
+      "refused",
+      "external",
+      "logbook-unavailable",
+      "module-version-unsupported",
+      "unsupported-runtime",
+    ],
   },
   {
     name: "watch",
-    usage: ["[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]", "--once", "--pause", "--resume", "--status [--json]", "--stop", "--log [--date <YYYY-MM-DD> | --follow] [--json]"],
+    usage: [
+      "[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]",
+      "--once",
+      "--pause",
+      "--resume",
+      "--status [--json]",
+      "--stop",
+      "--log [--date <YYYY-MM-DD> | --follow] [--json]",
+    ],
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
       interval: { type: "integer", minimum: 60, description: "seconds between polls" },
       "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
-      "max-reviews": { type: "integer", minimum: 1, description: "maximum watcher reviews running at once on this machine" },
+      "max-reviews": {
+        type: "integer",
+        minimum: 1,
+        description: "maximum watcher reviews running at once on this machine",
+      },
       backend: { type: "string", enum: ["hc", "herdr"], description: "backend for the watcher" },
       once: { type: "boolean", description: "run one poll without delegation" },
       pause: { type: "boolean", description: "pause this machine's queued delegation" },
       resume: { type: "boolean", description: "resume this machine's queued delegation" },
       status: { type: "boolean", description: "show whether this machine's watcher runs and its delegation is paused" },
-      json: { type: "boolean", description: "with --status, print the status as JSON; with --log, print the stored JSON records unchanged" },
-      stop: { type: "boolean", description: "stop this machine's running watcher, wherever it was started, and wait until it has exited" },
+      json: {
+        type: "boolean",
+        description: "with --status, print the status as JSON; with --log, print the stored JSON records unchanged",
+      },
+      stop: {
+        type: "boolean",
+        description: "stop this machine's running watcher, wherever it was started, and wait until it has exited",
+      },
       log: { type: "boolean", description: "print today's watcher log as readable lines" },
-      date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", description: "with --log, print this kept UTC day instead of today" },
-      follow: { type: "boolean", description: "with --log, keep printing new events, also past UTC midnight, until interrupted" },
+      date: {
+        type: "string",
+        pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        description: "with --log, print this kept UTC day instead of today",
+      },
+      follow: {
+        type: "boolean",
+        description: "with --log, keep printing new events, also past UTC midnight, until interrupted",
+      },
     }),
     output: {
       type: "object",
       fields: {
         watcher_running: "with --status --json: whether a live watcher holds this machine's lock",
-        delegation_paused: "with --status --json: whether this machine's queued delegation is paused; an unreadable or invalid pause file counts as paused",
-        delegation_paused_since: "with --status --json: the ISO time the pause began, or null when not paused or unknown",
+        delegation_paused:
+          "with --status --json: whether this machine's queued delegation is paused; an unreadable or invalid pause file counts as paused",
+        delegation_paused_since:
+          "with --status --json: the ISO time the pause began, or null when not paused or unknown",
         warnings: "with --status --json: why the pause state could not be read, if it could not",
       },
     },
     events: describeEvents(),
-    errors: ["usage", "refused", "external", "not-in-herdr", "logbook-unavailable", "module-version-unsupported", "unsupported-runtime"],
+    errors: [
+      "usage",
+      "refused",
+      "external",
+      "not-in-herdr",
+      "logbook-unavailable",
+      "module-version-unsupported",
+      "unsupported-runtime",
+    ],
   },
   {
     name: "delegate",
@@ -110,29 +155,37 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     summary: "Sends an approved change to an agent in a Herdr TUI or herdr-core worktree.",
     arguments: {
       type: "array",
-      prefixItems: [{
-        type: "string",
-        title: "change-id",
-        description: "a recorded change ID or an unrecorded <repository-id>/<slug>",
-        pattern: "^(?:[A-Z][A-Z0-9]{2,4}-[0-9]{4}|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)$",
-      }],
+      prefixItems: [
+        {
+          type: "string",
+          title: "change-id",
+          description: "a recorded change ID or an unrecorded <repository-id>/<slug>",
+          pattern: "^(?:[A-Z][A-Z0-9]{2,4}-[0-9]{4}|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)$",
+        },
+      ],
       items: false,
       minItems: 1,
       maxItems: 1,
     },
-    options: jsonObject({
-      branch: { type: "string", description: "the implementation branch" },
-      base: { type: "string", description: "the target branch or ref" },
-      "repo-path": { type: "string", description: "local path to the target repository" },
-      "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
-      resume: { type: "boolean", description: "resume an existing worktree" },
-      model: { type: "string", description: "harness model from this machine's published list" },
-      review: { type: "boolean", description: "have the agent add the nautilus-review label to the merge request" },
-      "with-review": { type: "boolean", description: "with resume, give the agent the change's latest review report" },
-      timeout: { type: "integer", minimum: 1, description: "seconds to wait for an agent" },
-      unrecorded: { type: "boolean", description: "read an unrecorded change from the temporary folder" },
-      json: { type: "boolean", description: "print the result as JSON" },
-    }, ["branch", "base"]),
+    options: jsonObject(
+      {
+        branch: { type: "string", description: "the implementation branch" },
+        base: { type: "string", description: "the target branch or ref" },
+        "repo-path": { type: "string", description: "local path to the target repository" },
+        "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
+        resume: { type: "boolean", description: "resume an existing worktree" },
+        model: { type: "string", description: "harness model from this machine's published list" },
+        review: { type: "boolean", description: "have the agent add the nautilus-review label to the merge request" },
+        "with-review": {
+          type: "boolean",
+          description: "with resume, give the agent the change's latest review report",
+        },
+        timeout: { type: "integer", minimum: 1, description: "seconds to wait for an agent" },
+        unrecorded: { type: "boolean", description: "read an unrecorded change from the temporary folder" },
+        json: { type: "boolean", description: "print the result as JSON" },
+      },
+      ["branch", "base"],
+    ),
     output: {
       type: "object",
       fields: {
@@ -151,28 +204,46 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     },
     events: describeCommandEvents(),
     errors: [
-      "usage", "not-found", "volume-not-found", "change-not-found", "unrecorded-change-not-found", "refused",
-      "not-approved", "prerequisites-open", "branch-mismatch", "worktree-exists", "ticket-mismatch", "external",
-      "logbook-unavailable", "module-version-unsupported", "repository-unavailable", "not-in-herdr",
-      "unsupported-runtime", "claim-held", "claim-raced", "push-rejected", "invalid-document",
-      "approval-order", "remote-unreachable", "review-missing",
+      "usage",
+      "not-found",
+      "volume-not-found",
+      "change-not-found",
+      "unrecorded-change-not-found",
+      "refused",
+      "not-approved",
+      "prerequisites-open",
+      "branch-mismatch",
+      "worktree-exists",
+      "ticket-mismatch",
+      "external",
+      "logbook-unavailable",
+      "module-version-unsupported",
+      "repository-unavailable",
+      "not-in-herdr",
+      "unsupported-runtime",
+      "claim-held",
+      "claim-raced",
+      "push-rejected",
+      "invalid-document",
+      "approval-order",
+      "remote-unreachable",
+      "review-missing",
     ],
   },
   {
     name: "review",
-    usage: [
-      "<change-id> [options]",
-      "<repository-id>/<slug> --unrecorded --branch <branch> [options]",
-    ],
+    usage: ["<change-id> [options]", "<repository-id>/<slug> --unrecorded --branch <branch> [options]"],
     summary: "Starts an advisory review of a delegated change in its Herdr TUI or herdr-core worktree.",
     arguments: {
       type: "array",
-      prefixItems: [{
-        type: "string",
-        title: "change-id",
-        description: "a recorded change ID or an unrecorded <repository-id>/<slug>",
-        pattern: "^(?:[A-Z][A-Z0-9]{2,4}-[0-9]{4}|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)$",
-      }],
+      prefixItems: [
+        {
+          type: "string",
+          title: "change-id",
+          description: "a recorded change ID or an unrecorded <repository-id>/<slug>",
+          pattern: "^(?:[A-Z][A-Z0-9]{2,4}-[0-9]{4}|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)$",
+        },
+      ],
       items: false,
       minItems: 1,
       maxItems: 1,
@@ -206,9 +277,22 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     },
     events: describeCommandEvents(),
     errors: [
-      "usage", "not-found", "volume-not-found", "change-not-found", "unrecorded-change-not-found", "refused",
-      "branch-mismatch", "external", "logbook-unavailable", "module-version-unsupported", "repository-unavailable",
-      "not-in-herdr", "unsupported-runtime", "unauthenticated", "remote-unreachable", "worktree-missing",
+      "usage",
+      "not-found",
+      "volume-not-found",
+      "change-not-found",
+      "unrecorded-change-not-found",
+      "refused",
+      "branch-mismatch",
+      "external",
+      "logbook-unavailable",
+      "module-version-unsupported",
+      "repository-unavailable",
+      "not-in-herdr",
+      "unsupported-runtime",
+      "unauthenticated",
+      "remote-unreachable",
+      "worktree-missing",
     ],
   },
   {
@@ -217,11 +301,13 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     summary: "Resolves a repository and reports the facts needed to specify a change.",
     arguments: {
       type: "array",
-      prefixItems: [{
-        type: "string",
-        title: "repository",
-        description: "a repository ID, name, or local path",
-      }],
+      prefixItems: [
+        {
+          type: "string",
+          title: "repository",
+          description: "a repository ID, name, or local path",
+        },
+      ],
       items: false,
       minItems: 1,
       maxItems: 1,
@@ -234,7 +320,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     output: {
       type: "object",
       fields: {
-        repository: "the resolved repository ID, name, key from its Logbook key record, local path, and ticket key, or null",
+        repository:
+          "the resolved repository ID, name, key from its Logbook key record, local path, and ticket key, or null",
         candidates: "repository IDs and names to choose from",
         volume: "the selected Logbook volume or null; omitted for unrecorded changes",
         instructions: "paths to existing instruction files, or null when a file is absent",
@@ -248,23 +335,33 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   {
     name: "specify",
     usage: ["<repository-id> --readiness [--harness-type <pi|claude>] [--json]"],
-    summary: "Opens an agent session that specifies a change with bridge-specify; --readiness asks it to make the repository agent-ready.",
+    summary:
+      "Opens an agent session that specifies a change with bridge-specify; --readiness asks it to make the repository agent-ready.",
     arguments: {
       type: "array",
-      prefixItems: [{
-        type: "string",
-        title: "repository-id",
-        description: "a repository ID that Charts lists",
-      }],
+      prefixItems: [
+        {
+          type: "string",
+          title: "repository-id",
+          description: "a repository ID that Charts lists",
+        },
+      ],
       items: false,
       minItems: 1,
       maxItems: 1,
     },
-    options: jsonObject({
-      readiness: { type: "boolean", description: "ask the session to make the repository agent-ready; required" },
-      "harness-type": { type: "string", enum: ["pi", "claude"], description: "harness for the session (default: claude)" },
-      json: { type: "boolean", description: "print the result as JSON" },
-    }, ["readiness"]),
+    options: jsonObject(
+      {
+        readiness: { type: "boolean", description: "ask the session to make the repository agent-ready; required" },
+        "harness-type": {
+          type: "string",
+          enum: ["pi", "claude"],
+          description: "harness for the session (default: claude)",
+        },
+        json: { type: "boolean", description: "print the result as JSON" },
+      },
+      ["readiness"],
+    ),
     output: {
       type: "object",
       fields: {
@@ -276,24 +373,34 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     },
     events: describeCommandEvents(),
     errors: [
-      "usage", "unknown-repository", "repository-unavailable", "external", "not-in-herdr", "unsupported-runtime",
+      "usage",
+      "unknown-repository",
+      "repository-unavailable",
+      "external",
+      "not-in-herdr",
+      "unsupported-runtime",
     ],
   },
   {
     name: "queue",
-    usage: ["<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>] [--repo-path <path>] [--json]"],
+    usage: [
+      "<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>] [--repo-path <path>] [--json]",
+    ],
     summary: "Queues an approved change for the watcher.",
     arguments: changeIdArguments,
-    options: jsonObject({
-      branch: { type: "string", description: "the implementation branch" },
-      "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
-      machine: { type: "string", description: "machine whose watcher may delegate the change" },
-      model: { type: "string", description: "harness model from this machine's published list" },
-      review: { type: "boolean", description: "request an advisory review when the watcher delegates" },
-      "no-review": { type: "boolean", description: "do not request an advisory review" },
-      "repo-path": { type: "string", description: "local path to the target repository" },
-      json: { type: "boolean", description: "print the result as JSON" },
-    }, ["branch"]),
+    options: jsonObject(
+      {
+        branch: { type: "string", description: "the implementation branch" },
+        "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
+        machine: { type: "string", description: "machine whose watcher may delegate the change" },
+        model: { type: "string", description: "harness model from this machine's published list" },
+        review: { type: "boolean", description: "request an advisory review when the watcher delegates" },
+        "no-review": { type: "boolean", description: "do not request an advisory review" },
+        "repo-path": { type: "string", description: "local path to the target repository" },
+        json: { type: "boolean", description: "print the result as JSON" },
+      },
+      ["branch"],
+    ),
     output: {
       type: "object",
       fields: {
@@ -311,10 +418,24 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     },
     events: describeCommandEvents(),
     errors: [
-      "usage", "not-found", "volume-not-found", "change-not-found", "refused", "external",
-      "logbook-unavailable", "module-version-unsupported", "unsupported-runtime", "not-approved",
-      "branch-mismatch", "ticket-mismatch", "repository-unavailable", "claim-held", "push-rejected",
-      "invalid-document", "approval-order", "remote-unreachable",
+      "usage",
+      "not-found",
+      "volume-not-found",
+      "change-not-found",
+      "refused",
+      "external",
+      "logbook-unavailable",
+      "module-version-unsupported",
+      "unsupported-runtime",
+      "not-approved",
+      "branch-mismatch",
+      "ticket-mismatch",
+      "repository-unavailable",
+      "claim-held",
+      "push-rejected",
+      "invalid-document",
+      "approval-order",
+      "remote-unreachable",
     ],
   },
   {
@@ -334,9 +455,21 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     },
     events: describeCommandEvents(),
     errors: [
-      "usage", "not-found", "volume-not-found", "change-not-found", "refused", "external",
-      "logbook-unavailable", "module-version-unsupported", "unsupported-runtime", "claim-held",
-      "claim-raced", "push-rejected", "invalid-document", "approval-order", "remote-unreachable",
+      "usage",
+      "not-found",
+      "volume-not-found",
+      "change-not-found",
+      "refused",
+      "external",
+      "logbook-unavailable",
+      "module-version-unsupported",
+      "unsupported-runtime",
+      "claim-held",
+      "claim-raced",
+      "push-rejected",
+      "invalid-document",
+      "approval-order",
+      "remote-unreachable",
     ],
   },
   {
@@ -398,7 +531,8 @@ export function describeBridgeText(description: ReturnType<typeof describeBridge
     lines.push(`  ${error.code} (${error.category}, exit ${error.exit_code}): ${error.meaning}`);
   }
   lines.push("", "Harness models:");
-  for (const [harness, models] of Object.entries(description.harness_models)) lines.push(`  ${harness}: ${models.join(", ")}`);
+  for (const [harness, models] of Object.entries(description.harness_models))
+    lines.push(`  ${harness}: ${models.join(", ")}`);
   for (const warning of description.warnings) lines.push(`warning: ${warning}`);
   return `${lines.join("\n")}\n`;
 }
@@ -410,10 +544,14 @@ function describeCommand({ name, usage, ...rest }: BridgeCommand): DescribedComm
 
 function describeCommandText(module: string, command: DescribedCommand): string[] {
   const forms = BRIDGE_COMMANDS.find((item) => item.name === command.name)?.usage ?? [command.usage];
-  const options = Object.keys((command.options.properties ?? {}) as Record<string, unknown>).map((option) => `--${option}`);
+  const options = Object.keys((command.options.properties ?? {}) as Record<string, unknown>).map(
+    (option) => `--${option}`,
+  );
   const lines = [
     `  ${command.name}: ${command.summary}`,
-    ...forms.map((form, index) => `    ${index === 0 ? "Usage:" : "      "} ${module} ${command.name}${form ? ` ${form}` : ""}`),
+    ...forms.map(
+      (form, index) => `    ${index === 0 ? "Usage:" : "      "} ${module} ${command.name}${form ? ` ${form}` : ""}`,
+    ),
   ];
   if (options.length > 0) lines.push(`    Options: ${options.join(", ")}`);
   lines.push(`    Output (${command.output.type}):`);

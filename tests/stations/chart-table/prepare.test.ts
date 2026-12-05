@@ -84,13 +84,18 @@ class FakeRunner implements Runner {
 
   constructor(repositoryPath: string, options: RunnerOptions = {}) {
     this.repositoryPath = repositoryPath;
-    this.entries = (options.entries ?? [{ ...DEFAULT_ENTRY, local_path: repositoryPath }])
-      .map((entry) => entry.local_path === undefined ? { ...entry, local_path: repositoryPath } : entry);
+    this.entries = (options.entries ?? [{ ...DEFAULT_ENTRY, local_path: repositoryPath }]).map((entry) =>
+      entry.local_path === undefined ? { ...entry, local_path: repositoryPath } : entry,
+    );
     this.searches = new Map(Object.entries(options.searchResults ?? {}));
     this.catalogNames = options.catalogNames ?? ["private", "work"];
-    this.catalogEntries = new Map(Object.entries(options.catalogEntries ?? {
-      [this.catalogNames[0] ?? "private"]: this.entries,
-    }));
+    this.catalogEntries = new Map(
+      Object.entries(
+        options.catalogEntries ?? {
+          [this.catalogNames[0] ?? "private"]: this.entries,
+        },
+      ),
+    );
     this.failures = new Set(options.failCharts ?? []);
     this.chartsVersion = options.chartsVersion ?? "4.0.0";
     this.logbookVersion = options.logbookVersion ?? "2.0.0";
@@ -133,7 +138,9 @@ class FakeRunner implements Runner {
     }
     if (command === "logbook" && args[0] === "key" && args[1] === "list") {
       const repository = args.includes("--repo") ? args[args.indexOf("--repo") + 1] : undefined;
-      const records = this.logbookKeyRecords.filter((item) => repository === undefined || item.repository === repository);
+      const records = this.logbookKeyRecords.filter(
+        (item) => repository === undefined || item.repository === repository,
+      );
       return { code: 0, stdout: JSON.stringify(records), stderr: "" };
     }
     if (command === "logbook" && args[0] === "volumes") {
@@ -151,7 +158,11 @@ class FakeRunner implements Runner {
       return {
         code: 0,
         stdout: JSON.stringify({
-          catalogs: this.catalogNames.map((name) => ({ name, path: `/catalogs/${name}`, remote: `git@example.test:${name}.git` })),
+          catalogs: this.catalogNames.map((name) => ({
+            name,
+            path: `/catalogs/${name}`,
+            remote: `git@example.test:${name}.git`,
+          })),
         }),
         stderr: "",
       };
@@ -162,7 +173,11 @@ class FakeRunner implements Runner {
       const entry = this.entries.find((candidate) => candidate.id === id);
       return entry
         ? { code: 0, stdout: JSON.stringify(entry), stderr: "" }
-        : { code: 2, stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }), stderr: "" };
+        : {
+            code: 2,
+            stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }),
+            stderr: "",
+          };
     }
     if (command === "charts" && args[0] === "find") {
       const catalogIndex = args.indexOf("--catalog");
@@ -176,10 +191,14 @@ class FakeRunner implements Runner {
       const text = args[1] === "--catalog" ? undefined : args[1];
       if (text && this.failures.has(`find:${text}`)) return this.chartFailure();
       const name = args[catalogIndex + 1];
-      const matches = text && this.searches.has(text)
-        ? (name === this.catalogNames[0] ? this.searches.get(text) ?? [] : [])
-        : (this.catalogEntries.get(name) ?? []).filter((entry) =>
-          text === undefined || JSON.stringify(entry).toLowerCase().includes(text.toLowerCase()));
+      const matches =
+        text && this.searches.has(text)
+          ? name === this.catalogNames[0]
+            ? (this.searches.get(text) ?? [])
+            : []
+          : (this.catalogEntries.get(name) ?? []).filter(
+              (entry) => text === undefined || JSON.stringify(entry).toLowerCase().includes(text.toLowerCase()),
+            );
       return { code: 0, stdout: JSON.stringify({ entries: matches }), stderr: "" };
     }
     throw new Error(`unexpected command: ${command} ${args.join(" ")}`);
@@ -229,31 +248,39 @@ async function runScenario(options: ScenarioOptions = {}): Promise<ScenarioResul
   try {
     const runner = new FakeRunner(fixture.repositoryPath, options);
     const withLogbook = options.withLogbook ?? true;
-    const logbook = withLogbook ? createInMemoryLogbook({
-      changes: options.changes ?? [change()],
-      volumeRecords: options.volumes ?? [{ name: "private" }],
-      keyRecords: options.keyRecords ?? DEFAULT_KEY_RECORDS,
-      checkResult: { ok: true, errors: [], warnings: options.checkWarnings ?? [] },
-      failures: {
-        ...(options.logbookListFailure ? { list: "Logbook list failed" } : {}),
-        ...(options.logbookKeysFailure ? { keys: "Logbook key list failed" } : {}),
-      },
-    }) : undefined;
+    const logbook = withLogbook
+      ? createInMemoryLogbook({
+          changes: options.changes ?? [change()],
+          volumeRecords: options.volumes ?? [{ name: "private" }],
+          keyRecords: options.keyRecords ?? DEFAULT_KEY_RECORDS,
+          checkResult: { ok: true, errors: [], warnings: options.checkWarnings ?? [] },
+          failures: {
+            ...(options.logbookListFailure ? { list: "Logbook list failed" } : {}),
+            ...(options.logbookKeysFailure ? { keys: "Logbook key list failed" } : {}),
+          },
+        })
+      : undefined;
     let stdout = "";
     let stderr = "";
-    const args = options.args ?? (options.useRepositoryPath
-      ? [fixture.repositoryPath, "--json"]
-      : options.useRepoPathOption
-        ? ["demo", "--repo-path", fixture.repositoryPath, "--json"]
-        : ["demo", "--json"]);
+    const args =
+      options.args ??
+      (options.useRepositoryPath
+        ? [fixture.repositoryPath, "--json"]
+        : options.useRepoPathOption
+          ? ["demo", "--repo-path", fixture.repositoryPath, "--json"]
+          : ["demo", "--json"]);
     const code = await runPrepare(args, {
       runner,
       environment: {},
       homeDirectory: fixture.root,
       modules: runner.modules,
       ...(logbook ? { logbook } : {}),
-      stdout: (text) => { stdout += text; },
-      stderr: (text) => { stderr += text; },
+      stdout: (text) => {
+        stdout += text;
+      },
+      stderr: (text) => {
+        stderr += text;
+      },
     });
     return { code, stdout, stderr, runner, ...(logbook ? { logbook } : {}) };
   } finally {
@@ -324,7 +351,10 @@ test("asks the owner to choose when several repositories match", async () => {
     { id: "alpha", name: "Alpha" },
     { id: "beta", name: "Beta" },
   ]);
-  assert.deepEqual(ownerItems(report).map((item) => item.code), ["choose-repository"]);
+  assert.deepEqual(
+    ownerItems(report).map((item) => item.code),
+    ["choose-repository"],
+  );
   assert.deepEqual(ownerItems(report)[0].details.candidates, report.candidates);
 });
 
@@ -340,17 +370,26 @@ test("resolves a repository found only in the second catalog", async () => {
   const report = reportOf(result);
   assert.equal(result.code, 0);
   assert.equal((report.repository as JsonRecord).id, "second-only");
-  assert.deepEqual(ownerItems(report).map((item) => item.code), [], JSON.stringify(ownerItems(report)));
-  assert.ok(result.runner.calls
-    .filter(({ command, args }) => command === "charts" && args[0] === "find")
-    .every(({ args }) => args.includes("--catalog")));
+  assert.deepEqual(
+    ownerItems(report).map((item) => item.code),
+    [],
+    JSON.stringify(ownerItems(report)),
+  );
+  assert.ok(
+    result.runner.calls
+      .filter(({ command, args }) => command === "charts" && args[0] === "find")
+      .every(({ args }) => args.includes("--catalog")),
+  );
 });
 
 test("never calls the Lookout, even when it is available", async () => {
   const result = await runScenario({ args: ["demo", "--json"] });
   assert.equal(result.code, 0);
   assert.equal(result.runner.modules.lookout.available, true);
-  assert.deepEqual(result.runner.calls.filter(({ command }) => command === "lookout"), []);
+  assert.deepEqual(
+    result.runner.calls.filter(({ command }) => command === "lookout"),
+    [],
+  );
 });
 
 test("reports a repository that Charts does not list and suggests its path folder", async () => {
@@ -360,26 +399,38 @@ test("reports a repository that Charts does not list and suggests its path folde
   });
   const report = reportOf(result);
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(report).map((item) => item.code), ["not-in-charts"]);
+  assert.deepEqual(
+    ownerItems(report).map((item) => item.code),
+    ["not-in-charts"],
+  );
   assert.equal(ownerItems(report)[0].details.suggested_id, "demo");
 });
 
 test("reports Charts missing as an owner item", async () => {
   const result = await runScenario({ chartsAvailable: false });
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["charts-unavailable"]);
+  assert.deepEqual(
+    ownerItems(reportOf(result)).map((item) => item.code),
+    ["charts-unavailable"],
+  );
 });
 
 test("reports an unsupported Charts version as an owner item", async () => {
   const result = await runScenario({ chartsVersion: "2.0.0" });
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["charts-unavailable"]);
+  assert.deepEqual(
+    ownerItems(reportOf(result)).map((item) => item.code),
+    ["charts-unavailable"],
+  );
 });
 
 test("reports a failing Charts search as an owner item", async () => {
   const result = await runScenario({ entries: [], failCharts: ["find:demo"] });
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["charts-unavailable"]);
+  assert.deepEqual(
+    ownerItems(reportOf(result)).map((item) => item.code),
+    ["charts-unavailable"],
+  );
 });
 
 test("reports an unusable local path", async () => {
@@ -387,14 +438,20 @@ test("reports an unusable local path", async () => {
     entries: [{ ...DEFAULT_ENTRY, local_path: "/missing/repository", local_path_status: "missing" }],
   });
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(reportOf(result)).map((item) => item.code), ["local-path-unusable"]);
+  assert.deepEqual(
+    ownerItems(reportOf(result)).map((item) => item.code),
+    ["local-path-unusable"],
+  );
 });
 
 test("marks a Charts path unusable when it is not a Git worktree", async () => {
   const result = await runScenario({ failGit: true });
   const report = reportOf(result);
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(report).map((item) => item.code), ["local-path-unusable"]);
+  assert.deepEqual(
+    ownerItems(report).map((item) => item.code),
+    ["local-path-unusable"],
+  );
   assert.equal((report.repository as JsonRecord).local_path, null);
   assert.equal((report.repository as JsonRecord).local_path_status, "unusable");
 });
@@ -437,8 +494,14 @@ test("takes the repository key from the Logbook key record and never from Charts
     assert.equal(result.code, 0);
     assert.equal((report.repository as JsonRecord).key, "ABC");
     assert.deepEqual(ownerItems(report), []);
-    assert.deepEqual(result.runner.calls.filter(({ command, args }) => command === "charts" && args[0] === "find"), []);
-    assert.deepEqual(result.logbook?.calls.filter(({ operation }) => operation === "keys"), [{ operation: "keys", repository: "demo" }]);
+    assert.deepEqual(
+      result.runner.calls.filter(({ command, args }) => command === "charts" && args[0] === "find"),
+      [],
+    );
+    assert.deepEqual(
+      result.logbook?.calls.filter(({ operation }) => operation === "keys"),
+      [{ operation: "keys", repository: "demo" }],
+    );
   }
 });
 
@@ -451,11 +514,13 @@ test("reports only key-missing when the Logbook has no key record, and writes no
   const report = reportOf(result);
   assert.equal(result.code, 0);
   assert.equal("key" in (report.repository as JsonRecord), false);
-  assert.deepEqual(ownerItems(report), [{
-    code: "key-missing",
-    message: "The Logbook has no repository key for demo.",
-    details: { repository: "demo" },
-  }]);
+  assert.deepEqual(ownerItems(report), [
+    {
+      code: "key-missing",
+      message: "The Logbook has no repository key for demo.",
+      details: { repository: "demo" },
+    },
+  ]);
   assert.deepEqual([...new Set(result.logbook?.calls.map(({ operation }) => operation))], ["keys", "list", "check"]);
 });
 
@@ -470,7 +535,10 @@ test("asks the owner to choose among volumes already used by the repository", as
   const result = await runScenario({ changes: [change(), change({ id: "NBR-0008", volume: "work" })] });
   const items = ownerItems(reportOf(result));
   assert.equal(result.code, 0);
-  assert.deepEqual(items.map((item) => item.code), ["choose-volume"]);
+  assert.deepEqual(
+    items.map((item) => item.code),
+    ["choose-volume"],
+  );
   assert.deepEqual(items[0].details.volumes, ["private", "work"]);
 });
 
@@ -478,7 +546,10 @@ test("asks the owner to choose among registered volumes", async () => {
   const result = await runScenario({ changes: [], volumes: [{ name: "private" }, { name: "work" }] });
   const items = ownerItems(reportOf(result));
   assert.equal(result.code, 0);
-  assert.deepEqual(items.map((item) => item.code), ["choose-volume"]);
+  assert.deepEqual(
+    items.map((item) => item.code),
+    ["choose-volume"],
+  );
   assert.deepEqual(items[0].details.volumes, ["private", "work"]);
 });
 
@@ -486,15 +557,25 @@ test("reports the Logbook setup hint when no volume exists", async () => {
   const result = await runScenario({ changes: [], volumes: [] });
   const items = ownerItems(reportOf(result));
   assert.equal(result.code, 0);
-  assert.deepEqual(items.map((item) => item.code), ["no-volume"]);
+  assert.deepEqual(
+    items.map((item) => item.code),
+    ["no-volume"],
+  );
   assert.equal(items[0].details.hint, "logbook init Demo");
 });
 
 test("reports the Logbook as unavailable for recorded changes and reads no key", async () => {
-  const result = await runScenario({ logbookAvailable: false, withLogbook: false, entries: [{ ...DEFAULT_ENTRY, key: "NBR" }] });
+  const result = await runScenario({
+    logbookAvailable: false,
+    withLogbook: false,
+    entries: [{ ...DEFAULT_ENTRY, key: "NBR" }],
+  });
   const report = reportOf(result);
   assert.equal(result.code, 0);
-  assert.deepEqual(ownerItems(report).map((item) => item.code), ["logbook-unavailable"]);
+  assert.deepEqual(
+    ownerItems(report).map((item) => item.code),
+    ["logbook-unavailable"],
+  );
   assert.equal("key" in (report.repository as JsonRecord), false);
 });
 
@@ -550,7 +631,9 @@ test("runs only read commands and leaves the target repository unchanged", async
       environment: {},
       homeDirectory: fixture.root,
       modules: runner.modules,
-      stdout: (text) => { stdout += text; },
+      stdout: (text) => {
+        stdout += text;
+      },
       stderr: () => {},
     });
 
@@ -558,17 +641,26 @@ test("runs only read commands and leaves the target repository unchanged", async
     assert.equal(code, 0);
     assert.deepEqual(after, before);
     assert.equal(stdout.includes("not returned"), false);
-    assert.ok(runner.calls.every(({ command, args }) => {
-      if (command === "git") {
-        return args[0] === "-C" && args[1] === fixture.repositoryPath &&
-          args[2] === "rev-parse" && args[3] === "--show-toplevel";
-      }
-      if (command === "charts") return ["--version", "show", "find", "catalog"].includes(args[0]);
-      if (command === "logbook") {
-        return ["--version", "list", "volumes", "check"].includes(args[0]) || (args[0] === "key" && args[1] === "list");
-      }
-      return false;
-    }), "prepare ran a command outside the read-only allowlist");
+    assert.ok(
+      runner.calls.every(({ command, args }) => {
+        if (command === "git") {
+          return (
+            args[0] === "-C" &&
+            args[1] === fixture.repositoryPath &&
+            args[2] === "rev-parse" &&
+            args[3] === "--show-toplevel"
+          );
+        }
+        if (command === "charts") return ["--version", "show", "find", "catalog"].includes(args[0]);
+        if (command === "logbook") {
+          return (
+            ["--version", "list", "volumes", "check"].includes(args[0]) || (args[0] === "key" && args[1] === "list")
+          );
+        }
+        return false;
+      }),
+      "prepare ran a command outside the read-only allowlist",
+    );
   } finally {
     await rm(fixture.root, { recursive: true, force: true });
   }

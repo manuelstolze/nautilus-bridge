@@ -4,20 +4,35 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { emptyWatcherState, watcherStatePath, writeWatcherState, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
-import { createWatcherController, liveWatcherFailures, type WatcherChild, type WatcherState } from "../../../src/stations/viewer/watcher.ts";
+import {
+  emptyWatcherState,
+  watcherStatePath,
+  writeWatcherState,
+  type WatcherState as WatcherFailures,
+} from "../../../src/shared/watcher-files.ts";
+import {
+  createWatcherController,
+  liveWatcherFailures,
+  type WatcherChild,
+  type WatcherState,
+} from "../../../src/stations/viewer/watcher.ts";
 import { toRecord, watchEvent, type WatchEvent } from "../../../src/shared/watch-events.ts";
 
 // A daily file of the events at their times.
 function writeDay(directory: string, day: string, events: Array<[string, WatchEvent]>): void {
-  writeFileSync(join(directory, `watch-${day}.jsonl`), events.map(([time, event]) => `${JSON.stringify(toRecord(event, new Date(time)))}\n`).join(""));
+  writeFileSync(
+    join(directory, `watch-${day}.jsonl`),
+    events.map(([time, event]) => `${JSON.stringify(toRecord(event, new Date(time)))}\n`).join(""),
+  );
 }
 
 function started(processId: number, once = false): WatchEvent {
   const common = { machine: "host", processId, backend: "hc", backendName: "herdr-core", backendFromOption: false };
-  return watchEvent.started(once
-    ? { mode: "once", ...common }
-    : { mode: "loop", ...common, interval: 300, maxAgents: 3, maxReviews: 1, delegationPaused: false });
+  return watchEvent.started(
+    once
+      ? { mode: "once", ...common }
+      : { mode: "loop", ...common, interval: 300, maxAgents: 3, maxReviews: 1, delegationPaused: false },
+  );
 }
 
 class FakeChild extends EventEmitter {
@@ -69,11 +84,13 @@ test("starts one silent, detached watcher with the given command and options", (
   controller.start();
   controller.start();
 
-  assert.deepEqual(calls, [{
-    command: "/node",
-    args: ["--no-warnings", "/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
-    options: spawnOptions,
-  }]);
+  assert.deepEqual(calls, [
+    {
+      command: "/node",
+      args: ["--no-warnings", "/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
+      options: spawnOptions,
+    },
+  ]);
   assertState(controller.state(), "on");
 });
 
@@ -86,8 +103,13 @@ test("reuses a live watcher and follows its lock without spawning or killing it"
     args: [],
     directory: "/state",
     watcherRunning: () => live,
-    spawn: () => { spawns += 1; return asChild(child()); },
-    kill: () => { kills += 1; },
+    spawn: () => {
+      spawns += 1;
+      return asChild(child());
+    },
+    kill: () => {
+      kills += 1;
+    },
   });
 
   controller.start();
@@ -108,7 +130,10 @@ test("uses a child's error output when it exits with an error and does not resta
     args: [],
     directory: "/state",
     watcherRunning: () => false,
-    spawn: () => { spawns += 1; return asChild(process); },
+    spawn: () => {
+      spawns += 1;
+      return asChild(process);
+    },
   });
 
   controller.start();
@@ -279,11 +304,15 @@ test("falls back to the child's exit code when there is no own error stop", () =
       ["2026-11-17T10:00:00Z", started(4242)],
       ["2026-11-17T10:01:00Z", watchEvent.changeError("NBR-0047", "a failure the watcher retried")],
     ]);
-    writeFileSync(join(directory, "watch-2026-11-17.jsonl"), [
-      "2026-11-17T10:04:00Z NBR-0047 error: a plain-text line",
-      "2026-11-17T10:05:00Z watch stopped on an error",
-      "",
-    ].join("\n"), { flag: "a" });
+    writeFileSync(
+      join(directory, "watch-2026-11-17.jsonl"),
+      [
+        "2026-11-17T10:04:00Z NBR-0047 error: a plain-text line",
+        "2026-11-17T10:05:00Z watch stopped on an error",
+        "",
+      ].join("\n"),
+      { flag: "a" },
+    );
     const controller = createWatcherController({
       command: "node",
       args: [],
@@ -361,7 +390,9 @@ test("treats a lock refusal as a watcher started elsewhere", () => {
     directory: "/state",
     watcherRunning: () => live,
     spawn: () => asChild(process),
-    kill: () => { kills += 1; },
+    kill: () => {
+      kills += 1;
+    },
   });
 
   controller.start();
@@ -389,7 +420,9 @@ test("stop sends one SIGTERM, keeps stopping until exit, and shares its promise"
   const first = controller.stop();
   const second = controller.stop();
   let resolved = false;
-  void first.then(() => { resolved = true; });
+  void first.then(() => {
+    resolved = true;
+  });
   await Promise.resolve();
   assert.equal(resolved, false);
   assert.strictEqual(second, first);
@@ -411,7 +444,9 @@ test("stop without a watcher started by this viewer resolves at once", async () 
     enabled: false,
     watcherRunning: () => true,
     spawn: () => asChild(child()),
-    kill: () => { kills += 1; },
+    kill: () => {
+      kills += 1;
+    },
   });
 
   await controller.stop();
@@ -437,7 +472,9 @@ test("toggle stops its running child and waits until it exits", async () => {
   assert.deepEqual(kills, [{ child: asChild(process), signal: "SIGTERM" }]);
   assertState(controller.state(), "stopping");
   let resolved = false;
-  void toggled.settled.then(() => { resolved = true; });
+  void toggled.settled.then(() => {
+    resolved = true;
+  });
   await Promise.resolve();
   assert.equal(resolved, false);
 
@@ -480,10 +517,13 @@ test("toggle can start again after a stop or error and ignores the launch settin
 
   assert.equal(controller.toggle().result, "started");
   assert.deepEqual(controller.state(), { status: "on" });
-  assert.deepEqual(calls, Array.from({ length: 3 }, () => ({
-    command: "/node",
-    args: ["/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
-  })));
+  assert.deepEqual(
+    calls,
+    Array.from({ length: 3 }, () => ({
+      command: "/node",
+      args: ["/bridge.ts", "watch", "--interval", "120", "--max-agents", "2"],
+    })),
+  );
 });
 
 test("toggle leaves a foreign live watcher alone and reports elsewhere", () => {
@@ -496,8 +536,13 @@ test("toggle leaves a foreign live watcher alone and reports elsewhere", () => {
     directory: "/state",
     enabled: false,
     watcherRunning: () => live,
-    spawn: () => { spawns += 1; return asChild(child()); },
-    kill: () => { kills += 1; },
+    spawn: () => {
+      spawns += 1;
+      return asChild(child());
+    },
+    kill: () => {
+      kills += 1;
+    },
   });
 
   const toggled = controller.toggle();
@@ -518,8 +563,13 @@ test("toggle while stopping shares the stop promise without another kill or spaw
     args: [],
     directory: "/state",
     watcherRunning: () => false,
-    spawn: () => { spawns += 1; return asChild(process); },
-    kill: () => { kills += 1; },
+    spawn: () => {
+      spawns += 1;
+      return asChild(process);
+    },
+    kill: () => {
+      kills += 1;
+    },
   });
   controller.start();
 
@@ -565,7 +615,9 @@ test("stop after a toggle start sends SIGTERM to the new child and waits for exi
     enabled: false,
     watcherRunning: () => false,
     spawn: () => asChild(process),
-    kill: (watcher) => { killed = watcher; },
+    kill: (watcher) => {
+      killed = watcher;
+    },
   });
 
   controller.toggle();
@@ -585,7 +637,15 @@ test("the viewer reads the watcher's failures only while the lock names a live w
     const state: WatcherFailures = {
       updatedAt: "2026-11-17T10:00:00.000Z",
       hosts: {},
-      changes: { "NBR-0006": { class: "retry", reason: "push failed", since: "2026-11-17T10:00:00.000Z", attempts: 1, nextTry: "2026-11-17T10:05:00.000Z" } },
+      changes: {
+        "NBR-0006": {
+          class: "retry",
+          reason: "push failed",
+          since: "2026-11-17T10:00:00.000Z",
+          attempts: 1,
+          nextTry: "2026-11-17T10:05:00.000Z",
+        },
+      },
       needsOwner: {},
     };
     writeWatcherState(directory, state);
@@ -594,7 +654,10 @@ test("the viewer reads the watcher's failures only while the lock names a live w
     writeFileSync(join(directory, "watch.lock"), "4242\n");
     assert.deepEqual(liveWatcherFailures(directory, live), state);
     // A dead watcher's lock shows nothing.
-    assert.deepEqual(liveWatcherFailures(directory, () => false), emptyWatcherState());
+    assert.deepEqual(
+      liveWatcherFailures(directory, () => false),
+      emptyWatcherState(),
+    );
     writeFileSync(watcherStatePath(directory), "{corrupt");
     assert.deepEqual(liveWatcherFailures(directory, live), emptyWatcherState());
     rmSync(watcherStatePath(directory));

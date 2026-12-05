@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isMissingFile } from "./files.ts";
 import { record } from "./json.ts";
 import type { Environment } from "./types.ts";
 
@@ -12,10 +13,7 @@ export function delegationPausePath(directory: string): string {
   return join(directory, "delegation-paused");
 }
 
-export type DelegationPause =
-  | { paused: false }
-  | { paused: true; since: string }
-  | { paused: true; warning: string };
+export type DelegationPause = { paused: false } | { paused: true; since: string } | { paused: true; warning: string };
 
 function isIsoTime(value: string): boolean {
   const date = new Date(value);
@@ -28,7 +26,7 @@ export function readDelegationPause(directory: string): DelegationPause {
   try {
     value = readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { paused: false };
+    if (isMissingFile(error)) return { paused: false };
     return {
       paused: true,
       warning: `cannot read delegation pause state ${path}: ${error instanceof Error ? error.message : String(error)}`,
@@ -64,7 +62,7 @@ export function resumeDelegation(directory: string): boolean {
     rmSync(delegationPausePath(directory));
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if (isMissingFile(error)) return false;
     throw error;
   }
 }
@@ -74,17 +72,18 @@ export function watcherLockPath(directory: string): string {
 }
 
 // The process ID of the live watcher that holds this machine's lock, or
-// undefined when the lock is missing, unreadable, holds no valid process ID,
-// or names a process that is gone.
+// undefined when the lock is missing, holds no valid process ID, or names a
+// process that is gone. Any other read failure is thrown.
 export function watcherLockOwner(directory: string, isAlive: (processId: number) => boolean): number | undefined {
-  let owner: number;
+  let text: string;
   try {
-    const text = readFileSync(watcherLockPath(directory), "utf8").trim();
-    if (!/^\d+$/.test(text)) return undefined;
-    owner = Number(text);
-  } catch {
-    return undefined;
+    text = readFileSync(watcherLockPath(directory), "utf8").trim();
+  } catch (error) {
+    if (isMissingFile(error)) return undefined;
+    throw error;
   }
+  if (!/^\d+$/.test(text)) return undefined;
+  const owner = Number(text);
   return isAlive(owner) ? owner : undefined;
 }
 
@@ -150,9 +149,17 @@ function isTime(value: unknown): value is string {
 
 function retriedFailure(value: unknown): RetriedFailure | undefined {
   const item = record(value);
-  if (!item || item.class !== "retry" || typeof item.reason !== "string" || !isTime(item.since) ||
-    typeof item.attempts !== "number" || !Number.isSafeInteger(item.attempts) || item.attempts < 1 ||
-    !isTime(item.nextTry)) return undefined;
+  if (
+    !item ||
+    item.class !== "retry" ||
+    typeof item.reason !== "string" ||
+    !isTime(item.since) ||
+    typeof item.attempts !== "number" ||
+    !Number.isSafeInteger(item.attempts) ||
+    item.attempts < 1 ||
+    !isTime(item.nextTry)
+  )
+    return undefined;
   return { class: "retry", reason: item.reason, since: item.since, attempts: item.attempts, nextTry: item.nextTry };
 }
 
@@ -174,11 +181,19 @@ function entries<T>(value: unknown, parse: (item: unknown) => T | undefined): Re
   return result;
 }
 
-// Reads the state. A missing, unreadable, or invalid file means no failures.
+// Reads the state. A missing or invalid file means no failures; any other
+// read failure is thrown.
 export function readWatcherState(directory: string): WatcherState {
+  let text: string;
+  try {
+    text = readFileSync(watcherStatePath(directory), "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) return emptyWatcherState();
+    throw error;
+  }
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(watcherStatePath(directory), "utf8")) as unknown;
+    value = JSON.parse(text) as unknown;
   } catch {
     return emptyWatcherState();
   }

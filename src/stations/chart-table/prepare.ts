@@ -6,7 +6,13 @@ import type { BridgeError } from "../../shared/errors.ts";
 import { ChartCommandError, findCharts, showChart } from "../../shared/charts.ts";
 import { createLogbook, type ChangeSummary, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
-import { type Environment, type JsonRecord, type ModuleDiscovery, type ModuleLocation, type Runner } from "../../shared/types.ts";
+import {
+  type Environment,
+  type JsonRecord,
+  type ModuleDiscovery,
+  type ModuleLocation,
+  type Runner,
+} from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 
 export const PREPARE_OPTIONS = ["--unrecorded", "--repo-path", "--json", "--help", "-h"] as const;
@@ -84,7 +90,8 @@ export function parsePrepare(args: string[]): ParsedPrepare {
       continue;
     }
     if (argument.startsWith("-")) {
-      if (!PREPARE_OPTIONS.includes(argument as typeof PREPARE_OPTIONS[number])) throw new Error(`unknown option: ${argument}`);
+      if (!PREPARE_OPTIONS.includes(argument as (typeof PREPARE_OPTIONS)[number]))
+        throw new Error(`unknown option: ${argument}`);
       throw new Error(`unexpected option: ${argument}`);
     }
     positional.push(argument);
@@ -103,11 +110,14 @@ function addNeedsOwner(
 }
 
 function logbookFor(dependencies: PrepareDependencies, module: ModuleLocation): Logbook {
-  return dependencies.logbook ?? createLogbook(
-    module,
-    moduleTransport((command, args, env) => Promise.resolve(
-      dependencies.runner.run(command, args, env ? { env } : undefined),
-    )),
+  return (
+    dependencies.logbook ??
+    createLogbook(
+      module,
+      moduleTransport((command, args, env) =>
+        Promise.resolve(dependencies.runner.run(command, args, env ? { env } : undefined)),
+      ),
+    )
   );
 }
 
@@ -129,21 +139,27 @@ function output(dependencies: PrepareDependencies, json: boolean, value: Prepare
     `Repository: ${repository ? `${repository.name ?? repository.id} (${repository.id})` : "not resolved"}`,
   ];
   if (value.candidates.length > 0) {
-    lines.push(`Candidates: ${value.candidates.map((candidate) => `${candidate.name ?? candidate.id} (${candidate.id})`).join(", ")}`);
+    lines.push(
+      `Candidates: ${value.candidates.map((candidate) => `${candidate.name ?? candidate.id} (${candidate.id})`).join(", ")}`,
+    );
   }
   if (repository) {
     lines.push(`Local path: ${repository.local_path ?? "not usable"}`);
     if (repository.key) lines.push(`Repository key: ${repository.key}`);
     lines.push(`Ticket key: ${repository.resolved_ticket_key ?? "none"}`);
   }
-  lines.push(`Instructions: ${[
-    `CONSTITUTION.md ${value.instructions.constitution ?? "not found"}`,
-    `AGENTS.md ${value.instructions.agents ?? "not found"}`,
-    `CLAUDE.md ${value.instructions.claude ?? "not found"}`,
-  ].join("; ")}`);
+  lines.push(
+    `Instructions: ${[
+      `CONSTITUTION.md ${value.instructions.constitution ?? "not found"}`,
+      `AGENTS.md ${value.instructions.agents ?? "not found"}`,
+      `CLAUDE.md ${value.instructions.claude ?? "not found"}`,
+    ].join("; ")}`,
+  );
   if (Object.hasOwn(value, "volume")) lines.push(`Volume: ${value.volume ?? "needs owner"}`);
   if (value.logbook_check) {
-    lines.push(`Logbook warnings: ${value.logbook_check.warnings.length ? value.logbook_check.warnings.join("; ") : "none"}`);
+    lines.push(
+      `Logbook warnings: ${value.logbook_check.warnings.length ? value.logbook_check.warnings.join("; ") : "none"}`,
+    );
   }
   if (value.needs_owner.length === 0) lines.push("Needs owner: none");
   else for (const item of value.needs_owner) lines.push(`Needs owner (${item.code}): ${item.message}`);
@@ -166,7 +182,10 @@ function pathCandidate(path: string | undefined, source: string): { path: string
   return path ? { path: resolve(path), source } : undefined;
 }
 
-function localRoot(runner: Runner, candidates: Array<{ path: string; source: string }>): {
+function localRoot(
+  runner: Runner,
+  candidates: Array<{ path: string; source: string }>,
+): {
   path?: string;
   source?: string;
   tried: string[];
@@ -235,12 +254,10 @@ function logbookError(result: { error: string; failure?: BridgeError }): BridgeE
 
 function addRepositoryResolutionItem(report: PrepareReport, text: string): void {
   const suggestion = suggestedId(text);
-  addNeedsOwner(
-    report,
-    "not-in-charts",
-    `Charts does not list ${text}.`,
-    { repository: text, ...(suggestion ? { suggested_id: suggestion } : {}) },
-  );
+  addNeedsOwner(report, "not-in-charts", `Charts does not list ${text}.`, {
+    repository: text,
+    ...(suggestion ? { suggested_id: suggestion } : {}),
+  });
 }
 
 export async function runPrepare(args: string[], dependencies: PrepareDependencies): Promise<number> {
@@ -262,10 +279,8 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
 
   const { runner } = dependencies;
   const json = parsed.json;
-  const modules = dependencies.modules ?? discoverModules(
-    dependencies.environment,
-    dependencies.homeDirectory ?? homedir(),
-  );
+  const modules =
+    dependencies.modules ?? discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
   const report: PrepareReport = {
     repository: null,
     candidates: [],
@@ -278,7 +293,8 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
   if (!parsed.unrecorded) {
     if (modules.logbook.available) {
       const version = await checkModuleVersion(modules.logbook, "logbook", (command, commandArgs) =>
-        runner.run(command, commandArgs));
+        runner.run(command, commandArgs),
+      );
       if (!version.supported) {
         const typed = bridgeError("module-version-unsupported", logbookVersionMessage(version), {
           module: "logbook",
@@ -338,9 +354,10 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
   ].filter((candidate): candidate is { path: string; source: string } => candidate !== undefined);
   const local = localRoot(runner, pathCandidates);
   if (entry && !local.path) {
-    const reason = entry.local_path_status === "ok" && typeof entry.local_path === "string"
-      ? `No usable Git worktree was found at ${resolve(entry.local_path)} or an owner-provided path.`
-      : "Charts has no usable local path and no owner-provided Git worktree was found.";
+    const reason =
+      entry.local_path_status === "ok" && typeof entry.local_path === "string"
+        ? `No usable Git worktree was found at ${resolve(entry.local_path)} or an owner-provided path.`
+        : "Charts has no usable local path and no owner-provided Git worktree was found.";
     addNeedsOwner(report, "local-path-unusable", reason, {
       local_path_status: entry.local_path_status ?? "unknown",
       tried: local.tried,
@@ -357,9 +374,11 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
       id: entry.id,
       name: typeof entry.name === "string" ? entry.name : null,
       local_path: local.path ?? null,
-      local_path_status: local.path ? "ok"
-        : entry.local_path_status === "ok" ? "unusable"
-        : String(entry.local_path_status ?? "unusable"),
+      local_path_status: local.path
+        ? "ok"
+        : entry.local_path_status === "ok"
+          ? "unusable"
+          : String(entry.local_path_status ?? "unusable"),
       resolved_ticket_key: typeof entry.resolved_ticket_key === "string" ? entry.resolved_ticket_key : null,
     };
     report.repository = prepared;
@@ -383,8 +402,14 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
         const listed = await logbook.list();
         if (!listed.ok) return reportError(dependencies, json, logbookError(listed));
         const changes: ChangeSummary[] = listed.value;
-        const existingVolumes = [...new Set(changes.filter((change) => change.repository === repositoryId)
-          .map((change) => change.volume).filter((volume): volume is string => typeof volume === "string" && !!volume))];
+        const existingVolumes = [
+          ...new Set(
+            changes
+              .filter((change) => change.repository === repositoryId)
+              .map((change) => change.volume)
+              .filter((volume): volume is string => typeof volume === "string" && !!volume),
+          ),
+        ];
         if (existingVolumes.length === 1) {
           report.volume = existingVolumes[0];
         } else if (existingVolumes.length > 1) {
@@ -398,7 +423,9 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
           if (names.length === 1) {
             report.volume = names[0];
           } else if (names.length > 1) {
-            addNeedsOwner(report, "choose-volume", "Several Logbook volumes are registered. Choose one.", { volumes: names });
+            addNeedsOwner(report, "choose-volume", "Several Logbook volumes are registered. Choose one.", {
+              volumes: names,
+            });
           } else {
             const hintName = report.repository.name ?? repositoryId;
             addNeedsOwner(report, "no-volume", `No Logbook volume is registered. Run logbook init ${hintName}.`, {

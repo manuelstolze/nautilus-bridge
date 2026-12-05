@@ -1,6 +1,6 @@
 {
   "name": "nautilus-bridge",
-  "version": "3.9.2",
+  "version": "3.9.3",
   "private": true,
   "type": "module",
   "bin": {
@@ -11,17 +11,20 @@
   },
   "scripts": {
     "bridge": "node scripts/bridge.ts",
-    "lint": "oxlint --type-aware --deny-warnings .",
+    "format": "prettier --write \"**/*.{ts,js,mjs,json}\"",
+    "format:check": "prettier --check \"**/*.{ts,js,mjs,json}\"",
+    "lint": "oxlint --type-aware .",
     "lint:links": "node scripts/check-links.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/**/*.test.ts\"",
-    "check": "npm run lint && npm run lint:links && npm run typecheck && npm test"
+    "check": "npm run format:check && npm run lint && npm run lint:links && npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/react": "19.3.1",
     "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2009",
+    "prettier": "^3.10.2",
     "typescript": "^7.0.2"
   },
   "dependencies": {

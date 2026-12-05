@@ -70,6 +70,7 @@ nautilus-bridge/
 │   │   ├── default-branch.ts    # default branch and its fast-forward
 │   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── failure-class.ts     # watcher failure classes and login failures
+│   │   ├── files.ts             # isMissingFile: whether an error means a missing file
 │   │   ├── frontmatter.ts
 │   │   ├── harness-models.ts    # this machine's harness model list
 │   │   ├── json.ts
@@ -143,8 +144,11 @@ nautilus-bridge/
 │   ├── scripts/
 │   ├── shared/
 │   └── stations/                # chart-table/, conn/, helm/, radio/, and viewer/
+├── .git-blame-ignore-revs       # format-only commits that git blame skips
 ├── .gitignore
-├── .oxlintrc.json               # Oxlint rules, run type-aware (ADR 0041)
+├── .oxlintrc.json               # Oxlint rules, run type-aware (ADR 0041), and the 500-line warning
+├── .prettierignore              # files Prettier leaves alone: Markdown, YAML, the lock file
+├── .prettierrc.json             # Prettier settings: print width 120
 ├── AGENTS.md                    # entry point for agents
 ├── CLAUDE.md                    # symlink to AGENTS.md
 ├── CONSTITUTION.md

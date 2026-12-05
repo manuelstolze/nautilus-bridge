@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  createLogbook,
-  logbookShellCommand,
-  type LogbookResult,
-} from "../../src/shared/logbook.ts";
+import { createLogbook, logbookShellCommand, type LogbookResult } from "../../src/shared/logbook.ts";
 import { moduleTransport } from "../../src/shared/modules.ts";
 import { createInMemoryLogbook } from "./in-memory-logbook.ts";
 import type { Change } from "../../src/shared/logbook.ts";
@@ -42,10 +38,14 @@ test("the module transport covers every operation and the prompt command", async
     { code: 0, stdout: JSON.stringify(record), stderr: "" },
     { code: 0, stdout: JSON.stringify([record, { id: "NBR-0002" }]), stderr: "" },
     { code: 0, stdout: JSON.stringify({ ok: true, errors: [], warnings: ["sync warning"] }), stderr: "" },
-    { code: 0, stdout: JSON.stringify({
-      frontmatter: { status: "approved", approved: "2026-11-18" },
-      body: "# Specification: Example\n",
-    }), stderr: "" },
+    {
+      code: 0,
+      stdout: JSON.stringify({
+        frontmatter: { status: "approved", approved: "2026-11-18" },
+        body: "# Specification: Example\n",
+      }),
+      stderr: "",
+    },
     { code: 0, stdout: JSON.stringify({ id: "NBR-0001", sync: { warnings: ["remote unreachable", 3] } }), stderr: "" },
     { code: 0, stdout: JSON.stringify({ id: "NBR-0001", sync: { warnings: ["done warning"] } }), stderr: "" },
   ];
@@ -120,11 +120,26 @@ test("the module transport covers every operation and the prompt command", async
     { command: "logbook", args: ["list", "--json"] },
     { command: "logbook", args: ["check", "--json"] },
     { command: "logbook", args: ["show", "NBR-0001", "--document", "spec", "--json"] },
-    { command: "logbook", args: [
-      "record", "NBR-0001", "--remote", record.remote, "--branch", record.branch,
-      "--merge-request", record.merge_request, "--merge-request-status", record.merge_request_status,
-      "--harness-model", "opus", "--review-request", "yes", "--json",
-    ] },
+    {
+      command: "logbook",
+      args: [
+        "record",
+        "NBR-0001",
+        "--remote",
+        record.remote,
+        "--branch",
+        record.branch,
+        "--merge-request",
+        record.merge_request,
+        "--merge-request-status",
+        record.merge_request_status,
+        "--harness-model",
+        "opus",
+        "--review-request",
+        "yes",
+        "--json",
+      ],
+    },
     { command: "logbook", args: ["done", "NBR-0001", "--json"] },
   ]);
 
@@ -153,7 +168,14 @@ test("prompt commands use the resolved checkout script for an override", () => {
 test("the client reads the volume from list and show, and null without it", async () => {
   const results: CommandResult[] = [
     { code: 0, stdout: JSON.stringify({ ...record, volume: "work" }), stderr: "" },
-    { code: 0, stdout: JSON.stringify([{ ...record, volume: "work" }, { ...record, id: "NBR-0003", volume: "private" }]), stderr: "" },
+    {
+      code: 0,
+      stdout: JSON.stringify([
+        { ...record, volume: "work" },
+        { ...record, id: "NBR-0003", volume: "private" },
+      ]),
+      stderr: "",
+    },
     { code: 0, stdout: JSON.stringify({ ...record, volume: undefined, target_machine: null }), stderr: "" },
   ];
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
@@ -162,8 +184,14 @@ test("the client reads the volume from list and show, and null without it", asyn
   assert.equal(shownWithTarget.volume, "work");
   assert.equal(shownWithTarget.targetMachine, "laptop-1");
   const listed = ok(await logbook.list());
-  assert.deepEqual(listed.map((change) => change.volume), ["work", "private"]);
-  assert.deepEqual(listed.map((change) => change.targetMachine), ["laptop-1", "laptop-1"]);
+  assert.deepEqual(
+    listed.map((change) => change.volume),
+    ["work", "private"],
+  );
+  assert.deepEqual(
+    listed.map((change) => change.targetMachine),
+    ["laptop-1", "laptop-1"],
+  );
   const shownWithoutTarget = ok(await logbook.show("NBR-0001"));
   assert.equal(shownWithoutTarget.volume, null);
   assert.equal(shownWithoutTarget.targetMachine, null);
@@ -195,7 +223,11 @@ test("show reads remote_location, keeps null, and treats an absent or malformed 
   const location = {
     remote: "git@github.com:owner/volume.git",
     commit: "abc123",
-    paths: { spec: "repo/NBR-0001-sample/spec.md", plan: "repo/NBR-0001-sample/plan.md", tasks: "repo/NBR-0001-sample/tasks.md" },
+    paths: {
+      spec: "repo/NBR-0001-sample/spec.md",
+      plan: "repo/NBR-0001-sample/plan.md",
+      tasks: "repo/NBR-0001-sample/tasks.md",
+    },
   };
   const outputs = [
     { ...record, remote_location: location },
@@ -206,7 +238,11 @@ test("show reads remote_location, keeps null, and treats an absent or malformed 
     { ...record, remote_location: { ...location, paths: { ...location.paths, tasks: 3 } } },
     { ...record, remote_location: "git@github.com:owner/volume.git" },
   ];
-  const logbook = createLogbook(logbookPath, async () => ({ code: 0, stdout: JSON.stringify(outputs.shift()), stderr: "" }));
+  const logbook = createLogbook(logbookPath, async () => ({
+    code: 0,
+    stdout: JSON.stringify(outputs.shift()),
+    stderr: "",
+  }));
 
   assert.deepEqual(ok(await logbook.show("NBR-0001")).remoteLocation, location);
   const nullLocation = ok(await logbook.show("NBR-0001"));
@@ -235,10 +271,13 @@ test("volumes returns sync data and omits missing or unknown sync states", async
     { code: 0, stdout: "not json", stderr: "" },
   ];
   const calls: string[][] = [];
-  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
-    calls.push(args);
-    return results.shift()!;
-  }));
+  const logbook = createLogbook(
+    logbookPath,
+    moduleTransport(async (_command, args) => {
+      calls.push(args);
+      return results.shift()!;
+    }),
+  );
 
   assert.deepEqual(ok(await logbook.volumes()), [
     { name: "private", sync: { state: "synced", ahead: 0, behind: 0, lastFetchSecondsAgo: 12 } },
@@ -250,7 +289,12 @@ test("volumes returns sync data and omits missing or unknown sync states", async
   assert.deepEqual(await logbook.volumes(), {
     ok: false,
     error: "Logbook volumes returned no volume list",
-    failure: { code: "external", category: "external", message: "Logbook volumes returned no volume list", details: {} },
+    failure: {
+      code: "external",
+      category: "external",
+      message: "Logbook volumes returned no volume list",
+      details: {},
+    },
     warnings: [],
   });
   assert.deepEqual(await logbook.volumes(), {
@@ -265,24 +309,36 @@ test("volumes returns sync data and omits missing or unknown sync states", async
 test("keys lists key records, optionally for one repository, and rejects malformed output", async () => {
   const records = [
     { repository: "nautilus-bridge", volume: "private", key: "NBR", ranges: [{ key: "NBR", first: 1, last: null }] },
-    { repository: "renamed", volume: "work", key: "NEW", ranges: [
-      { key: "OLD", first: 1, last: 4 },
-      { key: "NEW", first: 5, last: null },
-    ] },
+    {
+      repository: "renamed",
+      volume: "work",
+      key: "NEW",
+      ranges: [
+        { key: "OLD", first: 1, last: 4 },
+        { key: "NEW", first: 5, last: null },
+      ],
+    },
   ];
   const results: CommandResult[] = [
     { code: 0, stdout: JSON.stringify(records), stderr: "" },
     { code: 0, stdout: JSON.stringify([records[0]]), stderr: "" },
     { code: 0, stdout: "{}", stderr: "" },
     { code: 0, stdout: JSON.stringify([{ repository: "x", volume: "work", key: "XYZ" }]), stderr: "" },
-    { code: 0, stdout: JSON.stringify([{ ...records[0], ranges: [{ key: "NBR", first: "1", last: null }] }]), stderr: "" },
+    {
+      code: 0,
+      stdout: JSON.stringify([{ ...records[0], ranges: [{ key: "NBR", first: "1", last: null }] }]),
+      stderr: "",
+    },
     { code: 2, stdout: "", stderr: JSON.stringify({ error: { code: "usage", message: "bad option" } }) },
   ];
   const calls: string[][] = [];
-  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
-    calls.push(args);
-    return results.shift()!;
-  }));
+  const logbook = createLogbook(
+    logbookPath,
+    moduleTransport(async (_command, args) => {
+      calls.push(args);
+      return results.shift()!;
+    }),
+  );
 
   assert.deepEqual(ok(await logbook.keys()), records);
   assert.deepEqual(ok(await logbook.keys({ repository: "nautilus-bridge" })), [records[0]]);
@@ -300,24 +356,40 @@ test("keys lists key records, optionally for one repository, and rejects malform
   }
   const failed = await logbook.keys();
   assert.equal(failed.ok, false);
-  assert.deepEqual(calls.slice(0, 2), [["key", "list", "--json"], ["key", "list", "--repo", "nautilus-bridge", "--json"]]);
+  assert.deepEqual(calls.slice(0, 2), [
+    ["key", "list", "--json"],
+    ["key", "list", "--repo", "nautilus-bridge", "--json"],
+  ]);
 });
 
 test("addKey runs key add with the repository and optional volume and parses the record", async () => {
-  const added = { repository: "demo", volume: "work", key: "DEM", ranges: [{ key: "DEM", first: 1, last: null }], commit: "abc", sync: {} };
+  const added = {
+    repository: "demo",
+    volume: "work",
+    key: "DEM",
+    ranges: [{ key: "DEM", first: 1, last: null }],
+    commit: "abc",
+    sync: {},
+  };
   const results: CommandResult[] = [
     { code: 0, stdout: JSON.stringify(added), stderr: "" },
     { code: 0, stdout: JSON.stringify({ ...added, volume: "private" }), stderr: "" },
     { code: 3, stdout: JSON.stringify({ error: { code: "refused", message: "demo has a key record" } }), stderr: "" },
   ];
   const calls: string[][] = [];
-  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
-    calls.push(args);
-    return results.shift()!;
-  }));
+  const logbook = createLogbook(
+    logbookPath,
+    moduleTransport(async (_command, args) => {
+      calls.push(args);
+      return results.shift()!;
+    }),
+  );
 
   assert.deepEqual(ok(await logbook.addKey("DEM", { repository: "demo", volume: "work" })), {
-    repository: "demo", volume: "work", key: "DEM", ranges: [{ key: "DEM", first: 1, last: null }],
+    repository: "demo",
+    volume: "work",
+    key: "DEM",
+    ranges: [{ key: "DEM", first: 1, last: null }],
   });
   assert.equal(ok(await logbook.addKey("DEM", { repository: "demo" })).volume, "private");
   const refused = await logbook.addKey("DEM", { repository: "demo" });
@@ -332,10 +404,13 @@ test("addKey runs key add with the repository and optional volume and parses the
 
 test("list forces the Logbook sync interval only when requested", async () => {
   const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv | undefined }> = [];
-  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args, env) => {
-    calls.push({ args, env });
-    return { code: 0, stdout: "[]", stderr: "" };
-  }));
+  const logbook = createLogbook(
+    logbookPath,
+    moduleTransport(async (_command, args, env) => {
+      calls.push({ args, env });
+      return { code: 0, stdout: "[]", stderr: "" };
+    }),
+  );
 
   assert.deepEqual(ok(await logbook.list({ syncNow: true })), []);
   assert.deepEqual(ok(await logbook.list()), []);
@@ -398,7 +473,12 @@ test("Logbook operations keep command and parse errors", async () => {
   assert.deepEqual(await logbook.show("NBR-0001"), {
     ok: false,
     error: "Logbook show failed: Change not found: NBR-0001",
-    failure: { code: "external", category: "external", message: "Logbook show failed: Change not found: NBR-0001", details: {} },
+    failure: {
+      code: "external",
+      category: "external",
+      message: "Logbook show failed: Change not found: NBR-0001",
+      details: {},
+    },
     warnings: [],
   });
   assert.deepEqual(await logbook.show("NBR-0001"), {
@@ -422,8 +502,7 @@ test("Logbook operations keep command and parse errors", async () => {
 });
 
 test("failed Logbook calls return messages from error objects and strings", async () => {
-  type FailedOperation = (logbook: ReturnType<typeof createLogbook>) =>
-    Promise<{ ok: boolean; error?: string }>;
+  type FailedOperation = (logbook: ReturnType<typeof createLogbook>) => Promise<{ ok: boolean; error?: string }>;
   const operations: Array<[string, FailedOperation]> = [
     ["show", (logbook) => logbook.show("NBR-0001")],
     ["list", (logbook) => logbook.list()],
@@ -442,7 +521,9 @@ test("failed Logbook calls return messages from error objects and strings", asyn
   for (const [operationName, operation] of operations) {
     for (const error of errors) {
       const logbook = createLogbook(logbookPath, async () => ({
-        code: 1, stdout: JSON.stringify({ error: error.value }), stderr: "",
+        code: 1,
+        stdout: JSON.stringify({ error: error.value }),
+        stderr: "",
       }));
       const result = await operation(logbook);
       assert.equal(result.ok, false, `${operationName} should fail`);
@@ -473,21 +554,37 @@ test("failed Logbook calls fall back to command output", async () => {
 });
 
 test("the module transport covers claim, queue, unqueue, and the harness type", async () => {
-  const written = (id: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ id, sync: { warnings: [] } }), stderr: "" });
+  const written = (id: string): CommandResult => ({
+    code: 0,
+    stdout: JSON.stringify({ id, sync: { warnings: [] } }),
+    stderr: "",
+  });
   const results: CommandResult[] = [
-    written("NBR-0001"), written("NBR-0001"), written("NBR-0001"), written("NBR-0001"),
-    written("NBR-0001"), written("NBR-0001"),
+    written("NBR-0001"),
+    written("NBR-0001"),
+    written("NBR-0001"),
+    written("NBR-0001"),
+    written("NBR-0001"),
+    written("NBR-0001"),
   ];
   const calls: string[][] = [];
-  const logbook = createLogbook(logbookPath, moduleTransport(async (_command, args) => {
-    calls.push(args.slice(args.indexOf("--") + 1));
-    return results.shift()!;
-  }));
+  const logbook = createLogbook(
+    logbookPath,
+    moduleTransport(async (_command, args) => {
+      calls.push(args.slice(args.indexOf("--") + 1));
+      return results.shift()!;
+    }),
+  );
 
   assert.deepEqual(await logbook.record("NBR-0001", { branch: "feat/x", harnessType: "claude" }), {
-    ok: true, value: { id: "NBR-0001" }, warnings: [],
+    ok: true,
+    value: { id: "NBR-0001" },
+    warnings: [],
   });
-  assert.equal((await logbook.claim("NBR-0001", { machine: "laptop-1", remote: record.remote, branch: "feat/x" })).ok, true);
+  assert.equal(
+    (await logbook.claim("NBR-0001", { machine: "laptop-1", remote: record.remote, branch: "feat/x" })).ok,
+    true,
+  );
   assert.equal((await logbook.claim("NBR-0001", { machine: "laptop-1" })).ok, true);
   assert.equal((await logbook.queue("NBR-0001", { machine: "laptop-1" })).ok, true);
   assert.equal((await logbook.queue("NBR-0001")).ok, true);
@@ -505,7 +602,11 @@ test("the module transport covers claim, queue, unqueue, and the harness type", 
 test("a claim does not infer refusal from error wording", async () => {
   const results: CommandResult[] = [
     { code: 1, stdout: JSON.stringify({ error: "cannot claim NBR-0001: it is claimed by laptop-2" }), stderr: "" },
-    { code: 1, stdout: JSON.stringify({ error: { code: "change-not-found", message: "no claim was made" } }), stderr: "" },
+    {
+      code: 1,
+      stdout: JSON.stringify({ error: { code: "change-not-found", message: "no claim was made" } }),
+      stderr: "",
+    },
     { code: 1, stdout: JSON.stringify({ error: "cannot reach the remote of changes/" }), stderr: "" },
   ];
   const logbook = createLogbook(logbookPath, async () => results.shift()!);
@@ -536,13 +637,17 @@ test("claim refusal uses only typed codes", async () => {
 
   for (const code of codes) {
     const category = code === "remote-unreachable" ? "external" : "refused";
-    assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
-      ok: false,
-      error: message,
-      refused: true,
-      failure: { code, category, message, details: {} },
-      warnings: [],
-    }, `${code} should be refused`);
+    assert.deepEqual(
+      await logbook.claim("NBR-0001", { machine: "laptop-1" }),
+      {
+        ok: false,
+        error: message,
+        refused: true,
+        failure: { code, category, message, details: {} },
+        warnings: [],
+      },
+      `${code} should be refused`,
+    );
   }
   assert.deepEqual(await logbook.claim("NBR-0001", { machine: "laptop-1" }), {
     ok: false,
@@ -556,7 +661,9 @@ test("claim refusal uses only typed codes", async () => {
 test("unqueue passes the Logbook's refusal through", async () => {
   const message = "cannot unqueue NBR-0001: it is claimed by laptop-2";
   const logbook = createLogbook(logbookPath, async () => ({
-    code: 1, stdout: JSON.stringify({ error: { code: "claim-held", message } }), stderr: "",
+    code: 1,
+    stdout: JSON.stringify({ error: { code: "claim-held", message } }),
+    stderr: "",
   }));
   assert.deepEqual(await logbook.unqueue("NBR-0001"), {
     ok: false,

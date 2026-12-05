@@ -1,5 +1,6 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { isMissingFile } from "./files.ts";
 import type { LogRecord } from "./log-record.ts";
 
 // A daily log is named by its file prefix, such as `watch`. `retiredExtensions`
@@ -77,6 +78,7 @@ export function appendToDailyLog(directory: string, name: DailyLogName, record: 
     appendRecord(directory, name, record);
     return undefined;
   } catch (error) {
+    // Every append failure comes back as the warning, as documented above.
     return errorMessage(error);
   }
 }
@@ -95,13 +97,15 @@ export function listLogDays(directory: string, name: DailyLogName): string[] {
   try {
     names = readdirSync(directory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (isMissingFile(error)) return [];
     throw error;
   }
-  return names.flatMap((fileName) => {
-    const date = pattern.exec(fileName)?.[1];
-    return date && validUtcDate(date) ? [date] : [];
-  }).sort();
+  return names
+    .flatMap((fileName) => {
+      const date = pattern.exec(fileName)?.[1];
+      return date && validUtcDate(date) ? [date] : [];
+    })
+    .sort();
 }
 
 // The files of this log, and only this log, whose UTC day is older than the
@@ -129,7 +133,7 @@ function checkName(name: DailyLogName): void {
 
 function dayPattern(name: DailyLogName, withRetired: boolean): RegExp {
   checkName(name);
-  const extensions = ["jsonl", ...(withRetired ? name.retiredExtensions ?? [] : [])];
+  const extensions = ["jsonl", ...(withRetired ? (name.retiredExtensions ?? []) : [])];
   return new RegExp(`^${name.prefix}-(\\d{4}-\\d{2}-\\d{2})\\.(?:${extensions.join("|")})$`);
 }
 
@@ -155,10 +159,12 @@ function sweepExpired(directory: string, name: DailyLogName, time: Date, deleteF
       try {
         deleteFile(join(directory, fileName));
       } catch (error) {
+        // Retention reports each failure as a warning and never stops a writer.
         warnings.push(`cannot delete expired log ${fileName}: ${errorMessage(error)}`);
       }
     }
   } catch (error) {
+    // Retention reports each failure as a warning and never stops a writer.
     warnings.push(`cannot list expired logs: ${errorMessage(error)}`);
   }
   return warnings;

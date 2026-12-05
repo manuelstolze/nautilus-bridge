@@ -3,7 +3,10 @@ import test from "node:test";
 import { ChartCommandError, findCharts, listCatalogs, showChart } from "../../src/shared/charts.ts";
 import type { CommandResult, Runner } from "../../src/shared/types.ts";
 
-function lookup(result: CommandResult): { answer: ReturnType<typeof showChart>; calls: Array<{ command: string; args: string[] }> } {
+function lookup(result: CommandResult): {
+  answer: ReturnType<typeof showChart>;
+  calls: Array<{ command: string; args: string[] }>;
+} {
   const calls: Array<{ command: string; args: string[] }> = [];
   const runner: Runner = {
     run(command, args) {
@@ -21,52 +24,69 @@ test("returns the record for a listed repository", () => {
   const entry = { id: "demo", local_path: "/work/demo", local_path_status: "ok" };
   const result = lookup({ code: 0, stdout: JSON.stringify(entry), stderr: "" });
   assert.deepEqual(result.answer, { listed: true, entry });
-  assert.deepEqual(result.calls, [{
-    command: "charts",
-    args: ["show", "demo", "--json"],
-  }]);
+  assert.deepEqual(result.calls, [
+    {
+      command: "charts",
+      args: ["show", "demo", "--json"],
+    },
+  ]);
 });
 
 test("returns not listed for the entry-not-found code in stdout", () => {
-  assert.deepEqual(lookup({
-    code: 2,
-    stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }),
-    stderr: "",
-  }).answer, { listed: false });
+  assert.deepEqual(
+    lookup({
+      code: 2,
+      stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }),
+      stderr: "",
+    }).answer,
+    { listed: false },
+  );
 });
 
 test("does not depend on the error message for entry-not-found", () => {
-  assert.deepEqual(lookup({
-    code: 2,
-    stdout: JSON.stringify({ error: { code: "entry-not-found", message: "different wording" } }),
-    stderr: "unknown entry ID: demo",
-  }).answer, { listed: false });
+  assert.deepEqual(
+    lookup({
+      code: 2,
+      stdout: JSON.stringify({ error: { code: "entry-not-found", message: "different wording" } }),
+      stderr: "unknown entry ID: demo",
+    }).answer,
+    { listed: false },
+  );
 });
 
 test("does not treat an unknown-entry message as entry-not-found without its code", () => {
-  assert.throws(() => lookup({
-    code: 2,
-    stdout: "unknown entry ID: demo-other",
-    stderr: "",
-  }), /charts show failed: unknown entry ID: demo-other/);
+  assert.throws(
+    () =>
+      lookup({
+        code: 2,
+        stdout: "unknown entry ID: demo-other",
+        stderr: "",
+      }),
+    /charts show failed: unknown entry ID: demo-other/,
+  );
 });
 
 test("keeps typed Charts failure codes and details", () => {
   const result = {
     code: 1,
-    stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down", details: { repository: "demo" } } }),
+    stdout: JSON.stringify({
+      error: { code: "charts-error", message: "Charts is down", details: { repository: "demo" } },
+    }),
     stderr: "",
   };
-  assert.throws(() => lookup(result), (error) => {
-    assert.ok(error instanceof ChartCommandError);
-    assert.deepEqual(error.failure, {
-      code: "charts-error",
-      category: "external",
-      message: "Charts is down",
-      details: { repository: "demo" },
-    });
-    return true;
-  });
+  assert.throws(
+    () => lookup(result),
+    (error) => {
+      assert.ok(error instanceof ChartCommandError);
+      assert.deepEqual(error.failure, {
+        code: "charts-error",
+        category: "external",
+        message: "Charts is down",
+        details: { repository: "demo" },
+      });
+      return true;
+    },
+  );
 });
 
 test("throws the existing Charts error for another command failure", () => {
@@ -88,14 +108,24 @@ function fakeCharts(
       if (args[0] === "catalog" && args[1] === "list") {
         return {
           code: 0,
-          stdout: JSON.stringify({ catalogs: Object.keys(entries).map((name) => ({ name, path: `/catalogs/${name}`, remote: `git@example.test:${name}.git` })) }),
+          stdout: JSON.stringify({
+            catalogs: Object.keys(entries).map((name) => ({
+              name,
+              path: `/catalogs/${name}`,
+              remote: `git@example.test:${name}.git`,
+            })),
+          }),
           stderr: "",
         };
       }
       if (args[0] === "find") {
         const catalogIndex = args.indexOf("--catalog");
         if (catalogIndex < 0) {
-          return { code: 1, stdout: JSON.stringify({ error: { code: "usage", message: "find requires --catalog" } }), stderr: "" };
+          return {
+            code: 1,
+            stdout: JSON.stringify({ error: { code: "usage", message: "find requires --catalog" } }),
+            stderr: "",
+          };
         }
         const name = args[catalogIndex + 1];
         return { code: 0, stdout: JSON.stringify({ entries: entries[name] ?? [] }), stderr: "" };
@@ -104,9 +134,17 @@ function fakeCharts(
         const entry = showEntries[args[1]];
         return entry
           ? { code: 0, stdout: JSON.stringify(entry), stderr: "" }
-          : { code: 2, stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }), stderr: "" };
+          : {
+              code: 2,
+              stdout: JSON.stringify({ error: { code: "entry-not-found", message: "not listed" } }),
+              stderr: "",
+            };
       }
-      return { code: 1, stdout: JSON.stringify({ error: { code: "usage", message: "unexpected command" } }), stderr: "" };
+      return {
+        code: 1,
+        stdout: JSON.stringify({ error: { code: "usage", message: "unexpected command" } }),
+        stderr: "",
+      };
     },
   };
   return { runner, calls };
@@ -149,15 +187,22 @@ test("keeps typed Charts errors for a failing search", () => {
   const failingRunner: Runner = {
     run(command, args) {
       if (args[0] === "catalog") return runner.run(command, args);
-      return { code: 1, stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down" } }), stderr: "" };
+      return {
+        code: 1,
+        stdout: JSON.stringify({ error: { code: "charts-error", message: "Charts is down" } }),
+        stderr: "",
+      };
     },
   };
 
-  assert.throws(() => findCharts(failingRunner, charts, "demo"), (error) => {
-    assert.ok(error instanceof ChartCommandError);
-    assert.equal(error.failure.code, "charts-error");
-    return true;
-  });
+  assert.throws(
+    () => findCharts(failingRunner, charts, "demo"),
+    (error) => {
+      assert.ok(error instanceof ChartCommandError);
+      assert.equal(error.failure.code, "charts-error");
+      return true;
+    },
+  );
 });
 
 test("treats an empty catalog list as Charts unavailable", () => {
@@ -165,12 +210,15 @@ test("treats an empty catalog list as Charts unavailable", () => {
     run: () => ({ code: 0, stdout: JSON.stringify({ catalogs: [] }), stderr: "" }),
   };
 
-  assert.throws(() => listCatalogs(runner, charts), (error) => {
-    assert.ok(error instanceof ChartCommandError);
-    assert.match(error.message, /charts catalog create/);
-    assert.match(error.message, /charts catalog clone/);
-    return true;
-  });
+  assert.throws(
+    () => listCatalogs(runner, charts),
+    (error) => {
+      assert.ok(error instanceof ChartCommandError);
+      assert.match(error.message, /charts catalog create/);
+      assert.match(error.message, /charts catalog clone/);
+      return true;
+    },
+  );
 });
 
 test("keeps the Charts message when catalog list fails", () => {
@@ -182,12 +230,15 @@ test("keeps the Charts message when catalog list fails", () => {
     }),
   };
 
-  assert.throws(() => listCatalogs(runner, charts), (error) => {
-    assert.ok(error instanceof ChartCommandError);
-    assert.equal(error.failure.message, "Charts catalog setup is required");
-    assert.match(error.message, /Charts catalog setup is required/);
-    return true;
-  });
+  assert.throws(
+    () => listCatalogs(runner, charts),
+    (error) => {
+      assert.ok(error instanceof ChartCommandError);
+      assert.equal(error.failure.message, "Charts catalog setup is required");
+      assert.match(error.message, /Charts catalog setup is required/);
+      return true;
+    },
+  );
 });
 
 test("rejects malformed catalog list output", () => {

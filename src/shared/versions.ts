@@ -21,6 +21,7 @@ export function bridgeVersion(
   try {
     content = readFileSync(packagePath, "utf8");
   } catch (error) {
+    // Every read failure is reported to the caller as the result's error.
     return { error: error instanceof Error ? error.message : String(error) };
   }
   let record: unknown;
@@ -60,11 +61,12 @@ function compare(left: Version, right: Version): number {
 function supportsCaretRange(version: Version, minimum: Version): boolean {
   if (compare(version, minimum) < 0) return false;
 
-  const upperBound = minimum.major > 0
-    ? { major: minimum.major + 1, minor: 0, patch: 0 }
-    : minimum.minor > 0
-      ? { major: 0, minor: minimum.minor + 1, patch: 0 }
-      : { major: 0, minor: 0, patch: minimum.patch + 1 };
+  const upperBound =
+    minimum.major > 0
+      ? { major: minimum.major + 1, minor: 0, patch: 0 }
+      : minimum.minor > 0
+        ? { major: 0, minor: minimum.minor + 1, patch: 0 }
+        : { major: 0, minor: 0, patch: minimum.patch + 1 };
   return compare(version, upperBound) < 0;
 }
 
@@ -91,6 +93,7 @@ export async function checkModuleVersion(
   try {
     result = await moduleTransport(run)(location, ["--version"]);
   } catch {
+    // A module that cannot run is unsupported; the reason says so.
     return { supported: false, reason: `version could not be read; supported range is ${range}` };
   }
   const version = result.code === 0 ? moduleVersion(result.stdout, module) : undefined;

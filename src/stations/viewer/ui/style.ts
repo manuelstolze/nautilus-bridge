@@ -57,17 +57,20 @@ export function documentTone(status: string): Tone {
 // the markers ○ ● ✓ ✗ · and ? for an unknown status. Both are five columns
 // wide for three statuses.
 export function docCellsText(statuses: string[], color: boolean): string {
-  return statuses.map((status) => {
-    if (color) return paint("■", [documentTone(status)], true);
-    return Object.hasOwn(DOCUMENT_MARKERS, status) ? DOCUMENT_MARKERS[status] : "?";
-  }).join(" ");
+  return statuses
+    .map((status) => {
+      if (color) return paint("■", [documentTone(status)], true);
+      return Object.hasOwn(DOCUMENT_MARKERS, status) ? DOCUMENT_MARKERS[status] : "?";
+    })
+    .join(" ");
 }
 
 // Labelled pills for the documents, such as " spec " in the status tone,
 // or [spec approved] without colour.
 export function docPillsText(documents: Array<[string, string]>, color: boolean): string[] {
   return documents.map(([name, status]) =>
-    color ? pillText(name, documentTone(status), true) : pillText(`${name} ${status}`, "neutral", false));
+    color ? pillText(name, documentTone(status), true) : pillText(`${name} ${status}`, "neutral", false),
+  );
 }
 
 export type Focus = "focused" | "unfocused" | "only";
@@ -154,8 +157,11 @@ export function cardText({ title, pills, facts, notes = [], width, focus, color 
   if (pills.length > 0) lines.push(...wrapItems("", pills, inner, " "));
   for (const [label, value] of facts) {
     const labelText = paint(label.padEnd(LABEL_WIDTH), ["subtext"], color);
-    lines.push(...wrapPlain(value, Math.max(1, inner - LABEL_WIDTH)).map((part, index) =>
-      `${index === 0 ? labelText : " ".repeat(LABEL_WIDTH)}${part}`));
+    lines.push(
+      ...wrapPlain(value, Math.max(1, inner - LABEL_WIDTH)).map(
+        (part, index) => `${index === 0 ? labelText : " ".repeat(LABEL_WIDTH)}${part}`,
+      ),
+    );
   }
   for (const note of notes) lines.push(...wrapPlain(note, inner));
   return lines;
@@ -190,7 +196,15 @@ export type StatusBarProps = {
 
 // The status bar: the keys and the action on the left, then the watcher pill
 // and the sync pills at the right end, on a surface fill.
-export function statusBarText({ keys, action, watcher, sync, keepAction = false, width, color }: StatusBarProps): string {
+export function statusBarText({
+  keys,
+  action,
+  watcher,
+  sync,
+  keepAction = false,
+  width,
+  color,
+}: StatusBarProps): string {
   const pill = pillText(watcher.label, watcher.tone, color);
   const fill = (text: string) => fillLine(text, width, "surface1", color);
   const minimum = `${action} ${pill}`;

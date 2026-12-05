@@ -26,7 +26,10 @@ function asChild(child: FakeChild): DelegationPauseChild {
 }
 
 test("runs the matching watch toggle once while a child is active", async () => {
-  for (const [paused, option] of [[false, "--pause"], [true, "--resume"]] as const) {
+  for (const [paused, option] of [
+    [false, "--pause"],
+    [true, "--resume"],
+  ] as const) {
     const child = new FakeChild();
     const calls: Array<{ command: string; args: string[]; options: DelegationPauseSpawnOptions }> = [];
     const controller = createDelegationPauseController({
@@ -40,11 +43,13 @@ test("runs the matching watch toggle once while a child is active", async () => 
     assert.ok(completed);
     assert.deepEqual(controller.state(), { status: "running" });
     assert.equal(controller.start(paused), undefined);
-    assert.deepEqual(calls, [{
-      command: "bridge",
-      args: ["watch", option],
-      options: { stdio: ["ignore", "ignore", "pipe"] },
-    }]);
+    assert.deepEqual(calls, [
+      {
+        command: "bridge",
+        args: ["watch", option],
+        options: { stdio: ["ignore", "ignore", "pipe"] },
+      },
+    ]);
 
     child.exit(0);
     await completed;

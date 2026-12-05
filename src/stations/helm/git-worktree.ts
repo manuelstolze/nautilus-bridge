@@ -26,7 +26,10 @@ export function listGitWorktrees(runner: Runner, repository: string): Worktree[]
     if (!path) continue;
     const linked = index > 0;
     index += 1;
-    const branch = lines.find((line) => line.startsWith("branch "))?.slice("branch ".length).replace(/^refs\/heads\//, "");
+    const branch = lines
+      .find((line) => line.startsWith("branch "))
+      ?.slice("branch ".length)
+      .replace(/^refs\/heads\//, "");
     if (branch) worktrees.push({ path: resolve(path), branch, linked });
   }
   return worktrees;
@@ -34,12 +37,24 @@ export function listGitWorktrees(runner: Runner, repository: string): Worktree[]
 
 // Creates a linked worktree for the branch at the Herdr TUI path. A branch
 // that exists is checked out as it is; a new one starts at the base.
-export function createGitWorktree(runner: Runner, repository: string, branch: string, base: string, home = homedir()): Worktree {
+export function createGitWorktree(
+  runner: Runner,
+  repository: string,
+  branch: string,
+  base: string,
+  home = homedir(),
+): Worktree {
   const path = herdrStylePath(repository, branch, home);
-  const exists = runner.run("git", ["-C", repository, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).code === 0;
-  run(runner, "git worktree add", "git", exists
-    ? ["-C", repository, "worktree", "add", path, branch]
-    : ["-C", repository, "worktree", "add", "-b", branch, path, base]);
+  const exists =
+    runner.run("git", ["-C", repository, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).code === 0;
+  run(
+    runner,
+    "git worktree add",
+    "git",
+    exists
+      ? ["-C", repository, "worktree", "add", path, branch]
+      : ["-C", repository, "worktree", "add", "-b", branch, path, base],
+  );
   return { path, branch, linked: true };
 }
 

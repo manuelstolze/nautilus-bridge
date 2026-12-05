@@ -26,7 +26,11 @@ export function minimumNodeVersion(range) {
  */
 export function atLeast(running, minimum) {
   /** @param {string} version */
-  const parts = (version) => version.split("-")[0].split(".").map((part) => Number(part) || 0);
+  const parts = (version) =>
+    version
+      .split("-")[0]
+      .split(".")
+      .map((part) => Number(part) || 0);
   const have = parts(running);
   const need = parts(minimum);
   for (let index = 0; index < 3; index += 1) {
@@ -80,9 +84,11 @@ async function run(argv) {
     const error = runtimeError(process.versions.node, String(version.engines.node));
     if (error !== null) return fail(error);
     if (argv.includes("--version")) {
-      process.stdout.write(argv.includes("--json")
-        ? `${JSON.stringify({ module: "bridge", version: version.version })}\n`
-        : `bridge ${version.version}\n`);
+      process.stdout.write(
+        argv.includes("--json")
+          ? `${JSON.stringify({ module: "bridge", version: version.version })}\n`
+          : `bridge ${version.version}\n`,
+      );
       return 0;
     }
     const { main } = await import("../scripts/bridge.ts");
