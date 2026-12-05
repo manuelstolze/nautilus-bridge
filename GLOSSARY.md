@@ -164,6 +164,10 @@ _Avoid_: Git worktree, checkout
 The herdr-app space for a target repository's main checkout, under which herdr-app shows the spaces of the repository's changes.
 _Avoid_: Repository workspace, for herdr-core
 
+**Repository trust**:
+Claude's per-repository answer that lets it start in that repository and its worktrees without asking. Claude records it for the main checkout; the Bridge may record it when the `trustRepository` setting is on, or with `bridge trust`.
+_Avoid_: Folder trust, workspace trust
+
 **Repository workspace**:
 The Herdr workspace rooted at a target repository's main checkout. It groups worktree workspaces in Herdr TUI only. Whether ADR 0030 should say so is an open follow-up in the ADR index.
 _Avoid_: Main checkout, Git worktree
