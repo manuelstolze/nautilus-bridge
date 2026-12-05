@@ -358,3 +358,43 @@ test("the latest review across several commits is found whatever its commit or s
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a review.json that cannot be read for another reason than missing is thrown", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    rmSync(join(folder, "review.json"));
+    assert.equal(readReviewRecord(folder), undefined);
+    mkdirSync(join(folder, "review.json"));
+    assert.throws(() => readReviewRecord(folder), { code: "EISDIR" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a change review folder that cannot be listed for another reason than missing is thrown", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    const changeFolder = join(folder, "..");
+    rmSync(changeFolder, { recursive: true, force: true });
+    writeFileSync(changeFolder, "not a folder");
+    assert.throws(() => latestReview(root, "nautilus-bridge", "NBR-0072"), { code: "ENOTDIR" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an axis file that is a folder is unreadable, and the review stays incomplete", () => {
+  const root = temporary();
+  try {
+    const folder = prepared(root);
+    writeFileSync(axisFile(folder, "spec"), axisText("spec", "clean"));
+    mkdirSync(axisFile(folder, "standards"));
+    const review = readReview(root, folder);
+    assert.equal(review?.verdict, "incomplete");
+    assert.deepEqual(review?.axes.map((axis) => axis.state), ["read", "unreadable"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

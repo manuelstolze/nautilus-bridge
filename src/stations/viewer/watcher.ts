@@ -9,6 +9,7 @@ import {
 } from "../../shared/watcher-files.ts";
 import { parseLogRecord, type LogRecord } from "../../shared/log-record.ts";
 import { logFileName } from "../../shared/daily-log.ts";
+import { isMissingFile } from "../../shared/files.ts";
 import { toLine, WATCHER_LOG } from "../../shared/watch-events.ts";
 import type { ProcessHandle } from "../../shared/types.ts";
 
@@ -86,8 +87,9 @@ function readLogRecords(directory: string, date: Date): LogRecord[] {
   let text: string;
   try {
     text = readFileSync(join(directory, logFileName(WATCHER_LOG, date)), "utf8");
-  } catch {
-    return [];
+  } catch (error) {
+    if (isMissingFile(error)) return [];
+    throw error;
   }
   return text.split(/\r?\n/).flatMap((line) => {
     const record = parseLogRecord(line);

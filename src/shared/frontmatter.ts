@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
+import { isMissingFile } from "./files.ts";
 
 // Reads `key: value` lines between the first two `---` lines of a document.
+// A missing document gives undefined; any other read failure is thrown.
 export function readFrontmatter(path: string): Record<string, string> | undefined {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (isMissingFile(error)) return undefined;
+    throw error;
   }
   const lines = text.split(/\r?\n/);
   if (lines[0]?.trim() !== "---") return {};

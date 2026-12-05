@@ -15,7 +15,8 @@ export function pathIsWithin(root: string, path: string): boolean {
 // Another user can write to a shared /tmp, so every folder from the
 // temporary root down to the path, and every named file in it, must be the
 // current user's own and must not be a link. A path that does not exist yet
-// is safe. Returns the reason a path is unsafe, or undefined.
+// is safe. Returns the reason a path is unsafe, or undefined, and throws any
+// other failure to check a path.
 export function unsafeTemporaryPath(temporaryRoot: string, path: string, files: string[] = []): string | undefined {
   const rel = relative(temporaryRoot, path);
   const parts = rel ? rel.split(sep) : [];
@@ -26,8 +27,11 @@ export function unsafeTemporaryPath(temporaryRoot: string, path: string, files: 
     let info;
     try {
       info = lstatSync(candidate);
-    } catch {
-      continue;
+    } catch (error) {
+      // Missing, under a file, or closed to the user: the caller's own read
+      // finds the same and handles it.
+      if (["ENOENT", "ENOTDIR", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) continue;
+      throw error;
     }
     if (info.isSymbolicLink()) return `${candidate} is a link`;
     if (user !== undefined && info.uid !== user) return `${candidate} belongs to another user`;

@@ -164,8 +164,21 @@ test("a corrupt or invalid watcher state file means no failures", async () => {
       await writeFile(path, text);
       assert.deepEqual(readWatcherState(directory), emptyWatcherState(), text);
     }
-    await rm(path);
-    await mkdir(path);
-    assert.deepEqual(readWatcherState(directory), emptyWatcherState());
+  });
+});
+
+test("a watcher state file that cannot be read for another reason than missing is thrown", async () => {
+  await withDirectory(async (directory) => {
+    await mkdir(watcherStatePath(directory), { recursive: true });
+    assert.throws(() => readWatcherState(directory), { code: "EISDIR" });
+  });
+});
+
+test("a watcher lock that cannot be read for another reason than missing is thrown", async () => {
+  await withDirectory(async (directory) => {
+    await mkdir(watcherLockPath(directory), { recursive: true });
+    assert.throws(() => watcherLockOwner(directory, () => assert.fail("an unreadable lock has no process ID")), {
+      code: "EISDIR",
+    });
   });
 });

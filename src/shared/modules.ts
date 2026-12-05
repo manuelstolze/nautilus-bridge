@@ -12,11 +12,15 @@ function expandPath(value: string, homeDirectory: string): string {
   return resolve(value);
 }
 
+// The codes of a path that is not there: missing, or under a file.
+const ABSENT_CODES = ["ENOENT", "ENOTDIR"];
+
 export function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
-  } catch {
-    return false;
+  } catch (error) {
+    if (ABSENT_CODES.includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+    throw error;
   }
 }
 
@@ -25,8 +29,10 @@ function isExecutableFile(path: string): boolean {
     if (!statSync(path).isFile()) return false;
     accessSync(path, constants.X_OK);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // A PATH folder may be missing, a file, or closed to the user.
+    if ([...ABSENT_CODES, "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+    throw error;
   }
 }
 

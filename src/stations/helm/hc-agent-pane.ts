@@ -122,12 +122,13 @@ export type RepositorySpaceResult =
   | { ok: true; space: string; started: boolean }
   | { ok: false; error: string };
 
-// A folder's real path, or its resolved path when it cannot be read.
+// A folder's real path, or its resolved path when it does not exist yet.
 function realPath(path: string): string {
   try {
     return realpathSync(path);
-  } catch {
-    return resolve(path);
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return resolve(path);
+    throw error;
   }
 }
 

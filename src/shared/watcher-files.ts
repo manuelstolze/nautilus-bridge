@@ -75,17 +75,18 @@ export function watcherLockPath(directory: string): string {
 }
 
 // The process ID of the live watcher that holds this machine's lock, or
-// undefined when the lock is missing, unreadable, holds no valid process ID,
-// or names a process that is gone.
+// undefined when the lock is missing, holds no valid process ID, or names a
+// process that is gone. Any other read failure is thrown.
 export function watcherLockOwner(directory: string, isAlive: (processId: number) => boolean): number | undefined {
-  let owner: number;
+  let text: string;
   try {
-    const text = readFileSync(watcherLockPath(directory), "utf8").trim();
-    if (!/^\d+$/.test(text)) return undefined;
-    owner = Number(text);
-  } catch {
-    return undefined;
+    text = readFileSync(watcherLockPath(directory), "utf8").trim();
+  } catch (error) {
+    if (isMissingFile(error)) return undefined;
+    throw error;
   }
+  if (!/^\d+$/.test(text)) return undefined;
+  const owner = Number(text);
   return isAlive(owner) ? owner : undefined;
 }
 
@@ -175,11 +176,19 @@ function entries<T>(value: unknown, parse: (item: unknown) => T | undefined): Re
   return result;
 }
 
-// Reads the state. A missing, unreadable, or invalid file means no failures.
+// Reads the state. A missing or invalid file means no failures; any other
+// read failure is thrown.
 export function readWatcherState(directory: string): WatcherState {
+  let text: string;
+  try {
+    text = readFileSync(watcherStatePath(directory), "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) return emptyWatcherState();
+    throw error;
+  }
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(watcherStatePath(directory), "utf8")) as unknown;
+    value = JSON.parse(text) as unknown;
   } catch {
     return emptyWatcherState();
   }

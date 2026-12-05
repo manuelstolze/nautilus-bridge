@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isMissingFile } from "./files.ts";
 import { record } from "./json.ts";
 import { pathIsWithin, unsafeTemporaryPath } from "./paths.ts";
 
@@ -135,11 +136,19 @@ function isVerdict(value: unknown): value is Verdict {
   return value === "clean" || value === "findings" || value === "incomplete";
 }
 
-// Reads review.json, or undefined when it is missing or invalid.
+// Reads review.json, or undefined when it is missing or invalid. Any other
+// read failure is thrown.
 export function readReviewRecord(folder: string): ReviewRecord | undefined {
+  let text: string;
+  try {
+    text = readFileSync(join(folder, REVIEW_FILE), "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) return undefined;
+    throw error;
+  }
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(join(folder, REVIEW_FILE), "utf8"));
+    value = JSON.parse(text);
   } catch {
     return undefined;
   }
@@ -232,19 +241,28 @@ export function parseAxisReport(text: string, expected?: { axis: string; commit:
   return { axis, commit, verdict, findings, notes };
 }
 
+// The read failures of an axis file that mark it unreadable: it vanished
+// after its check, or it is a folder or not the user's to read.
+const UNREADABLE_CODES = ["ENOENT", "EISDIR", "EACCES", "EPERM"];
+
 function readAxis(temporaryDirectory: string, folder: string, axis: string, commit: string): AxisState {
   const path = axisFile(folder, axis);
   try {
     lstatSync(path);
-  } catch {
-    return { axis, path, state: "missing" };
+  } catch (error) {
+    if (isMissingFile(error)) return { axis, path, state: "missing" };
+    throw error;
   }
   if (unsafeReviewPath(temporaryDirectory, folder, [`${axis}.md`])) return { axis, path, state: "unreadable" };
   let text: string;
   try {
     text = readFileSync(path, "utf8");
-  } catch {
-    return { axis, path, state: "unreadable" };
+  } catch (error) {
+    // An axis file the agent left unreadable makes the review incomplete.
+    if (UNREADABLE_CODES.includes((error as NodeJS.ErrnoException).code ?? "")) {
+      return { axis, path, state: "unreadable" };
+    }
+    throw error;
   }
   const report = parseAxisReport(text, { axis, commit });
   return report ? { axis, path, state: "read", report } : { axis, path, state: "unreadable" };
@@ -292,8 +310,9 @@ export function runningReviews(temporaryDirectory: string): Review[] {
         .filter((entry) => entry.isDirectory() && pattern.test(entry.name))
         .map((entry) => join(path, entry.name))
         .sort();
-    } catch {
-      return [];
+    } catch (error) {
+      if (isMissingFile(error)) return [];
+      throw error;
     }
   };
   const running: Review[] = [];
@@ -313,8 +332,9 @@ export function reviewFolderExists(temporaryDirectory: string, repositoryId: str
   try {
     lstatSync(reviewFolder(temporaryDirectory, repositoryId, change, commit));
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (isMissingFile(error)) return false;
+    throw error;
   }
 }
 
@@ -343,8 +363,9 @@ export function latestReview(temporaryDirectory: string, repositoryId: string, c
     entries = readdirSync(changeFolder, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && COMMIT.test(entry.name))
       .map((entry) => entry.name);
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (isMissingFile(error)) return undefined;
+    throw error;
   }
   let latest: Review | undefined;
   for (const commit of entries) {
