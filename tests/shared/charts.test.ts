@@ -214,8 +214,8 @@ test("treats an empty catalog list as Charts unavailable", () => {
     () => listCatalogs(runner, charts),
     (error) => {
       assert.ok(error instanceof ChartCommandError);
-      assert.match(error.message, /charts catalog create/);
-      assert.match(error.message, /charts catalog clone/);
+      assert.ok(error.message.includes("charts catalog create <name> --path <path> --remote <url>"));
+      assert.ok(error.message.includes("charts catalog clone <name> --path <path> --remote <url>"));
       return true;
     },
   );

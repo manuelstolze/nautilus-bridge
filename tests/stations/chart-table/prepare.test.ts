@@ -472,8 +472,8 @@ test("reports Charts unavailable for an empty or failing catalog list", async ()
   const empty = await runScenario({ catalogNames: [], entries: [] });
   const emptyItem = ownerItems(reportOf(empty))[0];
   assert.equal(emptyItem.code, "charts-unavailable");
-  assert.match(emptyItem.message, /charts catalog create/);
-  assert.match(emptyItem.message, /charts catalog clone/);
+  assert.ok(emptyItem.message.includes("charts catalog create <name> --path <path> --remote <url>"));
+  assert.ok(emptyItem.message.includes("charts catalog clone <name> --path <path> --remote <url>"));
 
   const failed = await runScenario({ failCharts: ["catalog:list"], entries: [] });
   const failedItem = ownerItems(reportOf(failed))[0];
