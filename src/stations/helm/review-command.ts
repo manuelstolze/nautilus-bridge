@@ -119,6 +119,7 @@ export function reviewText(report: ReviewReport): string {
   if (report.worktree) lines.push(`worktree: ${report.worktree}`);
   if (report.commit) lines.push(`commit: ${report.commit} (merge base ${report.merge_base} with ${report.base})`);
   if (report.uncommitted_changes) lines.push("uncommitted changes: present, not reviewed");
+  if (report.trusted_repository) lines.push(`trusted in Claude: ${report.trusted_repository}`);
   if (report.report) lines.push(`report: ${report.report}`);
   for (const tab of report.tabs ?? []) {
     const outcome = tab.ok ? `prompt sent to ${tab.harness_type}` : `failed: ${tab.message ?? "unknown"}`;

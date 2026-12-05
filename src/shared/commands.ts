@@ -266,6 +266,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         uncommitted_changes: "whether the worktree had uncommitted changes, which are not reviewed",
         report: "the review report folder",
         tabs: "each review axis with its tab, pane, harness type, status, axis file, and outcome",
+        trusted_repository: "the main checkout whose Claude trust this review recorded, when the setting is on",
         warnings: "non-blocking warnings",
       },
     },
