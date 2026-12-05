@@ -77,7 +77,7 @@ export function renderError(error: BridgeError, json: boolean): number {
   return errorExitCode(error);
 }
 
-function printText(report: DelegateReport): string {
+export function printText(report: DelegateReport): string {
   const lines = [report.message];
   if (report.change) lines.push(`change: ${report.change}`);
   if (report.workspace) lines.push(`workspace: ${report.workspace}`);
@@ -85,6 +85,7 @@ function printText(report: DelegateReport): string {
   if (report.branch) lines.push(`branch: ${report.branch}${report.base ? ` (base ${report.base})` : ""}`);
   if (report.agent) lines.push(`agent: ${report.agent}`);
   if (report.agent_status) lines.push(`agent status: ${report.agent_status}`);
+  if (report.trusted_repository) lines.push(`trusted in Claude: ${report.trusted_repository}`);
   for (const warning of report.warnings ?? []) lines.push(`warning: ${warning}`);
   return `${lines.join("\n")}\n`;
 }

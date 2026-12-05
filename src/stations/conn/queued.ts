@@ -45,6 +45,8 @@ export type WatchDelegateResult = {
   worktree?: string;
   resume_command?: string;
   default_branch_warning?: string;
+  trusted_repository?: string;
+  trust_warning?: string;
   warnings?: string[];
 };
 export type WatchDelegate = (request: QueuedDelegation, logbook: Logbook) => Promise<WatchDelegateResult>;
@@ -291,10 +293,12 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       const message = error instanceof Error ? error.message : String(error);
       result = { ok: false, message, code: "external", claimed: false, error: bridgeError("external", message) };
     }
+    if (result.trusted_repository) context.log(watchEvent.repositoryTrusted(id, result.trusted_repository));
+    if (result.trust_warning) context.log(watchEvent.trustWarning(id, result.trust_warning));
     noteWarnings(
       context,
       id,
-      (result.warnings ?? []).filter((text) => text !== result.default_branch_warning),
+      (result.warnings ?? []).filter((text) => text !== result.default_branch_warning && text !== result.trust_warning),
       watchEvent.delegationWarning,
     );
     if (!result.ok && result.code === "worktree-exists") {

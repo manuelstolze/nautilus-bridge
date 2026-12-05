@@ -129,6 +129,14 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
     line: "NBR-0001 warning: herdr-app may not nest this change under its repository: hc failed",
   },
   {
+    event: watchEvent.repositoryTrusted("NBR-0001", "/work/repository"),
+    line: "NBR-0001 recorded Claude's trust for /work/repository",
+  },
+  {
+    event: watchEvent.trustWarning("NBR-0001", "could not record Claude's trust for /work/repository: EACCES"),
+    line: "NBR-0001 warning: could not record Claude's trust for /work/repository: EACCES",
+  },
+  {
     event: watchEvent.branchWarning("NBR-0001", "kept local main: no origin"),
     line: "NBR-0001 kept local main: no origin",
   },
@@ -200,6 +208,8 @@ const SEVERITIES: Record<EventName, "INFO" | "WARN" | "ERROR"> = {
   "bridge.watch.change.claim_stale": "WARN",
   "bridge.watch.change.delegation_failed": "ERROR",
   "bridge.watch.change.space_warning": "WARN",
+  "bridge.watch.change.repository_trusted": "INFO",
+  "bridge.watch.change.trust_warning": "WARN",
   "bridge.watch.change.branch_warning": "WARN",
   "bridge.watch.change.delegation_warning": "WARN",
   "bridge.watch.change.error": "ERROR",
@@ -376,6 +386,8 @@ const EVENTS_3_6_0: Record<string, string> = {
   "bridge.watch.change.claim_stale": "WARN|change.id",
   "bridge.watch.change.delegation_failed": "ERROR|change.id,reason",
   "bridge.watch.change.space_warning": "WARN|change.id,reason",
+  "bridge.watch.change.repository_trusted": "INFO|change.id,path",
+  "bridge.watch.change.trust_warning": "WARN|change.id,reason",
   "bridge.watch.change.branch_warning": "WARN|change.id,reason",
   "bridge.watch.change.error": "ERROR|change.id,reason",
   "bridge.watch.retrying": "WARN|reason,attempt,retry_after",

@@ -2,7 +2,8 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { isMissingFile } from "../../shared/files.ts";
-import type { Runner } from "../../shared/types.ts";
+import { readSettings, type SettingsRead } from "../../shared/settings.ts";
+import type { Environment, Runner } from "../../shared/types.ts";
 
 // The file operations of one trust write. The real ones act on
 // ~/.claude.json; tests pass an in-memory set.
@@ -16,6 +17,38 @@ export type ClaudeTrustFiles = {
 };
 
 export type ClaudeTrustResult = { result: "written" } | { result: "already" } | { result: "failed"; reason: string };
+
+// What a Claude start needs to record trust: the settings, read only when a
+// start asks, and the Claude file.
+export type ClaudeTrust = { settings: () => SettingsRead; files: ClaudeTrustFiles };
+
+// The outcome of the trust step before a Claude start: the main checkout
+// when the flag was written, a warning when the write failed, and the
+// settings file's warnings.
+export type TrustStep = { trusted?: string; failure?: string; warnings: string[] };
+
+export function claudeTrustFor(environment: Environment, home: string): ClaudeTrust {
+  return { settings: () => readSettings(environment, home), files: claudeTrustFiles(home) };
+}
+
+// Records Claude's trust for the repository's main checkout before Claude
+// starts, when the trustRepository setting is on. With it off, the Claude
+// file is neither read nor written. A failure is a warning: the start goes
+// on, and a Claude that then asks stops as it would without the setting.
+export function trustBeforeClaude(runner: Runner, repositoryPath: string, trust: ClaudeTrust): TrustStep {
+  const { settings, warnings } = trust.settings();
+  if (!settings.trustRepository) return { warnings };
+  const repository = mainCheckoutPath(runner, repositoryPath);
+  if (!repository) {
+    const failure = `could not record Claude's trust for ${repositoryPath}: it is not in a Git repository`;
+    return { failure, warnings: [...warnings, failure] };
+  }
+  const recorded = recordClaudeTrust(repository, trust.files);
+  if (recorded.result === "written") return { trusted: repository, warnings };
+  if (recorded.result === "already") return { warnings };
+  const failure = `could not record Claude's trust for ${repository}: ${recorded.reason}`;
+  return { failure, warnings: [...warnings, failure] };
+}
 
 export function claudeTrustFiles(home = homedir()): ClaudeTrustFiles {
   return {

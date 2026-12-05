@@ -191,6 +191,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         base: "the branch used as the base",
         agent: "the agent harness",
         agent_status: "the agent status after sending the prompt",
+        trusted_repository: "the main checkout whose Claude trust this run recorded, when the setting is on",
+        trust_warning: "why Claude's trust could not be recorded, when the setting is on",
         warnings: "non-blocking warnings",
       },
     },
