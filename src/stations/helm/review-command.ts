@@ -9,7 +9,7 @@ import type { Environment, Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { detectBackend } from "./backend.ts";
 import { HARNESS_TYPE_NAMES, isHarnessType } from "./harness-types.ts";
-import { changeIdError } from "./helm.ts";
+import { changeIdError } from "./delegate-command.ts";
 import { review, reviewTabsFor, type ReviewDependencies, type ReviewOptions, type ReviewReport } from "./review.ts";
 import { REVIEW_TEMPLATE_PATH } from "./review-prompt.ts";
 

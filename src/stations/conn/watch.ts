@@ -42,7 +42,8 @@ import {
   type WatcherState,
 } from "../../shared/watcher-files.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
-import { delegateQueued, readDelegateTemplate } from "../helm/helm.ts";
+import { readDelegateTemplate } from "../helm/delegate-prompt.ts";
+import { delegateQueued } from "../helm/delegate-queued.ts";
 import { paneStateFor } from "../helm/review.ts";
 import { reviewForWatcher } from "../helm/review-watcher.ts";
 import { readReviewTemplate } from "../helm/review-prompt.ts";

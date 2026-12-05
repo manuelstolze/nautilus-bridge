@@ -23,7 +23,7 @@ import {
   startHcAgent,
   waitForHcAgent,
 } from "./hc-agent-pane.ts";
-import { fillTemplate, oneLinePrompt } from "./helm.ts";
+import { fillTemplate, oneLinePrompt } from "./delegate-prompt.ts";
 import { ensureRepositoryWorkspace, WorktreeError } from "./worktree.ts";
 
 // `bridge specify <repository-id> --readiness` opens a specify session: one

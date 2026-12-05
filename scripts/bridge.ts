@@ -16,7 +16,9 @@ import { stateDirectory } from "../src/shared/watcher-files.ts";
 import type { Logbook } from "../src/shared/logbook.ts";
 import type { ReviewTabs } from "../src/stations/helm/agent-pane.ts";
 import type { Environment, Runner } from "../src/shared/types.ts";
-import { HARNESS_TYPES, runDelegateCommand, type AgentPane, type DelegateReport } from "../src/stations/helm/helm.ts";
+import { HARNESS_TYPES, type AgentPane } from "../src/stations/helm/helm.ts";
+import { runDelegateCommand } from "../src/stations/helm/delegate-command.ts";
+import type { DelegateReport } from "../src/stations/helm/delegate-report.ts";
 
 const systemRunner: Runner = {
   run(command, args, options = {}) {

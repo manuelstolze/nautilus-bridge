@@ -103,12 +103,17 @@ nautilus-bridge/
 │       ├── helm/
 │       │   ├── agent-pane.ts    # the Herdr TUI side of a delegation
 │       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
+│       │   ├── delegate-change.ts # reads and checks the change a delegation sends
+│       │   ├── delegate-command.ts # bridge delegate: arguments and the command's run
 │       │   ├── delegate-prompt.md
+│       │   ├── delegate-prompt.ts # reads the delegation template and fills its sections
+│       │   ├── delegate-queued.ts # delegates a change the watcher has claimed
+│       │   ├── delegate-report.ts # the delegation report and its stop helpers
 │       │   ├── git-worktree.ts  # Git worktrees for herdr-core
 │       │   ├── harness-check.ts # the harness check before a claim or review
 │       │   ├── harness-types.ts # harness types and Herdr agent names
 │       │   ├── hc-agent-pane.ts # the herdr-core side of a delegation and review
-│       │   ├── helm.ts
+│       │   ├── helm.ts          # delegate: from the checks through the claim to the prompt
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
 │       │   ├── review-command.ts # bridge review: usage, arguments, and text output

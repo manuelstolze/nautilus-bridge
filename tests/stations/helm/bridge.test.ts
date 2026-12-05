@@ -13,12 +13,12 @@ import { main, watcherLaunch } from "../../../scripts/bridge.ts";
 import {
   HARNESS_TYPES,
   delegate,
-  delegateQueued,
-  runDelegateCommand,
   type DelegateOptions,
   type Dependencies,
   type Runtime,
 } from "../../../src/stations/helm/helm.ts";
+import { runDelegateCommand } from "../../../src/stations/helm/delegate-command.ts";
+import { delegateQueued } from "../../../src/stations/helm/delegate-queued.ts";
 import type { AgentPane, PaneFailure, PrepareOptions, ReadyPane } from "../../../src/stations/helm/agent-pane.ts";
 import { HERDR_AGENT_NAME } from "../../../src/stations/helm/harness-types.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";

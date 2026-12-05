@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fillTemplate, templateSection } from "./helm.ts";
+import { fillTemplate, templateSection } from "./delegate-prompt.ts";
 
 // The review prompt template: one shared part, an uncommitted-changes part,
 // and one `# Axis: <name>` section per review axis.

@@ -34,7 +34,7 @@ import {
   isHarnessType,
   type HarnessType,
 } from "./harness-types.ts";
-import { documentReading, oneLinePrompt } from "./helm.ts";
+import { documentReading, oneLinePrompt } from "./delegate-prompt.ts";
 import { renderReviewPrompt, reviewAxes } from "./review-prompt.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { invalidBranchName } from "./repository.ts";
