@@ -13,8 +13,8 @@ import {
   supportsVersion,
 } from "../../src/shared/versions.ts";
 
-test("supports versions in the approved Logbook, Charts, and Lookout ranges", () => {
-  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^2.0", charts: "^4.0", lookout: "^2.0" });
+test("supports versions in the approved Logbook, Charts, Lookout, and Library ranges", () => {
+  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^2.0", charts: "^4.0", lookout: "^2.0", library: "^2.0" });
   for (const version of ["2.0.0", "2.4.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.lookout), true, version);
   }
@@ -23,6 +23,9 @@ test("supports versions in the approved Logbook, Charts, and Lookout ranges", ()
   }
   for (const version of ["4.0.0", "4.3.1"]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), true, version);
+  }
+  for (const version of ["2.0.0", "2.3.1"]) {
+    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.library), true, version);
   }
 });
 
@@ -43,6 +46,9 @@ test("refuses versions outside the ranges and malformed inputs", () => {
     undefined,
   ]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), false, String(version));
+  }
+  for (const version of ["1.2.0", "3.0.0"]) {
+    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.library), false, version);
   }
   for (const range of ["^1.0 ||", "|| ^2.0", "^1.0 || invalid", ""]) {
     assert.equal(supportsVersion("1.0.0", range), false, range);

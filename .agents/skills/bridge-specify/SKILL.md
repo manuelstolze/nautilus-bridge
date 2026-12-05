@@ -38,7 +38,7 @@ After the second, continue without readiness data. Otherwise, in "Clarify the ch
 
 ## Look up knowledge
 
-Use only `library` commands, never a shelf path. Run `library shelves --json`; a shelf with `status` `ok` is usable. Search with one short keyword each, and once with `--repo <repository-id>` alone; add `--type` only to narrow; never `find` without text or a filter. Read only needed sections; flag `status: draft` entries you rely on:
+Use only `library` commands, never a shelf path. Find `library` on `PATH`, or `node "$NAUTILUS_LIBRARY/bin/library.js"` when that is set. Run `library --version --json`; it is available only when its version is `^2.0`. Run `library shelf list --json`; a shelf with `status` `ok` is usable; keep their names for the offer. Search with one short keyword each, and once with `--repo <repository-id>` alone; add `--type` only to narrow; never `find` without text or a filter. Read only needed sections; flag `status: draft` entries you rely on:
 
 ```sh
 library find <keyword> --json
@@ -50,7 +50,7 @@ Keep only entry IDs and needed section excerpts. Show one alert:
 
 - `> ℹ️ **Library lookup:** searched all shelves for <topic and filters>; <n> matches; read <shelf/id (section)>, …`
 - `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
-- `> ℹ️ **Library not available.** Its command is missing or failed; continuing without knowledge lookup.`
+- `> ℹ️ **Library not available.** <why: command missing, version <v> outside ^2.0, or error message>; continuing without knowledge lookup.`
 - `> ℹ️ **Library has no shelves.** Continuing without knowledge lookup.`
 
 After the last two, skip the searches and the offer.
