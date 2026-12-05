@@ -149,7 +149,7 @@ test("without --readiness, specify gives a usage error and opens nothing", async
     if (result.kind !== "report") return;
     assert.equal(result.code, 1);
     assert.equal(result.report.error?.code, "usage");
-    assert.equal(result.report.message, "specify requires --readiness; it opens only readiness requests");
+    assert.equal(result.report.message, "--readiness is required");
     assert.deepEqual(world.calls, []);
     assertNothingOpened(world);
   });
