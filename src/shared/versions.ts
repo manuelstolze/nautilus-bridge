@@ -21,6 +21,7 @@ export function bridgeVersion(
   try {
     content = readFileSync(packagePath, "utf8");
   } catch (error) {
+    // Every read failure is reported to the caller as the result's error.
     return { error: error instanceof Error ? error.message : String(error) };
   }
   let record: unknown;

@@ -78,6 +78,7 @@ export function appendToDailyLog(directory: string, name: DailyLogName, record: 
     appendRecord(directory, name, record);
     return undefined;
   } catch (error) {
+    // Every append failure comes back as the warning, as documented above.
     return errorMessage(error);
   }
 }
@@ -156,10 +157,12 @@ function sweepExpired(directory: string, name: DailyLogName, time: Date, deleteF
       try {
         deleteFile(join(directory, fileName));
       } catch (error) {
+        // Retention reports each failure as a warning and never stops a writer.
         warnings.push(`cannot delete expired log ${fileName}: ${errorMessage(error)}`);
       }
     }
   } catch (error) {
+    // Retention reports each failure as a warning and never stops a writer.
     warnings.push(`cannot list expired logs: ${errorMessage(error)}`);
   }
   return warnings;
