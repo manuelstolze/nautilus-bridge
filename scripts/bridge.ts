@@ -195,6 +195,17 @@ export async function main(
       renderError: (error) => renderError(error, false),
     });
   }
+  if (command === "settings") {
+    const { runSettingsCommand, settingsText, settingsUsage } = await import("../src/shared/settings.ts");
+    const result = runSettingsCommand(args, environment, homedir());
+    if (result.kind === "help") {
+      process.stdout.write(`${settingsUsage()}\n`);
+      return 0;
+    }
+    if (result.kind === "error") return renderError(result.error, result.json);
+    process.stdout.write(result.json ? `${JSON.stringify(result.report)}\n` : settingsText(result.report));
+    return 0;
+  }
   if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {
     const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review-command.ts");

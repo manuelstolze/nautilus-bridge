@@ -465,6 +465,31 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     ],
   },
   {
+    name: "settings",
+    usage: ["[--trust-repository <on|off>] [--json]"],
+    summary: "Shows this machine's Bridge settings, or changes one.",
+    arguments: noArguments,
+    options: jsonObject({
+      "trust-repository": {
+        type: "string",
+        enum: ["on", "off"],
+        description: "record Claude's repository trust before Claude starts for delegate, the watcher, and review",
+      },
+      json: { type: "boolean", description: "print the result as JSON" },
+    }),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether the settings were read or changed",
+        path: "the settings file",
+        trust_repository: "whether the Bridge records Claude's repository trust before Claude starts",
+        changed: "whether the command changed the settings file",
+        warnings: "why the settings file could not be read, or that an invalid file was replaced",
+      },
+    },
+    errors: ["usage", "external"],
+  },
+  {
     name: "describe",
     usage: ["[--json]"],
     summary: "Describes the module, its error codes, and its commands, as prose or with --json as JSON.",
