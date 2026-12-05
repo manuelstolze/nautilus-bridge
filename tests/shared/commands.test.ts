@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
@@ -241,6 +242,24 @@ test("--help and -h print help with exit code 0 for every command", async () => 
       assert.equal(result.stderr, "", `${name} ${flag}`);
       assert.match(result.stdout, new RegExp(`^(?:Usage: )?\\s*bridge ${name}\\b`, "m"), `${name} ${flag}`);
     }
+  }
+});
+
+test("describe --json prints the stored snapshot, apart from the version", async () => {
+  const snapshot = readFileSync(new URL("../fixtures/describe.json", import.meta.url), "utf8");
+  const configHome = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = "/missing-bridge-config";
+  try {
+    const result = await capture(() => main(["describe", "--json"], noCommands, {}));
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    const described = JSON.parse(result.stdout) as { version: string };
+    assert.match(described.version, /^\d+\.\d+\.\d+$/);
+    // The version changes with every release, so the snapshot holds 0.0.0.
+    assert.equal(JSON.stringify({ ...described, version: "0.0.0" }), JSON.stringify(JSON.parse(snapshot)));
+  } finally {
+    if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = configHome;
   }
 });
 

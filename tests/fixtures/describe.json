@@ -1,0 +1,1260 @@
+{
+  "module": "bridge",
+  "version": "0.0.0",
+  "errors": [
+    {
+      "code": "usage",
+      "category": "usage",
+      "exit_code": 1,
+      "meaning": "the command, an argument, or an option is invalid"
+    },
+    {
+      "code": "not-found",
+      "category": "not-found",
+      "exit_code": 2,
+      "meaning": "the requested item does not exist"
+    },
+    {
+      "code": "volume-not-found",
+      "category": "not-found",
+      "exit_code": 2,
+      "meaning": "no volume with this name is registered"
+    },
+    {
+      "code": "entry-not-found",
+      "category": "not-found",
+      "exit_code": 2,
+      "meaning": "no entry has this repository ID"
+    },
+    {
+      "code": "unknown-repository",
+      "category": "not-found",
+      "exit_code": 2,
+      "meaning": "Charts lists no repository with this ID"
+    },
+    {
+      "code": "change-not-found",
+      "category": "not-found",
+      "exit_code": 2,
+      "meaning": "no change has this change ID"
+    },
+    {
+      "code": "unrecorded-change-not-found",
+      "category": "not-found",
+      "exit_code": 2,
+      "meaning": "the unrecorded change does not exist"
+    },
+    {
+      "code": "refused",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "a rule refuses the command"
+    },
+    {
+      "code": "not-approved",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "a required document is not approved"
+    },
+    {
+      "code": "prerequisites-open",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "one or more prerequisites are not done"
+    },
+    {
+      "code": "branch-mismatch",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "the recorded branch does not match"
+    },
+    {
+      "code": "worktree-exists",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "a worktree already exists for the branch"
+    },
+    {
+      "code": "ticket-mismatch",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "the ticket does not match the repository"
+    },
+    {
+      "code": "external",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "an external command or resource failed"
+    },
+    {
+      "code": "logbook-unavailable",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "the Logbook command is not available"
+    },
+    {
+      "code": "module-version-unsupported",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "a required module version is not supported"
+    },
+    {
+      "code": "repository-unavailable",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "the target repository is not available"
+    },
+    {
+      "code": "not-in-herdr",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "the command is not running inside Herdr TUI or herdr-core"
+    },
+    {
+      "code": "unsupported-runtime",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "the Node.js runtime is not supported"
+    },
+    {
+      "code": "claim-held",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "another machine holds the change claim"
+    },
+    {
+      "code": "claim-raced",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "the remote changed during the claim"
+    },
+    {
+      "code": "push-rejected",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "the remote rejected the claim push"
+    },
+    {
+      "code": "invalid-document",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "a document fails validation"
+    },
+    {
+      "code": "approval-order",
+      "category": "refused",
+      "exit_code": 3,
+      "meaning": "a document must be approved first"
+    },
+    {
+      "code": "remote-unreachable",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "the change volume remote cannot be reached"
+    },
+    {
+      "code": "unauthenticated",
+      "category": "external",
+      "exit_code": 4,
+      "meaning": "a tool's login is missing or was rejected"
+    },
+    {
+      "code": "worktree-missing",
+      "category": "usage",
+      "exit_code": 1,
+      "meaning": "the change has no worktree on this machine"
+    },
+    {
+      "code": "review-missing",
+      "category": "usage",
+      "exit_code": 1,
+      "meaning": "the change has no complete review report"
+    }
+  ],
+  "commands": [
+    {
+      "name": "view",
+      "usage": "[--no-watch] [--interval <seconds>] [--max-agents <n>]",
+      "summary": "Shows recorded and unrecorded changes in a read-only terminal viewer.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [],
+        "items": false,
+        "minItems": 0,
+        "maxItems": 0
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "no-watch": {
+            "type": "boolean",
+            "description": "do not start a watcher"
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 60,
+            "description": "seconds between watcher polls"
+          },
+          "max-agents": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "maximum changes this machine may hold"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "error": "the view prints nothing on standard output and takes no --json; an error's message goes to standard error"
+        }
+      },
+      "errors": [
+        "usage",
+        "refused",
+        "external",
+        "logbook-unavailable",
+        "module-version-unsupported",
+        "unsupported-runtime"
+      ]
+    },
+    {
+      "name": "watch",
+      "usage": "[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>] | --once | --pause | --resume | --status [--json] | --stop | --log [--date <YYYY-MM-DD> | --follow] [--json]",
+      "summary": "Runs the watcher in the foreground and checks queued changes.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [],
+        "items": false,
+        "minItems": 0,
+        "maxItems": 0
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "interval": {
+            "type": "integer",
+            "minimum": 60,
+            "description": "seconds between polls"
+          },
+          "max-agents": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "maximum changes this machine may hold"
+          },
+          "max-reviews": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "maximum watcher reviews running at once on this machine"
+          },
+          "backend": {
+            "type": "string",
+            "enum": ["hc", "herdr"],
+            "description": "backend for the watcher"
+          },
+          "once": {
+            "type": "boolean",
+            "description": "run one poll without delegation"
+          },
+          "pause": {
+            "type": "boolean",
+            "description": "pause this machine's queued delegation"
+          },
+          "resume": {
+            "type": "boolean",
+            "description": "resume this machine's queued delegation"
+          },
+          "status": {
+            "type": "boolean",
+            "description": "show whether this machine's watcher runs and its delegation is paused"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "with --status, print the status as JSON; with --log, print the stored JSON records unchanged"
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "stop this machine's running watcher, wherever it was started, and wait until it has exited"
+          },
+          "log": {
+            "type": "boolean",
+            "description": "print today's watcher log as readable lines"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "with --log, print this kept UTC day instead of today"
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "with --log, keep printing new events, also past UTC midnight, until interrupted"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "watcher_running": "with --status --json: whether a live watcher holds this machine's lock",
+          "delegation_paused": "with --status --json: whether this machine's queued delegation is paused; an unreadable or invalid pause file counts as paused",
+          "delegation_paused_since": "with --status --json: the ISO time the pause began, or null when not paused or unknown",
+          "warnings": "with --status --json: why the pause state could not be read, if it could not"
+        }
+      },
+      "events": [
+        {
+          "name": "bridge.watch.started",
+          "severity": "INFO",
+          "attributes": [
+            "mode",
+            "interval",
+            "machine",
+            "max_agents",
+            "max_reviews",
+            "process.pid",
+            "delegation_paused",
+            "backend",
+            "backend_source"
+          ],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.stopped",
+          "severity": "INFO",
+          "attributes": [],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.stopped.interrupted",
+          "severity": "INFO",
+          "attributes": [],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.stopped.error",
+          "severity": "ERROR",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.stop.requested",
+          "severity": "INFO",
+          "attributes": ["process.pid"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.delegation.paused",
+          "severity": "INFO",
+          "attributes": [],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.delegation.resumed",
+          "severity": "INFO",
+          "attributes": [],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.lock.takeover",
+          "severity": "WARN",
+          "attributes": ["process.pid"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.error",
+          "severity": "ERROR",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.startup.warning",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.tool.unavailable",
+          "severity": "WARN",
+          "attributes": ["tool", "reason", "hosts"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.state.write_failed",
+          "severity": "WARN",
+          "attributes": ["path", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.state.update_failed",
+          "severity": "WARN",
+          "attributes": ["path", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.retention.warning",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.delegation_pause.warning",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.version.changed",
+          "severity": "WARN",
+          "attributes": ["version.start", "version.current"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.version.unreadable",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.claims_seen.invalid",
+          "severity": "WARN",
+          "attributes": ["path"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.merged",
+          "severity": "INFO",
+          "attributes": ["change.id", "merge_request.url"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.usage",
+          "severity": "INFO",
+          "attributes": [
+            "change.id",
+            "harness.type",
+            "sessions",
+            "usage.status",
+            "gen_ai.usage.input_tokens",
+            "gen_ai.usage.output_tokens",
+            "gen_ai.usage.cache_read.input_tokens",
+            "gen_ai.usage.cache_creation.input_tokens"
+          ],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.mr.status",
+          "severity": "INFO",
+          "attributes": ["change.id", "merge_request.url", "merge_request.status"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.refresh.warning",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.delegated",
+          "severity": "INFO",
+          "attributes": ["change.id", "branch", "harness.type"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.skipped",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.not_claimed",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.waiting",
+          "severity": "INFO",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.claim_stale",
+          "severity": "WARN",
+          "attributes": ["change.id"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.delegation_failed",
+          "severity": "ERROR",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.space_warning",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.branch_warning",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.delegation_warning",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.change.error",
+          "severity": "ERROR",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.logbook.warning",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": ["change.id", "host.name"]
+        },
+        {
+          "name": "bridge.watch.retrying",
+          "severity": "WARN",
+          "attributes": ["reason", "attempt", "retry_after"],
+          "optional_attributes": ["change.id", "host.name"]
+        },
+        {
+          "name": "bridge.watch.recovered",
+          "severity": "INFO",
+          "attributes": ["attempts"],
+          "optional_attributes": ["change.id", "host.name"]
+        },
+        {
+          "name": "bridge.watch.host.skipped",
+          "severity": "WARN",
+          "attributes": ["change.id", "host.name", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.started",
+          "severity": "INFO",
+          "attributes": ["change.id", "commit"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.clean",
+          "severity": "INFO",
+          "attributes": ["change.id", "commit"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.findings",
+          "severity": "WARN",
+          "attributes": ["change.id", "commit"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.incomplete",
+          "severity": "WARN",
+          "attributes": ["change.id", "commit"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.start_failed",
+          "severity": "ERROR",
+          "attributes": ["change.id", "commit", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.end_failed",
+          "severity": "ERROR",
+          "attributes": ["change.id", "commit", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.error",
+          "severity": "ERROR",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.review.warning",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.cleanup.done",
+          "severity": "INFO",
+          "attributes": ["change.id", "path"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.cleanup.kept",
+          "severity": "INFO",
+          "attributes": ["change.id", "path", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.cleanup.kept_local",
+          "severity": "WARN",
+          "attributes": ["change.id", "branch", "reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.cleanup.skipped",
+          "severity": "INFO",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        },
+        {
+          "name": "bridge.watch.cleanup.warning",
+          "severity": "WARN",
+          "attributes": ["change.id", "reason"],
+          "optional_attributes": []
+        }
+      ],
+      "errors": [
+        "usage",
+        "refused",
+        "external",
+        "not-in-herdr",
+        "logbook-unavailable",
+        "module-version-unsupported",
+        "unsupported-runtime"
+      ]
+    },
+    {
+      "name": "delegate",
+      "usage": "<change-id> --branch <branch> --base <ref> [options] | <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [options]",
+      "summary": "Sends an approved change to an agent in a Herdr TUI or herdr-core worktree.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "title": "change-id",
+            "description": "a recorded change ID or an unrecorded <repository-id>/<slug>",
+            "pattern": "^(?:[A-Z][A-Z0-9]{2,4}-[0-9]{4}|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)$"
+          }
+        ],
+        "items": false,
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "the implementation branch"
+          },
+          "base": {
+            "type": "string",
+            "description": "the target branch or ref"
+          },
+          "repo-path": {
+            "type": "string",
+            "description": "local path to the target repository"
+          },
+          "harness-type": {
+            "type": "string",
+            "enum": ["pi", "claude"],
+            "description": "agent harness"
+          },
+          "resume": {
+            "type": "boolean",
+            "description": "resume an existing worktree"
+          },
+          "model": {
+            "type": "string",
+            "description": "harness model from this machine's published list"
+          },
+          "review": {
+            "type": "boolean",
+            "description": "have the agent add the nautilus-review label to the merge request"
+          },
+          "with-review": {
+            "type": "boolean",
+            "description": "with resume, give the agent the change's latest review report"
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "seconds to wait for an agent"
+          },
+          "unrecorded": {
+            "type": "boolean",
+            "description": "read an unrecorded change from the temporary folder"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "print the result as JSON"
+          }
+        },
+        "required": ["branch", "base"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "ok": "whether the delegation prompt was sent",
+          "outcome": "delegated or resumed",
+          "message": "the result message",
+          "change": "the change ID",
+          "workspace": "the Herdr workspace ID, on Herdr TUI only",
+          "worktree": "the worktree path",
+          "branch": "the implementation branch",
+          "base": "the branch used as the base",
+          "agent": "the agent harness",
+          "agent_status": "the agent status after sending the prompt",
+          "warnings": "non-blocking warnings"
+        }
+      },
+      "events": [
+        {
+          "name": "bridge.command.module_failed",
+          "severity": "WARN",
+          "attributes": [
+            "bridge.command",
+            "module",
+            "module.args",
+            "process.exit.code",
+            "error.code",
+            "reason",
+            "process.pid"
+          ],
+          "optional_attributes": ["change.id"]
+        },
+        {
+          "name": "bridge.command.log.retention_failed",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        }
+      ],
+      "errors": [
+        "usage",
+        "not-found",
+        "volume-not-found",
+        "change-not-found",
+        "unrecorded-change-not-found",
+        "refused",
+        "not-approved",
+        "prerequisites-open",
+        "branch-mismatch",
+        "worktree-exists",
+        "ticket-mismatch",
+        "external",
+        "logbook-unavailable",
+        "module-version-unsupported",
+        "repository-unavailable",
+        "not-in-herdr",
+        "unsupported-runtime",
+        "claim-held",
+        "claim-raced",
+        "push-rejected",
+        "invalid-document",
+        "approval-order",
+        "remote-unreachable",
+        "review-missing"
+      ]
+    },
+    {
+      "name": "review",
+      "usage": "<change-id> [options] | <repository-id>/<slug> --unrecorded --branch <branch> [options]",
+      "summary": "Starts an advisory review of a delegated change in its Herdr TUI or herdr-core worktree.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "title": "change-id",
+            "description": "a recorded change ID or an unrecorded <repository-id>/<slug>",
+            "pattern": "^(?:[A-Z][A-Z0-9]{2,4}-[0-9]{4}|[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)$"
+          }
+        ],
+        "items": false,
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "the change's branch when none is recorded"
+          },
+          "base": {
+            "type": "string",
+            "description": "the base to compare with"
+          },
+          "repo-path": {
+            "type": "string",
+            "description": "local path to the target repository"
+          },
+          "harness-type": {
+            "type": "string",
+            "enum": ["pi", "claude"],
+            "description": "harness for the review agents"
+          },
+          "unrecorded": {
+            "type": "boolean",
+            "description": "read an unrecorded change from the temporary folder"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "print the result as JSON"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "ok": "whether every review agent received its prompt",
+          "message": "the result message",
+          "change": "the change ID",
+          "repository": "the repository ID",
+          "worktree": "the worktree path",
+          "workspace": "the Herdr workspace ID, on Herdr TUI only",
+          "branch": "the reviewed branch",
+          "base": "the base the branch is compared with",
+          "commit": "the reviewed head commit",
+          "merge_base": "the merge base of the commit and the base",
+          "uncommitted_changes": "whether the worktree had uncommitted changes, which are not reviewed",
+          "report": "the review report folder",
+          "tabs": "each review axis with its tab, pane, harness type, status, axis file, and outcome",
+          "warnings": "non-blocking warnings"
+        }
+      },
+      "events": [
+        {
+          "name": "bridge.command.module_failed",
+          "severity": "WARN",
+          "attributes": [
+            "bridge.command",
+            "module",
+            "module.args",
+            "process.exit.code",
+            "error.code",
+            "reason",
+            "process.pid"
+          ],
+          "optional_attributes": ["change.id"]
+        },
+        {
+          "name": "bridge.command.log.retention_failed",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        }
+      ],
+      "errors": [
+        "usage",
+        "not-found",
+        "volume-not-found",
+        "change-not-found",
+        "unrecorded-change-not-found",
+        "refused",
+        "branch-mismatch",
+        "external",
+        "logbook-unavailable",
+        "module-version-unsupported",
+        "repository-unavailable",
+        "not-in-herdr",
+        "unsupported-runtime",
+        "unauthenticated",
+        "remote-unreachable",
+        "worktree-missing"
+      ]
+    },
+    {
+      "name": "prepare",
+      "usage": "<repository> [--unrecorded] [--repo-path <path>] [--json]",
+      "summary": "Resolves a repository and reports the facts needed to specify a change.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "title": "repository",
+            "description": "a repository ID, name, or local path"
+          }
+        ],
+        "items": false,
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "unrecorded": {
+            "type": "boolean",
+            "description": "skip repository key and Logbook checks"
+          },
+          "repo-path": {
+            "type": "string",
+            "description": "local path to use when Charts has no usable path"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "print the result as JSON"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "repository": "the resolved repository ID, name, key from its Logbook key record, local path, and ticket key, or null",
+          "candidates": "repository IDs and names to choose from",
+          "volume": "the selected Logbook volume or null; omitted for unrecorded changes",
+          "instructions": "paths to existing instruction files, or null when a file is absent",
+          "logbook_check": "Logbook warnings; omitted for unrecorded changes or when Logbook is unavailable",
+          "needs_owner": "items that need a change owner, each with a code, message, and details"
+        }
+      },
+      "events": [
+        {
+          "name": "bridge.command.module_failed",
+          "severity": "WARN",
+          "attributes": [
+            "bridge.command",
+            "module",
+            "module.args",
+            "process.exit.code",
+            "error.code",
+            "reason",
+            "process.pid"
+          ],
+          "optional_attributes": ["change.id"]
+        },
+        {
+          "name": "bridge.command.log.retention_failed",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        }
+      ],
+      "errors": ["usage", "external", "module-version-unsupported"]
+    },
+    {
+      "name": "specify",
+      "usage": "<repository-id> --readiness [--harness-type <pi|claude>] [--json]",
+      "summary": "Opens an agent session that specifies a change with bridge-specify; --readiness asks it to make the repository agent-ready.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "title": "repository-id",
+            "description": "a repository ID that Charts lists"
+          }
+        ],
+        "items": false,
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "readiness": {
+            "type": "boolean",
+            "description": "ask the session to make the repository agent-ready; required"
+          },
+          "harness-type": {
+            "type": "string",
+            "enum": ["pi", "claude"],
+            "description": "harness for the session (default: claude)"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "print the result as JSON"
+          }
+        },
+        "required": ["readiness"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "repository": "the repository ID",
+          "backend": "hc or herdr",
+          "harness_type": "the session's harness",
+          "space": "the herdr-app space on herdr-core, or the Herdr TUI workspace ID"
+        }
+      },
+      "events": [
+        {
+          "name": "bridge.command.module_failed",
+          "severity": "WARN",
+          "attributes": [
+            "bridge.command",
+            "module",
+            "module.args",
+            "process.exit.code",
+            "error.code",
+            "reason",
+            "process.pid"
+          ],
+          "optional_attributes": ["change.id"]
+        },
+        {
+          "name": "bridge.command.log.retention_failed",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        }
+      ],
+      "errors": [
+        "usage",
+        "unknown-repository",
+        "repository-unavailable",
+        "external",
+        "not-in-herdr",
+        "unsupported-runtime"
+      ]
+    },
+    {
+      "name": "queue",
+      "usage": "<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>] [--repo-path <path>] [--json]",
+      "summary": "Queues an approved change for the watcher.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "title": "change-id",
+            "description": "a recorded change ID in the form <KEY>-<NNNN>",
+            "pattern": "^[A-Z][A-Z0-9]{2,4}-[0-9]{4}$"
+          }
+        ],
+        "items": false,
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "the implementation branch"
+          },
+          "harness-type": {
+            "type": "string",
+            "enum": ["pi", "claude"],
+            "description": "agent harness"
+          },
+          "machine": {
+            "type": "string",
+            "description": "machine whose watcher may delegate the change"
+          },
+          "model": {
+            "type": "string",
+            "description": "harness model from this machine's published list"
+          },
+          "review": {
+            "type": "boolean",
+            "description": "request an advisory review when the watcher delegates"
+          },
+          "no-review": {
+            "type": "boolean",
+            "description": "do not request an advisory review"
+          },
+          "repo-path": {
+            "type": "string",
+            "description": "local path to the target repository"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "print the result as JSON"
+          }
+        },
+        "required": ["branch"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "ok": "whether the change is queued",
+          "message": "the result message",
+          "change": "the change ID",
+          "branch": "the implementation branch",
+          "harness_type": "the agent harness",
+          "harness_model": "the selected model, or default",
+          "review_request": "whether the delegation requests an advisory review",
+          "remote": "the target repository's origin remote, or null",
+          "queued": "whether the change is queued",
+          "target_machine": "the target machine, or null"
+        }
+      },
+      "events": [
+        {
+          "name": "bridge.command.module_failed",
+          "severity": "WARN",
+          "attributes": [
+            "bridge.command",
+            "module",
+            "module.args",
+            "process.exit.code",
+            "error.code",
+            "reason",
+            "process.pid"
+          ],
+          "optional_attributes": ["change.id"]
+        },
+        {
+          "name": "bridge.command.log.retention_failed",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        }
+      ],
+      "errors": [
+        "usage",
+        "not-found",
+        "volume-not-found",
+        "change-not-found",
+        "refused",
+        "external",
+        "logbook-unavailable",
+        "module-version-unsupported",
+        "unsupported-runtime",
+        "not-approved",
+        "branch-mismatch",
+        "ticket-mismatch",
+        "repository-unavailable",
+        "claim-held",
+        "push-rejected",
+        "invalid-document",
+        "approval-order",
+        "remote-unreachable"
+      ]
+    },
+    {
+      "name": "unqueue",
+      "usage": "<change-id> [--json]",
+      "summary": "Removes the queue flag of a change that is not claimed.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "title": "change-id",
+            "description": "a recorded change ID in the form <KEY>-<NNNN>",
+            "pattern": "^[A-Z][A-Z0-9]{2,4}-[0-9]{4}$"
+          }
+        ],
+        "items": false,
+        "minItems": 1,
+        "maxItems": 1
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "json": {
+            "type": "boolean",
+            "description": "print the result as JSON"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "ok": "whether the change was removed from the queue",
+          "message": "the result message",
+          "change": "the change ID",
+          "queued": "whether the change is queued"
+        }
+      },
+      "events": [
+        {
+          "name": "bridge.command.module_failed",
+          "severity": "WARN",
+          "attributes": [
+            "bridge.command",
+            "module",
+            "module.args",
+            "process.exit.code",
+            "error.code",
+            "reason",
+            "process.pid"
+          ],
+          "optional_attributes": ["change.id"]
+        },
+        {
+          "name": "bridge.command.log.retention_failed",
+          "severity": "WARN",
+          "attributes": ["reason"],
+          "optional_attributes": []
+        }
+      ],
+      "errors": [
+        "usage",
+        "not-found",
+        "volume-not-found",
+        "change-not-found",
+        "refused",
+        "external",
+        "logbook-unavailable",
+        "module-version-unsupported",
+        "unsupported-runtime",
+        "claim-held",
+        "claim-raced",
+        "push-rejected",
+        "invalid-document",
+        "approval-order",
+        "remote-unreachable"
+      ]
+    },
+    {
+      "name": "describe",
+      "usage": "[--json]",
+      "summary": "Describes the module, its error codes, and its commands, as prose or with --json as JSON.",
+      "arguments": {
+        "type": "array",
+        "prefixItems": [],
+        "items": false,
+        "minItems": 0,
+        "maxItems": 0
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "json": {
+            "type": "boolean",
+            "description": "print the description as JSON"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "fields": {
+          "module": "the module name",
+          "version": "the module version",
+          "errors": "every error code with its category, exit code, and meaning",
+          "commands": "each command with its summary, schemas, output fields, and error codes",
+          "harness_models": "the models available for each harness on this machine",
+          "warnings": "configuration warnings for the harness model list"
+        }
+      },
+      "errors": ["usage"]
+    }
+  ],
+  "harness_models": {
+    "claude": ["default", "opus", "sonnet", "haiku"],
+    "pi": ["default"]
+  },
+  "warnings": []
+}
