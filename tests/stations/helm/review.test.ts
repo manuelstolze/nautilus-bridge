@@ -587,8 +587,24 @@ test("an unknown option is a usage error", async () => {
   assert.equal(code, 1);
   assert.equal(report.error?.code, "usage");
   assert.equal(report.message, "unknown option: --resume");
-  assert.throws(() => parseReviewOptions(["NBR-0006", "--harness-type", "vim"]), /--harness-type must be one of/);
+  assert.deepEqual(parseReviewOptions(["NBR-0006", "--harness-type", "vim"]), {
+    error: "--harness-type must be one of pi, claude",
+  });
   assert.equal(parseReviewOptions(["--help"]), "help");
+});
+
+test("a value with a leading dash is a usage error", async () => {
+  const result = await runReviewCommand(
+    ["NBR-0001", "--harness-type", "-x", "--json"],
+    { run: () => ({ code: 1, stdout: "", stderr: "" }) },
+    {},
+  );
+  assert.equal(result.kind, "report");
+  const { code, report, json } = result as Extract<typeof result, { kind: "report" }>;
+  assert.equal(code, 1);
+  assert.equal(json, true);
+  assert.equal(report.error?.code, "usage");
+  assert.equal(report.message, "--harness-type needs a value, not -x");
 });
 
 // Watcher reviews (NBR-0073)

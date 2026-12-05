@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
+import { bridgeCommand } from "../../shared/commands.ts";
 import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { discoverModules, isDirectory, moduleTransport } from "../../shared/modules.ts";
@@ -100,18 +102,6 @@ export function renderReviewPrompt(template: string, axis: string, values: Revie
   });
 }
 
-export const REVIEW_OPTIONS = [
-  "--harness-type",
-  "--repo-path",
-  "--branch",
-  "--base",
-  "--json",
-  "--unrecorded",
-  "--help",
-  "-h",
-] as const;
-const REVIEW_VALUE_OPTIONS = ["--harness-type", "--repo-path", "--branch", "--base"] as const;
-
 export type ReviewOptions = {
   changeId: string;
   unrecorded: boolean;
@@ -197,61 +187,42 @@ export function reviewUsage(): string {
   ].join("\n");
 }
 
-export function parseReviewOptions(args: string[]): ReviewOptions | "help" {
-  if (args.includes("--help") || args.includes("-h")) return "help";
-  const positional: string[] = [];
-  const values: Record<string, string> = {};
-  let json = false;
-  let unrecorded = false;
-  const valueOptions = new Set<string>(REVIEW_VALUE_OPTIONS);
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument.startsWith("-") && !REVIEW_OPTIONS.includes(argument as (typeof REVIEW_OPTIONS)[number])) {
-      throw new Error(`unknown option: ${argument}`);
-    }
-    if (argument === "--json") {
-      json = true;
-      continue;
-    }
-    if (argument === "--unrecorded") {
-      unrecorded = true;
-      continue;
-    }
-    if (valueOptions.has(argument)) {
-      const value = args[index + 1];
-      if (!value || value.startsWith("-")) throw new Error(`${argument} requires a value`);
-      values[argument] = value;
-      index += 1;
-      continue;
-    }
-    positional.push(argument);
-  }
-  const idForm = unrecorded ? "<repository-id>/<slug>" : "<KEY>-<NNNN>";
-  if (positional.length !== 1) throw new Error(`review requires ${idForm}`);
-  const changeId = positional[0];
-  if (unrecorded) {
-    const match = /^[a-z0-9]+(?:-[a-z0-9]+)*\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(changeId);
-    if (!match || /^[0-9]{4}$/.test(match[1])) {
-      throw new Error(
-        "unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only",
-      );
-    }
-  } else if (!CHANGE_ID.test(changeId)) {
-    throw new Error("change ID must be <KEY>-<NNNN>, for example NBR-0006");
-  }
-  const harnessType = values["--harness-type"];
-  if (harnessType !== undefined && !isHarnessType(harnessType)) {
-    throw new Error(`--harness-type must be one of: ${HARNESS_TYPE_NAMES.join(", ")}`);
-  }
+export function parseReviewOptions(args: string[]): ReviewOptions | "help" | { error: string } {
+  const parsed = parseCommandArguments(bridgeCommand("review"), args);
+  if (!parsed.ok) return { error: parsed.message };
+  if (parsed.help) return "help";
+  const { options } = parsed;
+  const changeId = parsed.positionals[0];
+  const unrecorded = booleanOption(options, "unrecorded");
+  const idError = changeIdError(changeId, unrecorded);
+  if (idError) return { error: idError };
+  const harnessType = stringOption(options, "harness-type");
+  const branch = stringOption(options, "branch");
+  const base = stringOption(options, "base");
+  const repoPath = stringOption(options, "repo-path");
   return {
     changeId,
     unrecorded,
-    branch: values["--branch"],
-    base: values["--base"],
-    repoPath: values["--repo-path"] ? resolve(values["--repo-path"]) : undefined,
-    harnessType: harnessType as HarnessType | undefined,
-    json,
+    ...(branch !== undefined ? { branch } : {}),
+    ...(base !== undefined ? { base } : {}),
+    repoPath: repoPath === undefined ? undefined : resolve(repoPath),
+    harnessType: harnessType !== undefined && isHarnessType(harnessType) ? harnessType : undefined,
+    json: booleanOption(options, "json"),
   };
+}
+
+// The form rules the command table cannot express: --unrecorded takes only
+// <repository-id>/<slug> with a slug that is not four digits, and a recorded
+// change only <KEY>-<NNNN>.
+function changeIdError(changeId: string, unrecorded: boolean): string | undefined {
+  if (unrecorded) {
+    const match = /^[a-z0-9]+(?:-[a-z0-9]+)*\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(changeId);
+    if (!match || /^[0-9]{4}$/.test(match[1]))
+      return "unrecorded change ID must be <repository-id>/<slug>, both lowercase kebab-case, and the slug must not be four digits only";
+    return undefined;
+  }
+  if (!CHANGE_ID.test(changeId)) return "change ID must be <KEY>-<NNNN>, for example NBR-0006";
+  return undefined;
 }
 
 function stop(code: ErrorCode, message: string, details: Partial<ReviewReport> = {}): ReviewReport {
@@ -658,11 +629,9 @@ export async function runReviewCommand(
   environment: Environment,
   overrides: Partial<Pick<ReviewDependencies, "logbook" | "reviewTabs" | "modules" | "temporaryDirectory">> = {},
 ): Promise<ReviewCommandResult> {
-  let options: ReviewOptions | "help";
-  try {
-    options = parseReviewOptions(args);
-  } catch (error) {
-    const report = stop("usage", error instanceof Error ? error.message : String(error));
+  const options = parseReviewOptions(args);
+  if (typeof options === "object" && "error" in options) {
+    const report = stop("usage", options.error);
     return { kind: "report", code: errorExitCode(report.error!), report, json: args.includes("--json") };
   }
   if (options === "help") return { kind: "help", code: 0 };
