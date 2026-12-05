@@ -194,14 +194,58 @@ test("no command's options schema lists help", () => {
   }
 });
 
-test("--help and -h print help with exit code 0 for every command", async () => {
+test("--help and -h print help with exit code 0 for every command, also after an unknown option", async () => {
   for (const { name } of BRIDGE_COMMANDS) {
-    for (const flag of ["--help", "-h"]) {
-      const result = await capture(() => main([name, flag], noCommands, {}));
-      assert.equal(result.code, 0, `${name} ${flag}`);
-      assert.equal(result.stderr, "", `${name} ${flag}`);
-      assert.match(result.stdout, new RegExp(`^(?:Usage: )?\\s*bridge ${name}\\b`, "m"), `${name} ${flag}`);
+    for (const args of [["--help"], ["-h"], ["--bogus", "--help"], ["--bogus", "-h"]]) {
+      const label = `${name} ${args.join(" ")}`;
+      const result = await capture(() => main([name, ...args], noCommands, {}));
+      assert.equal(result.code, 0, label);
+      assert.equal(result.stderr, "", label);
+      assert.match(result.stdout, new RegExp(`^(?:Usage: )?\\s*bridge ${name}\\b`, "m"), label);
     }
+  }
+});
+
+// view, watch, and describe print a usage error as text on standard error
+// even with --json, as before the shared parser; the others print it as JSON
+// on standard output when --json is given.
+const TEXT_USAGE_ERRORS = ["view", "watch", "describe"];
+
+test("an invalid argument is a usage error with exit code 1 on each command's stream, with and without --json", async () => {
+  for (const name of TEXT_USAGE_ERRORS)
+    assert.ok(
+      BRIDGE_COMMANDS.some((command) => command.name === name),
+      name,
+    );
+  for (const { name } of BRIDGE_COMMANDS) {
+    const text = await capture(() => main([name, "--bogus"], noCommands, {}));
+    assert.equal(text.code, 1, name);
+    assert.equal(text.stdout, "", name);
+    assert.match(text.stderr, /^unknown option: --bogus\n/, name);
+
+    const json = await capture(() => main([name, "--bogus", "--json"], noCommands, {}));
+    assert.equal(json.code, 1, `${name} --json`);
+    if (TEXT_USAGE_ERRORS.includes(name)) {
+      assert.equal(json.stdout, "", `${name} --json`);
+      assert.match(json.stderr, /^unknown option: --bogus\n/, `${name} --json`);
+    } else {
+      assert.equal(json.stderr, "", `${name} --json`);
+      const output = JSON.parse(json.stdout) as { error: { code: string; message: string } };
+      assert.equal(output.error.code, "usage", `${name} --json`);
+      assert.equal(output.error.message, "unknown option: --bogus", `${name} --json`);
+    }
+  }
+});
+
+test("--option=value and option values with a leading dash are usage errors", async () => {
+  for (const args of [
+    ["queue", "NBR-0001", "--branch=feat/x", "--json"],
+    ["review", "NBR-0001", "--harness-type", "-x", "--json"],
+    ["delegate", "NBR-0001", "--branch", "-x", "--base", "main", "--json"],
+  ]) {
+    const result = await capture(() => main(args, noCommands, {}));
+    assert.equal(result.code, 1, args.join(" "));
+    assert.equal((JSON.parse(result.stdout) as { error: { code: string } }).error.code, "usage", args.join(" "));
   }
 });
 
