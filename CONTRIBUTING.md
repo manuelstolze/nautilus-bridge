@@ -20,6 +20,10 @@ The skill layout and the command-line contract follow [the shared conventions](.
 
 The Bridge uses the [shared Nautilus toolchain](./docs/overview.md#toolchain) and Oxlint. All tooling is TypeScript that Node runs directly: `tsconfig.json` sets `erasableSyntaxOnly`, the type check is `tsc --noEmit`, and tests use `node:test`. Beyond `strict`, `tsconfig.json` sets `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `noImplicitOverride`, and `exactOptionalPropertyTypes`, and it includes `src`. Oxlint runs type-aware with `oxlint-tsgolint`, configured in `.oxlintrc.json`: `no-floating-promises`, `no-misused-promises`, `switch-exhaustiveness-check`, and the rules of ESLint's recommended set that Oxlint offers ([ADR 0041](./docs/adr/0041-oxlint-type-aware-linting-replaces-eslint.md)). Add a runtime dependency only when the standard library is not enough. `bin/bridge.js` is the `bridge` command; it checks Node before it loads the Bridge.
 
+Prettier formats the code and JSON files (`.ts`, `.js`, `.mjs`, `.json`) with a print width of 120 and its other defaults, set in `.prettierrc.json`; `.prettierignore` leaves out Markdown, YAML, `package-lock.json`, `brand/`, and `templates/`. Run `npm run format` to rewrite them; `npm run check` fails on an unformatted file. `.git-blame-ignore-revs` lists the format-only commits; run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so that `git blame` skips them.
+
+A catch around a file-system call handles only the error codes it expects, such as a missing file through `isMissingFile` from `src/shared/files.ts`, and rethrows any other. Split a try that reads a file and parses it, so the read rethrows and only the parse may fail silently. A catch around parsing alone may stay bare; every other catch that swallows errors broadly carries a one-line comment saying why.
+
 ## Repository files
 
 Every Nautilus module has these files at its root.
@@ -155,7 +159,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
 | [AGENTS.md](./AGENTS.md) | Entry point, for any agent working in this repository; `CLAUDE.md` links to it | The Nautilus command reference: what each tool holds and how to list its scopes |
-| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline with the boundary files, the tooling with the compiler flags and the linter, repository files, versions, branches and merge requests, commit messages, skill notes, the workflow, checks and testing, the merge request checklist, and this map |
+| CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline with the boundary files, the tooling with the compiler flags, the linter, the formatter, and the catch rule, repository files, versions, branches and merge requests, commit messages, skill notes, the workflow, checks and testing, the merge request checklist, and this map |
 
 Some steps are copied between skills on purpose, so each skill works when loaded alone: "Choose the path" in three skills and finding a module in four.
 
@@ -170,7 +174,7 @@ Install dependencies with `npm ci`. Every Nautilus module has a `typecheck` scri
 
 No test asserts a fixed version of the module. Tests read the expected version from `package.json`, so a version bump needs no test change.
 
-In the Bridge, `npm run check` runs Oxlint, the link check, the type check, and the tests. Before review, run:
+In the Bridge, `npm run check` runs the Prettier check, Oxlint, the link check, the type check, and the tests. Oxlint's warning for a source file over 500 lines does not fail the check. Before review, run:
 
 ```bash
 npm run check
