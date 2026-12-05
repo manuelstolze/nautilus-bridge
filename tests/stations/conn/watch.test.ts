@@ -511,11 +511,22 @@ test("pause and resume reject combinations with each other or other options", as
       ["--pause", "--once"],
       ["--pause", "--interval", "60"],
       ["--resume", "--max-agents", "2"],
-      ["--pause", "--help"],
     ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/, args.join(" "));
+    }
+    assert.equal(existsSync(fixture.state), false);
+    assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("--help wins over --pause, --resume, --status, and --stop", async () => {
+  await withFixture([], async (fixture) => {
+    for (const toggle of ["--pause", "--resume", "--status", "--stop"]) {
+      const run = await watch(fixture, [toggle, "--help"]);
+      assert.equal(run.code, 0, toggle);
+      assert.match(run.stdout, /Usage: bridge watch/, toggle);
     }
     assert.equal(existsSync(fixture.state), false);
     assert.deepEqual(fixture.runner.calls, []);
@@ -587,12 +598,10 @@ test("--status, --stop, and --json reject every other combination", async () => 
       ["--json", "--resume"],
       ["--json", "--once"],
       ["--json", "--interval", "60"],
-      ["--status", "--json", "--json"],
       ["--status", "--json", "--once"],
       ["--status", "--repo-path", "x"],
       ["--status", "--once"],
       ["--status", "--backend", "hc"],
-      ["--status", "--help"],
       ["--stop", "--machine", "x"],
       ["--stop", "--interval", "60"],
       ["--stop", "--max-agents", "2"],
@@ -3485,7 +3494,7 @@ test("--max-agents must be a whole number of at least 1", async () => {
     for (const args of [["--max-agents", "0"], ["--max-agents", "x"], ["--max-agents"], ["--max-agents", "1.5"]]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(run.stderr, /--max-agents needs a whole number of at least 1/);
+      assert.match(run.stderr, /--max-agents (must be at least 1|must be a whole number|needs a value)/);
     }
     assert.equal(fixture.runner.calls.length, 0);
   });
@@ -3525,7 +3534,11 @@ test("--max-reviews must be a whole number of at least 1", async () => {
     ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(run.stderr, /--max-reviews needs a whole number of at least 1/, args.join(" "));
+      assert.match(
+        run.stderr,
+        /--max-reviews (must be at least 1|must be a whole number|needs a value)/,
+        args.join(" "),
+      );
     }
     assert.equal(fixture.runner.calls.length, 0);
   });

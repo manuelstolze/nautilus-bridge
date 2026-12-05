@@ -1,6 +1,14 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  booleanOption,
+  integerOption,
+  parseCommandArguments,
+  stringOption,
+  type ParsedOptions,
+} from "../../shared/arguments.ts";
+import { bridgeCommand } from "../../shared/commands.ts";
 import { ChartCommandError } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
 import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
@@ -108,23 +116,6 @@ const DEFAULT_INTERVAL_SECONDS = 300;
 const MINIMUM_INTERVAL_SECONDS = 60;
 const DEFAULT_MAX_AGENTS = 3;
 const DEFAULT_MAX_REVIEWS = 1;
-export const WATCH_OPTIONS = [
-  "--interval",
-  "--max-agents",
-  "--max-reviews",
-  "--backend",
-  "--once",
-  "--pause",
-  "--resume",
-  "--status",
-  "--json",
-  "--stop",
-  "--log",
-  "--date",
-  "--follow",
-  "--help",
-  "-h",
-] as const;
 const WATCH = "watch";
 const HOST_TOOLS: readonly HostTool[] = ["gh", "glab"];
 
@@ -217,82 +208,51 @@ const JSON_ONLY_WITH_STATUS = "--json can only be used with --status or --log";
 function parseArguments(
   args: string[],
 ): WatchArguments | WatchToggle | { log: WatchLogOptions } | { help: true } | { error: string } {
-  if (args.includes("--log")) return parseLogArguments(args);
-  if (args.includes("--date") || args.includes("--follow"))
+  const parsed = parseCommandArguments(bridgeCommand("watch"), args);
+  if (!parsed.ok) return { error: parsed.message };
+  if (parsed.help) return { help: true };
+  const { options } = parsed;
+  if (booleanOption(options, "log")) return logArguments(options);
+  if (Object.hasOwn(options, "date") || booleanOption(options, "follow"))
     return { error: "--date and --follow can only be used with --log" };
   const toggle = args.find((argument): argument is keyof typeof TOGGLES => Object.hasOwn(TOGGLES, argument));
-  const json = args.includes("--json");
+  const json = booleanOption(options, "json");
   if (toggle) {
-    if (toggle === "--status" && json && args.length === 2) return { toggle: "status", json };
-    if (toggle !== "--status" && json && args.length === 2) return { error: JSON_ONLY_WITH_STATUS };
-    if (args.length !== 1) return { error: `${toggle} cannot be combined with any other option` };
+    const others = Object.keys(options).filter((name) => `--${name}` !== toggle);
+    if (others.length === 1 && json) {
+      if (toggle === "--status") return { toggle: "status", json };
+      return { error: JSON_ONLY_WITH_STATUS };
+    }
+    if (others.length > 0) return { error: `${toggle} cannot be combined with any other option` };
     return { toggle: TOGGLES[toggle], json: false };
   }
   if (json) return { error: JSON_ONLY_WITH_STATUS };
-  let interval = DEFAULT_INTERVAL_SECONDS;
-  let maxAgents = DEFAULT_MAX_AGENTS;
-  let maxReviews = DEFAULT_MAX_REVIEWS;
-  let once = false;
-  let backend: Backend | undefined;
-  let polling = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === "--help" || argument === "-h") return { help: true };
-    if (argument.startsWith("-") && !WATCH_OPTIONS.includes(argument as (typeof WATCH_OPTIONS)[number])) {
-      return { error: `unknown option: ${argument}` };
-    }
-    if (argument === "--once") {
-      once = true;
-      continue;
-    }
-    if (argument === "--backend") {
-      const value = args[index + 1];
-      if (value !== "hc" && value !== "herdr") return { error: "--backend needs hc or herdr" };
-      backend = value;
-      index += 1;
-      continue;
-    }
-    if (argument !== "--interval" && argument !== "--max-agents" && argument !== "--max-reviews") {
-      return { error: `unknown option: ${argument}` };
-    }
-    polling = true;
-    const value = args[index + 1];
-    index += 1;
-    if (argument === "--max-agents" || argument === "--max-reviews") {
-      if (value === undefined || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
-        return { error: `${argument} needs a whole number of at least 1` };
-      }
-      if (argument === "--max-agents") maxAgents = Number(value);
-      else maxReviews = Number(value);
-      continue;
-    }
-    if (value === undefined || !/^\d+$/.test(value) || Number(value) < MINIMUM_INTERVAL_SECONDS) {
-      return { error: `--interval needs a whole number of seconds of at least ${MINIMUM_INTERVAL_SECONDS}` };
-    }
-    interval = Number(value);
-  }
+  const interval = integerOption(options, "interval");
+  const maxAgents = integerOption(options, "max-agents");
+  const maxReviews = integerOption(options, "max-reviews");
+  const once = booleanOption(options, "once");
+  const polling = interval !== undefined || maxAgents !== undefined || maxReviews !== undefined;
   if (once && polling) return { error: "--once cannot be combined with --interval, --max-agents, or --max-reviews" };
-  return { interval, maxAgents, maxReviews, once, backend };
+  const backend = stringOption(options, "backend");
+  return {
+    interval: interval ?? DEFAULT_INTERVAL_SECONDS,
+    maxAgents: maxAgents ?? DEFAULT_MAX_AGENTS,
+    maxReviews: maxReviews ?? DEFAULT_MAX_REVIEWS,
+    once,
+    backend: backend === "hc" || backend === "herdr" ? backend : undefined,
+  };
 }
 
 // --log takes only --date, --follow, and --json; --date and --follow
-// exclude each other.
-function parseLogArguments(args: string[]): { log: WatchLogOptions } | { error: string } {
-  const options: WatchLogOptions = { follow: false, json: false };
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === "--log") continue;
-    if (argument === "--follow") options.follow = true;
-    else if (argument === "--json") options.json = true;
-    else if (argument === "--date") {
-      const value = args[index + 1];
-      if (value === undefined || !validDay(value)) return { error: "--date needs a UTC day as YYYY-MM-DD" };
-      options.date = value;
-      index += 1;
-    } else return { error: "--log takes only --date, --follow, and --json" };
-  }
-  if (options.date !== undefined && options.follow) return { error: "--date and --follow cannot be combined" };
-  return { log: options };
+// exclude each other, and --date must name a real calendar day.
+function logArguments(options: ParsedOptions): { log: WatchLogOptions } | { error: string } {
+  if (Object.keys(options).some((name) => !["log", "date", "follow", "json"].includes(name)))
+    return { error: "--log takes only --date, --follow, and --json" };
+  const date = stringOption(options, "date");
+  const follow = booleanOption(options, "follow");
+  if (date !== undefined && !validDay(date)) return { error: "--date needs a UTC day as YYYY-MM-DD" };
+  if (date !== undefined && follow) return { error: "--date and --follow cannot be combined" };
+  return { log: { follow, json: booleanOption(options, "json"), ...(date !== undefined ? { date } : {}) } };
 }
 
 function validDay(value: string): boolean {

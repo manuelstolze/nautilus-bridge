@@ -5,7 +5,6 @@ import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
 import { BRIDGE_COMMANDS, DESCRIBE_OPTIONS, describeBridge } from "../../src/shared/commands.ts";
-import { WATCH_OPTIONS } from "../../src/stations/conn/watch.ts";
 import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
 import type { Runner } from "../../src/shared/types.ts";
 
@@ -202,7 +201,6 @@ test("every event a watcher writes has exactly the attribute keys describe lists
 
 test("command option schemas match the options accepted by each station parser, except the global --help", () => {
   const parserOptions: Record<string, readonly string[]> = {
-    watch: WATCH_OPTIONS,
     describe: DESCRIBE_OPTIONS,
   };
   for (const [command, options] of Object.entries(parserOptions)) {
