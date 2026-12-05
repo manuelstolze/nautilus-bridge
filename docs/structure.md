@@ -63,6 +63,7 @@ nautilus-bridge/
 │   └── tag-version.mjs          # the tag-version workflow's tag step
 ├── src/
 │   ├── shared/
+│   │   ├── arguments.ts         # parses every command's arguments from its commands.ts entry
 │   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── command-log.ts       # command log: failed module calls of one-shot commands
 │   │   ├── commands.ts          # command schemas and descriptions
