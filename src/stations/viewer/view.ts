@@ -1,5 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { booleanOption, integerOption, parseCommandArguments } from "../../shared/arguments.ts";
+import { bridgeCommand } from "../../shared/commands.ts";
 import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
 import { isMissingFile } from "../../shared/files.ts";
@@ -1649,8 +1651,6 @@ export type ParsedViewArguments = {
 const DEFAULT_VIEW_INTERVAL_SECONDS = 300;
 const MINIMUM_VIEW_INTERVAL_SECONDS = 60;
 const DEFAULT_VIEW_MAX_AGENTS = 3;
-export const VIEW_OPTIONS = ["--no-watch", "--interval", "--max-agents", "--help", "-h"] as const;
-
 export function viewUsage(): string {
   return [
     "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
@@ -1667,34 +1667,12 @@ export function viewUsage(): string {
 }
 
 export function parseViewArguments(args: string[]): ParsedViewArguments | { help: true } | { error: string } {
-  let noWatch = false;
-  let interval: number | undefined;
-  let maxAgents: number | undefined;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === "--help" || argument === "-h") return { help: true };
-    if (argument.startsWith("-") && !VIEW_OPTIONS.includes(argument as (typeof VIEW_OPTIONS)[number])) {
-      return { error: `unknown option: ${argument}` };
-    }
-    if (argument === "--no-watch") {
-      noWatch = true;
-      continue;
-    }
-    if (argument !== "--interval" && argument !== "--max-agents") return { error: `unknown option: ${argument}` };
-    const value = args[index + 1];
-    index += 1;
-    if (argument === "--max-agents") {
-      if (value === undefined || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
-        return { error: "--max-agents needs a whole number of at least 1" };
-      }
-      maxAgents = Number(value);
-      continue;
-    }
-    if (value === undefined || !/^\d+$/.test(value) || Number(value) < MINIMUM_VIEW_INTERVAL_SECONDS) {
-      return { error: `--interval needs a whole number of seconds of at least ${MINIMUM_VIEW_INTERVAL_SECONDS}` };
-    }
-    interval = Number(value);
-  }
+  const parsed = parseCommandArguments(bridgeCommand("view"), args);
+  if (!parsed.ok) return { error: parsed.message };
+  if (parsed.help) return { help: true };
+  const noWatch = booleanOption(parsed.options, "no-watch");
+  const interval = integerOption(parsed.options, "interval");
+  const maxAgents = integerOption(parsed.options, "max-agents");
   if (noWatch && interval !== undefined) return { error: "--interval cannot be used with --no-watch" };
   if (noWatch && maxAgents !== undefined) return { error: "--max-agents cannot be used with --no-watch" };
   return {
