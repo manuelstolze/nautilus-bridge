@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
-import { readSettings, type BridgeSettings, type SettingsRead } from "../../shared/settings.ts";
+import { readSettings, type SettingsRead } from "../../shared/settings.ts";
 import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
@@ -34,6 +34,7 @@ import { releaseLock, takeLock, type Lock } from "./watch-lock.ts";
 import { classify, createFailures } from "./watch-failures.ts";
 import { poll, type CleanupLock, type PollContext, type PollSteps } from "./watch-poll.ts";
 import { parseArguments, usage } from "./watch-arguments.ts";
+import { refreshWatcherSettings } from "./watch-settings.ts";
 import { runToggle } from "./watch-control.ts";
 import { HOST_TOOLS, noteBridgeVersion, startChecks } from "./watch-start.ts";
 
@@ -132,8 +133,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
 
   const now = dependencies.now ?? (() => new Date());
   const settingsReader = dependencies.readSettings ?? (() => readSettings(environment, homeDirectory));
-  let settingsRead = settingsReader();
-  let currentSettings = settingsRead.settings;
+  let currentSettings = settingsReader().settings;
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
   const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
   let dailyLog: DailyLog;
@@ -194,32 +194,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     notedThisPoll.set(key, value);
   };
   const refreshSettings = (): void => {
-    settingsRead = settingsReader();
-    const next: BridgeSettings = { ...settingsRead.settings };
-    for (const key of settingsRead.invalidSettings ?? []) {
-      if (key === "maxAgents") next.maxAgents = currentSettings.maxAgents;
-      if (key === "maxReviews") next.maxReviews = currentSettings.maxReviews;
-      if (key === "interval") next.interval = currentSettings.interval;
-      if (key === "harnessType") next.harnessType = currentSettings.harnessType;
-      if (key === "harnessModel") next.harnessModel = currentSettings.harnessModel;
-    }
-    const changed: Array<{ name: string; oldValue: string | number; newValue: string | number }> = [];
-    for (const [name, key] of [
-      ["max_agents", "maxAgents"],
-      ["max_reviews", "maxReviews"],
-      ["interval", "interval"],
-      ["harness_type", "harnessType"],
-      ["harness_model", "harnessModel"],
-    ] as const) {
-      if (currentSettings[key] !== next[key]) {
-        changed.push({ name, oldValue: currentSettings[key], newValue: next[key] });
-      }
-    }
-    const intervalChanged = currentSettings.interval !== next.interval;
-    currentSettings = next;
-    if (intervalChanged) backoff?.setInterval(currentSettings.interval * 1000, now());
-    if (changed.length > 0) log(watchEvent.settingsChanged(changed));
-    for (const warning of settingsRead.warnings) note(watchEvent.startupWarning(warning), `watch settings ${warning}`);
+    currentSettings = refreshWatcherSettings(currentSettings, settingsReader, now, backoff, log, note);
   };
 
   const logbook =
