@@ -87,7 +87,7 @@ The Bridge finds these modules as [Finding modules](docs/overview.md#finding-mod
 These steps set up the Bridge. [Getting started](docs/overview.md#getting-started) sets up all modules.
 
 ```bash
-cd "$HOME/work/nautilus/nautilus-bridge"
+cd "$HOME/nautilus/nautilus-bridge"
 npm ci
 npm run check
 ```
