@@ -17,8 +17,8 @@ class FakeRunner implements Runner {
   ticketKey: string | null = null;
   // The output of `git rev-list -n 1 --all`, or undefined when the check fails.
   firstCommit?: string | undefined;
-  logbookVersion = "2.0.0";
-  chartsVersion = "4.0.0";
+  logbookVersion = "0.1.0";
+  chartsVersion = "0.1.0";
   private readonly repository: string;
   constructor(repository: string) {
     this.repository = repository;
@@ -399,14 +399,14 @@ test("queue checks the Logbook version before its first Logbook call", async () 
     [change()],
     (runner) => {
       runner.logbookVersion = "1.3.0";
-      runner.chartsVersion = "4.0.0";
+      runner.chartsVersion = "0.1.0";
     },
     false,
   );
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /1\.3\.0/);
-  assert.match(result.stderr, /\^2\.0/);
+  assert.match(result.stderr, /\^0\.1/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -428,7 +428,7 @@ test("queue refuses Logbook 1.1.x", async () => {
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /version 1\.1\.9 is not supported/);
-  assert.match(result.stderr, /Supported range is \^2\.0/);
+  assert.match(result.stderr, /Supported range is \^0\.1/);
   assert.deepEqual(result.logbook.calls, []);
 });
 
@@ -445,7 +445,7 @@ test("unqueue checks the Logbook version before its first Logbook call", async (
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /1\.3\.0/);
-  assert.match(result.stderr, /\^2\.0/);
+  assert.match(result.stderr, /\^0\.1/);
   assert.match(result.stderr, /git pull && npm ci/);
   const calls = result.runner.calls.filter((call) => call.command === process.execPath);
   assert.equal(calls.length, 1);
@@ -671,7 +671,7 @@ test("queue JSON failures include typed codes and details", async () => {
       },
       code: 4,
       category: "external",
-      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0 || ^0.1" },
+      details: { module: "logbook", version: "1.3.0", supported_range: "^0.1" },
     },
   ];
   for (const item of cases) {
