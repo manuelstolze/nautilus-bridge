@@ -278,6 +278,85 @@ test("fastForwardDefaultBranch turns a fetch timeout into a warning", async () =
   });
 });
 
+function lockFailure(): CommandResult {
+  return {
+    code: 1,
+    stdout: "",
+    stderr: "error: cannot lock ref 'refs/remotes/origin/main': is at 5d6e7f8 but expected 1a2b3c4",
+  };
+}
+
+function recordingSleeper(): { sleep: (milliseconds: number) => void; pauses: number[] } {
+  const pauses: number[] = [];
+  return { sleep: (milliseconds) => pauses.push(milliseconds), pauses };
+}
+
+test("fastForwardDefaultBranch fast-forwards after a lock failure when another fetch already moved the ref", async () => {
+  await withFixture(async (value) => {
+    await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
+    let fetches = 0;
+    const runner = fastForwardRunner((commandName, args) => {
+      if (commandName !== "git" || !args.includes("fetch") || fetches++ > 0) return undefined;
+      // Another process wins the race and writes the same commit.
+      command(value.repository, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main");
+      return lockFailure();
+    });
+    const { sleep, pauses } = recordingSleeper();
+
+    assert.equal(fastForwardDefaultBranch(runner, value.repository, "main", false, sleep), undefined);
+    assert.equal(
+      command(value.repository, "rev-parse", "HEAD").stdout.trim(),
+      command(value.repository, "rev-parse", "refs/remotes/origin/main").stdout.trim(),
+    );
+    assert.equal(await readFile(join(value.repository, "tracked.txt"), "utf8"), "base\nremote\n");
+    assert.equal(fetches, 1);
+    assert.deepEqual(pauses, []);
+  });
+});
+
+test("fastForwardDefaultBranch fast-forwards after a lock failure when the single retry succeeds", async () => {
+  await withFixture(async (value) => {
+    await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
+    let fetches = 0;
+    const runner = fastForwardRunner((commandName, args) =>
+      commandName === "git" && args.includes("fetch") && fetches++ === 0 ? lockFailure() : undefined,
+    );
+    const { sleep, pauses } = recordingSleeper();
+
+    assert.equal(fastForwardDefaultBranch(runner, value.repository, "main", false, sleep), undefined);
+    assert.equal(
+      command(value.repository, "rev-parse", "HEAD").stdout.trim(),
+      command(value.repository, "rev-parse", "refs/remotes/origin/main").stdout.trim(),
+    );
+    assert.equal(fetches, 2);
+    assert.deepEqual(pauses, [1_000]);
+  });
+});
+
+test("fastForwardDefaultBranch neither retries nor sleeps after an auth failure or a fetch timeout", async () => {
+  for (const failure of [
+    { code: 128, stdout: "", stderr: "fatal: Authentication failed for 'https://example.invalid/repo.git'" },
+    { code: 1, stdout: "", stderr: "spawnSync git ETIMEDOUT" },
+  ]) {
+    await withFixture(async (value) => {
+      await advanceRemote(value, { "tracked.txt": "base\nremote\n" });
+      const before = await snapshot(value);
+      const runner = fastForwardRunner((commandName, args) =>
+        commandName === "git" && args.includes("fetch") ? failure : undefined,
+      );
+      const { sleep, pauses } = recordingSleeper();
+
+      assert.equal(
+        fastForwardDefaultBranch(runner, value.repository, "main", false, sleep),
+        `kept local main: could not fetch main from origin: ${failure.stderr}`,
+      );
+      assert.deepEqual(await snapshot(value), before);
+      assert.equal(runner.calls.filter((call) => call.args.includes("fetch")).length, 1);
+      assert.deepEqual(pauses, []);
+    });
+  }
+});
+
 test("fastForwardDefaultBranch keeps the branch when no local branch exists", async () => {
   await withFixture(async (value) => {
     command(value.repository, "switch", "-c", "work");

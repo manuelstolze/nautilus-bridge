@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { blockingSleep, fetchBranch, type Sleeper } from "../../shared/branch-fetch.ts";
 import { fastForwardDefaultBranch, gitError } from "../../shared/default-branch.ts";
 import { bridgeError, type BridgeError } from "../../shared/errors.ts";
 import { isMissingFile } from "../../shared/files.ts";
@@ -386,25 +387,18 @@ export function hasOrigin(runner: Runner, repository: string): boolean {
 }
 
 // Refreshes origin's base branch, and drops the remote-tracking ref of a
-// branch that origin no longer has. Host calls use the time limit. Returns the
-// failed fetch of the base, or undefined.
+// branch that origin no longer has. Host calls use the time limit. The base
+// fetch runs no ls-remote first, so after a ref-lock race it only retries once
+// (see fetchBranch). Returns the failed fetch of the base, or undefined.
 export function refreshRemoteRefs(
   runner: Runner,
   repository: string,
   base: string,
   branch: string,
   timeoutMs: number,
+  sleep: Sleeper = blockingSleep,
 ): CommandResult | undefined {
-  let fetched: CommandResult;
-  try {
-    fetched = runner.run(
-      "git",
-      ["-C", repository, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`],
-      { timeoutMs },
-    );
-  } catch (error) {
-    fetched = { code: 1, stdout: "", stderr: message(error) };
-  }
+  const fetched = fetchBranch(runner, repository, base, { timeoutMs, sleep });
   if (fetched.code !== 0) return fetched;
 
   const remoteBranch = runResult(
