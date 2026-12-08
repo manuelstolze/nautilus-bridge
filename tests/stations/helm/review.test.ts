@@ -981,7 +981,7 @@ function assertTrustBeforeTabs(dependencies: ReviewDependencies, root: string, p
   dependencies.reviewTabs = {
     ...dependencies.reviewTabs,
     open: async (...args) => {
-      assert.equal(claudeTrusts(root, realpathSync(path)), true);
+      assert.equal(claudeTrusts(root, path), true);
       state.opened += 1;
       return open(...args);
     },
@@ -1001,8 +1001,8 @@ test("with the setting on, review on Herdr TUI records Claude's trust before its
       // after the trust step.
       if (harnessType === "claude") assert.equal(report.ok, true, report.message);
       assert.ok(tabs.opened > 0);
-      assert.equal(report.trusted_repository, realpathSync(repository));
-      assert.ok(reviewText(report).includes(`trusted in Claude: ${realpathSync(repository)}\n`));
+      assert.equal(report.trusted_repository, repository);
+      assert.ok(reviewText(report).includes(`trusted in Claude: ${repository}\n`));
     });
   }
 });
@@ -1017,7 +1017,7 @@ test("with the setting on, review on herdr-core records Claude's trust for the m
 
     assert.equal(report.ok, true, report.message);
     assert.ok(tabs.opened > 0);
-    assert.equal(report.trusted_repository, realpathSync(world.repository));
+    assert.equal(report.trusted_repository, world.repository);
     assert.equal(claudeTrusts(world.root, world.worktree), false);
   } finally {
     world.cleanup();
