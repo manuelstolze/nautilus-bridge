@@ -1,6 +1,6 @@
 ---
 name: newspaper-code-structure
-description: Order TypeScript files top-down like a newspaper article: imports, exported types and constants, the exported entry point, then private helpers below their first caller in call order. Use when writing or substantially changing TypeScript source code.
+description: "Order TypeScript files top-down like a newspaper article: imports, exported types and constants, the exported entry point, then private helpers below their first caller in call order. Use when writing or substantially changing TypeScript source code."
 ---
 
 # Newspaper code structure

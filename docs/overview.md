@@ -219,7 +219,7 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
 1. Choose the folder that holds the module checkouts and set `NAUTILUS_HOME` to it in your shell profile. Every step below uses it:
 
    ```bash
-   export NAUTILUS_HOME="$HOME/work/nautilus"
+   export NAUTILUS_HOME="$HOME/nautilus"
    ```
 
 2. Install Node 26 or later. See [Toolchain](#toolchain) for the shared versions.

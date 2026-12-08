@@ -76,8 +76,8 @@ For a recorded change, the scope is required. Choose it in this order:
 For an unrecorded change or work outside a change, use the ticket named by the change owner, else `<ticket-key>-0` when Charts provides a ticket key, else `<repository-key>-0` when Charts provides a repository key. If none exists, use `<type>/<short-description>` without a scope.
 
 ```text
-docs/D6Y-1234_require-scoped-branches
-docs/D6Y-0_require-scoped-branches
+docs/ABC-1234_require-scoped-branches
+docs/ABC-0_require-scoped-branches
 docs/NBR-0006_require-scoped-branches
 ```
 
@@ -114,7 +114,7 @@ The scope is the branch scope. For a recorded change, it is the change's scope f
 
 ```text
 📝 docs(NBR-0020): define task and task ID in the glossary
-🐛 fix(D6Y-0): check the approved plan
+🐛 fix(ABC-0): check the approved plan
 ```
 
 Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope, and body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why in the body when the subject does not make it clear. A commit made without delegation needs no `Task:` trailer. See [docs/delegate.md](docs/delegate.md#delegation-prompt) for delegated commit rules.
