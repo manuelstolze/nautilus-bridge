@@ -3772,6 +3772,51 @@ test("invalid settings keep last good values, warn once per reason, and recover"
   });
 });
 
+test("SIGUSR1 wakes a waiting watcher to poll at once", async () => {
+  await withFixture([], async (fixture) => {
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      return list(options);
+    };
+    const time = clock("2026-11-17T10:00:00Z");
+    let sleeps = 0;
+    const sleep = async (): Promise<void> => {
+      sleeps += 1;
+      if (sleeps === 1) time.emitSignal?.("SIGUSR1");
+      else time.emitSignal?.("SIGINT");
+    };
+    const run = await watch(fixture, [], 1, { sleep }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(lists, 2);
+    assert.equal(sleeps, 2);
+    assert.equal(time.now().toISOString(), "2026-11-17T10:00:00.000Z");
+  });
+});
+
+test("several SIGUSR1 requests during one poll start one extra poll", async () => {
+  await withFixture([], async (fixture) => {
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    const time = clock("2026-11-17T10:00:00Z");
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      if (lists === 1) {
+        time.emitSignal?.("SIGUSR1");
+        time.emitSignal?.("SIGUSR1");
+        time.emitSignal?.("SIGUSR1");
+      }
+      return list(options);
+    };
+    const run = await watch(fixture, [], 1, {}, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(lists, 2);
+  });
+});
+
 test("SIGHUP during a delegation does not cancel its claim", async () => {
   const candidate = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
   await withFixture([candidate], async (fixture) => {

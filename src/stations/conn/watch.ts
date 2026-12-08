@@ -342,10 +342,19 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     needsOwner: (id, reason) => failures.needsOwner(id, reason),
   };
   let reloadRequested = false;
+  let pollNowRequested = false;
+  let pollInProgress = false;
+  let pollAgainRequested = false;
   let waitController: AbortController | undefined;
   const stopListening = (dependencies.onSignal ?? defaultOnSignal)((signal) => {
     if (signal === "SIGHUP") {
       reloadRequested = true;
+      waitController?.abort();
+      return;
+    }
+    if (signal === "SIGUSR1") {
+      if (pollInProgress) pollAgainRequested = true;
+      else pollNowRequested = true;
       waitController?.abort();
       return;
     }
@@ -439,7 +448,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         return stop(error, classify(error).failure);
       }
       try {
+        pollInProgress = true;
         refreshSettings();
+        reloadRequested = false;
         await poll(context, steps);
         polled = !stopping;
         const recovered = polled ? backoff?.succeed("watcher") : undefined;
@@ -460,11 +471,21 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         } catch (logError) {
           return stop(logError, classify(logError).failure);
         }
+      } finally {
+        pollInProgress = false;
+        if (pollAgainRequested) {
+          pollAgainRequested = false;
+          pollNowRequested = true;
+        }
       }
       notes = notedThisPoll;
       notedThisPoll = new Map();
       if (stopping || parsed.once) break;
       saveState();
+      if (pollNowRequested) {
+        pollNowRequested = false;
+        continue;
+      }
       while (!stopping) {
         if (reloadRequested) {
           reloadRequested = false;
@@ -476,7 +497,11 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         waitController = new AbortController();
         await sleep(wait, waitController.signal);
         waitController = undefined;
-        if (stopping || !reloadRequested) break;
+        if (stopping || pollNowRequested || !reloadRequested) break;
+      }
+      if (pollNowRequested) {
+        pollNowRequested = false;
+        continue;
       }
     }
     if (parsed.once && !polled) {
