@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
-import { readSettings, type SettingsRead } from "../../shared/settings.ts";
+import { readSettings, type BridgeSettings, type SettingsRead } from "../../shared/settings.ts";
 import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
@@ -161,7 +161,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     lock = taken;
   }
 
-  const startupWarnings: string[] = [...(chartsWarning ? [chartsWarning] : []), ...settingsRead.warnings];
+  const startupWarnings: string[] = chartsWarning ? [chartsWarning] : [];
   const delegationPausedAtStart = !parsed.once && readDelegationPause(directory).paused;
   // Prints the readable line and appends the record to the daily log; a
   // failed append stops the watcher.
@@ -194,7 +194,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   };
   const refreshSettings = (): void => {
     settingsRead = settingsReader();
-    const next = settingsRead.settings;
+    const next: BridgeSettings = { ...settingsRead.settings };
+    for (const key of settingsRead.invalidSettings ?? []) {
+      if (key === "maxAgents") next.maxAgents = currentSettings.maxAgents;
+      if (key === "maxReviews") next.maxReviews = currentSettings.maxReviews;
+      if (key === "interval") next.interval = currentSettings.interval;
+      if (key === "harnessType") next.harnessType = currentSettings.harnessType;
+      if (key === "harnessModel") next.harnessModel = currentSettings.harnessModel;
+    }
     const changed: Array<{ name: string; oldValue: string | number; newValue: string | number }> = [];
     for (const [name, key] of [
       ["max_agents", "maxAgents"],
@@ -209,6 +216,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     }
     currentSettings = next;
     if (changed.length > 0) log(watchEvent.settingsChanged(changed));
+    for (const warning of settingsRead.warnings) note(watchEvent.startupWarning(warning), `watch settings ${warning}`);
   };
 
   const logbook =

@@ -33,11 +33,13 @@ export type SettingDefaults = {
   harnessType: boolean;
   harnessModel: boolean;
 };
+export type WatchSettingKey = keyof SettingDefaults;
 export type SettingsRead = {
   path: string;
   settings: BridgeSettings;
   defaults: SettingDefaults;
   warnings: string[];
+  invalidSettings?: WatchSettingKey[];
 };
 
 export type SettingsReport = {
@@ -65,6 +67,7 @@ export type SettingsCommandResult =
   | { kind: "error"; json: boolean; error: BridgeError };
 
 const SETTINGS_VERSION = 1;
+const WATCH_SETTING_KEYS: WatchSettingKey[] = ["maxAgents", "maxReviews", "interval", "harnessType", "harnessModel"];
 
 export function settingsPath(environment: Environment = process.env, home = homedir()): string {
   const configHome = environment.XDG_CONFIG_HOME || join(home, ".config");
@@ -86,6 +89,7 @@ export function readSettings(environment: Environment = process.env, home = home
       settings: defaults,
       defaults: defaultFlags(),
       warnings: [`Cannot read Bridge settings ${path}: ${errorText(error)}; using defaults.`],
+      invalidSettings: [...WATCH_SETTING_KEYS],
     };
   }
   const parsed = parseSettings(content);
@@ -95,13 +99,24 @@ export function readSettings(environment: Environment = process.env, home = home
       settings: defaults,
       defaults: defaultFlags(),
       warnings: [`Bridge settings ${path} are invalid: ${parsed.reason}; using defaults.`],
+      invalidSettings: [...WATCH_SETTING_KEYS],
     };
+  }
+  if (!parsed.invalidSettings.includes("harnessType")) {
+    const models = harnessModels(environment, home).models[parsed.settings.harnessType];
+    if (!models.includes(parsed.settings.harnessModel) && !parsed.defaults.harnessModel) {
+      parsed.settings.harnessModel = DEFAULT_WATCH_SETTINGS.harnessModel;
+      parsed.defaults.harnessModel = true;
+      parsed.invalidSettings.push("harnessModel");
+      parsed.warnings.push('invalid "harnessModel" for harnessType; using default.');
+    }
   }
   return {
     path,
     settings: parsed.settings,
     defaults: parsed.defaults,
     warnings: parsed.warnings.map((warning) => `Bridge settings ${path}: ${warning}`),
+    ...(parsed.invalidSettings.length > 0 ? { invalidSettings: parsed.invalidSettings } : {}),
   };
 }
 
@@ -253,10 +268,14 @@ export function settingsText(report: SettingsReport): string {
   return `${lines.join("\n")}\n`;
 }
 
-function parseSettings(
-  content: string,
-):
-  | { ok: true; settings: BridgeSettings; defaults: SettingDefaults; warnings: string[] }
+function parseSettings(content: string):
+  | {
+      ok: true;
+      settings: BridgeSettings;
+      defaults: SettingDefaults;
+      warnings: string[];
+      invalidSettings: WatchSettingKey[];
+    }
   | { ok: false; reason: string } {
   let value: unknown;
   try {
@@ -280,14 +299,15 @@ function parseSettings(
   const settings = defaultSettings();
   const defaults = defaultFlags();
   const warnings: string[] = [];
+  const invalidSettings: WatchSettingKey[] = [];
   settings.trustRepository = trust === true;
   if (deck !== undefined) settings.deck = deck;
-  readStoredInteger(stored, "maxAgents", 1, settings, defaults, warnings);
-  readStoredInteger(stored, "maxReviews", 1, settings, defaults, warnings);
-  readStoredInteger(stored, "interval", 60, settings, defaults, warnings);
-  readStoredHarnessType(stored, settings, defaults, warnings);
-  readStoredHarnessModel(stored, settings, defaults, warnings);
-  return { ok: true, settings, defaults, warnings };
+  readStoredInteger(stored, "maxAgents", 1, settings, defaults, warnings, invalidSettings);
+  readStoredInteger(stored, "maxReviews", 1, settings, defaults, warnings, invalidSettings);
+  readStoredInteger(stored, "interval", 60, settings, defaults, warnings, invalidSettings);
+  readStoredHarnessType(stored, settings, defaults, warnings, invalidSettings);
+  readStoredHarnessModel(stored, settings, defaults, warnings, invalidSettings);
+  return { ok: true, settings, defaults, warnings, invalidSettings };
 }
 
 function defaultSettings(): BridgeSettings {
@@ -305,10 +325,12 @@ function readStoredInteger<Key extends "maxAgents" | "maxReviews" | "interval">(
   settings: BridgeSettings,
   defaults: SettingDefaults,
   warnings: string[],
+  invalidSettings: WatchSettingKey[],
 ): void {
   const value = stored[key];
   if (value === undefined) return;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum) {
+    invalidSettings.push(key);
     warnings.push(`invalid "${key}"; using ${DEFAULT_WATCH_SETTINGS[key]}.`);
     return;
   }
@@ -321,10 +343,12 @@ function readStoredHarnessType(
   settings: BridgeSettings,
   defaults: SettingDefaults,
   warnings: string[],
+  invalidSettings: WatchSettingKey[],
 ): void {
   const value = stored.harnessType;
   if (value === undefined) return;
   if (value !== "pi" && value !== "claude") {
+    invalidSettings.push("harnessType");
     warnings.push('invalid "harnessType"; using pi.');
     return;
   }
@@ -337,10 +361,12 @@ function readStoredHarnessModel(
   settings: BridgeSettings,
   defaults: SettingDefaults,
   warnings: string[],
+  invalidSettings: WatchSettingKey[],
 ): void {
   const value = stored.harnessModel;
   if (value === undefined) return;
   if (typeof value !== "string" || value.length === 0) {
+    invalidSettings.push("harnessModel");
     warnings.push('invalid "harnessModel"; using default.');
     return;
   }

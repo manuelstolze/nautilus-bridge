@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
-import type { SettingsRead } from "../../../src/shared/settings.ts";
+import { readSettings as readBridgeSettings, type SettingsRead } from "../../../src/shared/settings.ts";
 import type { CommandResult, Environment, Runner } from "../../../src/shared/types.ts";
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { chartsSkipped } from "../../../src/stations/conn/cleanup.ts";
@@ -3501,6 +3501,36 @@ test("the change with the older tasks approval goes first", async () => {
       assert.deepEqual(claims(fixture), ["NBR-0008"]);
     },
   );
+});
+
+test("invalid settings keep last good values, warn once per reason, and recover", async () => {
+  await withFixture([], async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
+    mkdirSync(join(settingsFile, ".."), { recursive: true });
+    const save = (value: object | string): void =>
+      writeFileSync(settingsFile, typeof value === "string" ? value : JSON.stringify(value));
+    save({ version: 1, maxAgents: 4, maxReviews: 2, interval: 600 });
+    const readSettings = (): SettingsRead => readBridgeSettings({ XDG_CONFIG_HOME: configHome }, fixture.root);
+    let sleepCount = 0;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      sleepCount += 1;
+      if (sleepCount === 1) save("{broken");
+      if (sleepCount === 2) save({ version: 1, maxAgents: 0, maxReviews: 3, interval: 600 });
+      if (sleepCount === 3) save({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60 });
+    });
+    const run = await watch(fixture, [], 4, { readSettings }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0] ?? "", /interval 600 seconds.*max agents 4, max reviews 2/);
+    const warnings = recordsNamed(fixture, "bridge.watch.startup.warning").map(([, , body]) => body);
+    assert.equal(warnings.filter((body) => body.includes("invalid JSON")).length, 1);
+    assert.equal(warnings.filter((body) => body.includes('invalid "maxAgents"')).length, 1);
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: max_reviews 2 → 3", "settings changed: max_agents 4 → 2, interval 600 → 60"],
+    );
+  });
 });
 
 test("lowering max_agents between polls stops new claims and logs one change", async () => {
