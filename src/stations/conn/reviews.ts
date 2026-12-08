@@ -37,6 +37,8 @@ export type ReviewContext = Omit<CleanupContext, "cache"> & {
   machine: string;
   maxReviews: number;
   refreshSettings?(): void;
+  updateReviewCount?(count: number): void;
+  saveState?(): void;
   temporaryDirectory: string;
   review?: WatchReview;
   // The agent status of a review pane, read from Herdr.
@@ -143,6 +145,8 @@ export async function startReviews(context: ReviewContext, changes: Change[], ru
       context.log(watchEvent.reviewStarted(id, commit));
       if (!result.ok) context.log(watchEvent.reviewWarning(id, result.message));
       running += 1;
+      context.updateReviewCount?.(running);
+      context.saveState?.();
     } catch (error) {
       context.note(watchEvent.reviewError(id, errorMessage(error)), key);
     }

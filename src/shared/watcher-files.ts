@@ -120,6 +120,10 @@ export type NeedsOwner = { reason: string; since: string };
 // watcher writes it; the viewer only reads it.
 export type WatcherState = {
   updatedAt: string;
+  agents_held?: number;
+  max_agents?: number;
+  reviews_running?: number;
+  max_reviews?: number;
   watcher?: RetriedFailure;
   hosts: Record<string, RetriedFailure>;
   changes: Record<string, RetriedFailure>;
@@ -203,6 +207,35 @@ export function readWatcherState(directory: string): WatcherState {
   const hosts = entries(item.hosts, retriedFailure);
   const changes = entries(item.changes, retriedFailure);
   const owner = entries(item.needsOwner, needsOwner);
-  if ((item.watcher !== undefined && !watcher) || !hosts || !changes || !owner) return emptyWatcherState();
-  return { updatedAt: item.updatedAt, ...(watcher ? { watcher } : {}), hosts, changes, needsOwner: owner };
+  const agentsHeld = optionalCount(item.agents_held, 0);
+  const maxAgents = optionalCount(item.max_agents, 1);
+  const reviewsRunning = optionalCount(item.reviews_running, 0);
+  const maxReviews = optionalCount(item.max_reviews, 1);
+  if (
+    (item.watcher !== undefined && !watcher) ||
+    !hosts ||
+    !changes ||
+    !owner ||
+    agentsHeld === null ||
+    maxAgents === null ||
+    reviewsRunning === null ||
+    maxReviews === null
+  )
+    return emptyWatcherState();
+  return {
+    updatedAt: item.updatedAt,
+    ...(agentsHeld !== undefined ? { agents_held: agentsHeld } : {}),
+    ...(maxAgents !== undefined ? { max_agents: maxAgents } : {}),
+    ...(reviewsRunning !== undefined ? { reviews_running: reviewsRunning } : {}),
+    ...(maxReviews !== undefined ? { max_reviews: maxReviews } : {}),
+    ...(watcher ? { watcher } : {}),
+    hosts,
+    changes,
+    needsOwner: owner,
+  };
+}
+
+function optionalCount(value: unknown, minimum: number): number | undefined | null {
+  if (value === undefined) return undefined;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum ? value : null;
 }

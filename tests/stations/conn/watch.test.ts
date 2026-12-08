@@ -3110,6 +3110,30 @@ test("a poll that delegates writes only OpenTelemetry records to watch-<today>.j
   });
 });
 
+test("watcher state records slot counts after a claim and poll", async () => {
+  const ready = queued({ id: "NBR-0008", branch: "feat/NBR-0008-sample" });
+  await withFixture([ready], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    let stateAfterPoll: WatcherState | undefined;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      stateAfterPoll = readState(fixture);
+    });
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated), time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      {
+        agents_held: stateAfterPoll?.agents_held,
+        max_agents: stateAfterPoll?.max_agents,
+        reviews_running: stateAfterPoll?.reviews_running,
+        max_reviews: stateAfterPoll?.max_reviews,
+      },
+      { agents_held: 1, max_agents: 3, reviews_running: 0, max_reviews: 1 },
+    );
+  });
+});
+
 test("a pause blocks queued delegation but keeps refresh, done marking, and cleanup active", async () => {
   const waiting = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
   const merged = change({ id: "NBR-0006", branch: BRANCH, mergeRequest: URL_ONE, mergeRequestStatus: "open" });
@@ -5459,6 +5483,30 @@ function axisDone(fixture: Fixture, changeId: string, axis: string, verdict: "cl
 function reviewLines(run: Run, id: string): string[] {
   return changeLines(run, id).filter((line) => line.startsWith("review ") || line.includes("review"));
 }
+
+test("watcher state records a running review after it starts", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    let stateAfterPoll: WatcherState | undefined;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      stateAfterPoll = readState(fixture);
+    });
+    const run = await watch(fixture, [], 1, reviews.dependencies, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      {
+        agents_held: stateAfterPoll?.agents_held,
+        max_agents: stateAfterPoll?.max_agents,
+        reviews_running: stateAfterPoll?.reviews_running,
+        max_reviews: stateAfterPoll?.max_reviews,
+      },
+      { agents_held: 1, max_agents: 3, reviews_running: 1, max_reviews: 1 },
+    );
+  });
+});
 
 test("a labelled held change gets one review per head commit", async () => {
   await withFixture([heldForReview()], async (fixture) => {

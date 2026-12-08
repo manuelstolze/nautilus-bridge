@@ -245,12 +245,19 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     backoff,
     needsOwner: parsed.once ? {} : readWatcherState(directory).needsOwner,
   });
-  // The state file is the viewer's only view of the failures; a failed write
+  let slotCounts = { agentsHeld: 0, reviewsRunning: 0 };
+  // The state file is the viewer's only view of failures and slot use; a failed write
   // is a warning, not a stop.
   const saveState = (): void => {
     if (parsed.once) return;
     try {
-      writeWatcherState(directory, failures.state());
+      writeWatcherState(directory, {
+        ...failures.state(),
+        agents_held: slotCounts.agentsHeld,
+        max_agents: currentSettings.maxAgents,
+        reviews_running: slotCounts.reviewsRunning,
+        max_reviews: currentSettings.maxReviews,
+      });
     } catch (error) {
       try {
         note(watchEvent.stateWriteFailed(watcherStatePath(directory), errorMessage(error)), `${WATCH} state`);
@@ -288,6 +295,13 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       return currentSettings.maxReviews;
     },
     refreshSettings,
+    updateAgentCount: (count) => {
+      slotCounts = { ...slotCounts, agentsHeld: count };
+    },
+    updateReviewCount: (count) => {
+      slotCounts = { ...slotCounts, reviewsRunning: count };
+    },
+    saveState,
     delegate:
       dependencies.delegate ??
       ((request, watchLogbook) =>
