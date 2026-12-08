@@ -6,7 +6,8 @@ export function checkInventory(dir: string): string[] {
   const ids = new Set(parts.map((part) => part.id));
   const problems: string[] = [];
   for (const part of parts) {
-    for (const need of part.needs) if (!ids.has(need)) problems.push(`${part.id} needs ${need}, which is not in the inventory`);
+    for (const need of part.needs)
+      if (!ids.has(need)) problems.push(`${part.id} needs ${need}, which is not in the inventory`);
   }
   const seen = new Map<string, string>();
   for (const part of parts) {

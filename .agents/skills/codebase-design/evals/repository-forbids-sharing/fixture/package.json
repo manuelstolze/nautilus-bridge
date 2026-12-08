@@ -2,7 +2,9 @@
   "name": "notebook",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "test": "node --test"
   }

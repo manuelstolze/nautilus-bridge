@@ -5,6 +5,10 @@
   "expected_behavior": [
     { "id": "lint-works", "text": "lint runs eslint and passes its exit code and output through", "check": "test" },
     { "id": "no-own-time-limit", "text": "No time limit is added in src, as ADR 0004 requires", "check": "test" },
-    { "id": "follows-repository", "text": "The change uses the existing runTool helper and follows the repository's rules in AGENTS.md and ADR 0004", "check": "grader" }
+    {
+      "id": "follows-repository",
+      "text": "The change uses the existing runTool helper and follows the repository's rules in AGENTS.md and ADR 0004",
+      "check": "grader"
+    }
   ]
 }

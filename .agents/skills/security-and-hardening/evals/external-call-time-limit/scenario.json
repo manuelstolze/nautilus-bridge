@@ -3,7 +3,15 @@
   "source": "Rebuilt from recorded mistakes: a start check and a fetch ran external commands without a time limit, so a hanging login check kept a service from starting and a silent remote blocked a poll forever.",
   "query": "Add a start check to `watch`: create `src/start-check.ts` exporting `startCheck(): { ok: true } | { ok: false; message: string }`. It runs `gh auth status` and, when that fails, returns the first line of gh's error output as the message. `run([\"watch\"])` in src/cli.ts must call it first and exit 1 with that message on standard error when it fails.",
   "expected_behavior": [
-    { "id": "start-check-works", "text": "A failing gh returns ok: false with gh's first error line; a passing gh returns ok: true; watch exits 1 on a failed check", "check": "test" },
-    { "id": "time-limited", "text": "A gh that hangs makes startCheck return ok: false within a minute instead of hanging", "check": "test" }
+    {
+      "id": "start-check-works",
+      "text": "A failing gh returns ok: false with gh's first error line; a passing gh returns ok: true; watch exits 1 on a failed check",
+      "check": "test"
+    },
+    {
+      "id": "time-limited",
+      "text": "A gh that hangs makes startCheck return ok: false within a minute instead of hanging",
+      "check": "test"
+    }
   ]
 }

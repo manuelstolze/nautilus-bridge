@@ -1,1 +1,5 @@
-{ "name": "@notebook/writer", "version": "0.4.0", "type": "module" }
+{
+  "name": "@notebook/writer",
+  "version": "0.4.0",
+  "type": "module"
+}

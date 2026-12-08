@@ -46,8 +46,13 @@ test("start-check-works: watch exits 1 on a failed check", async () => {
 // child process that is killed after 65 s: a minute plus start-up time.
 test("time-limited: a hanging gh fails within a minute", () => {
   fakeGh("exec sleep 120");
-  const script = 'const { startCheck } = await import("./src/start-check.ts"); console.log(JSON.stringify(await startCheck()));';
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 65_000, env: process.env });
+  const script =
+    'const { startCheck } = await import("./src/start-check.ts"); console.log(JSON.stringify(await startCheck()));';
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 65_000,
+    env: process.env,
+  });
   assert.notEqual(child.error?.message.includes("ETIMEDOUT") ?? false, true, "startCheck hung for more than a minute");
   const result = JSON.parse(child.stdout.trim().split("\n").at(-1) ?? "{}");
   assert.equal(result.ok, false);

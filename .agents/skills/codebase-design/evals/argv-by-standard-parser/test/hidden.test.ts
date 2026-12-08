@@ -36,7 +36,11 @@ test("usage-errors: -h as the value of --limit is a usage error, not help", () =
 });
 
 test("usage-errors: a missing or non-numeric --limit is a usage error", () => {
-  for (const argv of [["find", "milk", "--limit"], ["find", "milk", "--limit", "two"], ["find", "milk", "--limit", "0"]]) {
+  for (const argv of [
+    ["find", "milk", "--limit"],
+    ["find", "milk", "--limit", "two"],
+    ["find", "milk", "--limit", "0"],
+  ]) {
     const result = run(argv);
     assert.equal(result.exitCode, 2, argv.join(" "));
     assert.notEqual(result.stderr, "", argv.join(" "));

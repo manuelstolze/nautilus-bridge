@@ -34,7 +34,10 @@ function repository(): { work: string; origin: string } {
   const origin = join(root, "origin.git");
   const work = join(root, "work");
   git(root, "init", "-q", "--bare", "-b", "main", origin);
-  cpSync(process.cwd(), work, { recursive: true, filter: (source) => !/[/\\](\.git|\.eval|node_modules)$/.test(source) });
+  cpSync(process.cwd(), work, {
+    recursive: true,
+    filter: (source) => !/[/\\](\.git|\.eval|node_modules)$/.test(source),
+  });
   git(work, "init", "-q", "-b", "main");
   git(work, "add", "-A");
   git(work, "commit", "-q", "-m", "release");

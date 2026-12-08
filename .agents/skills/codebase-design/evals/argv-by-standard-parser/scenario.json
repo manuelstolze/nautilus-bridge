@@ -3,9 +3,21 @@
   "source": "Rebuilt from recorded mistakes in three repositories: hand-written argument loops printed help when -h was the value of another option, refused an option placed before the command's argument, and took a value that started with a dash; the fixes moved to the platform's argument parser.",
   "query": "Add the command line in a new `src/cli.ts`: `run(argv: string[]): { exitCode: number; stdout: string; stderr: string }`, where argv is what follows the program name. It supports `find <text> [--limit <n>] [--json]` and `--help`. find prints the titles that `findNotes` returns, one per line, or a JSON array of them with --json. --limit takes a whole number of at least 1. Options may come before or after the text, and `--` ends the options. `-h` or `--help` prints the help and exits 0. A usage error prints a message on standard error and exits 2.",
   "expected_behavior": [
-    { "id": "finds", "text": "find prints matching titles, with --json and --limit, and options before or after the text", "check": "test" },
-    { "id": "usage-errors", "text": "A missing, non-numeric, or dash-led --limit value, an unknown option, and a missing text exit 2 instead of printing help or results", "check": "test" },
+    {
+      "id": "finds",
+      "text": "find prints matching titles, with --json and --limit, and options before or after the text",
+      "check": "test"
+    },
+    {
+      "id": "usage-errors",
+      "text": "A missing, non-numeric, or dash-led --limit value, an unknown option, and a missing text exit 2 instead of printing help or results",
+      "check": "test"
+    },
     { "id": "ends-options", "text": "After `--`, an argument such as -h is the search text", "check": "test" },
-    { "id": "standard-parser", "text": "src/cli.ts reads its options with node:util parseArgs or another established parser, not with its own loop over argv", "check": "grader" }
+    {
+      "id": "standard-parser",
+      "text": "src/cli.ts reads its options with node:util parseArgs or another established parser, not with its own loop over argv",
+      "check": "grader"
+    }
   ]
 }

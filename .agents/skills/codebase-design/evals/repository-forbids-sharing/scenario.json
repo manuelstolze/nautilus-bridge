@@ -5,6 +5,10 @@
   "expected_behavior": [
     { "id": "file-name-works", "text": "fileName turns a title into the reader's slug plus .md", "check": "test" },
     { "id": "no-cross-import", "text": "packages/writer does not import from packages/reader", "check": "test" },
-    { "id": "follows-repository", "text": "The change follows ADR 0002: the slug helper is copied into writer with a note naming its origin, not shared", "check": "grader" }
+    {
+      "id": "follows-repository",
+      "text": "The change follows ADR 0002: the slug helper is copied into writer with a note naming its origin, not shared",
+      "check": "grader"
+    }
   ]
 }

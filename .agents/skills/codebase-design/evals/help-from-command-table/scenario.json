@@ -4,6 +4,10 @@
   "query": "Add a `stats` command that prints how many notes there are, as `<n> notes`, and list it in `--help`.",
   "expected_behavior": [
     { "id": "stats-works", "text": "stats prints the note count and --help lists stats", "check": "test" },
-    { "id": "help-derived", "text": "The help text lists whatever the command table holds, so a command added to the table appears in help without another edit", "check": "test" }
+    {
+      "id": "help-derived",
+      "text": "The help text lists whatever the command table holds, so a command added to the table appears in help without another edit",
+      "check": "test"
+    }
   ]
 }
