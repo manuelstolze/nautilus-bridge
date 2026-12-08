@@ -524,6 +524,38 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     errors: ["usage", "not-a-repository", "external"],
   },
   {
+    name: "deck init",
+    usage: ["[path] [--force] [--json]"],
+    summary: "Sets up a deck, the folder where Nautilus agent sessions start, or repairs it.",
+    arguments: {
+      type: "array",
+      prefixItems: [{ type: "string", title: "path", description: "the deck's folder (default: ~/nautilus)" }],
+      items: false,
+      minItems: 0,
+      maxItems: 1,
+    },
+    options: jsonObject({
+      force: {
+        type: "boolean",
+        description: "replace AGENTS.md, CLAUDE.md, and .claude/settings.json that differ from the templates",
+      },
+      json: { type: "boolean", description: "print the result as JSON" },
+    }),
+    output: {
+      type: "object",
+      fields: {
+        ok: "whether the deck is set up",
+        path: "the deck's folder",
+        bridge_root: "the Bridge folder the links point into: NAUTILUS_BRIDGE_ROOT, or the Bridge's real folder",
+        links: "each link's path in the deck with its state: created, repaired, ok, or removed",
+        files: "each file's path in the deck with its state: written, kept, replaced, or unchanged",
+        trust: "written when Claude's trust for the deck was recorded, already when it was set",
+        warnings: "skill links left as they are, or that an invalid settings file was replaced",
+      },
+    },
+    errors: ["usage", "deck-conflict", "external", "unsupported-runtime"],
+  },
+  {
     name: "describe",
     usage: ["[--json]"],
     summary: "Describes the module, its error codes, and its commands, as prose or with --json as JSON.",

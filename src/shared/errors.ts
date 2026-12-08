@@ -19,6 +19,12 @@ export const ERROR_CODES = {
   "branch-mismatch": { category: "refused", exitCode: 3, meaning: "the recorded branch does not match" },
   "worktree-exists": { category: "refused", exitCode: 3, meaning: "a worktree already exists for the branch" },
   "ticket-mismatch": { category: "refused", exitCode: 3, meaning: "the ticket does not match the repository" },
+  "deck-missing": { category: "refused", exitCode: 3, meaning: "no deck is set up, or its folder is missing" },
+  "deck-conflict": {
+    category: "refused",
+    exitCode: 3,
+    meaning: "the deck has an entry that bridge deck init does not replace",
+  },
   external: { category: "external", exitCode: 4, meaning: "an external command or resource failed" },
   "logbook-unavailable": { category: "external", exitCode: 4, meaning: "the Logbook command is not available" },
   "module-version-unsupported": {
