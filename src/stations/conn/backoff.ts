@@ -26,6 +26,8 @@ export function backoffWait(intervalMs: number, attempt: number): number {
 export { formatDuration } from "../../shared/watch-events.ts";
 
 export type Backoff = {
+  // Changes the base interval and reschedules existing retries from now.
+  setInterval(intervalMs: number, now: Date): void;
   // Records a failure and returns its entry and the wait until its next try.
   fail(key: BackoffKey, reason: string, now: Date): BackoffEntry & { waitMs: number };
   // Clears the entry and returns its number of failed attempts when the key
@@ -40,11 +42,21 @@ export type Backoff = {
 
 export function createBackoff(intervalMs: number): Backoff {
   const table = new Map<BackoffKey, BackoffEntry>();
+  let currentIntervalMs = intervalMs;
   return {
+    setInterval(nextIntervalMs, now) {
+      currentIntervalMs = nextIntervalMs;
+      for (const [key, entry] of table) {
+        table.set(key, {
+          ...entry,
+          nextTry: new Date(now.getTime() + backoffWait(currentIntervalMs, entry.attempts)),
+        });
+      }
+    },
     fail(key, reason, now) {
       const previous = table.get(key);
       const attempts = (previous?.attempts ?? 0) + 1;
-      const wait = backoffWait(intervalMs, attempts);
+      const wait = backoffWait(currentIntervalMs, attempts);
       const entry = {
         reason,
         since: previous?.since ?? now,

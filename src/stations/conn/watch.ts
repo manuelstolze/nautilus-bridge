@@ -21,7 +21,7 @@ import { paneStateFor } from "../helm/review.ts";
 import { reviewForWatcher } from "../helm/review-watcher.ts";
 import { BACKEND_NAMES } from "../helm/backend.ts";
 import type { PaneState } from "../../shared/review-report.ts";
-import { createBackoff } from "./backoff.ts";
+import { createBackoff, type Backoff } from "./backoff.ts";
 import { WatchStop } from "./cleanup.ts";
 import { readDelegationUsage, type DelegationUsage } from "./usage.ts";
 import type { WatchDelegate } from "./queued.ts";
@@ -187,6 +187,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   // same change apart.
   let notes = new Map<string, string>();
   let notedThisPoll = new Map<string, string>();
+  let backoff: Backoff | undefined;
   const note = (event: WatchEvent, key = subjectName(event)): void => {
     const value = JSON.stringify([event.name, subjectName(event), event.body]);
     if (notes.get(key) !== value) log(event);
@@ -214,7 +215,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         changed.push({ name, oldValue: currentSettings[key], newValue: next[key] });
       }
     }
+    const intervalChanged = currentSettings.interval !== next.interval;
     currentSettings = next;
+    if (intervalChanged) backoff?.setInterval(currentSettings.interval * 1000, now());
     if (changed.length > 0) log(watchEvent.settingsChanged(changed));
     for (const warning of settingsRead.warnings) note(watchEvent.startupWarning(warning), `watch settings ${warning}`);
   };
@@ -233,7 +236,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const chartsUnavailableReason = modules.charts.available ? undefined : modules.charts.unavailableReason;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   // A once run does not retry; it notes each failure and exits with code 4.
-  const backoff = parsed.once ? undefined : createBackoff(currentSettings.interval * 1000);
+  backoff = parsed.once ? undefined : createBackoff(currentSettings.interval * 1000);
   // The marks of changes that need the change owner survive a restart.
   const failures = createFailures({
     log,

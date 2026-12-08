@@ -320,7 +320,13 @@ async function withFixture(changes: Change[], body: (fixture: Fixture) => Promis
 
 // A clock that moves on by each sleep of the watcher. `waits` keeps each
 // sleep's length; `onSleep` runs before the clock moves.
-type Clock = { now(): Date; waits: number[]; onSleep?: () => void };
+type Clock = {
+  now(): Date;
+  waits: number[];
+  onSleep?: () => void;
+  advance(milliseconds: number): void;
+  emitSignal?: (signal: string) => void;
+};
 
 function clock(start = "2026-11-17T10:00:00Z", onSleep?: () => void): Clock {
   let time = Date.parse(start);
@@ -328,12 +334,12 @@ function clock(start = "2026-11-17T10:00:00Z", onSleep?: () => void): Clock {
   return {
     now: () => new Date(time),
     waits,
-    onSleep,
+    ...(onSleep ? { onSleep } : {}),
     advance(milliseconds: number) {
       waits.push(milliseconds);
       time += milliseconds;
     },
-  } as Clock & { advance(milliseconds: number): void };
+  };
 }
 
 // Runs the watcher for the given number of polls, then sends SIGINT. With a
@@ -373,6 +379,7 @@ async function watch(
   let stdout = "";
   let stderr = "";
   let handler: ((signal: string) => void) | undefined;
+  if (fakeClock) fakeClock.emitSignal = (signal) => handler?.(signal);
   let sleeps = 0;
   const code = await runWatch(argsForWatch, {
     runner: fixture.runner,
@@ -392,7 +399,7 @@ async function watch(
     sleep: async (milliseconds) => {
       sleeps += 1;
       fakeClock?.onSleep?.();
-      (fakeClock as (Clock & { advance(milliseconds: number): void }) | undefined)?.advance(milliseconds);
+      fakeClock?.advance(milliseconds);
       if (sleeps >= polls) handler?.("SIGINT");
     },
     onSignal: (listener) => {
@@ -498,6 +505,59 @@ test("the watcher uses its default interval and rejects interval flags", async (
     assert.equal(removed.code, 1);
     assert.match(removed.stderr, /bridge settings/);
   });
+});
+
+test("interval reload schedules from the last poll start", async () => {
+  async function check(changeAfterMs: number, expectedPollAfterMs: number): Promise<void> {
+    await withFixture([], async (fixture) => {
+      let interval = 600;
+      let time: Clock;
+      const settingsReads: number[] = [];
+      const readSettings = (): SettingsRead => {
+        settingsReads.push(time.now().getTime());
+        return {
+          path: "settings.json",
+          settings: {
+            trustRepository: false,
+            maxAgents: 3,
+            maxReviews: 1,
+            interval,
+            harnessType: "pi",
+            harnessModel: "default",
+          },
+          defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+          warnings: [],
+        };
+      };
+      time = clock("2026-11-17T10:00:00Z");
+      let sleeps = 0;
+      const sleep = async (milliseconds: number): Promise<void> => {
+        sleeps += 1;
+        if (sleeps === 1) {
+          interval = 60;
+          time.advance(changeAfterMs);
+          time.emitSignal?.("SIGHUP");
+          return;
+        }
+        if (sleeps === 2) {
+          assert.equal(milliseconds, Math.max(0, expectedPollAfterMs - changeAfterMs));
+          time.advance(milliseconds);
+          return;
+        }
+        time.emitSignal?.("SIGINT");
+      };
+      const run = await watch(fixture, [], 2, { readSettings, sleep }, time);
+      assert.equal(run.code, 0, run.stderr);
+      assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, 2);
+      assert.equal(
+        settingsReads.filter((at) => at === Date.parse("2026-11-17T10:00:00Z") + expectedPollAfterMs).length,
+        changeAfterMs === expectedPollAfterMs ? 2 : 1,
+      );
+    });
+  }
+
+  await check(30_000, 60_000);
+  await check(90_000, 90_000);
 });
 
 test("--pause and --resume work without Herdr and log only state changes", async () => {
@@ -1831,6 +1891,52 @@ test("a failing logbook list is retried with backoff, and the state file's watch
     assert.deepEqual(changeLines(run, "NBR-0006"), [`open ${URL_ONE}`]);
     // A clean stop removes the state file.
     assert.equal(readState(fixture), undefined);
+  });
+});
+
+test("retry waits use the new interval after settings reload", async () => {
+  await withFixture([change()], async (fixture) => {
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      if (lists <= 2) return { ok: false, error: "Logbook list failed: broken", warnings: [] };
+      return list(options);
+    };
+    let interval = 300;
+    const time = clock("2026-11-17T10:00:00Z");
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: 3,
+        maxReviews: 1,
+        interval,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const waits: number[] = [];
+    let sleeps = 0;
+    const sleep = async (milliseconds: number): Promise<void> => {
+      waits.push(milliseconds);
+      sleeps += 1;
+      if (sleeps === 1) {
+        interval = 60;
+        time.advance(30_000);
+        time.emitSignal?.("SIGHUP");
+      } else {
+        time.advance(milliseconds);
+        if (sleeps === 3) time.emitSignal?.("SIGINT");
+      }
+    };
+    const run = await watch(fixture, [], 3, { readSettings, sleep }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(waits, [300_000, 60_000, 120_000]);
+    assert.equal(lists, 2);
   });
 });
 
