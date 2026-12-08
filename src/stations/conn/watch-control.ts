@@ -5,11 +5,14 @@ import {
   pauseDelegation,
   processIsAlive,
   readDelegationPause,
+  readWatcherState,
   resumeDelegation,
   stateDirectory,
   watcherLockOwner,
+  watcherStatePath,
 } from "../../shared/watcher-files.ts";
 import { appendToDailyLog } from "../../shared/daily-log.ts";
+import { readSettings } from "../../shared/settings.ts";
 import { toRecord, watchEvent, WATCHER_LOG, type WatchEvent } from "../../shared/watch-events.ts";
 import type { WatchDependencies } from "./watch.ts";
 import { defaultSleep, errorMessage } from "./watch-support.ts";
@@ -81,16 +84,34 @@ function reportStatus(
   stdout: (text: string) => void,
   stderr: (text: string) => void,
 ): number {
-  const running = watcherLockOwner(directory, dependencies.isAlive ?? processIsAlive) !== undefined;
+  const owner = watcherLockOwner(directory, dependencies.isAlive ?? processIsAlive);
+  const running = owner !== undefined;
   const pause = readDelegationPause(directory);
   const since = pause.paused && "since" in pause ? pause.since : null;
+  const settings = readSettings(dependencies.environment, dependencies.homeDirectory).settings;
   const warnings = pause.paused && "warning" in pause ? [pause.warning] : [];
+  let agentsHeld: number | null = null;
+  let reviewsRunning: number | null = null;
+  if (running) {
+    try {
+      const state = readWatcherState(directory);
+      agentsHeld = state.agents_held ?? null;
+      reviewsRunning = state.reviews_running ?? null;
+    } catch (error) {
+      warnings.push(`cannot read watcher state ${watcherStatePath(directory)}: ${errorMessage(error)}`);
+    }
+  }
   if (json) {
     stdout(
       `${JSON.stringify({
         watcher_running: running,
         delegation_paused: pause.paused,
         delegation_paused_since: since,
+        agents_held: agentsHeld,
+        max_agents: settings.maxAgents,
+        reviews_running: reviewsRunning,
+        max_reviews: settings.maxReviews,
+        interval: settings.interval,
         warnings,
       })}\n`,
     );
@@ -102,7 +123,10 @@ function reportStatus(
     : since
       ? `delegation paused since ${clockTime(since)}`
       : "delegation paused";
-  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n`);
+  const slots = running
+    ? `agents ${agentsHeld ?? "?"}/${settings.maxAgents}, reviews ${reviewsRunning ?? "?"}/${settings.maxReviews}\n`
+    : "";
+  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n${slots}`);
   return 0;
 }
 

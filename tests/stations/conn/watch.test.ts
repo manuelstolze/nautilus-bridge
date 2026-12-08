@@ -733,7 +733,7 @@ test("--status reports the watcher and delegation in text and JSON in every stat
         assert.equal(text.code, 0, `${label}: ${text.stderr}`);
         assert.equal(
           text.stdout,
-          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\n`,
+          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\n${live ? "agents ?/3, reviews ?/1\n" : ""}`,
           label,
         );
         assert.equal(text.stderr, "", label);
@@ -747,6 +747,11 @@ test("--status reports the watcher and delegation in text and JSON in every stat
             watcher_running: live,
             delegation_paused: paused,
             delegation_paused_since: paused ? since : null,
+            agents_held: null,
+            max_agents: 3,
+            reviews_running: null,
+            max_reviews: 1,
+            interval: 300,
             warnings: [],
           },
           label,
@@ -758,6 +763,44 @@ test("--status reports the watcher and delegation in text and JSON in every stat
     assert.equal(readFileSync(lockPath(fixture), "utf8"), "4242\n");
     assert.equal(existsSync(dailyLogPath(fixture)), false);
     assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("--status reads live slot counts and current settings", async () => {
+  await withFixture([], async (fixture) => {
+    liveWatcher(fixture);
+    writeFileSync(
+      join(fixture.state, "watcher-state.json"),
+      JSON.stringify({
+        updatedAt: "2026-11-17T10:00:00.000Z",
+        agents_held: 4,
+        max_agents: 3,
+        reviews_running: 1,
+        max_reviews: 1,
+        hosts: {},
+        changes: {},
+        needsOwner: {},
+      }),
+    );
+    const configHome = join(fixture.root, "config");
+    const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
+    mkdirSync(join(settingsFile, ".."), { recursive: true });
+    writeFileSync(settingsFile, JSON.stringify({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60 }));
+    const statusEnvironment = { environment: { XDG_CONFIG_HOME: configHome } };
+    const text = await watch(fixture, ["--status"], 1, statusEnvironment);
+    assert.equal(text.stdout, "watcher on\ndelegation on\nagents 4/2, reviews 1/3\n");
+    const json = await watch(fixture, ["--status", "--json"], 1, statusEnvironment);
+    assert.deepEqual(JSON.parse(json.stdout), {
+      watcher_running: true,
+      delegation_paused: false,
+      delegation_paused_since: null,
+      agents_held: 4,
+      max_agents: 2,
+      reviews_running: 1,
+      max_reviews: 3,
+      interval: 60,
+      warnings: [],
+    });
   });
 });
 
