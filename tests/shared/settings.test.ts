@@ -29,7 +29,15 @@ test("a missing settings file means off, without a warning", () => {
   withConfig((environment, path) => {
     assert.deepEqual(readSettings(environment, "/unused-home"), {
       path,
-      settings: { trustRepository: false },
+      settings: {
+        trustRepository: false,
+        maxAgents: 3,
+        maxReviews: 1,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: true, maxReviews: true, interval: true, harnessType: true, harnessModel: true },
       warnings: [],
     });
   });
@@ -84,6 +92,16 @@ test("bridge settings --trust-repository on creates the file with version 1", ()
       path,
       trust_repository: true,
       deck: null,
+      max_agents: 3,
+      max_agents_default: true,
+      max_reviews: 1,
+      max_reviews_default: true,
+      interval: 300,
+      interval_default: true,
+      harness_type: "pi",
+      harness_type_default: true,
+      harness_model: "default",
+      harness_model_default: true,
       changed: true,
       warnings: [],
     });
@@ -126,7 +144,10 @@ test("bridge settings shows the settings without writing, and warns on an invali
     const shown = runSettingsCommand([], environment, "/unused-home");
     assert.ok(shown.kind === "report");
     assert.equal(shown.json, false);
-    assert.equal(settingsText(shown.report), `settings: ${path}\ntrust repository: off\ndeck: not set\n`);
+    assert.equal(
+      settingsText(shown.report),
+      `settings: ${path}\ntrust repository: off\ndeck: not set\nmax agents: 3 (default)\nmax reviews: 1 (default)\ninterval: 300 (default)\nharness type: pi (default)\nharness model: default (default)\n`,
+    );
     assert.equal(existsSync(path), false);
     writeSettings(path, "[]");
     const invalid = runSettingsCommand(["--json"], environment, "/unused-home");
@@ -168,4 +189,181 @@ test("saving trustRepository keeps the deck, and bridge settings shows it as tex
     assert.equal(result.report.trust_repository, true);
     assert.match(settingsText(result.report), /^deck: \/home\/me\/nautilus$/m);
   });
+});
+
+test("bridge settings writes all watcher and harness values in one update", () => {
+  withConfig((environment, path) => {
+    const result = runSettingsCommand(
+      [
+        "--max-agents",
+        "4",
+        "--max-reviews",
+        "2",
+        "--interval",
+        "120",
+        "--harness-type",
+        "claude",
+        "--model",
+        "sonnet",
+        "--trust-repository",
+        "on",
+        "--json",
+      ],
+      environment,
+      "/unused-home",
+    );
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.changed, true);
+    assert.deepEqual(
+      [
+        result.report.max_agents,
+        result.report.max_reviews,
+        result.report.interval,
+        result.report.max_agents_default,
+        result.report.max_reviews_default,
+        result.report.interval_default,
+      ],
+      [4, 2, 120, false, false, false],
+    );
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
+      version: 1,
+      maxAgents: 4,
+      maxReviews: 2,
+      interval: 120,
+      harnessType: "claude",
+      harnessModel: "sonnet",
+      trustRepository: true,
+    });
+    assert.deepEqual(
+      readdirSync(join(path, "..")).filter((name) => name.endsWith(".tmp")),
+      [],
+    );
+  });
+});
+
+test("bridge settings removes values set to default", () => {
+  withConfig((environment, path) => {
+    writeSettings(path, JSON.stringify({ version: 1, maxAgents: 4, interval: 120 }));
+    const result = runSettingsCommand(
+      ["--max-agents", "default", "--interval", "default"],
+      environment,
+      "/unused-home",
+    );
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.max_agents, 3);
+    assert.equal(result.report.max_agents_default, true);
+    assert.equal(result.report.interval, 300);
+    assert.equal(result.report.interval_default, true);
+    assert.equal(result.report.changed, true);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1 });
+    const again = runSettingsCommand(["--max-agents", "default", "--interval", "default"], environment, "/unused-home");
+    assert.ok(again.kind === "report");
+    assert.equal(again.report.changed, false);
+  });
+});
+
+test("bridge settings reports each effective default in text and JSON", () => {
+  withConfig((environment) => {
+    const result = runSettingsCommand(["--json"], environment, "/unused-home");
+    assert.ok(result.kind === "report");
+    assert.deepEqual(
+      [
+        result.report.max_agents,
+        result.report.max_reviews,
+        result.report.interval,
+        result.report.harness_type,
+        result.report.harness_model,
+      ],
+      [3, 1, 300, "pi", "default"],
+    );
+    assert.ok(
+      result.report.max_agents_default &&
+        result.report.max_reviews_default &&
+        result.report.interval_default &&
+        result.report.harness_type_default &&
+        result.report.harness_model_default,
+    );
+    assert.equal(result.report.trust_repository, false);
+    assert.equal(result.report.changed, false);
+  });
+});
+
+test("an invalid setting key reports a warning and uses its default", () => {
+  withConfig((environment, path) => {
+    writeSettings(path, JSON.stringify({ version: 1, maxAgents: 0, maxReviews: 2 }));
+    const result = runSettingsCommand(["--json"], environment, "/unused-home");
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.max_agents, 3);
+    assert.equal(result.report.max_agents_default, true);
+    assert.equal(result.report.max_reviews, 2);
+    assert.equal(result.report.max_reviews_default, false);
+    assert.match(result.report.warnings[0] ?? "", /maxAgents/);
+  });
+});
+
+test("bridge settings validates models for the resulting harness before writing", () => {
+  withConfig((environment, path) => {
+    const saved = runSettingsCommand(["--harness-type", "claude", "--model", "sonnet"], environment, "/unused-home");
+    assert.ok(saved.kind === "report");
+    const before = readFileSync(path, "utf8");
+
+    const wrongType = runSettingsCommand(["--harness-type", "pi"], environment, "/unused-home");
+    assert.ok(wrongType.kind === "error");
+    assert.equal(wrongType.error.code, "usage");
+    assert.match(wrongType.error.message, /default/);
+    assert.equal(readFileSync(path, "utf8"), before);
+
+    const resetModel = runSettingsCommand(["--harness-type", "pi", "--model", "default"], environment, "/unused-home");
+    assert.ok(resetModel.kind === "report");
+    assert.equal(readSettings(environment, "/unused-home").settings.harnessType, "pi");
+    assert.equal(readSettings(environment, "/unused-home").settings.harnessModel, "default");
+
+    const unknownModel = runSettingsCommand(["--model", "gpt-x"], environment, "/unused-home");
+    assert.ok(unknownModel.kind === "error");
+    assert.equal(unknownModel.error.code, "usage");
+    assert.match(unknownModel.error.message, /default/);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, harnessType: "pi" });
+  });
+});
+
+test("bridge settings sends SIGHUP only when a watcher value changes", () => {
+  withConfig((environment) => {
+    const signals: NodeJS.Signals[] = [];
+    const notify = (signal: NodeJS.Signals): void => {
+      signals.push(signal);
+    };
+    const update = (args: string[]) => runSettingsCommand(args, environment, "/unused-home", notify);
+
+    assert.ok(update(["--max-agents", "4"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--max-agents", "4"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--harness-type", "claude", "--model", "sonnet"]).kind === "report");
+    assert.ok(update(["--trust-repository", "on"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--interval", "120"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP", "SIGHUP"]);
+    assert.ok(update(["--max-agents", "default"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP", "SIGHUP", "SIGHUP"]);
+  });
+});
+
+test("bridge settings validates every numeric setting before writing", () => {
+  for (const [option, value] of [
+    ["--max-agents", "0"],
+    ["--max-reviews", "x"],
+    ["--interval", "59"],
+  ]) {
+    withConfig((environment, path) => {
+      const result = runSettingsCommand(
+        [option, value, "--trust-repository", "on", "--json"],
+        environment,
+        "/unused-home",
+      );
+      assert.ok(result.kind === "error");
+      assert.equal(result.error.code, "usage");
+      assert.match(result.error.message, new RegExp(option));
+      assert.equal(existsSync(path), false);
+    });
+  }
 });

@@ -47,6 +47,7 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
   { event: watchEvent.stoppedInterrupted(), line: "watch stopped before the poll ended" },
   { event: watchEvent.stoppedError("boom"), line: "watch stopped on an error" },
   { event: watchEvent.stopRequested(42), line: "watch stop requested (pid 42)" },
+  { event: watchEvent.pollRequested(42), line: "watch poll requested (pid 42)" },
   { event: watchEvent.delegationPaused(), line: "watch delegation paused" },
   { event: watchEvent.delegationResumed(), line: "watch delegation resumed" },
   { event: watchEvent.lockTakeover(7), line: "watch took over the lock of process 7, which no longer runs" },
@@ -58,6 +59,10 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
   {
     event: watchEvent.startupWarning("Charts was skipped because x."),
     line: "watch warning: Charts was skipped because x.",
+  },
+  {
+    event: watchEvent.settingsChanged([{ name: "max_agents", oldValue: 3, newValue: 1 }]),
+    line: "watch settings changed: max_agents 3 → 1",
   },
   {
     event: watchEvent.toolUnavailable("glab", "not logged in", "hosts other than github.com", true),
@@ -184,6 +189,7 @@ const SEVERITIES: Record<EventName, "INFO" | "WARN" | "ERROR"> = {
   "bridge.watch.stopped.interrupted": "INFO",
   "bridge.watch.stopped.error": "ERROR",
   "bridge.watch.stop.requested": "INFO",
+  "bridge.watch.poll.requested": "INFO",
   "bridge.watch.delegation.paused": "INFO",
   "bridge.watch.delegation.resumed": "INFO",
   "bridge.watch.lock.takeover": "WARN",
@@ -197,6 +203,7 @@ const SEVERITIES: Record<EventName, "INFO" | "WARN" | "ERROR"> = {
   "bridge.watch.version.changed": "WARN",
   "bridge.watch.version.unreadable": "WARN",
   "bridge.watch.claims_seen.invalid": "WARN",
+  "bridge.watch.settings.changed": "INFO",
   "bridge.watch.change.merged": "INFO",
   "bridge.watch.change.usage": "INFO",
   "bridge.watch.mr.status": "INFO",

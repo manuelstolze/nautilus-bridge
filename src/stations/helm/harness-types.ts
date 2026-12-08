@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { SettingsRead } from "../../shared/settings.ts";
 
 // Harness types offered by the harness picker, with its keys. The first entry
 // is the default. Keep in sync with HARNESS_TYPES in scripts/start-agent.sh.
@@ -12,6 +13,22 @@ export const HARNESS_TYPE_NAMES = HARNESS_TYPES.map((agent) => agent.name);
 
 export function isHarnessType(value: string): value is HarnessType {
   return (HARNESS_TYPE_NAMES as string[]).includes(value);
+}
+
+export type HarnessDefaults = {
+  harnessType: HarnessType;
+  harnessModel: string;
+  harnessTypeSaved: boolean;
+  harnessModelSaved: boolean;
+};
+
+export function defaultHarness(settings: SettingsRead): HarnessDefaults {
+  return {
+    harnessType: settings.defaults.harnessType ? DEFAULT_HARNESS_TYPE : settings.settings.harnessType,
+    harnessModel: settings.defaults.harnessModel ? "default" : settings.settings.harnessModel,
+    harnessTypeSaved: !settings.defaults.harnessType,
+    harnessModelSaved: !settings.defaults.harnessModel,
+  };
 }
 
 // Herdr's rule for agent names, from its invalid_agent_name error.

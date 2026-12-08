@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
+import { readSettings as readBridgeSettings, type SettingsRead } from "../../../src/shared/settings.ts";
 import type { CommandResult, Environment, Runner } from "../../../src/shared/types.ts";
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { chartsSkipped } from "../../../src/stations/conn/cleanup.ts";
@@ -12,6 +13,7 @@ import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/delegate-prompt.ts";
 import { readReviewTemplate } from "../../../src/stations/helm/review-prompt.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
+import { signalWatcher } from "../../../src/stations/conn/watch-control.ts";
 import type { LogRecord } from "../../../src/shared/log-record.ts";
 import { toLine } from "../../../src/shared/watch-events.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
@@ -318,7 +320,13 @@ async function withFixture(changes: Change[], body: (fixture: Fixture) => Promis
 
 // A clock that moves on by each sleep of the watcher. `waits` keeps each
 // sleep's length; `onSleep` runs before the clock moves.
-type Clock = { now(): Date; waits: number[]; onSleep?: () => void };
+type Clock = {
+  now(): Date;
+  waits: number[];
+  onSleep?: () => void;
+  advance(milliseconds: number): void;
+  emitSignal?: (signal: string) => void;
+};
 
 function clock(start = "2026-11-17T10:00:00Z", onSleep?: () => void): Clock {
   let time = Date.parse(start);
@@ -326,12 +334,12 @@ function clock(start = "2026-11-17T10:00:00Z", onSleep?: () => void): Clock {
   return {
     now: () => new Date(time),
     waits,
-    onSleep,
+    ...(onSleep ? { onSleep } : {}),
     advance(milliseconds: number) {
       waits.push(milliseconds);
       time += milliseconds;
     },
-  } as Clock & { advance(milliseconds: number): void };
+  };
 }
 
 // Runs the watcher for the given number of polls, then sends SIGINT. With a
@@ -340,14 +348,40 @@ async function watch(
   fixture: Fixture,
   args: string[] = [],
   polls = 1,
-  extra: Partial<WatchDependencies> = {},
+  extra: Partial<WatchDependencies> & { rawArgs?: boolean } = {},
   fakeClock?: Clock,
 ): Promise<Run> {
+  const settings = { maxAgents: 3, maxReviews: 1, interval: 300, harnessType: "pi" as const, harnessModel: "default" };
+  const argsForWatch = [...args];
+  const preserveArguments =
+    extra.rawArgs === true ||
+    args.some((argument) => ["--once", "--pause", "--resume", "--status", "--stop"].includes(argument));
+  if (!preserveArguments) {
+    for (let index = 0; index < argsForWatch.length; index += 1) {
+      const option = argsForWatch[index];
+      const value = argsForWatch[index + 1];
+      if (value === undefined) continue;
+      if (option === "--max-agents" && /^[1-9][0-9]*$/.test(value)) settings.maxAgents = Number(value);
+      else if (option === "--max-reviews" && /^[1-9][0-9]*$/.test(value)) settings.maxReviews = Number(value);
+      else if (option === "--interval" && /^[0-9]+$/.test(value) && Number(value) >= 60)
+        settings.interval = Number(value);
+      else continue;
+      argsForWatch.splice(index, 2);
+      index -= 1;
+    }
+  }
+  const fakeSettings = (): SettingsRead => ({
+    path: "settings.json",
+    settings: { trustRepository: false, ...settings },
+    defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+    warnings: [],
+  });
   let stdout = "";
   let stderr = "";
   let handler: ((signal: string) => void) | undefined;
+  if (fakeClock) fakeClock.emitSignal = (signal) => handler?.(signal);
   let sleeps = 0;
-  const code = await runWatch(args, {
+  const code = await runWatch(argsForWatch, {
     runner: fixture.runner,
     environment: {
       HERDR_ENV: "1",
@@ -360,11 +394,12 @@ async function watch(
     },
     homeDirectory: fixture.root,
     logbook: fixture.logbook,
+    readSettings: extra.readSettings ?? fakeSettings,
     now: fakeClock?.now ?? (() => new Date("2026-11-17T10:05:00.123Z")),
     sleep: async (milliseconds) => {
       sleeps += 1;
       fakeClock?.onSleep?.();
-      (fakeClock as (Clock & { advance(milliseconds: number): void }) | undefined)?.advance(milliseconds);
+      fakeClock?.advance(milliseconds);
       if (sleeps >= polls) handler?.("SIGINT");
     },
     onSignal: (listener) => {
@@ -382,7 +417,7 @@ async function watch(
     stderr: (text) => {
       stderr += text;
     },
-    ...Object.fromEntries(Object.entries(extra).filter(([key]) => key !== "environment")),
+    ...Object.fromEntries(Object.entries(extra).filter(([key]) => key !== "environment" && key !== "rawArgs")),
   });
   return { code, stdout, stderr, lines: stdout.split("\n").filter(Boolean) };
 }
@@ -427,22 +462,23 @@ function changeLines(run: Run, id: string): string[] {
 
 // Arguments
 
-test("a bad interval or an unknown option is a usage error before any check", async () => {
+test("removed watcher settings and unknown options are usage errors before any check", async () => {
   await withFixture([], async (fixture) => {
     for (const args of [
-      ["--interval", "59"],
-      ["--interval", "x"],
-      ["--interval"],
-      ["--interval", "90.5"],
+      ["--interval", "120"],
+      ["--max-agents", "2"],
+      ["--max-reviews", "2"],
       ["--every", "60"],
       ["--backend", "pi"],
       ["--backend"],
       ["--pause", "--backend", "hc"],
       ["--resume", "--backend", "herdr"],
     ]) {
-      const run = await watch(fixture, args);
+      const run = await watch(fixture, args, 1, { rawArgs: true });
       assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/);
+      if (["--interval", "--max-agents", "--max-reviews"].includes(args[0] ?? ""))
+        assert.match(run.stderr, /bridge settings/);
     }
     assert.equal(fixture.runner.calls.length, 0);
     assert.equal(existsSync(fixture.state), false);
@@ -460,14 +496,68 @@ test("--backend accepts hc and herdr with --once", async () => {
   });
 });
 
-test("the interval defaults to 300 seconds and accepts 60", async () => {
+test("the watcher uses its default interval and rejects interval flags", async () => {
   await withFixture([], async (fixture) => {
     const standard = await watch(fixture);
     assert.equal(standard.code, 0, standard.stderr);
     assert.match(standard.lines[0], / watch started, interval 300 seconds/);
-    const shortest = await watch(fixture, ["--interval", "60"]);
-    assert.match(shortest.lines[0], / watch started, interval 60 seconds/);
+    const removed = await watch(fixture, ["--interval", "60"], 1, { rawArgs: true });
+    assert.equal(removed.code, 1);
+    assert.match(removed.stderr, /bridge settings/);
   });
+});
+
+test("interval reload schedules from the last poll start", async () => {
+  async function check(changeAfterMs: number, expectedPollAfterMs: number): Promise<void> {
+    await withFixture([], async (fixture) => {
+      let interval = 600;
+      let time: Clock;
+      const settingsReads: number[] = [];
+      const readSettings = (): SettingsRead => {
+        settingsReads.push(time.now().getTime());
+        return {
+          path: "settings.json",
+          settings: {
+            trustRepository: false,
+            maxAgents: 3,
+            maxReviews: 1,
+            interval,
+            harnessType: "pi",
+            harnessModel: "default",
+          },
+          defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+          warnings: [],
+        };
+      };
+      time = clock("2026-11-17T10:00:00Z");
+      let sleeps = 0;
+      const sleep = async (milliseconds: number): Promise<void> => {
+        sleeps += 1;
+        if (sleeps === 1) {
+          interval = 60;
+          time.advance(changeAfterMs);
+          time.emitSignal?.("SIGHUP");
+          return;
+        }
+        if (sleeps === 2) {
+          assert.equal(milliseconds, Math.max(0, expectedPollAfterMs - changeAfterMs));
+          time.advance(milliseconds);
+          return;
+        }
+        time.emitSignal?.("SIGINT");
+      };
+      const run = await watch(fixture, [], 2, { readSettings, sleep }, time);
+      assert.equal(run.code, 0, run.stderr);
+      assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, 2);
+      assert.equal(
+        settingsReads.filter((at) => at === Date.parse("2026-11-17T10:00:00Z") + expectedPollAfterMs).length,
+        changeAfterMs === expectedPollAfterMs ? 2 : 1,
+      );
+    });
+  }
+
+  await check(30_000, 60_000);
+  await check(90_000, 90_000);
 });
 
 test("--pause and --resume work without Herdr and log only state changes", async () => {
@@ -523,7 +613,7 @@ test("pause and resume reject combinations with each other or other options", as
 
 test("--help wins over --pause, --resume, --status, and --stop", async () => {
   await withFixture([], async (fixture) => {
-    for (const toggle of ["--pause", "--resume", "--status", "--stop"]) {
+    for (const toggle of ["--pause", "--resume", "--status", "--stop", "--poll-now"]) {
       const run = await watch(fixture, [toggle, "--help"]);
       assert.equal(run.code, 0, toggle);
       assert.match(run.stdout, /Usage: bridge watch/, toggle);
@@ -559,11 +649,12 @@ test("a pause log write failure warns but keeps exit code zero", async () => {
   });
 });
 
-test("--help prints the usage with the interval", async () => {
+test("--help prints usage without watcher limit flags", async () => {
   await withFixture([], async (fixture) => {
     const run = await watch(fixture, ["--help"]);
     assert.equal(run.code, 0);
-    assert.match(run.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
+    assert.match(run.stdout, /Usage: bridge watch \[--backend/);
+    assert.doesNotMatch(run.stdout, /--interval|--max-agents|--max-reviews/);
     assert.match(run.stdout, /at least one of gh and glab logged in; it skips changes\non the host of a missing one\./);
     assert.match(run.stdout, /refreshes approved changes claimed by this machine or with no claim/);
     assert.doesNotMatch(run.stdout, /refreshes the merge request of every approved change/);
@@ -581,6 +672,7 @@ test("--help lists --status, --json, and --stop", async () => {
     for (const option of ["--log", "--date <YYYY-MM-DD>", "--follow"])
       assert.match(run.stdout, new RegExp(`^  ${option} `, "m"));
     assert.match(run.stdout, /^  --stop +Stop this machine's running watcher/m);
+    assert.match(run.stdout, /^  --poll-now +Ask this machine's running watcher to poll at once\./m);
   });
 });
 
@@ -642,7 +734,7 @@ test("--status reports the watcher and delegation in text and JSON in every stat
         assert.equal(text.code, 0, `${label}: ${text.stderr}`);
         assert.equal(
           text.stdout,
-          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\n`,
+          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\n${live ? "agents ?/3, reviews ?/1\n" : ""}`,
           label,
         );
         assert.equal(text.stderr, "", label);
@@ -656,6 +748,11 @@ test("--status reports the watcher and delegation in text and JSON in every stat
             watcher_running: live,
             delegation_paused: paused,
             delegation_paused_since: paused ? since : null,
+            agents_held: null,
+            max_agents: 3,
+            reviews_running: null,
+            max_reviews: 1,
+            interval: 300,
             warnings: [],
           },
           label,
@@ -667,6 +764,44 @@ test("--status reports the watcher and delegation in text and JSON in every stat
     assert.equal(readFileSync(lockPath(fixture), "utf8"), "4242\n");
     assert.equal(existsSync(dailyLogPath(fixture)), false);
     assert.deepEqual(fixture.runner.calls, []);
+  });
+});
+
+test("--status reads live slot counts and current settings", async () => {
+  await withFixture([], async (fixture) => {
+    liveWatcher(fixture);
+    writeFileSync(
+      join(fixture.state, "watcher-state.json"),
+      JSON.stringify({
+        updatedAt: "2026-11-17T10:00:00.000Z",
+        agents_held: 4,
+        max_agents: 3,
+        reviews_running: 1,
+        max_reviews: 1,
+        hosts: {},
+        changes: {},
+        needsOwner: {},
+      }),
+    );
+    const configHome = join(fixture.root, "config");
+    const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
+    mkdirSync(join(settingsFile, ".."), { recursive: true });
+    writeFileSync(settingsFile, JSON.stringify({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60 }));
+    const statusEnvironment = { environment: { XDG_CONFIG_HOME: configHome } };
+    const text = await watch(fixture, ["--status"], 1, statusEnvironment);
+    assert.equal(text.stdout, "watcher on\ndelegation on\nagents 4/2, reviews 1/3\n");
+    const json = await watch(fixture, ["--status", "--json"], 1, statusEnvironment);
+    assert.deepEqual(JSON.parse(json.stdout), {
+      watcher_running: true,
+      delegation_paused: false,
+      delegation_paused_since: null,
+      agents_held: 4,
+      max_agents: 2,
+      reviews_running: 1,
+      max_reviews: 3,
+      interval: 60,
+      warnings: [],
+    });
   });
 });
 
@@ -777,6 +912,70 @@ test("--stop fails after 10 seconds of polling every 200 ms and sends no further
     assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
     assert.equal(fakeClock.waits.length, 50);
     assert.ok(fakeClock.waits.every((wait) => wait === 200));
+  });
+});
+
+test("--poll-now signals a live watcher and logs the request", async () => {
+  await withFixture([], async (fixture) => {
+    const absent = await watch(fixture, ["--poll-now"]);
+    assert.equal(absent.code, 0, absent.stderr);
+    assert.equal(absent.stdout, "no watcher running\n");
+    assert.equal(existsSync(dailyLogPath(fixture)), false);
+
+    liveWatcher(fixture);
+    const signals = killer();
+    const requested = await watch(fixture, ["--poll-now"], 1, { kill: signals.kill });
+    assert.equal(requested.code, 0, requested.stderr);
+    assert.equal(requested.stdout, "poll requested\n");
+    assert.deepEqual(signals.calls, [[4242, "SIGUSR1"]]);
+    assert.deepEqual(readableLog(fixture), ["2026-11-17T10:05:00Z watch poll requested (pid 4242)"]);
+    assert.deepEqual(logRecords(fixture)[0]?.Attributes, {
+      "event.name": "bridge.watch.poll.requested",
+      "process.pid": 4242,
+    });
+  });
+});
+
+test("--poll-now rejects other options and reports signal failures as external", async () => {
+  await withFixture([], async (fixture) => {
+    for (const args of [
+      ["--poll-now", "--json"],
+      ["--poll-now", "--once"],
+      ["--poll-now", "--stop"],
+    ]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 1, args.join(" "));
+      assert.match(run.stderr, /Usage: bridge watch/);
+    }
+    liveWatcher(fixture);
+    const unreachable = await watch(fixture, ["--poll-now"], 1, { kill: killer("EACCES").kill });
+    assert.equal(unreachable.code, 4);
+    assert.match(unreachable.stderr, /cannot request a poll from the watcher/);
+    assert.equal(existsSync(dailyLogPath(fixture)), false);
+  });
+});
+
+test("signalWatcher sends a signal only to a live lock owner", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    fixture.alive.add(4242);
+    const signals: Array<{ processId: number; signal: NodeJS.Signals }> = [];
+    const kill = (processId: number, signal: NodeJS.Signals): void => {
+      signals.push({ processId, signal });
+    };
+
+    assert.equal(
+      signalWatcher("SIGHUP", fixture.state, (processId) => fixture.alive.has(processId), kill),
+      true,
+    );
+    assert.deepEqual(signals, [{ processId: 4242, signal: "SIGHUP" }]);
+    fixture.alive.clear();
+    assert.equal(
+      signalWatcher("SIGHUP", fixture.state, (processId) => fixture.alive.has(processId), kill),
+      false,
+    );
+    assert.equal(signals.length, 1);
   });
 });
 
@@ -1217,8 +1416,9 @@ test("the watcher switches daily logs at UTC midnight and deletes the newly expi
     const yesterday = readableLog(fixture, "2026-11-20").join("\n");
     const today = readableLog(fixture, "2026-11-21").join("\n");
     assert.match(yesterday, /2026-11-20T23:59:58Z watch started/);
-    assert.match(yesterday, /2026-11-20T23:59:59Z NBR-0006 open/);
-    assert.match(today, /2026-11-21T00:00:00Z NBR-0007 open/);
+    assert.doesNotMatch(yesterday, /NBR-0006 open/);
+    assert.match(today, /2026-11-21T00:00:00Z NBR-0006 open/);
+    assert.match(today, /2026-11-21T00:00:01Z NBR-0007 open/);
     assert.match(today, /2026-11-21T00:00:01Z watch stopped/);
     assert.equal(existsSync(dailyLogPath(fixture, "2026-11-07")), false);
     assert.equal(readFileSync(join(fixture.state, "notes.txt"), "utf8"), "keep\n");
@@ -1776,6 +1976,52 @@ test("a failing logbook list is retried with backoff, and the state file's watch
     assert.deepEqual(changeLines(run, "NBR-0006"), [`open ${URL_ONE}`]);
     // A clean stop removes the state file.
     assert.equal(readState(fixture), undefined);
+  });
+});
+
+test("retry waits use the new interval after settings reload", async () => {
+  await withFixture([change()], async (fixture) => {
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      if (lists <= 2) return { ok: false, error: "Logbook list failed: broken", warnings: [] };
+      return list(options);
+    };
+    let interval = 300;
+    const time = clock("2026-11-17T10:00:00Z");
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: 3,
+        maxReviews: 1,
+        interval,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const waits: number[] = [];
+    let sleeps = 0;
+    const sleep = async (milliseconds: number): Promise<void> => {
+      waits.push(milliseconds);
+      sleeps += 1;
+      if (sleeps === 1) {
+        interval = 60;
+        time.advance(30_000);
+        time.emitSignal?.("SIGHUP");
+      } else {
+        time.advance(milliseconds);
+        if (sleeps === 3) time.emitSignal?.("SIGINT");
+      }
+    };
+    const run = await watch(fixture, [], 3, { readSettings, sleep }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(waits, [300_000, 60_000, 120_000]);
+    assert.equal(lists, 2);
   });
 });
 
@@ -2949,6 +3195,30 @@ test("a poll that delegates writes only OpenTelemetry records to watch-<today>.j
   });
 });
 
+test("watcher state records slot counts after a claim and poll", async () => {
+  const ready = queued({ id: "NBR-0008", branch: "feat/NBR-0008-sample" });
+  await withFixture([ready], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    let stateAfterPoll: WatcherState | undefined;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      stateAfterPoll = readState(fixture);
+    });
+    const run = await watch(fixture, [], 1, fakeDelegate(delegated), time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      {
+        agents_held: stateAfterPoll?.agents_held,
+        max_agents: stateAfterPoll?.max_agents,
+        reviews_running: stateAfterPoll?.reviews_running,
+        max_reviews: stateAfterPoll?.max_reviews,
+      },
+      { agents_held: 1, max_agents: 3, reviews_running: 0, max_reviews: 1 },
+    );
+  });
+});
+
 test("a pause blocks queued delegation but keeps refresh, done marking, and cleanup active", async () => {
   const waiting = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
   const merged = change({ id: "NBR-0006", branch: BRANCH, mergeRequest: URL_ONE, mergeRequestStatus: "open" });
@@ -3473,6 +3743,194 @@ test("the change with the older tasks approval goes first", async () => {
   );
 });
 
+test("invalid settings keep last good values, warn once per reason, and recover", async () => {
+  await withFixture([], async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
+    mkdirSync(join(settingsFile, ".."), { recursive: true });
+    const save = (value: object | string): void =>
+      writeFileSync(settingsFile, typeof value === "string" ? value : JSON.stringify(value));
+    save({ version: 1, maxAgents: 4, maxReviews: 2, interval: 600 });
+    const readSettings = (): SettingsRead => readBridgeSettings({ XDG_CONFIG_HOME: configHome }, fixture.root);
+    let sleepCount = 0;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      sleepCount += 1;
+      if (sleepCount === 1) save("{broken");
+      if (sleepCount === 2) save({ version: 1, maxAgents: 0, maxReviews: 3, interval: 600 });
+      if (sleepCount === 3) save({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60 });
+    });
+    const run = await watch(fixture, [], 4, { readSettings }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines[0] ?? "", /interval 600 seconds.*max agents 4, max reviews 2/);
+    const warnings = recordsNamed(fixture, "bridge.watch.startup.warning").map(([, , body]) => body);
+    assert.equal(warnings.filter((body) => body.includes("invalid JSON")).length, 1);
+    assert.equal(warnings.filter((body) => body.includes('invalid "maxAgents"')).length, 1);
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: max_reviews 2 → 3", "settings changed: max_agents 4 → 2, interval 600 → 60"],
+    );
+  });
+});
+
+test("SIGUSR1 wakes a waiting watcher to poll at once", async () => {
+  await withFixture([], async (fixture) => {
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      return list(options);
+    };
+    const time = clock("2026-11-17T10:00:00Z");
+    let sleeps = 0;
+    const sleep = async (): Promise<void> => {
+      sleeps += 1;
+      if (sleeps === 1) time.emitSignal?.("SIGUSR1");
+      else time.emitSignal?.("SIGINT");
+    };
+    const run = await watch(fixture, [], 1, { sleep }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(lists, 2);
+    assert.equal(sleeps, 2);
+    assert.equal(time.now().toISOString(), "2026-11-17T10:00:00.000Z");
+  });
+});
+
+test("several SIGUSR1 requests during one poll start one extra poll", async () => {
+  await withFixture([], async (fixture) => {
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    const time = clock("2026-11-17T10:00:00Z");
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      if (lists === 1) {
+        time.emitSignal?.("SIGUSR1");
+        time.emitSignal?.("SIGUSR1");
+        time.emitSignal?.("SIGUSR1");
+      }
+      return list(options);
+    };
+    const run = await watch(fixture, [], 1, {}, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(lists, 2);
+  });
+});
+
+test("SIGHUP during a delegation does not cancel its claim", async () => {
+  const candidate = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  await withFixture([candidate], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const original = fakeDelegate(delegated).delegate!;
+    let handler: ((signal: string) => void) | undefined;
+    const run = await watch(fixture, [], 1, {
+      onSignal: (listener) => {
+        handler = listener;
+        return () => {};
+      },
+      sleep: async () => handler?.("SIGINT"),
+      delegate: async (request, logbook) => {
+        handler?.("SIGHUP");
+        return original(request, logbook);
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), [candidate.id]);
+    assert.deepEqual(
+      delegated.map(({ changeId }) => changeId),
+      [candidate.id],
+    );
+    assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, 1);
+  });
+});
+
+test("lowering max_agents between polls stops new claims and logs one change", async () => {
+  const first = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  await withFixture([first], async (fixture) => {
+    charted(fixture);
+    let lowered = false;
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: lowered ? 1 : 3,
+        maxReviews: 1,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      if (!lowered) {
+        lowered = true;
+        fixture.logbook.changes.push(queued({ id: "NBR-0008", branch: "feat/NBR-0008-sample" }));
+      }
+    });
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 3, { ...fakeDelegate(delegated), readSettings }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), [first.id]);
+    assert.deepEqual(
+      delegated.map(({ changeId }) => changeId),
+      [first.id],
+    );
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: max_agents 3 → 1"],
+    );
+  });
+});
+
+test("four held changes are kept when max_agents is lowered to two", async () => {
+  const held = [1, 2, 3, 4].map((number) =>
+    change({ id: `NBR-000${number}`, branch: `feat/held-${number}`, claimedBy: "laptop-1" }),
+  );
+  await withFixture([...held, queued()], async (fixture) => {
+    charted(fixture);
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: 2,
+        maxReviews: 1,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const delegated: Delegated[] = [];
+    let stateAfterPoll: WatcherState | undefined;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      stateAfterPoll = readState(fixture);
+    });
+    const run = await watch(fixture, [], 1, { ...fakeDelegate(delegated), readSettings }, time);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      [
+        stateAfterPoll?.agents_held,
+        stateAfterPoll?.max_agents,
+        stateAfterPoll?.reviews_running,
+        stateAfterPoll?.max_reviews,
+      ],
+      [4, 2, 0, 1],
+    );
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(
+      fixture.logbook.changes.filter((change) => change.claimedBy === "laptop-1").map(({ id }) => id),
+      held.map(({ id }) => id),
+    );
+  });
+});
+
 test("with --max-agents 1 and one held change, no claim is made", async () => {
   const held = change({ id: "NBR-0005", branch: "feat/held", claimedBy: "laptop-1" });
   await withFixture([held, queued()], async (fixture) => {
@@ -3516,12 +3974,12 @@ test("changes with a merged or closed merge request, or done, are not held", asy
   });
 });
 
-test("--max-agents must be a whole number of at least 1", async () => {
+test("max-agents flags are removed regardless of their value", async () => {
   await withFixture([], async (fixture) => {
     for (const args of [["--max-agents", "0"], ["--max-agents", "x"], ["--max-agents"], ["--max-agents", "1.5"]]) {
-      const run = await watch(fixture, args);
+      const run = await watch(fixture, args, 1, { rawArgs: true });
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(run.stderr, /--max-agents (must be at least 1|must be a whole number|needs a value)/);
+      assert.match(run.stderr, /bridge settings/);
     }
     assert.equal(fixture.runner.calls.length, 0);
   });
@@ -3550,7 +4008,7 @@ test("--max-reviews defaults to 1 and accepts 2", async () => {
   });
 });
 
-test("--max-reviews must be a whole number of at least 1", async () => {
+test("max-reviews flags are removed regardless of their value", async () => {
   await withFixture([], async (fixture) => {
     for (const args of [
       ["--max-reviews", "0"],
@@ -3559,13 +4017,9 @@ test("--max-reviews must be a whole number of at least 1", async () => {
       ["--max-reviews", "abc"],
       ["--max-reviews"],
     ]) {
-      const run = await watch(fixture, args);
+      const run = await watch(fixture, args, 1, { rawArgs: true });
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(
-        run.stderr,
-        /--max-reviews (must be at least 1|must be a whole number|needs a value)/,
-        args.join(" "),
-      );
+      assert.match(run.stderr, /bridge settings/, args.join(" "));
     }
     assert.equal(fixture.runner.calls.length, 0);
   });
@@ -4827,7 +5281,7 @@ test("--once stops on an unauthenticated failure with code 4 and logs the error"
   });
 });
 
-test("--once with --interval, --max-agents, or --max-reviews uses the usage exit code", async () => {
+test("--once with a removed watcher setting uses the usage exit code", async () => {
   await withFixture([change()], async (fixture) => {
     for (const args of [
       ["--once", "--interval", "60"],
@@ -4837,10 +5291,7 @@ test("--once with --interval, --max-agents, or --max-reviews uses the usage exit
     ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(
-        run.stderr,
-        /^--once cannot be combined with --interval, --max-agents, or --max-reviews\nUsage: bridge watch/,
-      );
+      assert.match(run.stderr, /was removed; set it with bridge settings/);
     }
     assert.equal(fixture.runner.calls.length, 0);
     assert.equal(existsSync(fixture.state), false);
@@ -5176,6 +5627,30 @@ function reviewLines(run: Run, id: string): string[] {
   return changeLines(run, id).filter((line) => line.startsWith("review ") || line.includes("review"));
 }
 
+test("watcher state records a running review after it starts", async () => {
+  await withFixture([heldForReview()], async (fixture) => {
+    worktreeHere(fixture);
+    hostShows(fixture, BRANCH);
+    const reviews = fakeReviews(fixture);
+    let stateAfterPoll: WatcherState | undefined;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      stateAfterPoll = readState(fixture);
+    });
+    const run = await watch(fixture, [], 1, reviews.dependencies, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      {
+        agents_held: stateAfterPoll?.agents_held,
+        max_agents: stateAfterPoll?.max_agents,
+        reviews_running: stateAfterPoll?.reviews_running,
+        max_reviews: stateAfterPoll?.max_reviews,
+      },
+      { agents_held: 1, max_agents: 3, reviews_running: 1, max_reviews: 1 },
+    );
+  });
+});
+
 test("a labelled held change gets one review per head commit", async () => {
   await withFixture([heldForReview()], async (fixture) => {
     worktreeHere(fixture);
@@ -5369,6 +5844,52 @@ test("bridge watch --once starts and ends no review", async () => {
     const again = await once(fixture, reviews.dependencies);
     assert.deepEqual(reviewLines(again, "NBR-0006"), []);
     assert.equal(readReviewRecord(reportFolder(fixture, "NBR-0006"))?.ended, undefined);
+  });
+});
+
+test("lowering max_reviews keeps two running reviews and starts no third", async () => {
+  const first = heldForReview();
+  const second = heldForReview({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([first, second], async (fixture) => {
+    worktreeHere(fixture);
+    worktreeHere(fixture, second.branch!);
+    hostShows(fixture, BRANCH);
+    hostShows(fixture, second.branch!);
+    const reviews = fakeReviews(fixture);
+    let lowered = false;
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: 3,
+        maxReviews: lowered ? 1 : 2,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      if (!lowered) {
+        lowered = true;
+        fixture.logbook.changes.push(heldForReview({ id: "NBR-0008", branch: "feat/NBR-0008-other" }));
+        worktreeHere(fixture, "feat/NBR-0008-other");
+        hostShows(fixture, "feat/NBR-0008-other");
+      }
+    });
+    const run = await watch(fixture, [], 2, { ...reviews.dependencies, readSettings }, time);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      reviews.requests.map(({ changeId }) => changeId),
+      [first.id, second.id],
+    );
+    assert.equal(readReviewRecord(reportFolder(fixture, first.id))?.ended, undefined);
+    assert.equal(readReviewRecord(reportFolder(fixture, second.id))?.ended, undefined);
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: max_reviews 2 → 1"],
+    );
   });
 });
 

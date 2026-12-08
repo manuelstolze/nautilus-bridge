@@ -2738,6 +2738,91 @@ test("--harness-type claude asks the agent pane for Claude through main, and Pi 
   }
 });
 
+test("delegate uses the saved harness and model when the change records none", async () => {
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsDirectory = join(configHome, "nautilus-bridge");
+    await mkdir(settingsDirectory, { recursive: true });
+    await writeFile(
+      join(settingsDirectory, "settings.json"),
+      JSON.stringify({
+        version: 1,
+        harnessType: "claude",
+        harnessModel: "sonnet",
+      }),
+    );
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const runner = routedRunner(fake, { hc });
+    const env = { ...environment(fixture), XDG_CONFIG_HOME: configHome, HC_TERMINAL_ID: "t0" };
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        runner,
+        env,
+        logbookFor(fake),
+      ),
+    );
+
+    assert.equal(code, 0, output);
+    const report = JSON.parse(output) as { agent: string };
+    assert.equal(report.agent, "claude");
+    const agent = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.deepEqual(agent?.argv, ["/opt/bin/claude", "--model", "sonnet"]);
+  });
+});
+
+test("given harness types and recorded models take priority over saved defaults", async () => {
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsDirectory = join(configHome, "nautilus-bridge");
+    await mkdir(settingsDirectory, { recursive: true });
+    await writeFile(
+      join(settingsDirectory, "settings.json"),
+      JSON.stringify({ version: 1, harnessType: "claude", harnessModel: "sonnet" }),
+    );
+    const fake = new FakeRunner(fixture);
+    const env = { ...environment(fixture), XDG_CONFIG_HOME: configHome };
+    const run = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "pi"],
+      fake,
+      env,
+      logbookFor(fake),
+      paneFor(fake),
+    );
+    assert.equal(run.kind, "report");
+    if (run.kind === "report") assert.equal(run.report.agent, "pi");
+    assert.equal(paneFor(fake).prepared[0]?.harnessType, "pi");
+    assert.equal((paneFor(fake).prepared[0] as PrepareOptions & { model?: string }).model, undefined);
+  });
+
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsDirectory = join(configHome, "nautilus-bridge");
+    await mkdir(settingsDirectory, { recursive: true });
+    await writeFile(
+      join(settingsDirectory, "settings.json"),
+      JSON.stringify({ version: 1, harnessType: "claude", harnessModel: "sonnet" }),
+    );
+    const fake = new FakeRunner(fixture);
+    fake.change.harness_type = "claude";
+    fake.change.harness_model = "opus";
+    const hc = new InMemoryHc(() => 0, fake);
+    const runner = routedRunner(fake, { hc });
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        runner,
+        { ...environment(fixture), XDG_CONFIG_HOME: configHome, HC_TERMINAL_ID: "t0" },
+        logbookFor(fake),
+      ),
+    );
+    assert.equal(code, 0, output);
+    const agent = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.deepEqual(agent?.argv, ["/opt/bin/claude", "--model", "opus"]);
+  });
+});
+
 test("the Bridge offers the same agents as the picker script", async () => {
   const script = await readFile(PICKER, "utf8");
   const list = /^HARNESS_TYPES="([^"]*)"$/m.exec(script)?.[1];
@@ -3844,22 +3929,15 @@ test("view help exits zero and shows its options", async () => {
   const { code, output } = await captureStdout(() => main(["view", "--help"]));
   assert.equal(code, 0);
   assert.match(output, /Usage: bridge view \[--no-watch\]/);
-  assert.match(output, /--interval <seconds>/);
-  assert.match(output, /--max-agents <n>/);
+  assert.doesNotMatch(output, /--interval|--max-agents|--max-reviews/);
+  assert.match(output, /bridge settings/);
   assert.match(output, /press w on the log screen to start or stop it/);
 });
 
-test("the watcher launch ends with watch and the requested watcher options", () => {
-  const launch = watcherLaunch(120, 2);
+test("the watcher launch starts watch without removed settings flags", () => {
+  const launch = watcherLaunch();
   assert.equal(launch.command, process.execPath);
-  assert.deepEqual(launch.args.slice(-6), [
-    resolve(BRIDGE_ROOT, "scripts/bridge.ts"),
-    "watch",
-    "--interval",
-    "120",
-    "--max-agents",
-    "2",
-  ]);
+  assert.deepEqual(launch.args.slice(-2), [resolve(BRIDGE_ROOT, "scripts/bridge.ts"), "watch"]);
 });
 
 test("usage output lists the view command", async () => {
@@ -4588,23 +4666,21 @@ test("--resume without --with-review leaves the review out of the prompt", async
 
 test("help and describe list --max-reviews, --review, --with-review, and review-missing", async () => {
   const help = await captureStdout(() => main(["--help"]));
-  assert.match(help.output, /bridge watch \[--interval <seconds>\] \[--max-agents <n>\] \[--max-reviews <n>\]/);
+  assert.match(help.output, /bridge watch \[--backend <hc\|herdr>\] \[--poll-now\]/);
   assert.match(help.output, /--review {15}Have the agent add the nautilus-review label/);
   assert.match(help.output, /--with-review {10}With --resume, give the agent the change's latest review report\./);
   const delegateHelp = await captureStdout(() => main(["delegate", "--help"]));
   assert.equal(delegateHelp.output, help.output);
   const watchHelp = await captureStdout(() => main(["watch", "--help"]));
-  assert.match(
-    watchHelp.output,
-    /--max-reviews <n> {5}Watcher reviews running at once on this machine \(default: 1, minimum: 1\)\./,
-  );
+  assert.match(watchHelp.output, /--poll-now +Ask this machine's running watcher to poll at once\./);
+  assert.doesNotMatch(watchHelp.output, /--interval|--max-agents|--max-reviews/);
   const described = await captureStdout(() => main(["describe", "--json"]));
   const description = JSON.parse(described.output) as {
     errors: Array<{ code: string; exit_code: number }>;
     commands: Array<{ name: string; errors: string[]; options: { properties: Record<string, unknown> } }>;
   };
   const command = (name: string) => description.commands.find((item) => item.name === name)!;
-  assert.ok("max-reviews" in command("watch").options.properties);
+  assert.ok("poll-now" in command("watch").options.properties);
   assert.ok("review" in command("delegate").options.properties);
   assert.ok("with-review" in command("delegate").options.properties);
   assert.ok(command("delegate").errors.includes("review-missing"));

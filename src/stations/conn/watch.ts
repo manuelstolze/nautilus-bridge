@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import { readSettings, type SettingsRead } from "../../shared/settings.ts";
 import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
@@ -20,7 +21,7 @@ import { paneStateFor } from "../helm/review.ts";
 import { reviewForWatcher } from "../helm/review-watcher.ts";
 import { BACKEND_NAMES } from "../helm/backend.ts";
 import type { PaneState } from "../../shared/review-report.ts";
-import { createBackoff } from "./backoff.ts";
+import { createBackoff, type Backoff } from "./backoff.ts";
 import { WatchStop } from "./cleanup.ts";
 import { readDelegationUsage, type DelegationUsage } from "./usage.ts";
 import type { WatchDelegate } from "./queued.ts";
@@ -33,6 +34,7 @@ import { releaseLock, takeLock, type Lock } from "./watch-lock.ts";
 import { classify, createFailures } from "./watch-failures.ts";
 import { poll, type CleanupLock, type PollContext, type PollSteps } from "./watch-poll.ts";
 import { parseArguments, usage } from "./watch-arguments.ts";
+import { refreshWatcherSettings } from "./watch-settings.ts";
 import { runToggle } from "./watch-control.ts";
 import { HOST_TOOLS, noteBridgeVersion, startChecks } from "./watch-start.ts";
 
@@ -44,13 +46,15 @@ export type WatchDependencies = {
   now?: () => Date;
   // Waits the interval, or less when the signal aborts.
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
-  // Calls the handler on SIGINT or SIGTERM, and returns a function that stops listening.
+  // Calls the handler for watcher signals and returns a function that stops listening.
   onSignal?: (handler: (signal: string) => void) => () => void;
   stateDirectory?: string;
   processId?: number;
   isAlive?: (processId: number) => boolean;
   // Sends a signal to a process, as process.kill does; used by --stop.
   kill?: (processId: number, signal: NodeJS.Signals) => void;
+  // Reads machine settings. Tests use an in-memory reader.
+  readSettings?: () => SettingsRead;
   deleteFile?: (path: string) => void;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
@@ -128,6 +132,8 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const { machine, modules, chartsWarning, startVersion, pinnedTemplates, missing, backend, herdrProblem } = start;
 
   const now = dependencies.now ?? (() => new Date());
+  const settingsReader = dependencies.readSettings ?? (() => readSettings(environment, homeDirectory));
+  let currentSettings = settingsReader().settings;
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
   const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
   let dailyLog: DailyLog;
@@ -181,10 +187,14 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   // same change apart.
   let notes = new Map<string, string>();
   let notedThisPoll = new Map<string, string>();
+  let backoff: Backoff | undefined;
   const note = (event: WatchEvent, key = subjectName(event)): void => {
     const value = JSON.stringify([event.name, subjectName(event), event.body]);
     if (notes.get(key) !== value) log(event);
     notedThisPoll.set(key, value);
+  };
+  const refreshSettings = (): void => {
+    currentSettings = refreshWatcherSettings(currentSettings, settingsReader, now, backoff, log, note);
   };
 
   const logbook =
@@ -201,7 +211,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const chartsUnavailableReason = modules.charts.available ? undefined : modules.charts.unavailableReason;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   // A once run does not retry; it notes each failure and exits with code 4.
-  const backoff = parsed.once ? undefined : createBackoff(parsed.interval * 1000);
+  backoff = parsed.once ? undefined : createBackoff(currentSettings.interval * 1000);
   // The marks of changes that need the change owner survive a restart.
   const failures = createFailures({
     log,
@@ -210,12 +220,19 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     backoff,
     needsOwner: parsed.once ? {} : readWatcherState(directory).needsOwner,
   });
-  // The state file is the viewer's only view of the failures; a failed write
+  let slotCounts = { agentsHeld: 0, reviewsRunning: 0 };
+  // The state file is the viewer's only view of failures and slot use; a failed write
   // is a warning, not a stop.
   const saveState = (): void => {
     if (parsed.once) return;
     try {
-      writeWatcherState(directory, failures.state());
+      writeWatcherState(directory, {
+        ...failures.state(),
+        agents_held: slotCounts.agentsHeld,
+        max_agents: currentSettings.maxAgents,
+        reviews_running: slotCounts.reviewsRunning,
+        max_reviews: currentSettings.maxReviews,
+      });
     } catch (error) {
       try {
         note(watchEvent.stateWriteFailed(watcherStatePath(directory), errorMessage(error)), `${WATCH} state`);
@@ -246,8 +263,20 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     ...(chartsUnavailableReason ? { chartsUnavailableReason } : {}),
     available,
     machine: machine.name,
-    maxAgents: parsed.maxAgents,
-    maxReviews: parsed.maxReviews,
+    get maxAgents() {
+      return currentSettings.maxAgents;
+    },
+    get maxReviews() {
+      return currentSettings.maxReviews;
+    },
+    refreshSettings,
+    updateAgentCount: (count) => {
+      slotCounts = { ...slotCounts, agentsHeld: count };
+    },
+    updateReviewCount: (count) => {
+      slotCounts = { ...slotCounts, reviewsRunning: count };
+    },
+    saveState,
     delegate:
       dependencies.delegate ??
       ((request, watchLogbook) =>
@@ -287,12 +316,28 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     succeeded: (id) => failures.changeSucceeded(id),
     needsOwner: (id, reason) => failures.needsOwner(id, reason),
   };
-  const sleeper = new AbortController();
-  const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
+  let reloadRequested = false;
+  let pollNowRequested = false;
+  let pollInProgress = false;
+  let pollAgainRequested = false;
+  let waitController: AbortController | undefined;
+  const stopListening = (dependencies.onSignal ?? defaultOnSignal)((signal) => {
+    if (signal === "SIGHUP") {
+      reloadRequested = true;
+      waitController?.abort();
+      return;
+    }
+    if (signal === "SIGUSR1") {
+      if (pollInProgress) pollAgainRequested = true;
+      else pollNowRequested = true;
+      waitController?.abort();
+      return;
+    }
     stopping = true;
-    sleeper.abort();
+    waitController?.abort();
   });
   const sleep = dependencies.sleep ?? defaultSleep;
+  let lastPollStartedAt: Date;
   const tookOver = (taken: Lock): void => {
     if (taken.takenOver !== undefined) {
       log(watchEvent.lockTakeover(taken.takenOver || undefined));
@@ -338,9 +383,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
             : {
                 mode: "loop",
                 ...started,
-                interval: parsed.interval,
-                maxAgents: parsed.maxAgents,
-                maxReviews: parsed.maxReviews,
+                interval: currentSettings.interval,
+                maxAgents: currentSettings.maxAgents,
+                maxReviews: currentSettings.maxReviews,
                 delegationPaused: delegationPausedAtStart,
               },
         ),
@@ -370,6 +415,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       return errorExitCode(failure);
     };
     while (!stopping) {
+      lastPollStartedAt = now();
       failures.beginPoll();
       try {
         noteBridgeVersion(startVersion, dependencies.bridgeVersion ?? readBridgeVersion, note);
@@ -377,6 +423,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         return stop(error, classify(error).failure);
       }
       try {
+        pollInProgress = true;
+        refreshSettings();
+        reloadRequested = false;
         await poll(context, steps);
         polled = !stopping;
         const recovered = polled ? backoff?.succeed("watcher") : undefined;
@@ -397,14 +446,38 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         } catch (logError) {
           return stop(logError, classify(logError).failure);
         }
+      } finally {
+        pollInProgress = false;
+        if (pollAgainRequested) {
+          pollAgainRequested = false;
+          pollNowRequested = true;
+        }
       }
       notes = notedThisPoll;
       notedThisPoll = new Map();
       if (stopping || parsed.once) break;
       saveState();
-      const retry = backoff?.get("watcher");
-      const wait = retry ? Math.max(0, retry.nextTry.getTime() - now().getTime()) : parsed.interval * 1000;
-      await sleep(wait, sleeper.signal);
+      if (pollNowRequested) {
+        pollNowRequested = false;
+        continue;
+      }
+      while (!stopping) {
+        if (reloadRequested) {
+          reloadRequested = false;
+          refreshSettings();
+        }
+        const retry = backoff?.get("watcher");
+        const dueAt = retry?.nextTry ?? new Date(lastPollStartedAt.getTime() + currentSettings.interval * 1000);
+        const wait = Math.max(0, dueAt.getTime() - now().getTime());
+        waitController = new AbortController();
+        await sleep(wait, waitController.signal);
+        waitController = undefined;
+        if (stopping || pollNowRequested || !reloadRequested) break;
+      }
+      if (pollNowRequested) {
+        pollNowRequested = false;
+        continue;
+      }
     }
     if (parsed.once && !polled) {
       finalLog(watchEvent.stoppedInterrupted());

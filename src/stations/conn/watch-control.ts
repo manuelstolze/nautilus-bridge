@@ -5,11 +5,14 @@ import {
   pauseDelegation,
   processIsAlive,
   readDelegationPause,
+  readWatcherState,
   resumeDelegation,
   stateDirectory,
   watcherLockOwner,
+  watcherStatePath,
 } from "../../shared/watcher-files.ts";
 import { appendToDailyLog } from "../../shared/daily-log.ts";
+import { readSettings } from "../../shared/settings.ts";
 import { toRecord, watchEvent, WATCHER_LOG, type WatchEvent } from "../../shared/watch-events.ts";
 import type { WatchDependencies } from "./watch.ts";
 import { defaultSleep, errorMessage } from "./watch-support.ts";
@@ -17,6 +20,23 @@ import type { WatchToggle } from "./watch-arguments.ts";
 
 // Runs --pause, --resume, --status, or --stop, which need no lock, Herdr,
 // Logbook, Charts, gh, or glab.
+export function signalWatcher(
+  signal: NodeJS.Signals,
+  directory: string,
+  isAlive: (processId: number) => boolean = processIsAlive,
+  kill: (processId: number, signal: NodeJS.Signals) => void = (processId, name) => void process.kill(processId, name),
+): boolean {
+  const owner = watcherLockOwner(directory, isAlive);
+  if (owner === undefined) return false;
+  try {
+    kill(owner, signal);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    throw error;
+  }
+  return true;
+}
+
 export async function runToggle(
   parsed: WatchToggle,
   dependencies: WatchDependencies,
@@ -27,6 +47,7 @@ export async function runToggle(
   const directory = dependencies.stateDirectory ?? stateDirectory(dependencies.environment, dependencies.homeDirectory);
   if (parsed.toggle === "status") return reportStatus(directory, parsed.json, dependencies, stdout, stderr);
   if (parsed.toggle === "stop") return await stopWatcher(directory, dependencies, stdout, stderr, refuse);
+  if (parsed.toggle === "poll-now") return requestPoll(directory, dependencies, stdout, stderr, refuse);
   const date = (dependencies.now ?? (() => new Date()))();
   let before: ReturnType<typeof readDelegationPause>;
   let changed: boolean;
@@ -64,16 +85,34 @@ function reportStatus(
   stdout: (text: string) => void,
   stderr: (text: string) => void,
 ): number {
-  const running = watcherLockOwner(directory, dependencies.isAlive ?? processIsAlive) !== undefined;
+  const owner = watcherLockOwner(directory, dependencies.isAlive ?? processIsAlive);
+  const running = owner !== undefined;
   const pause = readDelegationPause(directory);
   const since = pause.paused && "since" in pause ? pause.since : null;
+  const settings = readSettings(dependencies.environment, dependencies.homeDirectory).settings;
   const warnings = pause.paused && "warning" in pause ? [pause.warning] : [];
+  let agentsHeld: number | null = null;
+  let reviewsRunning: number | null = null;
+  if (running) {
+    try {
+      const state = readWatcherState(directory);
+      agentsHeld = state.agents_held ?? null;
+      reviewsRunning = state.reviews_running ?? null;
+    } catch (error) {
+      warnings.push(`cannot read watcher state ${watcherStatePath(directory)}: ${errorMessage(error)}`);
+    }
+  }
   if (json) {
     stdout(
       `${JSON.stringify({
         watcher_running: running,
         delegation_paused: pause.paused,
         delegation_paused_since: since,
+        agents_held: agentsHeld,
+        max_agents: settings.maxAgents,
+        reviews_running: reviewsRunning,
+        max_reviews: settings.maxReviews,
+        interval: settings.interval,
         warnings,
       })}\n`,
     );
@@ -85,7 +124,10 @@ function reportStatus(
     : since
       ? `delegation paused since ${clockTime(since)}`
       : "delegation paused";
-  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n`);
+  const slots = running
+    ? `agents ${agentsHeld ?? "?"}/${settings.maxAgents}, reviews ${reviewsRunning ?? "?"}/${settings.maxReviews}\n`
+    : "";
+  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n${slots}`);
   return 0;
 }
 
@@ -135,6 +177,42 @@ async function stopWatcher(
     await sleep(STOP_POLL_MS, never);
   }
   stdout("watcher stopped\n");
+  return 0;
+}
+
+function requestPoll(
+  directory: string,
+  dependencies: WatchDependencies,
+  stdout: (text: string) => void,
+  stderr: (text: string) => void,
+  refuse: (code: ErrorCode, message: string, details?: object) => number,
+): number {
+  const isAlive = dependencies.isAlive ?? processIsAlive;
+  let owner: number | undefined;
+  try {
+    owner = watcherLockOwner(directory, isAlive);
+  } catch (error) {
+    return refuse("external", `cannot read the watcher lock: ${errorMessage(error)}`);
+  }
+  if (owner === undefined) {
+    stdout("no watcher running\n");
+    return 0;
+  }
+  const kill =
+    dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
+  try {
+    kill(owner, "SIGUSR1");
+  } catch (error) {
+    return refuse(
+      "external",
+      `cannot request a poll from the watcher with process ID ${owner}: ${errorMessage(error)}`,
+      {
+        process_id: owner,
+      },
+    );
+  }
+  appendSideEvent(directory, watchEvent.pollRequested(owner), (dependencies.now ?? (() => new Date()))(), stderr);
+  stdout("poll requested\n");
   return 0;
 }
 

@@ -63,6 +63,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0041: Oxlint's type-aware linting replaces ESLint](0041-oxlint-type-aware-linting-replaces-eslint.md) (accepted)
 - [ADR 0042: The Bridge records Claude's repository trust in Claude's file](0042-the-bridge-records-claude-repository-trust-in-claudes-file.md) (partly superseded by ADR 0043)
 - [ADR 0043: Agent sessions start on a deck](0043-agent-sessions-start-on-a-deck.md) (accepted)
+- [ADR 0044: Watcher settings are per-machine and live](0044-watcher-settings-are-per-machine-and-live.md) (accepted)
 
 ## Follow-up tasks
 

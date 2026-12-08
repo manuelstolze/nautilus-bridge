@@ -47,13 +47,11 @@ const jsonObject = (properties: Record<string, unknown>, required: string[] = []
 export const BRIDGE_COMMANDS: BridgeCommand[] = [
   {
     name: "view",
-    usage: ["[--no-watch] [--interval <seconds>] [--max-agents <n>]"],
+    usage: ["[--no-watch]"],
     summary: "Shows recorded and unrecorded changes in a read-only terminal viewer.",
     arguments: noArguments,
     options: jsonObject({
       "no-watch": { type: "boolean", description: "do not start a watcher" },
-      interval: { type: "integer", minimum: 60, description: "seconds between watcher polls" },
-      "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
     }),
     output: {
       type: "object",
@@ -74,7 +72,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   {
     name: "watch",
     usage: [
-      "[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]",
+      "[--backend <hc|herdr>] [--poll-now]",
       "--once",
       "--pause",
       "--resume",
@@ -85,13 +83,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
-      interval: { type: "integer", minimum: 60, description: "seconds between polls" },
-      "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
-      "max-reviews": {
-        type: "integer",
-        minimum: 1,
-        description: "maximum watcher reviews running at once on this machine",
-      },
+      "poll-now": { type: "boolean", description: "ask the running watcher to start a poll now" },
       backend: { type: "string", enum: ["hc", "herdr"], description: "backend for the watcher" },
       once: { type: "boolean", description: "run one poll without delegation" },
       pause: { type: "boolean", description: "pause this machine's queued delegation" },
@@ -124,7 +116,12 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
           "with --status --json: whether this machine's queued delegation is paused; an unreadable or invalid pause file counts as paused",
         delegation_paused_since:
           "with --status --json: the ISO time the pause began, or null when not paused or unknown",
-        warnings: "with --status --json: why the pause state could not be read, if it could not",
+        agents_held: "with --status --json: the number of open changes this machine holds, or null if not available",
+        max_agents: "with --status --json: the current maximum number of held changes",
+        reviews_running: "with --status --json: the number of running reviews, or null if not available",
+        max_reviews: "with --status --json: the current maximum number of running reviews",
+        interval: "with --status --json: the current poll interval in seconds",
+        warnings: "with --status --json: why the pause or watcher state could not be read",
       },
     },
     events: describeEvents(),
@@ -470,10 +467,18 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "settings",
-    usage: ["[--trust-repository <on|off>] [--json]"],
+    usage: [
+      "[--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>]",
+      "[--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>] [--json]",
+    ],
     summary: "Shows this machine's Bridge settings, or changes one.",
     arguments: noArguments,
     options: jsonObject({
+      "max-agents": { type: "string", description: "maximum held changes, a whole number at least 1, or default" },
+      "max-reviews": { type: "string", description: "maximum running reviews, a whole number at least 1, or default" },
+      interval: { type: "string", description: "poll interval in seconds, a whole number at least 60, or default" },
+      "harness-type": { type: "string", enum: ["pi", "claude", "default"], description: "default delegation harness" },
+      model: { type: "string", description: "default model for the saved harness type, or default" },
       "trust-repository": {
         type: "string",
         enum: ["on", "off"],
@@ -489,8 +494,18 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         path: "the settings file",
         trust_repository: "whether the Bridge records Claude's repository trust before Claude starts",
         deck: "the deck's folder, or null when none is set",
+        max_agents: "the effective maximum number of changes this machine may hold",
+        max_agents_default: "whether max_agents uses its default value",
+        max_reviews: "the effective maximum number of running reviews",
+        max_reviews_default: "whether max_reviews uses its default value",
+        interval: "the effective poll interval in seconds",
+        interval_default: "whether interval uses its default value",
+        harness_type: "the effective default delegation harness type",
+        harness_type_default: "whether harness_type uses its default value",
+        harness_model: "the effective default model for the harness type",
+        harness_model_default: "whether harness_model uses its default value",
         changed: "whether the command changed the settings file",
-        warnings: "why the settings file could not be read, or that an invalid file was replaced",
+        warnings: "why settings could not be read, or which invalid values use defaults",
       },
     },
     errors: ["usage", "external"],

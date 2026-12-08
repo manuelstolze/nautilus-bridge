@@ -36,6 +36,9 @@ export type ReviewContext = Omit<CleanupContext, "cache"> & {
   logbook: Logbook;
   machine: string;
   maxReviews: number;
+  refreshSettings?(): void;
+  updateReviewCount?(count: number): void;
+  saveState?(): void;
   temporaryDirectory: string;
   review?: WatchReview;
   // The agent status of a review pane, read from Herdr.
@@ -99,8 +102,8 @@ function reviewCandidate(context: ReviewContext, change: Change): boolean {
   );
 }
 
-// Starts reviews in Logbook order while fewer than --max-reviews watcher
-// reviews run. A change is reviewed when its worktree is on this machine, its
+// Starts reviews in Logbook order while fewer than the saved watcher review
+// limit is reached. A change is reviewed when its worktree is on this machine, its
 // newest merge request is open with the review label, and its head commit has
 // no report folder yet, from the watcher or from `bridge review`. A failure
 // to start is logged for that change, and the next change is tried.
@@ -122,6 +125,8 @@ export async function startReviews(context: ReviewContext, changes: Change[], ru
       if (!mergeRequest.labels.includes(REVIEW_LABEL)) continue;
       const commit = mergeRequest.headSha;
       if (reviewFolderExists(context.temporaryDirectory, change.repository, id, commit)) continue;
+      context.refreshSettings?.();
+      if (running >= context.maxReviews) return;
       if (!context.review) throw new Error("the watcher cannot review: no review function was given");
       let result: WatchReviewResult;
       try {
@@ -140,6 +145,8 @@ export async function startReviews(context: ReviewContext, changes: Change[], ru
       context.log(watchEvent.reviewStarted(id, commit));
       if (!result.ok) context.log(watchEvent.reviewWarning(id, result.message));
       running += 1;
+      context.updateReviewCount?.(running);
+      context.saveState?.();
     } catch (error) {
       context.note(watchEvent.reviewError(id, errorMessage(error)), key);
     }

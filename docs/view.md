@@ -5,10 +5,10 @@ This document describes the `view` command. The Bridge's design is in [docs/stru
 ## View
 
 ```bash
-bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]
+bridge view [--no-watch]
 ```
 
-`bridge view` opens a read-only viewer of the changes. It needs an interactive terminal; when one is not available, it reports an external failure and exits with code 4. Unknown options and invalid values are `usage` errors with exit code 1. `--interval` and `--max-agents` use the same value rules as [`bridge watch`](watch.md#watch); `--no-watch` cannot be used with either option. `-h` and `--help` show the view options. Failed command messages and shared exit codes are in [Command errors](structure.md#command-errors).
+`bridge view` opens a read-only viewer of the changes. It needs an interactive terminal; when one is not available, it reports an external failure and exits with code 4. Use `bridge settings` to change the watcher's per-machine limits, poll interval, and harness defaults. The viewer cannot change them. A running watcher reads settings live. `bridge watch --status` shows the slot counts, and `bridge watch --poll-now` asks it to poll at once. `--no-watch` prevents the viewer from starting a watcher. `-h` and `--help` show the view options. Failed command messages and shared exit codes are in [Command errors](structure.md#command-errors).
 
 ### Startup checks
 
@@ -95,7 +95,7 @@ The viewer keeps up to 200 viewer notices in memory. It shows failed pause or re
 
 If this viewer's watcher stops on an error, the screen shows the reason above the log lines. It uses the child's standard error output first. Otherwise, it finds this watcher's `bridge.watch.started` record by its `process.pid` and a `bridge.watch.stopped.error` record before another process started, and uses the last error event before that stop, read as `<subject> error: …`, or else the stop's own reason. Otherwise, it shows `watcher exited with code <n>` or `watcher exited with <signal>`. It does not use another process's log line.
 
-Press `w` to stop a watcher that this viewer started and that is still running, or to start a watcher when none runs. A new watcher uses the viewer's interval and agent limit, or their defaults when none were given; this also works with `--no-watch`. If another process holds the live lock, `w` leaves that watcher running and shows a notice. While the viewer's watcher is stopping, `w` does nothing. Press `d` to run `bridge watch --pause` when delegation is on, or `bridge watch --resume` when it is paused. This works whether a watcher runs and with `--no-watch`. While the command runs, another `d` does nothing. When it fails, the screen shows the last standard error line as a notice. When the pause state is set, the watcher status ends with ` · delegation paused` for every watcher state, such as `watcher on · delegation paused` and `watcher off · delegation paused`. Press `Esc` or `l` to return to the list or reader that opened the log. This key partly replaces [ADR 0012](adr/0012-the-viewer-starts-and-stops-the-watcher.md), as [ADR 0015](adr/0015-the-change-owner-turns-the-watcher-on-and-off.md) records.
+Press `w` to stop a watcher that this viewer started and that is still running, or to start a watcher when none runs. A new watcher uses the current per-machine settings; this also works with `--no-watch`. If another process holds the live lock, `w` leaves that watcher running and shows a notice. While the viewer's watcher is stopping, `w` does nothing. Press `d` to run `bridge watch --pause` when delegation is on, or `bridge watch --resume` when it is paused. This works whether a watcher runs and with `--no-watch`. While the command runs, another `d` does nothing. When it fails, the screen shows the last standard error line as a notice. When the pause state is set, the watcher status ends with ` · delegation paused` for every watcher state, such as `watcher on · delegation paused` and `watcher off · delegation paused`. Press `Esc` or `l` to return to the list or reader that opened the log. This key partly replaces [ADR 0012](adr/0012-the-viewer-starts-and-stops-the-watcher.md), as [ADR 0015](adr/0015-the-change-owner-turns-the-watcher-on-and-off.md) records.
 
 ### Focus and keys
 

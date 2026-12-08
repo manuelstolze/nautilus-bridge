@@ -136,6 +136,10 @@ test("processIsAlive finds this process and not a process that has exited", () =
 
 const STATE: WatcherState = {
   updatedAt: "2026-11-17T10:05:00.000Z",
+  agents_held: 4,
+  max_agents: 2,
+  reviews_running: 1,
+  max_reviews: 1,
   watcher: {
     class: "retry",
     reason: "Logbook list failed: broken",
@@ -195,6 +199,10 @@ test("a corrupt or invalid watcher state file means no failures", async () => {
       JSON.stringify({ ...STATE, changes: { "NBR-0006": { ...STATE.changes["NBR-0006"], attempts: 0 } } }),
       JSON.stringify({ ...STATE, watcher: { ...STATE.watcher, class: "stop" } }),
       JSON.stringify({ ...STATE, needsOwner: { "NBR-0007": { reason: 7 } } }),
+      JSON.stringify({ ...STATE, agents_held: -1 }),
+      JSON.stringify({ ...STATE, max_agents: 0 }),
+      JSON.stringify({ ...STATE, reviews_running: 1.5 }),
+      JSON.stringify({ ...STATE, max_reviews: -1 }),
     ];
     for (const text of invalid) {
       await writeFile(path, text);

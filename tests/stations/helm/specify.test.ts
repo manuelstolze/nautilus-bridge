@@ -280,7 +280,19 @@ function recordedTrust(world: World, trustRepository: boolean) {
   let content: string | undefined;
   let pending = "";
   const trust: ClaudeTrust = {
-    settings: () => ({ path: "settings.json", settings: { trustRepository }, warnings: [] }),
+    settings: () => ({
+      path: "settings.json",
+      settings: {
+        trustRepository,
+        maxAgents: 3,
+        maxReviews: 1,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: true, maxReviews: true, interval: true, harnessType: true, harnessModel: true },
+      warnings: [],
+    }),
     files: {
       path: "/claude.json",
       read() {

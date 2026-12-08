@@ -37,7 +37,7 @@ async function capture(run: () => Promise<number>): Promise<{ code: number; stdo
 test("the help lists watch and watch --once, and not merge-request", async () => {
   const result = await capture(() => main(["--help"], noCommands, {}));
   assert.equal(result.code, 0);
-  assert.match(result.stdout, /bridge watch \[--interval <seconds>\]/);
+  assert.match(result.stdout, /bridge watch \[--backend <hc\|herdr>\] \[--poll-now\]/);
   assert.match(result.stdout, /bridge watch --once\n/);
   assert.match(result.stdout, /watch --once runs one poll without delegation/);
   assert.doesNotMatch(result.stdout, /merge-request/);
@@ -46,16 +46,16 @@ test("the help lists watch and watch --once, and not merge-request", async () =>
 test("bridge watch dispatches to the watcher", async () => {
   const help = await capture(() => main(["watch", "--help"], noCommands, {}));
   assert.equal(help.code, 0);
-  assert.match(help.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
-  assert.match(help.stdout, /--interval <seconds>/);
+  assert.match(help.stdout, /Usage: bridge watch \[--backend <hc\|herdr>\] \[--poll-now\]/);
+  assert.doesNotMatch(help.stdout, /--interval|--max-agents|--max-reviews/);
 
   const usage = await capture(() => main(["watch", "--interval", "5"], noCommands, {}));
   assert.equal(usage.code, 1);
-  assert.match(usage.stderr, /at least 60/);
+  assert.match(usage.stderr, /was removed; set it with bridge settings/);
 
   const once = await capture(() => main(["watch", "--once", "--interval", "60"], noCommands, {}));
   assert.equal(once.code, 1);
-  assert.match(once.stderr, /--once cannot be combined with --interval, --max-agents, or --max-reviews/);
+  assert.match(once.stderr, /was removed; set it with bridge settings/);
 });
 
 test("watch reports a missing Logbook with the external exit code", async () => {

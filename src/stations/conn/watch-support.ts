@@ -23,9 +23,13 @@ export function defaultOnSignal(handler: (signal: string) => void): () => void {
   const listener = (signal: NodeJS.Signals) => handler(signal);
   process.on("SIGINT", listener);
   process.on("SIGTERM", listener);
+  process.on("SIGHUP", listener);
+  process.on("SIGUSR1", listener);
   return () => {
     process.off("SIGINT", listener);
     process.off("SIGTERM", listener);
+    process.off("SIGHUP", listener);
+    process.off("SIGUSR1", listener);
   };
 }
 

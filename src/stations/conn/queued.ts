@@ -60,6 +60,9 @@ export type DelegationContext = {
   backend: Backend;
   machine: string;
   maxAgents: number;
+  refreshSettings?(): void;
+  updateAgentCount?(count: number): void;
+  saveState?(): void;
   delegate?: WatchDelegate;
   log(event: WatchEvent): void;
   // Logs a reason only when it differs from the last one under the same key.
@@ -264,6 +267,8 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
+    context.refreshSettings?.();
+    if (held >= context.maxAgents) return;
     // On herdr-core, herdr-app nests the change's space under a repository
     // space (ADR 0032). It only affects the display: a failure is logged and
     // does not stop or retry the delegation.
@@ -292,6 +297,11 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       result = { ok: false, message, code: "external", claimed: false, error: bridgeError("external", message) };
+    }
+    if (result.claimed) {
+      held += 1;
+      context.updateAgentCount?.(held);
+      context.saveState?.();
     }
     if (result.trusted_repository) context.log(watchEvent.repositoryTrusted(id, result.trusted_repository));
     if (result.trust_warning) context.log(watchEvent.trustWarning(id, result.trust_warning));
@@ -337,13 +347,11 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       context.log(watchEvent.delegationFailed(id, `${message}. ${resumeHint}`));
       context.needsOwner(id, `${message}. ${resumeHint}`);
       // The claimed change counts toward the limit until its claim is released.
-      held += 1;
       continue;
     }
     if (result.default_branch_warning) context.log(watchEvent.branchWarning(id, result.default_branch_warning));
     context.succeeded(id);
     context.log(watchEvent.delegated(id, branch, harnessType));
-    held += 1;
   }
 }
 

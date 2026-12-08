@@ -3,10 +3,10 @@ import type { Change, Logbook } from "../../shared/logbook.ts";
 import { hostTool, remoteLocation, type HostTool } from "../../shared/remote.ts";
 import type { ModuleLocation, Runner } from "../../shared/types.ts";
 import type { Backend } from "../helm/backend.ts";
-import type { PaneState } from "../../shared/review-report.ts";
+import { runningReviews, type PaneState } from "../../shared/review-report.ts";
 import { cleanUp, findChangeWorktree, newPollCache, WatchStop } from "./cleanup.ts";
 import type { DelegationUsage } from "./usage.ts";
-import { checkStaleClaims, delegateReady, type WatchDelegate } from "./queued.ts";
+import { checkStaleClaims, delegateReady, heldChanges, type WatchDelegate } from "./queued.ts";
 import { refreshChange, type RefreshResult } from "./refresh.ts";
 import { reviewStep, type WatchReview } from "./reviews.ts";
 import { watchEvent, type WatchEvent } from "../../shared/watch-events.ts";
@@ -35,6 +35,10 @@ export type PollContext = {
   machine: string;
   maxAgents: number;
   maxReviews: number;
+  refreshSettings(): void;
+  updateAgentCount(count: number): void;
+  updateReviewCount(count: number): void;
+  saveState(): void;
   delegate?: WatchDelegate;
   temporaryDirectory: string;
   review?: WatchReview;
@@ -123,6 +127,8 @@ export async function poll(context: PollContext, steps: PollSteps): Promise<void
   for (const warning of listed.warnings)
     context.note(watchEvent.logbookWarning("watcher", warning), `${WATCH} list warning ${warning}`);
   if (!listed.ok) throw new WatchStop(WATCH, listed.error, listed.failure);
+  context.updateAgentCount(heldChanges(listed.value, context.machine).length);
+  context.updateReviewCount(runningReviews(context.temporaryDirectory).length);
   // Changes on the host of a missing tool are skipped without a line.
   const tracked = listed.value.filter((change) => typeof change.branch === "string" && reachable(context, change));
   const merged = tracked.filter((change) => change.documents.spec === "done" && change.mergeRequestStatus === "merged");
@@ -185,6 +191,7 @@ export async function poll(context: PollContext, steps: PollSteps): Promise<void
       steps.cleanupLock?.release();
     }
   }
+  context.updateAgentCount(heldChanges([...current.values()], context.machine).length);
   if (!steps.delegate) return;
   await yieldToEvents();
   if (context.stopping()) return;
@@ -194,7 +201,18 @@ export async function poll(context: PollContext, steps: PollSteps): Promise<void
   if (!steps.review) return;
   await yieldToEvents();
   if (context.stopping()) return;
-  await reviewStep({ ...context, reachable: (change) => reachable(context, change) }, [...current.values()]);
+  await reviewStep(
+    {
+      ...context,
+      get maxReviews() {
+        return context.maxReviews;
+      },
+      refreshSettings: context.refreshSettings,
+      reachable: (change) => reachable(context, change),
+    },
+    [...current.values()],
+  );
+  context.updateReviewCount(runningReviews(context.temporaryDirectory).length);
 }
 
 async function logChangeUsage(
