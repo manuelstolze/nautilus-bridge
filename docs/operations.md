@@ -12,7 +12,7 @@ This document is for the change owner who runs the Bridge on their machines. It 
 | `NAUTILUS_BRIDGE_ROOT` | The Bridge folder that `bridge deck init` links the deck to, when it names an existing absolute folder. Otherwise the links point at the running Bridge's real folder. A packaged install sets it to a path that survives upgrades; see [The deck](structure.md#the-deck). |
 | `NAUTILUS_LOOKOUT` | A Lookout checkout for `bridge-specify` to run instead of `lookout` on `PATH`. No Bridge command runs `lookout`. |
 | `XDG_STATE_HOME` | The parent of the [state directory](#state-directory), `~/.local/state` when unset. |
-| `XDG_CONFIG_HOME` | The parent of the Bridge's configuration folder, `~/.config` when unset. It holds `nautilus-bridge/harness-models.json`, the Pi models that `bridge describe --json` lists; see [Harness models](herdr-setup.md#harness-models). It also holds `nautilus-bridge/settings.json`, this machine's Bridge settings, which `bridge settings` shows and changes, with `deck`, the path that `bridge deck init` saved; `bridge settings --trust-repository on` makes the Bridge record Claude's trust before Claude starts, and `bridge trust <local path>` records it for one repository; see [Claude and repository trust](herdr-setup.md#claude-and-repository-trust). |
+| `XDG_CONFIG_HOME` | The parent of the Bridge's configuration folder, `~/.config` when unset. It holds `nautilus-bridge/harness-models.json`, the Pi models that `bridge describe --json` lists; see [Harness models](herdr-setup.md#harness-models). It also holds `nautilus-bridge/settings.json`, this machine's Bridge settings, which `bridge settings` shows and changes. Settings include watcher limits, poll interval, and saved harness type and model, as well as `deck` and Claude repository trust. A running watcher reads changes live. Use `bridge watch --status` to see slot use and `bridge watch --poll-now` to request a poll. `bridge settings --trust-repository on` makes the Bridge record Claude's trust before Claude starts, and `bridge trust <local path>` records it for one repository; see [Claude and repository trust](herdr-setup.md#claude-and-repository-trust). |
 | `TMPDIR` | The temporary folder, `/tmp` when unset. It holds [unrecorded changes](structure.md#unrecorded-changes) and [review reports](review.md) under `nautilus-bridge/`. |
 | `HC_TERMINAL_ID` | Set by herdr-core in its terminals. When set, the Bridge uses herdr-core, even when `HERDR_ENV` is also set; see [Herdr setup](herdr-setup.md). |
 | `HERDR_ENV` | Set to `1` by Herdr TUI in its panes. Without `HC_TERMINAL_ID`, the Bridge then uses Herdr TUI. |
@@ -23,14 +23,14 @@ The Bridge also reads `PATH` to find module commands and harnesses, `SHELL` for 
 
 ## State directory
 
-The state directory is `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/`, one per machine. The watcher or the first failed module call of a one-shot command creates it. It holds:
+The state directory is `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/`, one per machine. The watcher or the first failed module call of a one-shot command creates it. Watcher limits and harness defaults live in the separate config directory. Change them with `bridge settings`; a running watcher reads them at each poll and before each claim and review. Use `bridge watch --poll-now` to request an extra poll. The state directory holds:
 
 | File | Holds |
 | --- | --- |
 | `watch.lock` | The process ID of the running watcher; see [Lock](watch.md#lock). |
 | `watch-YYYY-MM-DD.jsonl` | One UTC day of the [watcher log](watch.md#log): one OpenTelemetry log record per line, with `Timestamp`, `SeverityText`, `SeverityNumber`, `Body`, and `Attributes` holding `event.name`. Read it with `bridge watch --log`. The watcher keeps 14 days and removes older ones, also older plain-text `watch-YYYY-MM-DD.log` days. |
 | `commands-YYYY-MM-DD.jsonl` | One UTC day of the [command log](../GLOSSARY.md): one record per line, in the format of the watcher log, for each failed Logbook or Charts call of `delegate`, `review`, `prepare`, `specify`, `queue`, and `unqueue` (event `bridge.command.module_failed`, [ADR 0038](adr/0038-one-shot-commands-record-failed-module-calls.md)). No file exists for a day without a failure. Read it with `jq . commands-YYYY-MM-DD.jsonl`. The commands keep 14 days and remove older `commands-` days, never `watch-` days. |
-| `watcher-state.json` | Failures and changes that need the change owner, for the viewer; see [State file](watch.md#state-file). |
+| `watcher-state.json` | Failures, changes that need the change owner, and held-agent and running-review counts with their limits, for the viewer; see [State file](watch.md#state-file). |
 | `claims-seen.json` | When the watcher first saw each claim of this machine without a merge request; see [Delegation](watch.md#delegation). |
 | `delegation-paused` | The time the [delegation pause](watch.md#delegation-pause) started. A missing file means delegation is on. |
 

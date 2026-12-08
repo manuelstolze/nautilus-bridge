@@ -2,6 +2,8 @@
 
 `bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core. Herdr TUI support is to be removed later, but no change plans it yet. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started).
 
+Watcher limits and the poll interval are per-machine settings. `bridge settings` shows and changes them. A running watcher reads changes live. `bridge watch --status` shows agent and review slot counts, and `bridge watch --poll-now` requests a poll. Saved harness defaults guide `bridge queue` and `bridge delegate` when a change has no recorded or given choice; see [Watch](watch.md#watch) and [Queue and delegate](delegate.md#queue-and-delegate).
+
 This guide explains how to set up Herdr TUI so the change owner can choose the harness type, Pi or Claude, that runs the implementation agent, for each delegation and for worktrees opened by hand, and how to set up [herdr-core](#herdr-core).
 
 A change stays on the backend that started it. `bridge delegate --resume` and `bridge review` of a change started on the other backend stop with `refused` and name the backend to use, and the watcher cleans up a merged change on the backend that started it; see [Cleanup](watch.md#cleanup).
@@ -16,7 +18,7 @@ The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
 
 ## Harness models
 
-`bridge describe --json` lists this machine's harness models. Claude offers `default`, `opus`, `sonnet`, and `haiku`. Pi offers `default` and the IDs in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`, for example `{"pi":["openai/gpt-5"]}`. `default` starts the harness without `--model`. A missing file gives Pi only `default`; an unreadable or invalid file gives the same list and a warning.
+`bridge describe --json` lists this machine's harness models. Claude offers `default`, `opus`, `sonnet`, and `haiku`. Pi offers `default` and the IDs in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`, for example `{"pi":["openai/gpt-5"]}`. `default` starts the harness without `--model`. A missing file gives Pi only `default`; an unreadable or invalid file gives the same list and a warning. `bridge settings` saves this machine's default harness type and model. Queue and delegate use those values only when a change has no recorded or given value; a saved model applies only when the harness type in use matches the saved type.
 
 `bridge queue --model <name>` records a model for the watcher. `bridge delegate --model <name>` selects a model for a direct delegation. Models other than `default` need herdr-core. Herdr TUI refuses them before it claims the change. On herdr-core, a new agent starts with `--model <name>` and its terminal has the label `nautilus.model=<name>`. A resume with a live agent keeps its current model and warns that the selected model applies only when a new agent starts.
 
