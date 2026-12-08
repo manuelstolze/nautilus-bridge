@@ -17,6 +17,23 @@ import type { WatchToggle } from "./watch-arguments.ts";
 
 // Runs --pause, --resume, --status, or --stop, which need no lock, Herdr,
 // Logbook, Charts, gh, or glab.
+export function signalWatcher(
+  signal: NodeJS.Signals,
+  directory: string,
+  isAlive: (processId: number) => boolean = processIsAlive,
+  kill: (processId: number, signal: NodeJS.Signals) => void = (processId, name) => void process.kill(processId, name),
+): boolean {
+  const owner = watcherLockOwner(directory, isAlive);
+  if (owner === undefined) return false;
+  try {
+    kill(owner, signal);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    throw error;
+  }
+  return true;
+}
+
 export async function runToggle(
   parsed: WatchToggle,
   dependencies: WatchDependencies,

@@ -45,7 +45,7 @@ export type WatchDependencies = {
   now?: () => Date;
   // Waits the interval, or less when the signal aborts.
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
-  // Calls the handler on SIGINT or SIGTERM, and returns a function that stops listening.
+  // Calls the handler for watcher signals and returns a function that stops listening.
   onSignal?: (handler: (signal: string) => void) => () => void;
   stateDirectory?: string;
   processId?: number;
@@ -324,12 +324,19 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     succeeded: (id) => failures.changeSucceeded(id),
     needsOwner: (id, reason) => failures.needsOwner(id, reason),
   };
-  const sleeper = new AbortController();
-  const stopListening = (dependencies.onSignal ?? defaultOnSignal)(() => {
+  let reloadRequested = false;
+  let waitController: AbortController | undefined;
+  const stopListening = (dependencies.onSignal ?? defaultOnSignal)((signal) => {
+    if (signal === "SIGHUP") {
+      reloadRequested = true;
+      waitController?.abort();
+      return;
+    }
     stopping = true;
-    sleeper.abort();
+    waitController?.abort();
   });
   const sleep = dependencies.sleep ?? defaultSleep;
+  let lastPollStartedAt = now();
   const tookOver = (taken: Lock): void => {
     if (taken.takenOver !== undefined) {
       log(watchEvent.lockTakeover(taken.takenOver || undefined));
@@ -407,6 +414,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       return errorExitCode(failure);
     };
     while (!stopping) {
+      lastPollStartedAt = now();
       failures.beginPoll();
       try {
         noteBridgeVersion(startVersion, dependencies.bridgeVersion ?? readBridgeVersion, note);
@@ -440,9 +448,19 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       notedThisPoll = new Map();
       if (stopping || parsed.once) break;
       saveState();
-      const retry = backoff?.get("watcher");
-      const wait = retry ? Math.max(0, retry.nextTry.getTime() - now().getTime()) : currentSettings.interval * 1000;
-      await sleep(wait, sleeper.signal);
+      while (!stopping) {
+        if (reloadRequested) {
+          reloadRequested = false;
+          refreshSettings();
+        }
+        const retry = backoff?.get("watcher");
+        const dueAt = retry?.nextTry ?? new Date(lastPollStartedAt.getTime() + currentSettings.interval * 1000);
+        const wait = Math.max(0, dueAt.getTime() - now().getTime());
+        waitController = new AbortController();
+        await sleep(wait, waitController.signal);
+        waitController = undefined;
+        if (stopping || !reloadRequested) break;
+      }
     }
     if (parsed.once && !polled) {
       finalLog(watchEvent.stoppedInterrupted());

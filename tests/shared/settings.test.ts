@@ -307,6 +307,28 @@ test("bridge settings validates models for the resulting harness before writing"
   });
 });
 
+test("bridge settings sends SIGHUP only when a watcher value changes", () => {
+  withConfig((environment) => {
+    const signals: NodeJS.Signals[] = [];
+    const notify = (signal: NodeJS.Signals): void => {
+      signals.push(signal);
+    };
+    const update = (args: string[]) => runSettingsCommand(args, environment, "/unused-home", notify);
+
+    assert.ok(update(["--max-agents", "4"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--max-agents", "4"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--harness-type", "claude", "--model", "sonnet"]).kind === "report");
+    assert.ok(update(["--trust-repository", "on"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--interval", "120"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP", "SIGHUP"]);
+    assert.ok(update(["--max-agents", "default"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP", "SIGHUP", "SIGHUP"]);
+  });
+});
+
 test("bridge settings validates every numeric setting before writing", () => {
   for (const [option, value] of [
     ["--max-agents", "0"],

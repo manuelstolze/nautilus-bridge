@@ -6,6 +6,8 @@ import { bridgeCommand } from "./commands.ts";
 import { bridgeError, type BridgeError } from "./errors.ts";
 import { isMissingFile } from "./files.ts";
 import { harnessModels } from "./harness-models.ts";
+import { stateDirectory } from "./watcher-files.ts";
+import { signalWatcher } from "../stations/conn/watch-control.ts";
 import type { Environment } from "./types.ts";
 
 // The Bridge's per-machine settings. A missing key uses its command default.
@@ -159,11 +161,15 @@ export function runSettingsCommand(
   args: string[],
   environment: Environment = process.env,
   home = homedir(),
+  notifyWatcher: (signal: NodeJS.Signals, directory: string) => void = (signal, directory) => {
+    signalWatcher(signal, directory);
+  },
 ): SettingsCommandResult {
   const parsed = parseCommandArguments(bridgeCommand("settings"), args);
   const json = args.includes("--json");
   if (parsed.ok && parsed.help) return { kind: "help" };
   if (!parsed.ok) return { kind: "error", json, error: bridgeError("usage", parsed.message) };
+  const previous = readSettings(environment, home).settings;
   const updates: Record<string, unknown> = {};
   const removals: string[] = [];
   const trust = stringOption(parsed.options, "trust-repository");
@@ -228,6 +234,22 @@ export function runSettingsCommand(
     }
   }
   const current = readSettings(environment, home);
+  if (
+    changed &&
+    (previous.maxAgents !== current.settings.maxAgents ||
+      previous.maxReviews !== current.settings.maxReviews ||
+      previous.interval !== current.settings.interval)
+  ) {
+    try {
+      notifyWatcher("SIGHUP", stateDirectory(environment, home));
+    } catch (error) {
+      return {
+        kind: "error",
+        json,
+        error: bridgeError("external", `Cannot signal the running watcher: ${errorText(error)}`),
+      };
+    }
+  }
   return {
     kind: "report",
     json: booleanOption(parsed.options, "json"),

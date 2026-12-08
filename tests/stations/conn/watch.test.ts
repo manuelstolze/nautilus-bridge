@@ -13,6 +13,7 @@ import { HOST_TIMEOUT_MS } from "../../../src/stations/radio/refresh.ts";
 import { readDelegateTemplate } from "../../../src/stations/helm/delegate-prompt.ts";
 import { readReviewTemplate } from "../../../src/stations/helm/review-prompt.ts";
 import { runWatch, type WatchDependencies } from "../../../src/stations/conn/watch.ts";
+import { signalWatcher } from "../../../src/stations/conn/watch-control.ts";
 import type { LogRecord } from "../../../src/shared/log-record.ts";
 import { toLine } from "../../../src/shared/watch-events.ts";
 import type { WatchReviewRequest } from "../../../src/stations/conn/reviews.ts";
@@ -807,6 +808,30 @@ test("--stop fails after 10 seconds of polling every 200 ms and sends no further
     assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
     assert.equal(fakeClock.waits.length, 50);
     assert.ok(fakeClock.waits.every((wait) => wait === 200));
+  });
+});
+
+test("signalWatcher sends a signal only to a live lock owner", async () => {
+  await withFixture([], async (fixture) => {
+    mkdirSync(fixture.state, { recursive: true });
+    writeFileSync(lockPath(fixture), "4242\n");
+    fixture.alive.add(4242);
+    const signals: Array<{ processId: number; signal: NodeJS.Signals }> = [];
+    const kill = (processId: number, signal: NodeJS.Signals): void => {
+      signals.push({ processId, signal });
+    };
+
+    assert.equal(
+      signalWatcher("SIGHUP", fixture.state, (processId) => fixture.alive.has(processId), kill),
+      true,
+    );
+    assert.deepEqual(signals, [{ processId: 4242, signal: "SIGHUP" }]);
+    fixture.alive.clear();
+    assert.equal(
+      signalWatcher("SIGHUP", fixture.state, (processId) => fixture.alive.has(processId), kill),
+      false,
+    );
+    assert.equal(signals.length, 1);
   });
 });
 
@@ -3530,6 +3555,35 @@ test("invalid settings keep last good values, warn once per reason, and recover"
       recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
       ["settings changed: max_reviews 2 → 3", "settings changed: max_agents 4 → 2, interval 600 → 60"],
     );
+  });
+});
+
+test("SIGHUP during a delegation does not cancel its claim", async () => {
+  const candidate = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  await withFixture([candidate], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const original = fakeDelegate(delegated).delegate!;
+    let handler: ((signal: string) => void) | undefined;
+    const run = await watch(fixture, [], 1, {
+      onSignal: (listener) => {
+        handler = listener;
+        return () => {};
+      },
+      sleep: async () => handler?.("SIGINT"),
+      delegate: async (request, logbook) => {
+        handler?.("SIGHUP");
+        return original(request, logbook);
+      },
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), [candidate.id]);
+    assert.deepEqual(
+      delegated.map(({ changeId }) => changeId),
+      [candidate.id],
+    );
+    assert.equal(fixture.logbook.calls.filter(({ operation }) => operation === "list").length, 1);
   });
 });
 
