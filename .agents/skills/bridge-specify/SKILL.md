@@ -23,7 +23,7 @@ A **readiness request** asks to make a repository agent-ready: it comes from `br
 
 ## Look up readiness
 
-Only for a readiness request; for any other request, never run `lookout`. Find `lookout` on `PATH`, or `node "$NAUTILUS_LOOKOUT/bin/lookout.js"` when that is set. Run `lookout --version --json`; it is available only when its version is `^2.0`. Then run:
+Only for a readiness request; for any other request, never run `lookout`. Find `lookout` on `PATH`, or `node "$NAUTILUS_LOOKOUT/bin/lookout.js"` when that is set. Run `lookout --version --json`; it is available only when its version is `^2.0 || ^0.1`. Then run:
 
 ```sh
 lookout suggest <repository-id> --json
@@ -32,13 +32,13 @@ lookout suggest <repository-id> --json
 Keep `status`, `passed`, `total`, `profile`, `guidance_tokens`, each `missing` item's `check`, `kind`, and `hint`, and `facts`. Show one alert:
 
 - `> ℹ️ **Lookout:** <status> <passed>/<total>, profile <profile>, <guidance_tokens> guidance tokens; missing <check>, …; read facts`
-- `> ℹ️ **Lookout not available.** <why: command missing, version <v> outside ^2.0, or error message>; continuing without readiness data.`
+- `> ℹ️ **Lookout not available.** <why: command missing, version <v> outside ^2.0 || ^0.1, or error message>; continuing without readiness data.`
 
 After the second, continue without readiness data. Otherwise, in "Clarify the change", propose the scope from the missing checks, required first, and ask about the facts instead of rereading what they give; in "Draft the documents", make each missing check a requirement with its hint as a starting point, unless the change owner leaves it out. For a missing `guidance-budget` or `guidance-ceiling`, that requirement brings the startup guidance within the budget or ceiling: start from the token split in `facts.tokens`, and move detail into linked files rather than delete it.
 
 ## Look up knowledge
 
-Use only `library` commands, never a shelf path. Find `library` on `PATH`, or `node "$NAUTILUS_LIBRARY/bin/library.js"` when that is set. Run `library --version --json`; it is available only when its version is `^2.0`. Run `library shelf list --json`; a shelf with `status` `ok` is usable; keep their names for the offer. Search with one short keyword each, and once with `--repo <repository-id>` alone; add `--type` only to narrow; never `find` without text or a filter. Read only needed sections; flag `status: draft` entries you rely on:
+Use only `library` commands, never a shelf path. Find `library` on `PATH`, or `node "$NAUTILUS_LIBRARY/bin/library.js"` when that is set. Run `library --version --json`; it is available only when its version is `^2.0 || ^0.1`. Run `library shelf list --json`; a shelf with `status` `ok` is usable; keep their names for the offer. Search with one short keyword each, and once with `--repo <repository-id>` alone; add `--type` only to narrow; never `find` without text or a filter. Read only needed sections; flag `status: draft` entries you rely on:
 
 ```sh
 library find <keyword> --json
@@ -50,7 +50,7 @@ Keep only entry IDs and needed section excerpts. Show one alert:
 
 - `> ℹ️ **Library lookup:** searched all shelves for <topic and filters>; <n> matches; read <shelf/id (section)>, …`
 - `> ℹ️ **Library lookup:** no entries match <topic and filters>.`
-- `> ℹ️ **Library not available.** <why: command missing, version <v> outside ^2.0, or error message>; continuing without knowledge lookup.`
+- `> ℹ️ **Library not available.** <why: command missing, version <v> outside ^2.0 || ^0.1, or error message>; continuing without knowledge lookup.`
 - `> ℹ️ **Library has no shelves.** Continuing without knowledge lookup.`
 
 After the last two, skip the searches and the offer.
