@@ -134,6 +134,12 @@ export const WATCH_EVENTS = {
     prefix: "warning",
     attributes: ["path"],
   },
+  "bridge.watch.settings.changed": {
+    severity: "INFO",
+    subject: "watcher",
+    label: "settings changed",
+    attributes: ["settings"],
+  },
 
   "bridge.watch.change.merged": {
     severity: "INFO",
@@ -474,6 +480,12 @@ export const watchEvent = {
   watcherError: (reason: string): WatchEvent => event("bridge.watch.error", reason, { reason }),
 
   startupWarning: (reason: string): WatchEvent => event("bridge.watch.startup.warning", reason, { reason }),
+  settingsChanged: (
+    changes: Array<{ name: string; oldValue: string | number; newValue: string | number }>,
+  ): WatchEvent => {
+    const text = changes.map(({ name, oldValue, newValue }) => `${name} ${oldValue} → ${newValue}`).join(", ");
+    return event("bridge.watch.settings.changed", `settings changed: ${text}`, { settings: text });
+  },
   toolUnavailable: (tool: string, reason: string, hosts: string, untilRestart: boolean): WatchEvent =>
     event(
       "bridge.watch.tool.unavailable",

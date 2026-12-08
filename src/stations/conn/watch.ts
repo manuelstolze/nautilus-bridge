@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { bridgeError, errorExitCode } from "../../shared/errors.ts";
+import { readSettings, type SettingsRead } from "../../shared/settings.ts";
 import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
 import { moduleTransport } from "../../shared/modules.ts";
@@ -51,6 +52,8 @@ export type WatchDependencies = {
   isAlive?: (processId: number) => boolean;
   // Sends a signal to a process, as process.kill does; used by --stop.
   kill?: (processId: number, signal: NodeJS.Signals) => void;
+  // Reads machine settings. Tests use an in-memory reader.
+  readSettings?: () => SettingsRead;
   deleteFile?: (path: string) => void;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
@@ -128,6 +131,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const { machine, modules, chartsWarning, startVersion, pinnedTemplates, missing, backend, herdrProblem } = start;
 
   const now = dependencies.now ?? (() => new Date());
+  const settingsReader = dependencies.readSettings ?? (() => readSettings(environment, homeDirectory));
+  let settingsRead = settingsReader();
+  let currentSettings = settingsRead.settings;
   const directory = dependencies.stateDirectory ?? stateDirectory(environment, homeDirectory);
   const deleteFile = dependencies.deleteFile ?? ((path: string) => rmSync(path));
   let dailyLog: DailyLog;
@@ -155,7 +161,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     lock = taken;
   }
 
-  const startupWarnings: string[] = chartsWarning ? [chartsWarning] : [];
+  const startupWarnings: string[] = [...(chartsWarning ? [chartsWarning] : []), ...settingsRead.warnings];
   const delegationPausedAtStart = !parsed.once && readDelegationPause(directory).paused;
   // Prints the readable line and appends the record to the daily log; a
   // failed append stops the watcher.
@@ -186,6 +192,24 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     if (notes.get(key) !== value) log(event);
     notedThisPoll.set(key, value);
   };
+  const refreshSettings = (): void => {
+    settingsRead = settingsReader();
+    const next = settingsRead.settings;
+    const changed: Array<{ name: string; oldValue: string | number; newValue: string | number }> = [];
+    for (const [name, key] of [
+      ["max_agents", "maxAgents"],
+      ["max_reviews", "maxReviews"],
+      ["interval", "interval"],
+      ["harness_type", "harnessType"],
+      ["harness_model", "harnessModel"],
+    ] as const) {
+      if (currentSettings[key] !== next[key]) {
+        changed.push({ name, oldValue: currentSettings[key], newValue: next[key] });
+      }
+    }
+    currentSettings = next;
+    if (changed.length > 0) log(watchEvent.settingsChanged(changed));
+  };
 
   const logbook =
     dependencies.logbook ??
@@ -201,7 +225,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
   const chartsUnavailableReason = modules.charts.available ? undefined : modules.charts.unavailableReason;
   const available = new Set(HOST_TOOLS.filter((tool) => !missing.has(tool)));
   // A once run does not retry; it notes each failure and exits with code 4.
-  const backoff = parsed.once ? undefined : createBackoff(parsed.interval * 1000);
+  const backoff = parsed.once ? undefined : createBackoff(currentSettings.interval * 1000);
   // The marks of changes that need the change owner survive a restart.
   const failures = createFailures({
     log,
@@ -246,8 +270,13 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     ...(chartsUnavailableReason ? { chartsUnavailableReason } : {}),
     available,
     machine: machine.name,
-    maxAgents: parsed.maxAgents,
-    maxReviews: parsed.maxReviews,
+    get maxAgents() {
+      return currentSettings.maxAgents;
+    },
+    get maxReviews() {
+      return currentSettings.maxReviews;
+    },
+    refreshSettings,
     delegate:
       dependencies.delegate ??
       ((request, watchLogbook) =>
@@ -338,9 +367,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
             : {
                 mode: "loop",
                 ...started,
-                interval: parsed.interval,
-                maxAgents: parsed.maxAgents,
-                maxReviews: parsed.maxReviews,
+                interval: currentSettings.interval,
+                maxAgents: currentSettings.maxAgents,
+                maxReviews: currentSettings.maxReviews,
                 delegationPaused: delegationPausedAtStart,
               },
         ),
@@ -377,6 +406,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         return stop(error, classify(error).failure);
       }
       try {
+        refreshSettings();
         await poll(context, steps);
         polled = !stopping;
         const recovered = polled ? backoff?.succeed("watcher") : undefined;
@@ -403,7 +433,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
       if (stopping || parsed.once) break;
       saveState();
       const retry = backoff?.get("watcher");
-      const wait = retry ? Math.max(0, retry.nextTry.getTime() - now().getTime()) : parsed.interval * 1000;
+      const wait = retry ? Math.max(0, retry.nextTry.getTime() - now().getTime()) : currentSettings.interval * 1000;
       await sleep(wait, sleeper.signal);
     }
     if (parsed.once && !polled) {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { Change } from "../../../src/shared/logbook.ts";
+import type { SettingsRead } from "../../../src/shared/settings.ts";
 import type { CommandResult, Environment, Runner } from "../../../src/shared/types.ts";
 import { readyChanges, type WatchDelegateResult } from "../../../src/stations/conn/queued.ts";
 import { chartsSkipped } from "../../../src/stations/conn/cleanup.ts";
@@ -340,14 +341,39 @@ async function watch(
   fixture: Fixture,
   args: string[] = [],
   polls = 1,
-  extra: Partial<WatchDependencies> = {},
+  extra: Partial<WatchDependencies> & { rawArgs?: boolean } = {},
   fakeClock?: Clock,
 ): Promise<Run> {
+  const settings = { maxAgents: 3, maxReviews: 1, interval: 300, harnessType: "pi" as const, harnessModel: "default" };
+  const argsForWatch = [...args];
+  const preserveArguments =
+    extra.rawArgs === true ||
+    args.some((argument) => ["--once", "--pause", "--resume", "--status", "--stop"].includes(argument));
+  if (!preserveArguments) {
+    for (let index = 0; index < argsForWatch.length; index += 1) {
+      const option = argsForWatch[index];
+      const value = argsForWatch[index + 1];
+      if (value === undefined) continue;
+      if (option === "--max-agents" && /^[1-9][0-9]*$/.test(value)) settings.maxAgents = Number(value);
+      else if (option === "--max-reviews" && /^[1-9][0-9]*$/.test(value)) settings.maxReviews = Number(value);
+      else if (option === "--interval" && /^[0-9]+$/.test(value) && Number(value) >= 60)
+        settings.interval = Number(value);
+      else continue;
+      argsForWatch.splice(index, 2);
+      index -= 1;
+    }
+  }
+  const fakeSettings = (): SettingsRead => ({
+    path: "settings.json",
+    settings: { trustRepository: false, ...settings },
+    defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+    warnings: [],
+  });
   let stdout = "";
   let stderr = "";
   let handler: ((signal: string) => void) | undefined;
   let sleeps = 0;
-  const code = await runWatch(args, {
+  const code = await runWatch(argsForWatch, {
     runner: fixture.runner,
     environment: {
       HERDR_ENV: "1",
@@ -360,6 +386,7 @@ async function watch(
     },
     homeDirectory: fixture.root,
     logbook: fixture.logbook,
+    readSettings: extra.readSettings ?? fakeSettings,
     now: fakeClock?.now ?? (() => new Date("2026-11-17T10:05:00.123Z")),
     sleep: async (milliseconds) => {
       sleeps += 1;
@@ -382,7 +409,7 @@ async function watch(
     stderr: (text) => {
       stderr += text;
     },
-    ...Object.fromEntries(Object.entries(extra).filter(([key]) => key !== "environment")),
+    ...Object.fromEntries(Object.entries(extra).filter(([key]) => key !== "environment" && key !== "rawArgs")),
   });
   return { code, stdout, stderr, lines: stdout.split("\n").filter(Boolean) };
 }
@@ -439,7 +466,7 @@ test("removed watcher settings and unknown options are usage errors before any c
       ["--pause", "--backend", "hc"],
       ["--resume", "--backend", "herdr"],
     ]) {
-      const run = await watch(fixture, args);
+      const run = await watch(fixture, args, 1, { rawArgs: true });
       assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/);
       if (["--interval", "--max-agents", "--max-reviews"].includes(args[0] ?? ""))
@@ -466,7 +493,7 @@ test("the watcher uses its default interval and rejects interval flags", async (
     const standard = await watch(fixture);
     assert.equal(standard.code, 0, standard.stderr);
     assert.match(standard.lines[0], / watch started, interval 300 seconds/);
-    const removed = await watch(fixture, ["--interval", "60"]);
+    const removed = await watch(fixture, ["--interval", "60"], 1, { rawArgs: true });
     assert.equal(removed.code, 1);
     assert.match(removed.stderr, /bridge settings/);
   });
@@ -3476,6 +3503,46 @@ test("the change with the older tasks approval goes first", async () => {
   );
 });
 
+test("lowering max_agents between polls stops new claims and logs one change", async () => {
+  const first = queued({ id: "NBR-0007", branch: "feat/NBR-0007-sample" });
+  await withFixture([first], async (fixture) => {
+    charted(fixture);
+    let lowered = false;
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: lowered ? 1 : 3,
+        maxReviews: 1,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      if (!lowered) {
+        lowered = true;
+        fixture.logbook.changes.push(queued({ id: "NBR-0008", branch: "feat/NBR-0008-sample" }));
+      }
+    });
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 3, { ...fakeDelegate(delegated), readSettings }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), [first.id]);
+    assert.deepEqual(
+      delegated.map(({ changeId }) => changeId),
+      [first.id],
+    );
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: max_agents 3 → 1"],
+    );
+  });
+});
+
 test("with --max-agents 1 and one held change, no claim is made", async () => {
   const held = change({ id: "NBR-0005", branch: "feat/held", claimedBy: "laptop-1" });
   await withFixture([held, queued()], async (fixture) => {
@@ -3519,12 +3586,12 @@ test("changes with a merged or closed merge request, or done, are not held", asy
   });
 });
 
-test("--max-agents must be a whole number of at least 1", async () => {
+test("max-agents flags are removed regardless of their value", async () => {
   await withFixture([], async (fixture) => {
     for (const args of [["--max-agents", "0"], ["--max-agents", "x"], ["--max-agents"], ["--max-agents", "1.5"]]) {
-      const run = await watch(fixture, args);
+      const run = await watch(fixture, args, 1, { rawArgs: true });
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(run.stderr, /--max-agents (must be at least 1|must be a whole number|needs a value)/);
+      assert.match(run.stderr, /bridge settings/);
     }
     assert.equal(fixture.runner.calls.length, 0);
   });
@@ -3553,7 +3620,7 @@ test("--max-reviews defaults to 1 and accepts 2", async () => {
   });
 });
 
-test("--max-reviews must be a whole number of at least 1", async () => {
+test("max-reviews flags are removed regardless of their value", async () => {
   await withFixture([], async (fixture) => {
     for (const args of [
       ["--max-reviews", "0"],
@@ -3562,13 +3629,9 @@ test("--max-reviews must be a whole number of at least 1", async () => {
       ["--max-reviews", "abc"],
       ["--max-reviews"],
     ]) {
-      const run = await watch(fixture, args);
+      const run = await watch(fixture, args, 1, { rawArgs: true });
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(
-        run.stderr,
-        /--max-reviews (must be at least 1|must be a whole number|needs a value)/,
-        args.join(" "),
-      );
+      assert.match(run.stderr, /bridge settings/, args.join(" "));
     }
     assert.equal(fixture.runner.calls.length, 0);
   });
@@ -4830,7 +4893,7 @@ test("--once stops on an unauthenticated failure with code 4 and logs the error"
   });
 });
 
-test("--once with --interval, --max-agents, or --max-reviews uses the usage exit code", async () => {
+test("--once with a removed watcher setting uses the usage exit code", async () => {
   await withFixture([change()], async (fixture) => {
     for (const args of [
       ["--once", "--interval", "60"],
@@ -4840,10 +4903,7 @@ test("--once with --interval, --max-agents, or --max-reviews uses the usage exit
     ]) {
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
-      assert.match(
-        run.stderr,
-        /^--once cannot be combined with --interval, --max-agents, or --max-reviews\nUsage: bridge watch/,
-      );
+      assert.match(run.stderr, /was removed; set it with bridge settings/);
     }
     assert.equal(fixture.runner.calls.length, 0);
     assert.equal(existsSync(fixture.state), false);

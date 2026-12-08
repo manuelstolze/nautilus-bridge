@@ -60,6 +60,7 @@ export type DelegationContext = {
   backend: Backend;
   machine: string;
   maxAgents: number;
+  refreshSettings?(): void;
   delegate?: WatchDelegate;
   log(event: WatchEvent): void;
   // Logs a reason only when it differs from the last one under the same key.
@@ -264,6 +265,8 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
       continue;
     }
     if (context.stopping() || context.delegationPaused()) return;
+    context.refreshSettings?.();
+    if (held >= context.maxAgents) return;
     // On herdr-core, herdr-app nests the change's space under a repository
     // space (ADR 0032). It only affects the display: a failure is logged and
     // does not stop or retry the delegation.

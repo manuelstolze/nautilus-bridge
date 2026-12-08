@@ -60,6 +60,10 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
     line: "watch warning: Charts was skipped because x.",
   },
   {
+    event: watchEvent.settingsChanged([{ name: "max_agents", oldValue: 3, newValue: 1 }]),
+    line: "watch settings changed: max_agents 3 → 1",
+  },
+  {
     event: watchEvent.toolUnavailable("glab", "not logged in", "hosts other than github.com", true),
     line: "watch warning: glab is not available: not logged in. Changes on hosts other than github.com are skipped until the watcher restarts.",
   },
@@ -197,6 +201,7 @@ const SEVERITIES: Record<EventName, "INFO" | "WARN" | "ERROR"> = {
   "bridge.watch.version.changed": "WARN",
   "bridge.watch.version.unreadable": "WARN",
   "bridge.watch.claims_seen.invalid": "WARN",
+  "bridge.watch.settings.changed": "INFO",
   "bridge.watch.change.merged": "INFO",
   "bridge.watch.change.usage": "INFO",
   "bridge.watch.mr.status": "INFO",

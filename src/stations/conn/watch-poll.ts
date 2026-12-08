@@ -35,6 +35,7 @@ export type PollContext = {
   machine: string;
   maxAgents: number;
   maxReviews: number;
+  refreshSettings(): void;
   delegate?: WatchDelegate;
   temporaryDirectory: string;
   review?: WatchReview;
@@ -194,7 +195,17 @@ export async function poll(context: PollContext, steps: PollSteps): Promise<void
   if (!steps.review) return;
   await yieldToEvents();
   if (context.stopping()) return;
-  await reviewStep({ ...context, reachable: (change) => reachable(context, change) }, [...current.values()]);
+  await reviewStep(
+    {
+      ...context,
+      get maxReviews() {
+        return context.maxReviews;
+      },
+      refreshSettings: context.refreshSettings,
+      reachable: (change) => reachable(context, change),
+    },
+    [...current.values()],
+  );
 }
 
 async function logChangeUsage(

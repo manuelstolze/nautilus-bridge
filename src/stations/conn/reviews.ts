@@ -36,6 +36,7 @@ export type ReviewContext = Omit<CleanupContext, "cache"> & {
   logbook: Logbook;
   machine: string;
   maxReviews: number;
+  refreshSettings?(): void;
   temporaryDirectory: string;
   review?: WatchReview;
   // The agent status of a review pane, read from Herdr.
@@ -122,6 +123,8 @@ export async function startReviews(context: ReviewContext, changes: Change[], ru
       if (!mergeRequest.labels.includes(REVIEW_LABEL)) continue;
       const commit = mergeRequest.headSha;
       if (reviewFolderExists(context.temporaryDirectory, change.repository, id, commit)) continue;
+      context.refreshSettings?.();
+      if (running >= context.maxReviews) return;
       if (!context.review) throw new Error("the watcher cannot review: no review function was given");
       let result: WatchReviewResult;
       try {
