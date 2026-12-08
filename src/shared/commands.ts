@@ -486,6 +486,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         ok: "whether the settings were read or changed",
         path: "the settings file",
         trust_repository: "whether the Bridge records Claude's repository trust before Claude starts",
+        deck: "the deck's folder, or null when none is set",
         changed: "whether the command changed the settings file",
         warnings: "why the settings file could not be read, or that an invalid file was replaced",
       },

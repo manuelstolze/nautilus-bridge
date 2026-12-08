@@ -1,20 +1,22 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { booleanOption, parseCommandArguments, stringOption } from "./arguments.ts";
 import { bridgeCommand } from "./commands.ts";
 import { bridgeError, type BridgeError } from "./errors.ts";
 import { isMissingFile } from "./files.ts";
 import type { Environment } from "./types.ts";
 
-// The Bridge's per-machine settings. A missing file or key means off.
-export type BridgeSettings = { trustRepository: boolean };
+// The Bridge's per-machine settings. A missing file or key means off, or that
+// no deck is set.
+export type BridgeSettings = { trustRepository: boolean; deck?: string };
 export type SettingsRead = { path: string; settings: BridgeSettings; warnings: string[] };
 
 export type SettingsReport = {
   ok: true;
   path: string;
   trust_repository: boolean;
+  deck: string | null;
   changed: boolean;
   warnings: string[];
 };
@@ -57,27 +59,16 @@ export function writeTrustRepository(
   environment: Environment = process.env,
   home = homedir(),
 ): { changed: boolean; warnings: string[] } {
-  const current = readSettings(environment, home);
-  if (current.warnings.length === 0 && current.settings.trustRepository === value && settingsFileHolds(current.path)) {
-    return { changed: false, warnings: [] };
-  }
-  const existing = current.warnings.length === 0 ? existingObject(current.path) : {};
-  const next = { ...existing, version: SETTINGS_VERSION, trustRepository: value };
-  mkdirSync(dirname(current.path), { recursive: true });
-  const temporary = `${current.path}.${process.pid}.tmp`;
-  try {
-    writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`);
-    renameSync(temporary, current.path);
-  } catch (error) {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // Preserve the write or rename error.
-    }
-    throw error;
-  }
-  const warnings = current.warnings.map((warning) => warning.replace(/; using off\.$/, "; replaced it."));
-  return { changed: current.settings.trustRepository !== value || warnings.length > 0, warnings };
+  return writeSetting("trustRepository", value, environment, home);
+}
+
+// Saves the deck's absolute path, like writeTrustRepository.
+export function writeDeck(
+  path: string,
+  environment: Environment = process.env,
+  home = homedir(),
+): { changed: boolean; warnings: string[] } {
+  return writeSetting("deck", path, environment, home);
 }
 
 export function settingsUsage(): string {
@@ -122,6 +113,7 @@ export function runSettingsCommand(
       ok: true,
       path,
       trust_repository: current.settings.trustRepository,
+      deck: current.settings.deck ?? null,
       changed,
       warnings: [...warnings, ...current.warnings],
     },
@@ -129,7 +121,11 @@ export function runSettingsCommand(
 }
 
 export function settingsText(report: SettingsReport): string {
-  const lines = [`settings: ${report.path}`, `trust repository: ${report.trust_repository ? "on" : "off"}`];
+  const lines = [
+    `settings: ${report.path}`,
+    `trust repository: ${report.trust_repository ? "on" : "off"}`,
+    `deck: ${report.deck ?? "not set"}`,
+  ];
   if (report.changed) lines.unshift(`Turned trust repository ${report.trust_repository ? "on" : "off"}.`);
   for (const warning of report.warnings) lines.push(`warning: ${warning}`);
   return `${lines.join("\n")}\n`;
@@ -151,11 +147,40 @@ function parseSettings(content: string): { ok: true; settings: BridgeSettings } 
   if (trust !== undefined && typeof trust !== "boolean") {
     return { ok: false, reason: 'expected "trustRepository" to be true or false' };
   }
-  return { ok: true, settings: { trustRepository: trust === true } };
+  const deck = settings.deck;
+  if (deck !== undefined && (typeof deck !== "string" || !isAbsolute(deck))) {
+    return { ok: false, reason: 'expected "deck" to be an absolute path' };
+  }
+  return { ok: true, settings: { trustRepository: trust === true, ...(deck !== undefined ? { deck } : {}) } };
 }
 
-function settingsFileHolds(path: string): boolean {
-  return Object.hasOwn(existingObject(path), "trustRepository");
+// Sets one key. Nothing is written when a valid file already holds the value.
+function writeSetting<Key extends keyof BridgeSettings>(
+  key: Key,
+  value: NonNullable<BridgeSettings[Key]>,
+  environment: Environment,
+  home: string,
+): { changed: boolean; warnings: string[] } {
+  const current = readSettings(environment, home);
+  const valid = current.warnings.length === 0;
+  const existing = valid ? existingObject(current.path) : {};
+  if (valid && existing[key] === value) return { changed: false, warnings: [] };
+  const next = { ...existing, version: SETTINGS_VERSION, [key]: value };
+  mkdirSync(dirname(current.path), { recursive: true });
+  const temporary = `${current.path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`);
+    renameSync(temporary, current.path);
+  } catch (error) {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // Preserve the write or rename error.
+    }
+    throw error;
+  }
+  const warnings = current.warnings.map((warning) => warning.replace(/; using off\.$/, "; replaced it."));
+  return { changed: current.settings[key] !== value || warnings.length > 0, warnings };
 }
 
 // The keys of a settings file that readSettings found valid, or none when it

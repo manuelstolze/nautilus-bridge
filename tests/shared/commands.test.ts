@@ -478,7 +478,7 @@ test("describe lists settings and trust with their options, output fields, and e
   const settings = description.commands.find((command) => command.name === "settings");
   assert.ok(settings);
   assert.deepEqual(Object.keys(settings.options.properties as Record<string, unknown>), ["trust-repository", "json"]);
-  assert.deepEqual(Object.keys(settings.output.fields), ["ok", "path", "trust_repository", "changed", "warnings"]);
+  assert.deepEqual(Object.keys(settings.output.fields), ["ok", "path", "trust_repository", "deck", "changed", "warnings"]);
   assert.deepEqual(settings.errors, ["usage", "external"]);
   const trust = description.commands.find((command) => command.name === "trust");
   assert.ok(trust);
@@ -504,6 +504,7 @@ test("bridge settings --json prints the settings from XDG_CONFIG_HOME", async ()
     ok: true,
     path: "/missing-bridge-config/nautilus-bridge/settings.json",
     trust_repository: false,
+    deck: null,
     changed: false,
     warnings: [],
   });
