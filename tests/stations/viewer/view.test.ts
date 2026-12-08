@@ -3770,7 +3770,7 @@ test("view reports an unsupported Logbook version with the external exit code", 
 
   assert.equal(result.code, 4);
   assert.match(result.stderr, /1\.3\.0/);
-  assert.match(result.stderr, /\^2\.0/);
+  assert.match(result.stderr, /\^0\.1/);
   assert.match(result.stderr, /git pull && npm ci/);
   assert.deepEqual(calls, [{ command: "logbook", args: ["--version", "--json"] }]);
   assert.equal(result.stdout, "");

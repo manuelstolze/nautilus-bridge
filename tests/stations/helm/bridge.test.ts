@@ -97,8 +97,8 @@ class FakeRunner implements Runner {
   readonly repositoryPath: string;
   change = structuredClone(APPROVED);
   chartStatus = "ok";
-  logbookVersion = "2.0.0";
-  chartsVersion = "4.0.0";
+  logbookVersion = "0.1.0";
+  chartsVersion = "0.1.0";
   resolvedTicketKey: string | null = null;
   gitRootError = false;
   // The target repository's `origin` remote, or undefined when it has none.
@@ -616,10 +616,10 @@ test("delegate checks the Logbook version before its first Logbook call", async 
       claimed: false,
       module: "logbook",
       version: "1.3.0",
-      supported_range: "^2.0 || ^0.1",
+      supported_range: "^0.1",
     });
     assert.match(result.report.message, /1\.3\.0/);
-    assert.match(result.report.message, /\^2\.0/);
+    assert.match(result.report.message, /\^0\.1/);
     assert.match(result.report.message, /git pull && npm ci/);
     const calls = runner.calls.filter(
       (call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"),
@@ -721,7 +721,7 @@ test("delegate errors keep their specific codes, details, and category exit code
       configure: (runner) => {
         runner.logbookVersion = "1.3.0";
       },
-      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0 || ^0.1" },
+      details: { module: "logbook", version: "1.3.0", supported_range: "^0.1" },
     },
     {
       name: "repository-unavailable",
@@ -1813,7 +1813,7 @@ test("a resume fetches the base before its claim", async () => {
 test("delegate uses Charts 4.0.0", async () => {
   await withFixture(async (fixture) => {
     const runner = new FakeRunner(fixture);
-    runner.chartsVersion = "4.0.0";
+    runner.chartsVersion = "0.1.0";
     const result = await runDelegateCommand(
       ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main"],
       runner,
@@ -5207,7 +5207,7 @@ test("on herdr-core an unsupported hc version stops delegate before any other co
 
 // A runner whose module commands answer `--version` and fail everything else.
 function failingModules(fixture: Fixture, failing: Array<"logbook" | "charts">): Runner {
-  const versions = { logbook: "2.0.0", charts: "4.0.0" };
+  const versions = { logbook: "0.1.0", charts: "0.1.0" };
   return {
     run(command, args) {
       if (command === "git" && args[0] === "check-ref-format") return { code: 0, stdout: `${args[1]}\n`, stderr: "" };
