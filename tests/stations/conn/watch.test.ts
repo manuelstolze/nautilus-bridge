@@ -96,10 +96,10 @@ class FakeRunner implements Runner {
       return Array.isArray(output) ? ok(JSON.stringify(output)) : failed(output.error);
     }
     if (command === process.execPath && args[0]?.endsWith("/logbook.js") && args[1] === "--version") {
-      return ok(JSON.stringify({ module: "logbook", version: "2.0.0" }));
+      return ok(JSON.stringify({ module: "logbook", version: "0.1.0" }));
     }
     if (command === process.execPath && args[0]?.endsWith("/charts.js") && args[1] === "--version") {
-      return ok(JSON.stringify({ module: "charts", version: "4.0.0" }));
+      return ok(JSON.stringify({ module: "charts", version: "0.1.0" }));
     }
     if (command === "herdr") {
       if (args[0] === "--version") return ok(`herdr ${this.herdrVersion}\n`);
@@ -1285,7 +1285,7 @@ test("watch checks the Logbook version before its first Logbook call", async () 
 
     assert.equal(run.code, 4);
     assert.match(run.stderr, /1\.3\.0/);
-    assert.match(run.stderr, /\^2\.0/);
+    assert.match(run.stderr, /\^0\.1/);
     assert.match(run.stderr, /git pull && npm ci/);
     const calls = fixture.runner.calls.filter(
       (call) => call.command === process.execPath && call.args[0]?.endsWith("/logbook.js"),
@@ -1306,7 +1306,7 @@ test("watch refuses Logbook 1.1.x", async () => {
 
     assert.equal(run.code, 4);
     assert.match(run.stderr, /version 1\.1\.9 is not supported/);
-    assert.match(run.stderr, /Supported range is \^2\.0/);
+    assert.match(run.stderr, /Supported range is \^0\.1/);
     assert.deepEqual(fixture.logbook.calls, []);
   });
 });
@@ -4201,9 +4201,7 @@ test("on herdr-core with Charts outside its range a queued change notes the reas
     });
     assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
-    assert.deepEqual(lines, [
-      "skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0 || ^0.1.",
-    ]);
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.1.0 is outside supported range ^0.1."]);
     assert.ok(lines.every((line) => !/no local path/.test(line)));
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(delegated, []);
@@ -6325,9 +6323,7 @@ test("inside herdr-core cleanup with Charts outside its range notes the reason, 
     const run = await watch(fixture, ["--backend", "hc"], 1, { environment: HC_ENVIRONMENT });
     assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
-    assert.deepEqual(lines, [
-      "skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0 || ^0.1.",
-    ]);
+    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.1.0 is outside supported range ^0.1."]);
     assert.ok(lines.every((line) => !/no local path/.test(line)));
     assert.equal(live.state, "live");
     assertKept(fixture);
@@ -6338,8 +6334,8 @@ test("inside herdr-core cleanup with Charts outside its range notes the reason, 
 test("the Charts-unavailable note falls back to a missing command when no reason is known", () => {
   assert.equal(chartsSkipped({}), "Charts was skipped because command was not found.");
   assert.equal(
-    chartsSkipped({ chartsUnavailableReason: "version 5.0.0 is outside supported range ^4.0 || ^0.1" }),
-    "Charts was skipped because version 5.0.0 is outside supported range ^4.0 || ^0.1.",
+    chartsSkipped({ chartsUnavailableReason: "version 5.0.0 is outside supported range ^0.1" }),
+    "Charts was skipped because version 5.0.0 is outside supported range ^0.1.",
   );
 });
 

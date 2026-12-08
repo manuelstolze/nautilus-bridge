@@ -234,7 +234,7 @@ function world(options: { worktree?: boolean; changes?: Change[] } = {}): World 
       // The Logbook only answers the version check; the in-memory Logbook
       // answers the rest.
       if (command === "logbook")
-        return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "2.0.0" }), stderr: "" };
+        return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "0.1.0" }), stderr: "" };
       const result = spawnSync(command, args, { encoding: "utf8" });
       return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
     },
@@ -724,7 +724,7 @@ function hcWorld(changes: Change[] = [change()], herdr?: InMemoryHerdr) {
       const checked = harnessAnswer(harness, command, args);
       if (checked) return checked;
       if (command === "logbook")
-        return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "2.0.0" }), stderr: "" };
+        return { code: 0, stdout: JSON.stringify({ module: "logbook", version: "0.1.0" }), stderr: "" };
       if (command === "herdr" && herdr) return herdr.run(command, args);
       return gitRunner.run(command, args);
     },

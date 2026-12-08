@@ -14,59 +14,28 @@ import {
 } from "../../src/shared/versions.ts";
 import { discoverModules } from "../../src/shared/modules.ts";
 
-test("supports versions in the approved Logbook, Charts, Lookout, and Library ranges", () => {
-  assert.deepEqual(MODULE_VERSION_RANGES, {
-    logbook: "^2.0 || ^0.1",
-    charts: "^4.0 || ^0.1",
-    lookout: "^2.0 || ^0.1",
-    library: "^2.0 || ^0.1",
-  });
-  for (const version of ["2.0.0", "2.4.1"]) {
-    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.lookout), true, version);
-  }
-  for (const version of ["2.0.0", "2.4.1"]) {
-    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), true, version);
-  }
-  for (const version of ["4.0.0", "4.3.1"]) {
-    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), true, version);
-  }
-  for (const version of ["2.0.0", "2.3.1"]) {
-    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.library), true, version);
-  }
-});
-
-test("accepts 0.1.x beside the old major and refuses 0.2.0 and 1.0.0 for every module", () => {
-  const previous = { logbook: "2.3.1", charts: "4.3.0", lookout: "2.3.1", library: "2.3.1" } as const;
+test("each module accepts 0.1.x and refuses 0.2.0, 1.0.0, and the old majors", () => {
+  assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^0.1", charts: "^0.1", lookout: "^0.1", library: "^0.1" });
   for (const module of ["logbook", "charts", "lookout", "library"] as const) {
-    for (const version of [previous[module], "0.1.0", "0.1.7"]) {
+    for (const version of ["0.1.0", "0.1.5"]) {
       assert.equal(supportsVersion(version, MODULE_VERSION_RANGES[module]), true, `${module} ${version}`);
     }
-    for (const version of ["0.2.0", "1.0.0"]) {
+    for (const version of ["0.2.0", "2.3.1", "4.3.0", "1.0.0"]) {
       assert.equal(supportsVersion(version, MODULE_VERSION_RANGES[module]), false, `${module} ${version}`);
     }
   }
 });
 
-test("refuses versions outside the ranges and malformed inputs", () => {
-  for (const version of ["0.9.0", "1.2.0", "1.3.0", "3.0.0", "2.0", "v2.0.0", "2.0.0-beta", "02.0.0", undefined]) {
+test("supports either side of a || range", () => {
+  for (const version of ["0.1.0", "2.4.1"]) {
+    assert.equal(supportsVersion(version, "^2.0 || ^0.1"), true, version);
+  }
+  assert.equal(supportsVersion("1.0.0", "^2.0 || ^0.1"), false);
+});
+
+test("refuses malformed versions and ranges", () => {
+  for (const version of ["0.1", "v0.1.0", "0.1.0-beta", "00.1.0", undefined]) {
     assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.logbook), false, String(version));
-  }
-  for (const version of [
-    "0.9.0",
-    "1.0.0",
-    "2.1.0",
-    "3.1.0",
-    "5.0.0",
-    "4.0",
-    "v4.0.0",
-    "4.0.0-beta",
-    "04.0.0",
-    undefined,
-  ]) {
-    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.charts), false, String(version));
-  }
-  for (const version of ["1.2.0", "3.0.0"]) {
-    assert.equal(supportsVersion(version, MODULE_VERSION_RANGES.library), false, version);
   }
   for (const range of ["^1.0 ||", "|| ^2.0", "^1.0 || invalid", ""]) {
     assert.equal(supportsVersion("1.0.0", range), false, range);
@@ -101,7 +70,7 @@ test("reads the Bridge version from package.json and reports read or parse error
   }
 });
 
-test("rejects Logbook 1.3.0 with the version message and accepts 2.0.0", async () => {
+test("rejects Logbook 1.3.0 with the version message and accepts 0.1.0", async () => {
   const location = { command: "logbook", args: [], available: true, overridden: false };
   const check = (version: string) =>
     checkModuleVersion(location, "logbook", () => ({
@@ -114,16 +83,16 @@ test("rejects Logbook 1.3.0 with the version message and accepts 2.0.0", async (
   assert.equal(oldVersion.supported, false);
   assert.equal(
     logbookVersionMessage(oldVersion, location),
-    "Logbook version 1.3.0 is not supported. Supported range is ^2.0 || ^0.1. Update it with brew upgrade nautilus-logbook.",
+    "Logbook version 1.3.0 is not supported. Supported range is ^0.1. Update it with brew upgrade nautilus-logbook.",
   );
-  assert.deepEqual(await check("2.0.0"), { supported: true, version: "2.0.0" });
+  assert.deepEqual(await check("0.1.0"), { supported: true, version: "0.1.0" });
 });
 
 test("names the checkout to update when NAUTILUS_LOGBOOK supplies the Logbook", () => {
   const { logbook } = discoverModules({ NAUTILUS_LOGBOOK: "/work/nautilus-logbook" }, "/home/owner");
   assert.equal(
     logbookVersionMessage({ supported: false, version: "1.3.0" }, logbook),
-    "Logbook version 1.3.0 is not supported. Supported range is ^2.0 || ^0.1. Update it with git pull && npm ci in /work/nautilus-logbook.",
+    "Logbook version 1.3.0 is not supported. Supported range is ^0.1. Update it with git pull && npm ci in /work/nautilus-logbook.",
   );
 });
 
@@ -146,9 +115,9 @@ test("an old or missing Lookout is unavailable for that call, without an error",
   assert.deepEqual(await check("1.2.0"), {
     supported: false,
     version: "1.2.0",
-    reason: "version 1.2.0 is outside supported range ^2.0 || ^0.1",
+    reason: "version 1.2.0 is outside supported range ^0.1",
   });
-  assert.deepEqual(await check("2.0.0"), { supported: true, version: "2.0.0" });
+  assert.deepEqual(await check("0.1.0"), { supported: true, version: "0.1.0" });
   assert.deepEqual(calls, [
     ["lookout", "--version", "--json"],
     ["lookout", "--version", "--json"],
@@ -160,7 +129,7 @@ test("an old or missing Lookout is unavailable for that call, without an error",
   assert.deepEqual(missing, { supported: false, reason: "command was not found" });
 });
 
-test("Charts 3.x and 5.0.0 are unavailable with a reason that names ^4.0 || ^0.1", async () => {
+test("Charts 4.x and 0.2.0 are unavailable with a reason that names ^0.1", async () => {
   const location = { command: "charts", args: [], available: true, overridden: false };
   const check = (version: string) =>
     checkModuleVersion(location, "charts", () => ({
@@ -169,14 +138,14 @@ test("Charts 3.x and 5.0.0 are unavailable with a reason that names ^4.0 || ^0.1
       stderr: "",
     }));
 
-  for (const version of ["3.1.0", "5.0.0"]) {
+  for (const version of ["4.3.0", "0.2.0"]) {
     assert.deepEqual(await check(version), {
       supported: false,
       version,
-      reason: `version ${version} is outside supported range ^4.0 || ^0.1`,
+      reason: `version ${version} is outside supported range ^0.1`,
     });
   }
-  for (const version of ["4.0.0", "4.3.1"]) {
+  for (const version of ["0.1.0", "0.1.5"]) {
     assert.deepEqual(await check(version), { supported: true, version });
   }
 });

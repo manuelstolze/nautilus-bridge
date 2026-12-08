@@ -5,10 +5,10 @@ import type { CommandResult, ModuleLocation } from "./types.ts";
 import { fileURLToPath } from "node:url";
 
 export const MODULE_VERSION_RANGES = {
-  logbook: "^2.0 || ^0.1",
-  charts: "^4.0 || ^0.1",
-  lookout: "^2.0 || ^0.1",
-  library: "^2.0 || ^0.1",
+  logbook: "^0.1",
+  charts: "^0.1",
+  lookout: "^0.1",
+  library: "^0.1",
 } as const;
 
 export type ModuleName = keyof typeof MODULE_VERSION_RANGES;
