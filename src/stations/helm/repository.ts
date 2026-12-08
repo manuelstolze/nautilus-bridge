@@ -1,3 +1,4 @@
+import { blockingSleep, fetchBranch, parseLsRemoteCommit, type Sleeper } from "../../shared/branch-fetch.ts";
 import { gitError } from "../../shared/default-branch.ts";
 import type { Runner } from "../../shared/types.ts";
 
@@ -72,8 +73,16 @@ function baseFetchFailure(base: string, repositoryPath: string, result: ReturnTy
 }
 
 // Fetches only the requested remote branch and returns the ref the delegation
-// must use. A base that is not a remote branch keeps its given value.
-export function resolveBase(runner: Runner, repositoryPath: string, base: string, hasOrigin: boolean): BaseResolution {
+// must use. A base that is not a remote branch keeps its given value. A fetch
+// that loses a race with another fetch of the same ref still succeeds when the
+// ref names the remote's commit, and gets one retry otherwise.
+export function resolveBase(
+  runner: Runner,
+  repositoryPath: string,
+  base: string,
+  hasOrigin: boolean,
+  sleep: Sleeper = blockingSleep,
+): BaseResolution {
   if (!hasOrigin) return { ok: true, ref: base };
 
   const timeout = { timeoutMs: 60_000 };
@@ -85,11 +94,11 @@ export function resolveBase(runner: Runner, repositoryPath: string, base: string
   if (remoteBranch.code === 2) return { ok: true, ref: base };
   if (remoteBranch.code !== 0) return baseFetchFailure(base, repositoryPath, remoteBranch);
 
-  const fetched = runner.run(
-    "git",
-    ["-C", repositoryPath, "fetch", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`],
-    timeout,
-  );
+  const fetched = fetchBranch(runner, repositoryPath, base, {
+    ...timeout,
+    expectedCommit: parseLsRemoteCommit(remoteBranch.stdout),
+    sleep,
+  });
   if (fetched.code !== 0) return baseFetchFailure(base, repositoryPath, fetched);
   return { ok: true, ref: `origin/${base}` };
 }

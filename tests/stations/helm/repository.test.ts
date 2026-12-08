@@ -245,6 +245,79 @@ test("resolveBase reports a timeout from either Git call as a failure", () => {
   }
 });
 
+const REMOTE_COMMIT = "5d6e7f8a9b0c1d2e3f405162738495a6b7c8d9e0";
+const OTHER_COMMIT = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+const LS_REMOTE: CommandResult = { code: 0, stdout: `${REMOTE_COMMIT}\trefs/heads/main\n`, stderr: "" };
+const LOCK_FAILURE: CommandResult = {
+  code: 1,
+  stdout: "",
+  stderr: `error: cannot lock ref 'refs/remotes/origin/main': is at ${REMOTE_COMMIT} but expected ${OTHER_COMMIT}`,
+};
+
+function refCheckCall(): Call {
+  return {
+    command: "git",
+    args: ["-C", REPOSITORY, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"],
+  };
+}
+
+function ref(commit: string): CommandResult {
+  return { code: 0, stdout: `${commit}\n`, stderr: "" };
+}
+
+function sleeper(): { sleep: (milliseconds: number) => void; pauses: number[] } {
+  const pauses: number[] = [];
+  return { sleep: (milliseconds) => pauses.push(milliseconds), pauses };
+}
+
+test("resolveBase accepts a lock failure without a second fetch when the ref names the ls-remote commit", () => {
+  const runner = new FakeRunner([LS_REMOTE, LOCK_FAILURE, ref(REMOTE_COMMIT)]);
+  const { sleep, pauses } = sleeper();
+
+  assert.deepEqual(resolveBase(runner, REPOSITORY, BASE, true, sleep), { ok: true, ref: "origin/main" });
+  assert.deepEqual(runner.calls, [lsRemoteCall(), fetchCall(), refCheckCall()]);
+  assert.deepEqual(pauses, []);
+});
+
+test("resolveBase sleeps once and fetches again after a lock failure when the ref does not match", () => {
+  const runner = new FakeRunner([LS_REMOTE, LOCK_FAILURE, ref(OTHER_COMMIT), { code: 0, stdout: "", stderr: "" }]);
+  const { sleep, pauses } = sleeper();
+
+  assert.deepEqual(resolveBase(runner, REPOSITORY, BASE, true, sleep), { ok: true, ref: "origin/main" });
+  assert.deepEqual(runner.calls, [lsRemoteCall(), fetchCall(), refCheckCall(), fetchCall()]);
+  assert.deepEqual(pauses, [1_000]);
+});
+
+test("resolveBase reports the retry's Git error unchanged after two failed fetches", () => {
+  const retryFailure = { code: 1, stdout: "", stderr: "error: cannot lock ref 'refs/remotes/origin/main': retry" };
+  const runner = new FakeRunner([LS_REMOTE, LOCK_FAILURE, ref(OTHER_COMMIT), retryFailure, ref(OTHER_COMMIT)]);
+  const { sleep, pauses } = sleeper();
+
+  assert.deepEqual(resolveBase(runner, REPOSITORY, BASE, true, sleep), {
+    ok: false,
+    error: `Could not fetch ${BASE} from origin in ${REPOSITORY}: error: cannot lock ref 'refs/remotes/origin/main': retry. Nothing was delegated.`,
+  });
+  assert.equal(runner.calls.filter((call) => call.args.includes("fetch")).length, 2);
+  assert.deepEqual(pauses, [1_000]);
+});
+
+test("resolveBase does not retry or sleep after another fetch failure or a timeout", () => {
+  for (const failure of [
+    { code: 128, stdout: "", stderr: "fatal: Could not read from remote repository." },
+    { code: 1, stdout: "", stderr: "spawnSync git ETIMEDOUT" },
+  ]) {
+    const runner = new FakeRunner([LS_REMOTE, failure, ref(OTHER_COMMIT)]);
+    const { sleep, pauses } = sleeper();
+
+    assert.deepEqual(resolveBase(runner, REPOSITORY, BASE, true, sleep), {
+      ok: false,
+      error: `Could not fetch ${BASE} from origin in ${REPOSITORY}: ${failure.stderr}. Nothing was delegated.`,
+    });
+    assert.deepEqual(runner.calls, [lsRemoteCall(), fetchCall(), refCheckCall()]);
+    assert.deepEqual(pauses, []);
+  }
+});
+
 class GitRunner implements Runner {
   readonly calls: Call[] = [];
 
