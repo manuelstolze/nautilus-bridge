@@ -264,7 +264,6 @@ export async function main(
       runner,
       environment,
       homeDirectory: homedir(),
-      entryPath: fileURLToPath(import.meta.url),
       ...(reviewTabs ? { tabs: reviewTabs } : {}),
     });
     if (result.kind === "help") {

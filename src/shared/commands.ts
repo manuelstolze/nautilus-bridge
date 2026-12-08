@@ -371,6 +371,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "usage",
       "unknown-repository",
       "repository-unavailable",
+      "deck-missing",
       "external",
       "not-in-herdr",
       "unsupported-runtime",
@@ -476,7 +477,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       "trust-repository": {
         type: "string",
         enum: ["on", "off"],
-        description: "record Claude's repository trust before Claude starts for delegate, the watcher, and review",
+        description:
+          "record Claude's repository trust before Claude starts for delegate, the watcher, review, and specify",
       },
       json: { type: "boolean", description: "print the result as JSON" },
     }),

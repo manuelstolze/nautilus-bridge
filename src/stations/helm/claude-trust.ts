@@ -22,7 +22,7 @@ export type ClaudeTrustResult = { result: "written" } | { result: "already" } | 
 // start asks, and the Claude file.
 export type ClaudeTrust = { settings: () => SettingsRead; files: ClaudeTrustFiles };
 
-// The outcome of the trust step before a Claude start: the main checkout
+// The outcome of the trust step before a Claude start: the trusted folder
 // when the flag was written, a warning when the write failed, and the
 // settings file's warnings.
 export type TrustStep = { trusted?: string; failure?: string; warnings: string[] };
@@ -47,6 +47,17 @@ export function trustBeforeClaude(runner: Runner, repositoryPath: string, trust:
   if (recorded.result === "written") return { trusted: repository, warnings };
   if (recorded.result === "already") return { warnings };
   const failure = `could not record Claude's trust for ${repository}: ${recorded.reason}`;
+  return { failure, warnings: [...warnings, failure] };
+}
+
+// trustBeforeClaude for a folder outside Git, such as the deck.
+export function trustFolderBeforeClaude(folder: string, trust: ClaudeTrust): TrustStep {
+  const { settings, warnings } = trust.settings();
+  if (!settings.trustRepository) return { warnings };
+  const recorded = recordFolderTrust(folder, trust.files);
+  if (recorded.result === "written") return { trusted: folder, warnings };
+  if (recorded.result === "already") return { warnings };
+  const failure = `could not record Claude's trust for ${folder}: ${recorded.reason}`;
   return { failure, warnings: [...warnings, failure] };
 }
 

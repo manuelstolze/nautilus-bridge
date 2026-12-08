@@ -1050,6 +1050,7 @@
         "usage",
         "unknown-repository",
         "repository-unavailable",
+        "deck-missing",
         "external",
         "not-in-herdr",
         "unsupported-runtime"
@@ -1266,7 +1267,7 @@
           "trust-repository": {
             "type": "string",
             "enum": ["on", "off"],
-            "description": "record Claude's repository trust before Claude starts for delegate, the watcher, and review"
+            "description": "record Claude's repository trust before Claude starts for delegate, the watcher, review, and specify"
           },
           "json": {
             "type": "boolean",

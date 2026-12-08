@@ -381,6 +381,7 @@ test("the specify entry lists its argument, options, output fields, and error co
     "usage",
     "unknown-repository",
     "repository-unavailable",
+    "deck-missing",
     "external",
     "not-in-herdr",
     "unsupported-runtime",
