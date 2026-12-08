@@ -83,6 +83,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
+      "poll-now": { type: "boolean", description: "ask the running watcher to start a poll now" },
       backend: { type: "string", enum: ["hc", "herdr"], description: "backend for the watcher" },
       once: { type: "boolean", description: "run one poll without delegation" },
       pause: { type: "boolean", description: "pause this machine's queued delegation" },

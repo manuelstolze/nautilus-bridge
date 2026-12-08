@@ -68,6 +68,7 @@ export function usage(): string {
     "  --status              Show whether this machine's watcher runs and delegation is paused.",
     "  --json                With --status, print one JSON object; with --log, the stored records.",
     "  --stop                Stop this machine's running watcher and wait until it has exited.",
+    "  --poll-now            Ask this machine's running watcher to poll at once.",
     "  --log                 Print today's watcher log.",
     "  --date <YYYY-MM-DD>   With --log, print this kept UTC day.",
     "  --follow              With --log, keep printing new events until interrupted.",
@@ -82,8 +83,14 @@ export type WatchArguments = {
   once: boolean;
   backend?: Backend | undefined;
 };
-export type WatchToggle = { toggle: "pause" | "resume" | "status" | "stop"; json: boolean };
-const TOGGLES = { "--pause": "pause", "--resume": "resume", "--status": "status", "--stop": "stop" } as const;
+export type WatchToggle = { toggle: "pause" | "resume" | "status" | "stop" | "poll-now"; json: boolean };
+const TOGGLES = {
+  "--pause": "pause",
+  "--resume": "resume",
+  "--status": "status",
+  "--stop": "stop",
+  "--poll-now": "poll-now",
+} as const;
 const JSON_ONLY_WITH_STATUS = "--json can only be used with --status or --log";
 
 export function parseArguments(

@@ -47,6 +47,7 @@ export async function runToggle(
   const directory = dependencies.stateDirectory ?? stateDirectory(dependencies.environment, dependencies.homeDirectory);
   if (parsed.toggle === "status") return reportStatus(directory, parsed.json, dependencies, stdout, stderr);
   if (parsed.toggle === "stop") return await stopWatcher(directory, dependencies, stdout, stderr, refuse);
+  if (parsed.toggle === "poll-now") return requestPoll(directory, dependencies, stdout, stderr, refuse);
   const date = (dependencies.now ?? (() => new Date()))();
   let before: ReturnType<typeof readDelegationPause>;
   let changed: boolean;
@@ -176,6 +177,42 @@ async function stopWatcher(
     await sleep(STOP_POLL_MS, never);
   }
   stdout("watcher stopped\n");
+  return 0;
+}
+
+function requestPoll(
+  directory: string,
+  dependencies: WatchDependencies,
+  stdout: (text: string) => void,
+  stderr: (text: string) => void,
+  refuse: (code: ErrorCode, message: string, details?: object) => number,
+): number {
+  const isAlive = dependencies.isAlive ?? processIsAlive;
+  let owner: number | undefined;
+  try {
+    owner = watcherLockOwner(directory, isAlive);
+  } catch (error) {
+    return refuse("external", `cannot read the watcher lock: ${errorMessage(error)}`);
+  }
+  if (owner === undefined) {
+    stdout("no watcher running\n");
+    return 0;
+  }
+  const kill =
+    dependencies.kill ?? ((processId: number, signal: NodeJS.Signals) => void process.kill(processId, signal));
+  try {
+    kill(owner, "SIGUSR1");
+  } catch (error) {
+    return refuse(
+      "external",
+      `cannot request a poll from the watcher with process ID ${owner}: ${errorMessage(error)}`,
+      {
+        process_id: owner,
+      },
+    );
+  }
+  appendSideEvent(directory, watchEvent.pollRequested(owner), (dependencies.now ?? (() => new Date()))(), stderr);
+  stdout("poll requested\n");
   return 0;
 }
 

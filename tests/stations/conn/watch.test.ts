@@ -613,7 +613,7 @@ test("pause and resume reject combinations with each other or other options", as
 
 test("--help wins over --pause, --resume, --status, and --stop", async () => {
   await withFixture([], async (fixture) => {
-    for (const toggle of ["--pause", "--resume", "--status", "--stop"]) {
+    for (const toggle of ["--pause", "--resume", "--status", "--stop", "--poll-now"]) {
       const run = await watch(fixture, [toggle, "--help"]);
       assert.equal(run.code, 0, toggle);
       assert.match(run.stdout, /Usage: bridge watch/, toggle);
@@ -672,6 +672,7 @@ test("--help lists --status, --json, and --stop", async () => {
     for (const option of ["--log", "--date <YYYY-MM-DD>", "--follow"])
       assert.match(run.stdout, new RegExp(`^  ${option} `, "m"));
     assert.match(run.stdout, /^  --stop +Stop this machine's running watcher/m);
+    assert.match(run.stdout, /^  --poll-now +Ask this machine's running watcher to poll at once\./m);
   });
 });
 
@@ -911,6 +912,46 @@ test("--stop fails after 10 seconds of polling every 200 ms and sends no further
     assert.deepEqual(signals.calls, [[4242, "SIGTERM"]]);
     assert.equal(fakeClock.waits.length, 50);
     assert.ok(fakeClock.waits.every((wait) => wait === 200));
+  });
+});
+
+test("--poll-now signals a live watcher and logs the request", async () => {
+  await withFixture([], async (fixture) => {
+    const absent = await watch(fixture, ["--poll-now"]);
+    assert.equal(absent.code, 0, absent.stderr);
+    assert.equal(absent.stdout, "no watcher running\n");
+    assert.equal(existsSync(dailyLogPath(fixture)), false);
+
+    liveWatcher(fixture);
+    const signals = killer();
+    const requested = await watch(fixture, ["--poll-now"], 1, { kill: signals.kill });
+    assert.equal(requested.code, 0, requested.stderr);
+    assert.equal(requested.stdout, "poll requested\n");
+    assert.deepEqual(signals.calls, [[4242, "SIGUSR1"]]);
+    assert.deepEqual(readableLog(fixture), ["2026-11-17T10:05:00Z watch poll requested (pid 4242)"]);
+    assert.deepEqual(logRecords(fixture)[0]?.Attributes, {
+      "event.name": "bridge.watch.poll.requested",
+      "process.pid": 4242,
+    });
+  });
+});
+
+test("--poll-now rejects other options and reports signal failures as external", async () => {
+  await withFixture([], async (fixture) => {
+    for (const args of [
+      ["--poll-now", "--json"],
+      ["--poll-now", "--once"],
+      ["--poll-now", "--stop"],
+    ]) {
+      const run = await watch(fixture, args);
+      assert.equal(run.code, 1, args.join(" "));
+      assert.match(run.stderr, /Usage: bridge watch/);
+    }
+    liveWatcher(fixture);
+    const unreachable = await watch(fixture, ["--poll-now"], 1, { kill: killer("EACCES").kill });
+    assert.equal(unreachable.code, 4);
+    assert.match(unreachable.stderr, /cannot request a poll from the watcher/);
+    assert.equal(existsSync(dailyLogPath(fixture)), false);
   });
 });
 

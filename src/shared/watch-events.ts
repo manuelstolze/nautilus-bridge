@@ -43,6 +43,12 @@ export const WATCH_EVENTS = {
   "bridge.watch.stopped.interrupted": { severity: "INFO", subject: "watcher", label: "stopped", attributes: [] },
   "bridge.watch.stopped.error": { severity: "ERROR", subject: "watcher", label: "stopped", attributes: ["reason"] },
   "bridge.watch.stop.requested": { severity: "INFO", subject: "watcher", label: "stop", attributes: ["process.pid"] },
+  "bridge.watch.poll.requested": {
+    severity: "INFO",
+    subject: "watcher",
+    label: "poll requested",
+    attributes: ["process.pid"],
+  },
   "bridge.watch.delegation.paused": {
     severity: "INFO",
     subject: "watcher",
@@ -468,6 +474,8 @@ export const watchEvent = {
   stoppedError: (reason: string): WatchEvent => event("bridge.watch.stopped.error", "stopped on an error", { reason }),
   stopRequested: (processId: number): WatchEvent =>
     event("bridge.watch.stop.requested", `stop requested (pid ${processId})`, { "process.pid": processId }),
+  pollRequested: (processId: number): WatchEvent =>
+    event("bridge.watch.poll.requested", `poll requested (pid ${processId})`, { "process.pid": processId }),
   delegationPaused: (): WatchEvent => event("bridge.watch.delegation.paused", "delegation paused", {}),
   delegationResumed: (): WatchEvent => event("bridge.watch.delegation.resumed", "delegation resumed", {}),
   // `processId` is undefined when the old lock named no process.
