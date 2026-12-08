@@ -90,10 +90,8 @@ export function printText(report: DelegateReport): string {
   return `${lines.join("\n")}\n`;
 }
 
-export function watcherLaunch(interval?: number, maxAgents?: number): { command: string; args: string[] } {
+export function watcherLaunch(): { command: string; args: string[] } {
   const args = [fileURLToPath(new URL("./bridge.ts", import.meta.url)), "watch"];
-  if (interval !== undefined) args.push("--interval", String(interval));
-  if (maxAgents !== undefined) args.push("--max-agents", String(maxAgents));
   return { command: process.execPath, args: [...process.execArgv, ...args] };
 }
 
@@ -174,7 +172,7 @@ export async function main(
       process.stderr.write(`${viewUsage()}\n`);
       return code;
     }
-    const launch = watcherLaunch(parsed.interval, parsed.maxAgents);
+    const launch = watcherLaunch();
     return runViewer({
       logbook: discoverModules(environment, homedir()).logbook,
       temporaryDirectory: tmpdir(),

@@ -47,13 +47,11 @@ const jsonObject = (properties: Record<string, unknown>, required: string[] = []
 export const BRIDGE_COMMANDS: BridgeCommand[] = [
   {
     name: "view",
-    usage: ["[--no-watch] [--interval <seconds>] [--max-agents <n>]"],
+    usage: ["[--no-watch]"],
     summary: "Shows recorded and unrecorded changes in a read-only terminal viewer.",
     arguments: noArguments,
     options: jsonObject({
       "no-watch": { type: "boolean", description: "do not start a watcher" },
-      interval: { type: "integer", minimum: 60, description: "seconds between watcher polls" },
-      "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
     }),
     output: {
       type: "object",
@@ -74,7 +72,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   {
     name: "watch",
     usage: [
-      "[--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]",
+      "[--backend <hc|herdr>] [--poll-now]",
       "--once",
       "--pause",
       "--resume",
@@ -85,13 +83,6 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     summary: "Runs the watcher in the foreground and checks queued changes.",
     arguments: noArguments,
     options: jsonObject({
-      interval: { type: "integer", minimum: 60, description: "seconds between polls" },
-      "max-agents": { type: "integer", minimum: 1, description: "maximum changes this machine may hold" },
-      "max-reviews": {
-        type: "integer",
-        minimum: 1,
-        description: "maximum watcher reviews running at once on this machine",
-      },
       backend: { type: "string", enum: ["hc", "herdr"], description: "backend for the watcher" },
       once: { type: "boolean", description: "run one poll without delegation" },
       pause: { type: "boolean", description: "pause this machine's queued delegation" },

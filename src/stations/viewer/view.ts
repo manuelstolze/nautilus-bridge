@@ -1,4 +1,4 @@
-import { booleanOption, integerOption, parseCommandArguments } from "../../shared/arguments.ts";
+import { booleanOption, parseCommandArguments } from "../../shared/arguments.ts";
 import { bridgeCommand } from "../../shared/commands.ts";
 import { bridgeError } from "../../shared/errors.ts";
 import type { BridgeError } from "../../shared/errors.ts";
@@ -45,47 +45,30 @@ export type ViewerOptions = {
   delegationPause?: Optional<DelegationPauseControllerOptions, "spawn">;
 };
 
-export type ParsedViewArguments = {
-  noWatch: boolean;
-  interval?: number;
-  maxAgents?: number;
-};
-
-const DEFAULT_VIEW_INTERVAL_SECONDS = 300;
-
-const MINIMUM_VIEW_INTERVAL_SECONDS = 60;
-
-const DEFAULT_VIEW_MAX_AGENTS = 3;
+export type ParsedViewArguments = { noWatch: boolean };
 
 export function viewUsage(): string {
   return [
-    "Usage: bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]",
+    "Usage: bridge view [--no-watch]",
     "",
     "Shows recorded and unrecorded changes in a read-only terminal viewer.",
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
     "",
     "Options:",
     "  --no-watch            Do not start the watcher.",
-    `  --interval <seconds>  Time between watcher polls (default: ${DEFAULT_VIEW_INTERVAL_SECONDS}, minimum: ${MINIMUM_VIEW_INTERVAL_SECONDS}).`,
-    `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_VIEW_MAX_AGENTS}, minimum: 1).`,
+    "                        Change watcher settings with bridge settings.",
     "  -h, --help            Show this help.",
   ].join("\n");
 }
 
 export function parseViewArguments(args: string[]): ParsedViewArguments | { help: true } | { error: string } {
   const parsed = parseCommandArguments(bridgeCommand("view"), args);
-  if (!parsed.ok) return { error: parsed.message };
+  if (!parsed.ok) {
+    const removed = /unknown option: --(interval|max-agents|max-reviews)/.exec(parsed.message);
+    return { error: removed ? `--${removed[1]} was removed; set it with bridge settings.` : parsed.message };
+  }
   if (parsed.help) return { help: true };
-  const noWatch = booleanOption(parsed.options, "no-watch");
-  const interval = integerOption(parsed.options, "interval");
-  const maxAgents = integerOption(parsed.options, "max-agents");
-  if (noWatch && interval !== undefined) return { error: "--interval cannot be used with --no-watch" };
-  if (noWatch && maxAgents !== undefined) return { error: "--max-agents cannot be used with --no-watch" };
-  return {
-    noWatch,
-    ...(interval === undefined ? {} : { interval }),
-    ...(maxAgents === undefined ? {} : { maxAgents }),
-  };
+  return { noWatch: booleanOption(parsed.options, "no-watch") };
 }
 
 // The viewer needs at least one registered Logbook volume. Other warnings and

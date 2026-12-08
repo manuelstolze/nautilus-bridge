@@ -177,26 +177,17 @@ function inside(line: string): string {
   return plain(line).replace(/^│/, "").replace(/ *│$/, "").trimEnd();
 }
 
-test("view arguments accept watcher settings and reject invalid combinations", () => {
+test("view arguments reject removed watcher settings and keep no-watch", () => {
   assert.deepEqual(parseViewArguments([]), { noWatch: false });
-  assert.deepEqual(parseViewArguments(["--interval", "120", "--max-agents", "2"]), {
-    noWatch: false,
-    interval: 120,
-    maxAgents: 2,
-  });
   assert.deepEqual(parseViewArguments(["--no-watch"]), { noWatch: true });
   assert.deepEqual(parseViewArguments(["--help"]), { help: true });
-  for (const args of [
-    ["--no-watch", "--interval", "120"],
-    ["--no-watch", "--max-agents", "2"],
-    ["--bogus"],
-    ["--interval", "30"],
-    ["--interval", "x"],
-    ["--max-agents", "0"],
-    ["--max-agents", "2.5"],
-  ])
-    assert.equal("error" in parseViewArguments(args), true, args.join(" "));
+  for (const args of [["--interval", "120"], ["--max-agents", "2"], ["--max-reviews", "2"], ["--bogus"]]) {
+    const parsed = parseViewArguments(args);
+    assert.ok("error" in parsed, args.join(" "));
+    if (args[0] !== "--bogus") assert.match(parsed.error, /bridge settings/);
+  }
   assert.match(viewUsage(), /--no-watch/);
+  assert.doesNotMatch(viewUsage(), /--interval|--max-agents|--max-reviews/);
   assert.match(viewUsage(), /press w on the log screen to start or stop it/);
 });
 

@@ -3844,22 +3844,15 @@ test("view help exits zero and shows its options", async () => {
   const { code, output } = await captureStdout(() => main(["view", "--help"]));
   assert.equal(code, 0);
   assert.match(output, /Usage: bridge view \[--no-watch\]/);
-  assert.match(output, /--interval <seconds>/);
-  assert.match(output, /--max-agents <n>/);
+  assert.doesNotMatch(output, /--interval|--max-agents|--max-reviews/);
+  assert.match(output, /bridge settings/);
   assert.match(output, /press w on the log screen to start or stop it/);
 });
 
-test("the watcher launch ends with watch and the requested watcher options", () => {
-  const launch = watcherLaunch(120, 2);
+test("the watcher launch starts watch without removed settings flags", () => {
+  const launch = watcherLaunch();
   assert.equal(launch.command, process.execPath);
-  assert.deepEqual(launch.args.slice(-6), [
-    resolve(BRIDGE_ROOT, "scripts/bridge.ts"),
-    "watch",
-    "--interval",
-    "120",
-    "--max-agents",
-    "2",
-  ]);
+  assert.deepEqual(launch.args.slice(-2), [resolve(BRIDGE_ROOT, "scripts/bridge.ts"), "watch"]);
 });
 
 test("usage output lists the view command", async () => {

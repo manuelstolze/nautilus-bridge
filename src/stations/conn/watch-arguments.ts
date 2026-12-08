@@ -1,10 +1,4 @@
-import {
-  booleanOption,
-  integerOption,
-  parseCommandArguments,
-  stringOption,
-  type ParsedOptions,
-} from "../../shared/arguments.ts";
+import { booleanOption, parseCommandArguments, stringOption, type ParsedOptions } from "../../shared/arguments.ts";
 import { bridgeCommand } from "../../shared/commands.ts";
 import type { Backend } from "../helm/backend.ts";
 import { DEFAULT_WATCH_SETTINGS } from "../../shared/settings.ts";
@@ -19,7 +13,7 @@ export const DEFAULT_MAX_REVIEWS = DEFAULT_WATCH_SETTINGS.maxReviews;
 
 export function usage(): string {
   return [
-    "Usage: bridge watch [--interval <seconds>] [--max-agents <n>] [--max-reviews <n>] [--backend <hc|herdr>]",
+    "Usage: bridge watch [--backend <hc|herdr>] [--poll-now]",
     "       bridge watch --once",
     "       bridge watch --pause | --resume | --stop",
     "       bridge watch --status [--json]",
@@ -37,7 +31,7 @@ export function usage(): string {
     "It skips changes in repositories Charts does not list during cleanup and delegation.",
     "Both steps log the skip once; delegation does not claim the change.",
     "Then it claims ready queued changes for this machine and delegates them, oldest task",
-    "list approval first, while the machine holds fewer changes than --max-agents.",
+    "list approval first, while the machine holds fewer changes than its saved limit.",
     "A delegation that fails after its claim keeps the claim and is not tried again.",
     "A temporary failure, such as a host outage or a failed Logbook write, is retried for",
     "its change or host with backoff, from one interval up to 15 minutes, while the other",
@@ -66,9 +60,7 @@ export function usage(): string {
     "prints as <unreadable line N>. It needs no lock, Herdr, Logbook, Charts, gh, or glab.",
     "",
     "Options:",
-    `  --interval <seconds>  Time between polls (default: ${DEFAULT_INTERVAL_SECONDS}, minimum: ${MINIMUM_INTERVAL_SECONDS}).`,
-    `  --max-agents <n>      Changes this machine may hold at once (default: ${DEFAULT_MAX_AGENTS}, minimum: 1).`,
-    `  --max-reviews <n>     Watcher reviews running at once on this machine (default: ${DEFAULT_MAX_REVIEWS}, minimum: 1).`,
+    "  Watcher settings are changed with bridge settings.",
     "  --backend <hc|herdr>   Run the watcher with this backend.",
     "  --once                Run one poll without delegation, then stop.",
     "  --pause               Pause this machine's queued delegation.",
@@ -98,7 +90,10 @@ export function parseArguments(
   args: string[],
 ): WatchArguments | WatchToggle | { log: WatchLogOptions } | { help: true } | { error: string } {
   const parsed = parseCommandArguments(bridgeCommand("watch"), args);
-  if (!parsed.ok) return { error: parsed.message };
+  if (!parsed.ok) {
+    const removed = /unknown option: --(interval|max-agents|max-reviews)/.exec(parsed.message);
+    return { error: removed ? `--${removed[1]} was removed; set it with bridge settings.` : parsed.message };
+  }
   if (parsed.help) return { help: true };
   const { options } = parsed;
   if (booleanOption(options, "log")) return logArguments(options);
@@ -116,17 +111,12 @@ export function parseArguments(
     return { toggle: TOGGLES[toggle], json: false };
   }
   if (json) return { error: JSON_ONLY_WITH_STATUS };
-  const interval = integerOption(options, "interval");
-  const maxAgents = integerOption(options, "max-agents");
-  const maxReviews = integerOption(options, "max-reviews");
   const once = booleanOption(options, "once");
-  const polling = interval !== undefined || maxAgents !== undefined || maxReviews !== undefined;
-  if (once && polling) return { error: "--once cannot be combined with --interval, --max-agents, or --max-reviews" };
   const backend = stringOption(options, "backend");
   return {
-    interval: interval ?? DEFAULT_INTERVAL_SECONDS,
-    maxAgents: maxAgents ?? DEFAULT_MAX_AGENTS,
-    maxReviews: maxReviews ?? DEFAULT_MAX_REVIEWS,
+    interval: DEFAULT_INTERVAL_SECONDS,
+    maxAgents: DEFAULT_MAX_AGENTS,
+    maxReviews: DEFAULT_MAX_REVIEWS,
     once,
     backend: backend === "hc" || backend === "herdr" ? backend : undefined,
   };

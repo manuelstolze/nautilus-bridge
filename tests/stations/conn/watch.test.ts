@@ -427,13 +427,12 @@ function changeLines(run: Run, id: string): string[] {
 
 // Arguments
 
-test("a bad interval or an unknown option is a usage error before any check", async () => {
+test("removed watcher settings and unknown options are usage errors before any check", async () => {
   await withFixture([], async (fixture) => {
     for (const args of [
-      ["--interval", "59"],
-      ["--interval", "x"],
-      ["--interval"],
-      ["--interval", "90.5"],
+      ["--interval", "120"],
+      ["--max-agents", "2"],
+      ["--max-reviews", "2"],
       ["--every", "60"],
       ["--backend", "pi"],
       ["--backend"],
@@ -443,6 +442,8 @@ test("a bad interval or an unknown option is a usage error before any check", as
       const run = await watch(fixture, args);
       assert.equal(run.code, 1, args.join(" "));
       assert.match(run.stderr, /Usage: bridge watch/);
+      if (["--interval", "--max-agents", "--max-reviews"].includes(args[0] ?? ""))
+        assert.match(run.stderr, /bridge settings/);
     }
     assert.equal(fixture.runner.calls.length, 0);
     assert.equal(existsSync(fixture.state), false);
@@ -460,13 +461,14 @@ test("--backend accepts hc and herdr with --once", async () => {
   });
 });
 
-test("the interval defaults to 300 seconds and accepts 60", async () => {
+test("the watcher uses its default interval and rejects interval flags", async () => {
   await withFixture([], async (fixture) => {
     const standard = await watch(fixture);
     assert.equal(standard.code, 0, standard.stderr);
     assert.match(standard.lines[0], / watch started, interval 300 seconds/);
-    const shortest = await watch(fixture, ["--interval", "60"]);
-    assert.match(shortest.lines[0], / watch started, interval 60 seconds/);
+    const removed = await watch(fixture, ["--interval", "60"]);
+    assert.equal(removed.code, 1);
+    assert.match(removed.stderr, /bridge settings/);
   });
 });
 
@@ -559,11 +561,12 @@ test("a pause log write failure warns but keeps exit code zero", async () => {
   });
 });
 
-test("--help prints the usage with the interval", async () => {
+test("--help prints usage without watcher limit flags", async () => {
   await withFixture([], async (fixture) => {
     const run = await watch(fixture, ["--help"]);
     assert.equal(run.code, 0);
-    assert.match(run.stdout, /Usage: bridge watch \[--interval <seconds>\]/);
+    assert.match(run.stdout, /Usage: bridge watch \[--backend/);
+    assert.doesNotMatch(run.stdout, /--interval|--max-agents|--max-reviews/);
     assert.match(run.stdout, /at least one of gh and glab logged in; it skips changes\non the host of a missing one\./);
     assert.match(run.stdout, /refreshes approved changes claimed by this machine or with no claim/);
     assert.doesNotMatch(run.stdout, /refreshes the merge request of every approved change/);
