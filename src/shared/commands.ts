@@ -470,10 +470,18 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "settings",
-    usage: ["[--trust-repository <on|off>] [--json]"],
+    usage: [
+      "[--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>]",
+      "[--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>] [--json]",
+    ],
     summary: "Shows this machine's Bridge settings, or changes one.",
     arguments: noArguments,
     options: jsonObject({
+      "max-agents": { type: "string", description: "maximum held changes, a whole number at least 1, or default" },
+      "max-reviews": { type: "string", description: "maximum running reviews, a whole number at least 1, or default" },
+      interval: { type: "string", description: "poll interval in seconds, a whole number at least 60, or default" },
+      "harness-type": { type: "string", enum: ["pi", "claude", "default"], description: "default delegation harness" },
+      model: { type: "string", description: "default model for the saved harness type, or default" },
       "trust-repository": {
         type: "string",
         enum: ["on", "off"],

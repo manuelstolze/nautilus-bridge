@@ -169,3 +169,75 @@ test("saving trustRepository keeps the deck, and bridge settings shows it as tex
     assert.match(settingsText(result.report), /^deck: \/home\/me\/nautilus$/m);
   });
 });
+
+test("bridge settings writes all watcher and harness values in one update", () => {
+  withConfig((environment, path) => {
+    const result = runSettingsCommand(
+      [
+        "--max-agents",
+        "4",
+        "--max-reviews",
+        "2",
+        "--interval",
+        "120",
+        "--harness-type",
+        "claude",
+        "--model",
+        "sonnet",
+        "--trust-repository",
+        "on",
+        "--json",
+      ],
+      environment,
+      "/unused-home",
+    );
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.changed, true);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
+      version: 1,
+      maxAgents: 4,
+      maxReviews: 2,
+      interval: 120,
+      harnessType: "claude",
+      harnessModel: "sonnet",
+      trustRepository: true,
+    });
+    assert.deepEqual(
+      readdirSync(join(path, "..")).filter((name) => name.endsWith(".tmp")),
+      [],
+    );
+  });
+});
+
+test("bridge settings removes values set to default", () => {
+  withConfig((environment, path) => {
+    writeSettings(path, JSON.stringify({ version: 1, maxAgents: 4, interval: 120 }));
+    const result = runSettingsCommand(
+      ["--max-agents", "default", "--interval", "default"],
+      environment,
+      "/unused-home",
+    );
+    assert.ok(result.kind === "report");
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1 });
+  });
+});
+
+test("bridge settings validates every numeric setting before writing", () => {
+  for (const [option, value] of [
+    ["--max-agents", "0"],
+    ["--max-reviews", "x"],
+    ["--interval", "59"],
+  ]) {
+    withConfig((environment, path) => {
+      const result = runSettingsCommand(
+        [option, value, "--trust-repository", "on", "--json"],
+        environment,
+        "/unused-home",
+      );
+      assert.ok(result.kind === "error");
+      assert.equal(result.error.code, "usage");
+      assert.match(result.error.message, new RegExp(option));
+      assert.equal(existsSync(path), false);
+    });
+  }
+});
