@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readSettings, runSettingsCommand, settingsPath, settingsText } from "../../src/shared/settings.ts";
+import { readSettings, runSettingsCommand, settingsPath, settingsText, writeDeck } from "../../src/shared/settings.ts";
 
 function withConfig(run: (environment: { XDG_CONFIG_HOME: string }, path: string) => void): void {
   const configHome = mkdtempSync(join(tmpdir(), "bridge-settings-"));
@@ -60,6 +60,8 @@ test("an invalid settings file reads as off with a warning that names the file",
     JSON.stringify({ trustRepository: true }),
     JSON.stringify({ version: 2, trustRepository: true }),
     JSON.stringify({ version: 1, trustRepository: "yes" }),
+    JSON.stringify({ version: 1, deck: 3 }),
+    JSON.stringify({ version: 1, deck: "relative" }),
   ]) {
     withConfig((environment, path) => {
       writeSettings(path, content);
@@ -77,7 +79,14 @@ test("bridge settings --trust-repository on creates the file with version 1", ()
     assert.equal(result.kind, "report");
     assert.ok(result.kind === "report");
     assert.equal(result.json, true);
-    assert.deepEqual(result.report, { ok: true, path, trust_repository: true, changed: true, warnings: [] });
+    assert.deepEqual(result.report, {
+      ok: true,
+      path,
+      trust_repository: true,
+      deck: null,
+      changed: true,
+      warnings: [],
+    });
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, trustRepository: true });
     assert.deepEqual(
       readdirSync(join(path, "..")).filter((name) => name.endsWith(".tmp")),
@@ -117,7 +126,7 @@ test("bridge settings shows the settings without writing, and warns on an invali
     const shown = runSettingsCommand([], environment, "/unused-home");
     assert.ok(shown.kind === "report");
     assert.equal(shown.json, false);
-    assert.equal(settingsText(shown.report), `settings: ${path}\ntrust repository: off\n`);
+    assert.equal(settingsText(shown.report), `settings: ${path}\ntrust repository: off\ndeck: not set\n`);
     assert.equal(existsSync(path), false);
     writeSettings(path, "[]");
     const invalid = runSettingsCommand(["--json"], environment, "/unused-home");
@@ -133,5 +142,30 @@ test("bridge settings rejects a value other than on or off as a usage error", ()
     assert.ok(result.kind === "error");
     assert.equal(result.error.code, "usage");
     assert.equal(result.json, true);
+  });
+});
+
+test("saving the deck keeps trustRepository and every other key", () => {
+  withConfig((environment, path) => {
+    writeSettings(path, JSON.stringify({ version: 1, trustRepository: true, other: "kept" }));
+    assert.deepEqual(writeDeck("/home/me/nautilus", environment, "/unused-home"), { changed: true, warnings: [] });
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
+      version: 1,
+      trustRepository: true,
+      other: "kept",
+      deck: "/home/me/nautilus",
+    });
+    assert.deepEqual(writeDeck("/home/me/nautilus", environment, "/unused-home"), { changed: false, warnings: [] });
+  });
+});
+
+test("saving trustRepository keeps the deck, and bridge settings shows it as text and JSON", () => {
+  withConfig((environment) => {
+    writeDeck("/home/me/nautilus", environment, "/unused-home");
+    const result = runSettingsCommand(["--trust-repository", "on", "--json"], environment, "/unused-home");
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.deck, "/home/me/nautilus");
+    assert.equal(result.report.trust_repository, true);
+    assert.match(settingsText(result.report), /^deck: \/home\/me\/nautilus$/m);
   });
 });

@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { isMissingFile } from "../../shared/files.ts";
@@ -22,7 +22,7 @@ export type ClaudeTrustResult = { result: "written" } | { result: "already" } | 
 // start asks, and the Claude file.
 export type ClaudeTrust = { settings: () => SettingsRead; files: ClaudeTrustFiles };
 
-// The outcome of the trust step before a Claude start: the main checkout
+// The outcome of the trust step before a Claude start: the trusted folder
 // when the flag was written, a warning when the write failed, and the
 // settings file's warnings.
 export type TrustStep = { trusted?: string; failure?: string; warnings: string[] };
@@ -50,6 +50,17 @@ export function trustBeforeClaude(runner: Runner, repositoryPath: string, trust:
   return { failure, warnings: [...warnings, failure] };
 }
 
+// trustBeforeClaude for a folder outside Git, such as the deck.
+export function trustFolderBeforeClaude(folder: string, trust: ClaudeTrust): TrustStep {
+  const { settings, warnings } = trust.settings();
+  if (!settings.trustRepository) return { warnings };
+  const recorded = recordFolderTrust(folder, trust.files);
+  if (recorded.result === "written") return { trusted: folder, warnings };
+  if (recorded.result === "already") return { warnings };
+  const failure = `could not record Claude's trust for ${folder}: ${recorded.reason}`;
+  return { failure, warnings: [...warnings, failure] };
+}
+
 export function claudeTrustFiles(home = homedir()): ClaudeTrustFiles {
   return {
     path: join(home, ".claude.json"),
@@ -69,6 +80,19 @@ export function mainCheckoutPath(runner: Runner, path: string): string | undefin
   if (result.code !== 0 || !commonDirectory) return undefined;
   const absolute = resolve(path, commonDirectory);
   return basename(absolute) === ".git" ? dirname(absolute) : absolute;
+}
+
+// Records Claude's trust for a folder outside Git, such as the deck, under the
+// folder's real path: Claude keys trust by path. A failure is returned, never
+// thrown.
+export function recordFolderTrust(folder: string, files: ClaudeTrustFiles = claudeTrustFiles()): ClaudeTrustResult {
+  let path: string;
+  try {
+    path = realpathSync(folder);
+  } catch (error) {
+    return { result: "failed", reason: `cannot resolve ${folder}: ${errorText(error)}` };
+  }
+  return recordClaudeTrust(path, files);
 }
 
 // Records Claude's trust for a repository's main checkout in

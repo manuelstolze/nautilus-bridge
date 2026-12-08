@@ -10,7 +10,7 @@ A change stays on the backend that started it. `bridge delegate --resume` and `b
 
 1. Install Herdr as described on [herdr.dev](https://herdr.dev). The Bridge needs `herdr` 0.9.5 or a later 0.9 release; with another version, a command that opens a Herdr workspace stops with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Open the Bridge repository in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
+3. Open your [deck](structure.md#the-deck) in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
 
 The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
 
@@ -72,7 +72,7 @@ herdr-core (`hc`) runs programs in persistent terminals and reports the status o
 
 1. Install herdr-core so that `hc` is on `PATH`. The Bridge reads hc's JSON and needs `hc --version` 0.1.22 or a later 0.1 release; `hc update --version 0.1.22` installs at least that version. Another version stops `bridge delegate`, `bridge review`, and `bridge watch` with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Start your agent session in an hc terminal in the Bridge repository, for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
+3. Start your agent session in an hc terminal on your [deck](structure.md#the-deck), for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
 
 On herdr-core:
 
@@ -112,7 +112,7 @@ Claude asks whether you trust a repository the first time it starts in it. It as
 To answer for a repository before Claude asks, record its [repository trust](../GLOSSARY.md) with the Bridge:
 
 - `bridge trust <local path>` records it once for the repository at that path, whatever the setting below. A linked worktree's path records it for its main checkout. `bridge-charts-onboard` offers this when it adds a repository with a local path.
-- `bridge settings --trust-repository on` turns on the per-machine setting `trustRepository` in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/settings.json`. With it on, the Bridge records the trust before Claude starts for `bridge delegate`, also with `--resume`, a watcher delegation, and `bridge review`, on Herdr TUI and herdr-core. Review records it also when the Herdr TUI picker chooses the harness later. `bridge delegate` and `bridge review` print `trusted in Claude: <path>`, and the watcher logs `bridge.watch.change.repository_trusted`. `bridge settings` shows the setting; `--trust-repository off` turns it off. A missing file or key means off, and an invalid file means off with a warning that names it.
+- `bridge settings --trust-repository on` turns on the per-machine setting `trustRepository` in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/settings.json`. With it on, the Bridge records the trust before Claude starts for `bridge delegate`, also with `--resume`, a watcher delegation, and `bridge review`, on Herdr TUI and herdr-core, and for the deck before `bridge specify` starts Claude; `bridge deck init` records the deck's trust whatever the setting. Review records it also when the Herdr TUI picker chooses the harness later. `bridge delegate` and `bridge review` print `trusted in Claude: <path>`, and the watcher logs `bridge.watch.change.repository_trusted`. `bridge settings` shows the setting; `--trust-repository off` turns it off. A missing file or key means off, and an invalid file means off with a warning that names it.
 
 The Bridge writes `projects["<main checkout>"].hasTrustDialogAccepted: true` into Claude's own file, `~/.claude.json`, and changes nothing else there ([ADR 0042](adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md)). When the flag is already set, it writes nothing. When the write fails, it warns, and the watcher logs `bridge.watch.change.trust_warning`, and starts Claude anyway.
 

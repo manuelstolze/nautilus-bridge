@@ -52,7 +52,7 @@ function helpText(): string {
     ...summaries,
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
     "Run bridge queue --help, bridge review --help, bridge prepare --help, and",
-    "bridge specify --help for their options.",
+    "bridge specify --help for their options, and bridge deck --help for the deck.",
     "watch --once runs one poll without delegation, for when no",
     "watcher runs. Run bridge watch --help for its options.",
     "",
@@ -219,6 +219,24 @@ export async function main(
     process.stdout.write(result.json ? `${JSON.stringify(result.report)}\n` : `${result.report.message}\n`);
     return 0;
   }
+  if (command === "deck") {
+    const { deckText, deckUsage, runDeckCommand } = await import("../src/shared/deck.ts");
+    const { claudeTrustFiles, recordFolderTrust } = await import("../src/stations/helm/claude-trust.ts");
+    const home = environment.HOME || homedir();
+    const result = runDeckCommand(args, {
+      environment,
+      home,
+      entryPath: fileURLToPath(import.meta.url),
+      trust: (folder) => recordFolderTrust(folder, claudeTrustFiles(home)),
+    });
+    if (result.kind === "help") {
+      process.stdout.write(`${deckUsage()}\n`);
+      return 0;
+    }
+    if (result.kind === "error") return renderError(result.error, result.json);
+    process.stdout.write(result.json ? `${JSON.stringify(result.report)}\n` : deckText(result.report));
+    return 0;
+  }
   if (isOneShot(command)) runner = commandLogRunner(command, args, runner, environment);
   if (command === "review") {
     const { reviewText, reviewUsage, runReviewCommand } = await import("../src/stations/helm/review-command.ts");
@@ -246,7 +264,6 @@ export async function main(
       runner,
       environment,
       homeDirectory: homedir(),
-      entryPath: fileURLToPath(import.meta.url),
       ...(reviewTabs ? { tabs: reviewTabs } : {}),
     });
     if (result.kind === "help") {

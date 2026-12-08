@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import "./temporary-state.ts";
 import test from "node:test";
 import { main } from "../../scripts/bridge.ts";
@@ -199,7 +201,7 @@ test("--help and -h print help with exit code 0 for every command, also after an
   for (const { name } of BRIDGE_COMMANDS) {
     for (const args of [["--help"], ["-h"], ["--bogus", "--help"], ["--bogus", "-h"]]) {
       const label = `${name} ${args.join(" ")}`;
-      const result = await capture(() => main([name, ...args], noCommands, {}));
+      const result = await capture(() => main([...name.split(" "), ...args], noCommands, {}));
       assert.equal(result.code, 0, label);
       assert.equal(result.stderr, "", label);
       assert.match(result.stdout, new RegExp(`^(?:Usage: )?\\s*bridge ${name}\\b`, "m"), label);
@@ -219,12 +221,12 @@ test("an invalid argument is a usage error with exit code 1 on each command's st
       name,
     );
   for (const { name } of BRIDGE_COMMANDS) {
-    const text = await capture(() => main([name, "--bogus"], noCommands, {}));
+    const text = await capture(() => main([...name.split(" "), "--bogus"], noCommands, {}));
     assert.equal(text.code, 1, name);
     assert.equal(text.stdout, "", name);
     assert.match(text.stderr, /^unknown option: --bogus\n/, name);
 
-    const json = await capture(() => main([name, "--bogus", "--json"], noCommands, {}));
+    const json = await capture(() => main([...name.split(" "), "--bogus", "--json"], noCommands, {}));
     assert.equal(json.code, 1, `${name} --json`);
     if (TEXT_USAGE_ERRORS.includes(name)) {
       assert.equal(json.stdout, "", `${name} --json`);
@@ -280,7 +282,7 @@ test("describe JSON and top-level help list the same commands", async () => {
   const helpNames = [
     ...new Set(
       help.stdout.split(/\r?\n/).flatMap((line) => {
-        const match = /^(?:Usage: )?\s*bridge\s+([a-z][a-z-]*)\b/.exec(line);
+        const match = /^(?:Usage: )?\s*bridge\s+(deck init|[a-z][a-z-]*)\b/.exec(line);
         return match ? [match[1]] : [];
       }),
     ),
@@ -379,6 +381,7 @@ test("the specify entry lists its argument, options, output fields, and error co
     "usage",
     "unknown-repository",
     "repository-unavailable",
+    "deck-missing",
     "external",
     "not-in-herdr",
     "unsupported-runtime",
@@ -478,7 +481,14 @@ test("describe lists settings and trust with their options, output fields, and e
   const settings = description.commands.find((command) => command.name === "settings");
   assert.ok(settings);
   assert.deepEqual(Object.keys(settings.options.properties as Record<string, unknown>), ["trust-repository", "json"]);
-  assert.deepEqual(Object.keys(settings.output.fields), ["ok", "path", "trust_repository", "changed", "warnings"]);
+  assert.deepEqual(Object.keys(settings.output.fields), [
+    "ok",
+    "path",
+    "trust_repository",
+    "deck",
+    "changed",
+    "warnings",
+  ]);
   assert.deepEqual(settings.errors, ["usage", "external"]);
   const trust = description.commands.find((command) => command.name === "trust");
   assert.ok(trust);
@@ -504,7 +514,58 @@ test("bridge settings --json prints the settings from XDG_CONFIG_HOME", async ()
     ok: true,
     path: "/missing-bridge-config/nautilus-bridge/settings.json",
     trust_repository: false,
+    deck: null,
     changed: false,
     warnings: [],
   });
+});
+
+test("describe lists deck init with --force, its output fields, and both deck error codes", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const deck = description.commands.find((command) => command.name === "deck init");
+  assert.ok(deck);
+  assert.equal(deck.usage, "[path] [--force] [--json]");
+  assert.deepEqual(Object.keys(deck.options.properties as Record<string, unknown>), ["force", "json"]);
+  assert.deepEqual(Object.keys(deck.output.fields), [
+    "ok",
+    "path",
+    "bridge_root",
+    "links",
+    "files",
+    "trust",
+    "warnings",
+  ]);
+  assert.ok(deck.errors.includes("deck-conflict"));
+  for (const code of ["deck-missing", "deck-conflict"] as const) {
+    assert.ok(
+      description.errors.some((error) => error.code === code && error.exit_code === 3),
+      code,
+    );
+  }
+});
+
+test("bridge deck init works from the command line and reports a conflict as JSON with exit 3", async () => {
+  const home = mkdtempSync(join(tmpdir(), "bridge-deck-cli-"));
+  try {
+    const environment = { HOME: home, XDG_CONFIG_HOME: join(home, ".config") };
+    const created = await capture(() => main(["deck", "init", "--json"], noCommands, environment));
+    assert.equal(created.code, 0, created.stdout + created.stderr);
+    const report = JSON.parse(created.stdout) as { path: string; trust: string };
+    assert.equal(report.path, join(home, "nautilus"));
+    assert.equal(report.trust, "written");
+    const again = await capture(() => main(["deck", "init"], noCommands, environment));
+    assert.match(again.stdout, /already set up; nothing changed/);
+    const shown = await capture(() => main(["settings", "--json"], noCommands, environment));
+    assert.equal((JSON.parse(shown.stdout) as { deck: string }).deck, report.path);
+
+    const other = join(home, "other");
+    mkdirSync(join(other, "docs"), { recursive: true });
+    const conflict = await capture(() => main(["deck", "init", other, "--json"], noCommands, environment));
+    assert.equal(conflict.code, 3);
+    const { error } = JSON.parse(conflict.stdout) as { error: { code: string; details: { entries: string[] } } };
+    assert.equal(error.code, "deck-conflict");
+    assert.deepEqual(error.details.entries, ["docs"]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

@@ -17,6 +17,8 @@ const expectedCodes = [
   "branch-mismatch",
   "ticket-mismatch",
   "external",
+  "deck-missing",
+  "deck-conflict",
   "logbook-unavailable",
   "module-version-unsupported",
   "repository-unavailable",

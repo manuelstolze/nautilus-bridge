@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bridge:*)",
+      "Bash(logbook:*)",
+      "Bash(charts:*)",
+      "Bash(library:*)",
+      "Bash(lookout:*)"
+    ]
+  }
+}

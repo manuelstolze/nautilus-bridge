@@ -42,7 +42,7 @@ A change passes through three stages: specify and plan, tasks, and delegate. `br
 
 ## Use
 
-Ask the Bridge agent, for example Pi or Claude, from this repository:
+Run `bridge deck init` once on each machine. It sets up your [deck](GLOSSARY.md), `~/nautilus` by default, the folder where Nautilus agent sessions start; see [The deck](docs/structure.md#the-deck). Ask the Bridge agent, for example Pi or Claude, in a session on the deck:
 
 - "Specify a change to `<repository>`: …" starts `bridge-specify`. The agent sets up with `bridge prepare`, then grills the change with domain modeling until it is clear, while a background subagent explores the code when the harness offers subagents. It drafts the specification and plan, with the plan's decisions, for approval. After approval, it checks the Library version and offers Library drafts in one question that names the shelf to draft on, without a candidate picker, then has `bridge-tasks` draft the task list in a fresh-context subagent, or inline without subagents, and asks for its approval in the same session.
 - "Draft the tasks for `<change-id>`" starts `bridge-tasks` alone, inline. After specification and plan approval, `bridge-specify` starts it automatically. Each task names the files it reads or changes in a `Files:` line.
@@ -55,7 +55,7 @@ Run `bridge view [--no-watch] [--interval <seconds>] [--max-agents <n>]` in a te
 
 To check the agent readiness of repositories in Charts, use the Lookout module: `lookout check` and `lookout view`.
 
-Run `bridge specify <repository-id> --readiness [--harness-type pi|claude] [--json]` inside Herdr TUI or herdr-core to fix a repository that the Lookout flags. It checks that Charts lists the repository and runs the harness check, then opens one agent session, Claude by default, in the repository's herdr-app space or Herdr TUI workspace, with this Bridge checkout as its working directory. The session gets the request to make the repository agent-ready with `bridge-specify`, which reads `lookout suggest` when the Lookout is available. It only clarifies and drafts; you approve as usual. With `--json` it prints `repository`, `backend`, `harness_type`, and `space`.
+Run `bridge specify <repository-id> --readiness [--harness-type pi|claude] [--json]` inside Herdr TUI or herdr-core to fix a repository that the Lookout flags. It checks that Charts lists the repository and runs the harness check, then opens one agent session, Claude by default, in the repository's herdr-app space or Herdr TUI workspace, with your deck as its working directory; without a deck it stops with `deck-missing`. The session gets the request to make the repository agent-ready with `bridge-specify`, which reads `lookout suggest` when the Lookout is available. It only clarifies and drafts; you approve as usual. With `--json` it prints `repository`, `backend`, `harness_type`, and `space`.
 
 Run `bridge review <change-id>` inside Herdr TUI or herdr-core to start an advisory review of a delegated change. It opens one review agent per review axis, Spec and Standards, each in its own tab or hc terminal in the change's worktree, and the viewer shows the verdict. A merge request with the label `nautilus-review`, which `bridge delegate --review` has the agent add, gets this review for each new head commit from the watcher, up to `--max-reviews` at once, 1 by default; `bridge delegate --resume --with-review` gives a resumed agent the latest review report. The change owner still checks every merge request. See [Review](docs/review.md).
 
@@ -63,7 +63,7 @@ Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` t
 
 After task approval, `bridge-tasks` proposes this line: `Queue <change-id> on <branch> with <harness-type>, model <model>, review <yes|no>? (yes / change / no)`. Only `yes` queues the change. `change` lets the change owner edit the branch, harness type, model, or review request and confirm again; `no` or no answer queues nothing. The queue command is `bridge queue <change-id> --branch <branch> --harness-type <pi|claude> --model <model> [--review|--no-review]`. Use `--review` for a yes review request or `--no-review` for no. `bridge unqueue <change-id>` removes it until it is claimed; see [Queue](docs/delegate.md#queue). `bridge describe --json` lists the models available on this machine: Claude aliases are built in, and Pi IDs come from `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`. `default` starts the harness without `--model`. Non-default models work only in herdr-core; Herdr TUI refuses them.
 
-Claude asks once per repository whether to trust it, and stops a delegation until someone answers. Run `bridge trust <local path>` to record that trust for one repository, or `bridge settings --trust-repository on` to have `bridge delegate`, the watcher, and `bridge review` record it before Claude starts; `bridge settings` shows the setting. See [Claude and repository trust](docs/herdr-setup.md#claude-and-repository-trust).
+Claude asks once per repository whether to trust it, and stops a delegation until someone answers. Run `bridge trust <local path>` to record that trust for one repository, or `bridge settings --trust-repository on` to have `bridge delegate`, the watcher, `bridge review`, and `bridge specify` record it before Claude starts; `bridge settings` shows the setting. See [Claude and repository trust](docs/herdr-setup.md#claude-and-repository-trust).
 
 Run `bridge watch` in a Herdr TUI pane or a herdr-core terminal on each machine. From another process, pass `--backend hc` or `--backend herdr`; the selected backend must answer. Without this option, `bridge watch` still detects the backend from the environment. The watcher records merge requests, marks a recorded change done when its merge request is merged, and cleans up the change's worktree on the machine that holds it. When Charts does not list a change's repository, the watcher skips cleanup and delegation and logs the skip once. During delegation, it makes no claim; any other Charts failure stops it. It also claims ready queued changes for its machine and delegates them, up to `--max-agents` changes per machine, 3 by default; see [Watch](docs/watch.md#watch). It skips a queued change whose harness is not installed or whose model is missing from this machine's list, makes no claim, and logs the skip once. It needs at least one of `gh` and `glab` installed and logged in, and skips changes on the host of a missing one. When no watcher runs, `bridge watch --once` runs one poll without delegation: it records merge requests and marks merged changes done at once; see [Once](docs/watch.md#once).
 
@@ -87,10 +87,13 @@ The Bridge finds these modules as [Finding modules](docs/overview.md#finding-mod
 These steps set up the Bridge. [Getting started](docs/overview.md#getting-started) sets up all modules.
 
 ```bash
-cd "$HOME/nautilus/nautilus-bridge"
+cd "$HOME/nautilus-modules/nautilus-bridge"
 npm ci
 npm run check
+node bin/bridge.js deck init
 ```
+
+`bridge deck init [path] [--force]` sets up the deck. Start your agent sessions there, not in this checkout, which is the place to work on the Bridge itself. Running it again after an update adds and repairs links; it keeps files you edited unless you pass `--force`. A deck made from a checkout links into it, so the branch checked out there decides which skills the deck sees.
 
 Skills live in `.agents/skills/`. For Claude Code, their links in `.claude/skills/` are tracked. To add a link for a new skill, run:
 
@@ -102,7 +105,7 @@ For example, `bridge-charts-onboard` is linked with `ln -s ../../.agents/skills/
 
 On Windows, enable Developer Mode and run `git config --global core.symlinks true` before cloning. Otherwise, Git checks out symlinks as text files.
 
-To delegate, install Herdr TUI or herdr-core and start your agent session inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type and model per delegation.
+To delegate, install Herdr TUI or herdr-core and start your agent session on the deck inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type and model per delegation.
 
 ## Rules
 

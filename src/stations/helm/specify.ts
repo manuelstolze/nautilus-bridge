@@ -1,16 +1,18 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
 import { bridgeCommand } from "../../shared/commands.ts";
 import { ChartCommandError, showChart } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
 import { discoverModules, isDirectory } from "../../shared/modules.ts";
+import { readSettings } from "../../shared/settings.ts";
 import type { Environment, ModuleDiscovery, Runner } from "../../shared/types.ts";
 import { checkModuleVersion } from "../../shared/versions.ts";
 import { createReviewTabs, type AgentStatus, type ReviewTabs, type Runtime } from "./agent-pane.ts";
 import { BACKEND_NAMES, detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "./backend.ts";
+import { claudeTrustFor, trustFolderBeforeClaude, type ClaudeTrust } from "./claude-trust.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, isHarnessType, type HarnessType } from "./harness-types.ts";
 import {
@@ -29,8 +31,8 @@ import { ensureRepositoryWorkspace, WorktreeError } from "./worktree.ts";
 // `bridge specify <repository-id> --readiness` opens a specify session: one
 // agent session that runs `bridge-specify` for the change owner, with a
 // ready-made request to make the repository agent-ready. The session opens in
-// the repository's herdr-app space or Herdr TUI workspace, with the Bridge
-// checkout as its working directory, so the harness loads the Bridge's skills.
+// the repository's herdr-app space or Herdr TUI workspace, with the deck as its
+// working directory, so the harness loads the Bridge's skills (ADR 0043).
 // No change exists yet, so it has no change label, no worktree, and no claim;
 // the session only clarifies and drafts (constitution rule IV).
 
@@ -60,9 +62,8 @@ export type SpecifyDependencies = {
   runner: Runner;
   environment: Environment;
   homeDirectory?: string;
-  // The running Bridge's entry file; its checkout is the session's working
-  // directory.
-  entryPath: string;
+  // What records Claude's trust for the deck; defaults to the real files.
+  trust?: ClaudeTrust;
   modules?: ModuleDiscovery;
   backend?: Backend;
   // The Herdr TUI tabs; herdr-core starts its terminal directly.
@@ -80,9 +81,10 @@ export function specifyUsage(): string {
     "Usage: bridge specify <repository-id> --readiness [--harness-type <pi|claude>] [--json]",
     "",
     "Opens an agent session in the repository's herdr-app space or Herdr TUI workspace, with",
-    "the Bridge checkout as its working directory, and asks it to make the repository",
-    "agent-ready with the bridge-specify skill. The session only specifies; the change owner",
-    "approves. Only readiness requests are supported, so --readiness is required.",
+    "the deck as its working directory, and asks it to make the repository agent-ready with",
+    "the bridge-specify skill. The session only specifies; the change owner approves. Only",
+    "readiness requests are supported, so --readiness is required. Set up the deck first with",
+    "bridge deck init.",
     "",
     "Options:",
     "  --readiness            Ask the session to make the repository agent-ready.",
@@ -102,12 +104,6 @@ export function parseSpecifyOptions(args: string[]): SpecifyOptions | "help" | {
     harnessType: harnessType !== undefined && isHarnessType(harnessType) ? harnessType : SPECIFY_DEFAULT_HARNESS,
     json: booleanOption(parsed.options, "json"),
   };
-}
-
-// The Bridge checkout that holds the entry file, through any symlink to it,
-// such as ~/.local/bin/bridge.
-export function bridgeCheckout(entryPath: string): string {
-  return dirname(dirname(realpathSync(entryPath)));
 }
 
 export function specifyPrompt(template: string, repository: string): string {
@@ -192,10 +188,18 @@ export async function specify(options: SpecifyOptions, dependencies: SpecifyDepe
   if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, details);
   details.backend = backend;
 
-  let cwd: string;
+  // The deck is the only place a specify session starts.
+  const home = dependencies.homeDirectory ?? homedir();
+  const read = readSettings(environment, home);
+  const cwd = read.settings.deck;
+  if (cwd === undefined || !isDirectory(cwd)) {
+    const problem = cwd === undefined ? "No deck is set up." : `The deck's folder ${cwd} is missing.`;
+    const warnings = read.warnings.map((warning) => ` ${warning}`).join("");
+    return stop("deck-missing", `${problem}${warnings} Run bridge deck init. No session was opened.`, details);
+  }
+
   let prompt: string;
   try {
-    cwd = bridgeCheckout(dependencies.entryPath);
     prompt = specifyPrompt(dependencies.template ?? readFileSync(SPECIFY_READINESS_TEMPLATE_PATH, "utf8"), repository);
   } catch (error) {
     return stop(
@@ -203,6 +207,12 @@ export async function specify(options: SpecifyOptions, dependencies: SpecifyDepe
       `Could not prepare the specify session: ${error instanceof Error ? error.message : String(error)}`,
       details,
     );
+  }
+
+  if (options.harnessType === "claude") {
+    const trust = dependencies.trust ?? claudeTrustFor(environment, home);
+    const { warnings } = trustFolderBeforeClaude(cwd, trust);
+    if (warnings.length) details.warnings = warnings;
   }
 
   const session = {
@@ -243,7 +253,7 @@ async function openHcSession(
 ): Promise<SpecifyReport> {
   const versionProblem = hcVersionProblem(runner);
   if (versionProblem) return stop("external", `${versionProblem} No session was opened.`, details);
-  const warnings: string[] = [];
+  const warnings = [...(details.warnings ?? [])];
   const repositorySpace = ensureRepositorySpace(runner, session.repository, session.repositoryPath);
   let space: string;
   if (repositorySpace.ok) {

@@ -1,24 +1,15 @@
 import assert from "node:assert/strict";
 import "../../shared/temporary-state.ts";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { main } from "../../../scripts/bridge.ts";
 import type { CommandResult, ModuleDiscovery, Runner } from "../../../src/shared/types.ts";
+import { writeDeck } from "../../../src/shared/settings.ts";
 import { createReviewTabs, type Runtime } from "../../../src/stations/helm/agent-pane.ts";
+import type { ClaudeTrust } from "../../../src/stations/helm/claude-trust.ts";
 import {
-  bridgeCheckout,
   runSpecifyCommand,
   SPECIFY_READINESS_TEMPLATE_PATH,
   specifyJson,
@@ -33,10 +24,8 @@ const CHARTS = { command: "charts", args: [], available: true, overridden: false
 type World = {
   root: string;
   repository: string;
-  // The Bridge checkout the entry file lives in.
-  checkout: string;
-  // A symlink to the entry file, as ~/.local/bin/bridge is.
-  entryLink: string;
+  // The deck that the settings in root name.
+  deck: string;
   hc: InMemoryHc;
   herdr: InMemoryHerdr;
   runner: Runner;
@@ -51,12 +40,10 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-specify-")));
   const repository = join(root, "demo");
   mkdirSync(repository);
-  const checkout = join(root, "nautilus-bridge");
-  mkdirSync(join(checkout, "scripts"), { recursive: true });
-  writeFileSync(join(checkout, "scripts", "bridge.ts"), "");
+  const deck = join(root, "nautilus");
+  mkdirSync(deck);
+  writeDeck(deck, {}, root);
   mkdirSync(join(root, "bin"));
-  const entryLink = join(root, "bin", "bridge");
-  symlinkSync(join(checkout, "scripts", "bridge.ts"), entryLink);
 
   let time = 0;
   const runtime: Runtime = {
@@ -101,8 +88,8 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
       return { code: 127, stdout: "", stderr: `unexpected command: ${command}` };
     },
   };
-  return body({ root, repository, checkout, entryLink, hc, herdr, runner, calls, runtime, harness, charts }).finally(
-    () => rmSync(root, { recursive: true, force: true }),
+  return body({ root, repository, deck, hc, herdr, runner, calls, runtime, harness, charts }).finally(() =>
+    rmSync(root, { recursive: true, force: true }),
   );
 }
 
@@ -122,7 +109,7 @@ function dependencies(
   return {
     runner: world.runner,
     environment: {},
-    entryPath: world.entryLink,
+    homeDirectory: world.root,
     modules: modules(),
     backend,
     tabs: createReviewTabs({ runner: world.runner, runtime: world.runtime }),
@@ -198,7 +185,7 @@ test("a failed harness check stops with its message before anything opens", asyn
   });
 });
 
-test("on herdr-core, the session is a terminal in the repository space, in the Bridge checkout, with no change label", async () => {
+test("on herdr-core, the session is a terminal in the repository space, on the deck, with no change label", async () => {
   await withWorld(async (world) => {
     const result = await runSpecifyCommand(["demo", "--readiness"], dependencies(world, "hc"));
     assert.equal(result.kind, "report");
@@ -207,7 +194,7 @@ test("on herdr-core, the session is a terminal in the repository space, in the B
     const sessions = world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "specify");
     assert.equal(sessions.length, 1);
     const [session] = sessions;
-    assert.equal(session.cwd, world.checkout);
+    assert.equal(session.cwd, world.deck);
     assert.equal(session.labels["herdr.space"], "nautilus-repo-demo");
     assert.equal(session.labels["nautilus.harness"], "claude");
     assert.deepEqual(session.argv, ["/opt/bin/claude"]);
@@ -250,7 +237,7 @@ test("--harness-type pi starts Pi instead of the default Claude", async () => {
   });
 });
 
-test("on Herdr TUI, the session is a tab in the repository workspace, in the Bridge checkout, without a worktree", async () => {
+test("on Herdr TUI, the session is a tab in the repository workspace, on the deck, without a worktree", async () => {
   await withWorld(async (world) => {
     world.herdr.addRepositoryWorkspace("workspace-demo", world.repository);
     world.herdr.newTabPane = { content: "agent", agent: "claude" };
@@ -264,7 +251,7 @@ test("on Herdr TUI, the session is a tab in the repository workspace, in the Bri
     assert.equal(created.length, 1);
     const args = created[0].args;
     assert.equal(args[args.indexOf("--workspace") + 1], "workspace-demo");
-    assert.equal(args[args.indexOf("--cwd") + 1], world.checkout);
+    assert.equal(args[args.indexOf("--cwd") + 1], world.deck);
     assert.equal(
       world.calls.some(
         ({ command, args: herdrArgs }) => command === "herdr" && herdrArgs[0] === "worktree" && herdrArgs[1] !== "list",
@@ -287,11 +274,95 @@ test("on Herdr TUI, the session is a tab in the repository workspace, in the Bri
   });
 });
 
-test("the Bridge checkout is found from the entry file through a symlink", async () => {
+// Claude trust files that record each write, with the hc terminals open then.
+function recordedTrust(world: World, trustRepository: boolean) {
+  const writes: Array<{ content: string; terminals: number }> = [];
+  let content: string | undefined;
+  let pending = "";
+  const trust: ClaudeTrust = {
+    settings: () => ({ path: "settings.json", settings: { trustRepository }, warnings: [] }),
+    files: {
+      path: "/claude.json",
+      read() {
+        if (content === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+        return content;
+      },
+      write(_path, next) {
+        pending = next;
+      },
+      rename() {
+        content = pending;
+        const terminals = world.hc.terminals.filter((item) => item.labels["nautilus.role"] === "specify").length;
+        writes.push({ content, terminals });
+      },
+      remove() {},
+    },
+  };
+  return { trust, writes };
+}
+
+test("with trustRepository on, specify records trust for the deck before Claude starts", async () => {
   await withWorld(async (world) => {
-    assert.equal(bridgeCheckout(world.entryLink), world.checkout);
-    const repositoryRoot = realpathSync(fileURLToPath(new URL("../../..", import.meta.url)));
-    assert.equal(bridgeCheckout(fileURLToPath(new URL("../../../scripts/bridge.ts", import.meta.url))), repositoryRoot);
+    const { trust, writes } = recordedTrust(world, true);
+    const result = await runSpecifyCommand(["demo", "--readiness"], dependencies(world, "hc", { trust }));
+    assert.equal(result.kind === "report" && result.report.ok, true);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].terminals, 0);
+    assert.deepEqual(JSON.parse(writes[0].content), { projects: { [world.deck]: { hasTrustDialogAccepted: true } } });
+  });
+});
+
+test("with trustRepository off, or with Pi, specify records no trust", async () => {
+  await withWorld(async (world) => {
+    for (const [on, harness] of [
+      [false, "claude"],
+      [true, "pi"],
+    ] as const) {
+      const { trust, writes } = recordedTrust(world, on);
+      const result = await runSpecifyCommand(
+        ["demo", "--readiness", "--harness-type", harness],
+        dependencies(world, "hc", { trust }),
+      );
+      assert.equal(result.kind === "report" && result.report.ok, true);
+      assert.deepEqual(writes, []);
+    }
+  });
+});
+
+test("a failed trust write is a warning, and the session still opens", async () => {
+  await withWorld(async (world) => {
+    const { trust } = recordedTrust(world, true);
+    trust.files.rename = () => {
+      throw new Error("EACCES");
+    };
+    const result = await runSpecifyCommand(["demo", "--readiness"], dependencies(world, "hc", { trust }));
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.ok, true);
+    assert.match(result.report.warnings?.[0] ?? "", /could not record Claude's trust for .*EACCES/);
+  });
+});
+
+test("without a deck, or with its folder deleted, specify gives deck-missing and opens nothing", async () => {
+  await withWorld(async (world) => {
+    const attempts = [
+      { homeDirectory: join(world.root, "empty-home"), message: /^No deck is set up\./ },
+      { homeDirectory: world.root, message: /^The deck's folder .* is missing\./ },
+    ];
+    rmSync(world.deck, { recursive: true });
+    for (const { homeDirectory, message } of attempts) {
+      for (const backend of ["hc", "herdr"] as const) {
+        const result = await runSpecifyCommand(
+          ["demo", "--readiness"],
+          dependencies(world, backend, { homeDirectory }),
+        );
+        assert.ok(result.kind === "report");
+        assert.equal(result.report.error?.code, "deck-missing");
+        assert.equal(result.code, 3);
+        assert.match(result.report.message, message);
+        assert.match(result.report.message, /Run bridge deck init\./);
+      }
+    }
+    assertNothingOpened(world);
   });
 });
 
@@ -318,6 +389,7 @@ test("bridge specify --json prints exactly the repository, backend, harness type
       code = await main(["specify", "demo", "--readiness", "--json"], world.runner, {
         PATH: join(world.root, "bin"),
         HC_TERMINAL_ID: "t0",
+        XDG_CONFIG_HOME: join(world.root, ".config"),
       });
     } finally {
       process.stdout.write = original;
@@ -330,7 +402,7 @@ test("bridge specify --json prints exactly the repository, backend, harness type
       space: "nautilus-repo-demo",
     });
     const session = world.hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "specify");
-    assert.equal(session?.cwd, realpathSync(fileURLToPath(new URL("../../..", import.meta.url))));
+    assert.equal(session?.cwd, world.deck);
     assert.deepEqual(session?.sent, [REQUEST]);
   });
 });
