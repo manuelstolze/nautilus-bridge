@@ -26,17 +26,19 @@ const TIMEOUT = 60_000;
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 const failed = (stderr: string, code = 1): CommandResult => ({ code, stdout: "", stderr });
 
-// Herdr commands go to the in-memory Herdr; Git commands get the answer that
-// `git` gives for their subcommand, or succeed with no output.
+// Herdr commands go to the in-memory Herdr; Git commands get the next queued
+// answer for their subcommand, then the answer that `git` gives for it, or
+// succeed with no output.
 class Machine implements Runner {
   readonly herdr = new InMemoryHerdr(() => 0);
   readonly git = new Map<string, CommandResult>();
+  readonly gitSequences = new Map<string, CommandResult[]>();
   readonly gitCalls: Array<{ args: string[]; timeoutMs?: number | undefined }> = [];
 
   run(command: string, args: string[], options?: { timeoutMs?: number }): CommandResult {
     if (command !== "git") return this.herdr.run(command, args);
     this.gitCalls.push({ args, timeoutMs: options?.timeoutMs });
-    return this.git.get(args[2]) ?? ok();
+    return this.gitSequences.get(args[2])?.shift() ?? this.git.get(args[2]) ?? ok();
   }
 
   gitCommands(): string[] {
@@ -257,6 +259,47 @@ test("the helm removes the workspace, the worktree, and the branch, and refreshe
     () => hasOrigin(machine, REPOSITORY),
     (error: unknown) => error instanceof WorktreeError && error.message === "git remote failed: not a repository",
   );
+});
+
+test("the helm retries the base refresh once after a ref-lock race and runs no base ls-remote", () => {
+  const lock = failed("error: cannot lock ref 'refs/remotes/origin/main': is at 5d6e7f8 but expected 1a2b3c4");
+  const machine = new Machine();
+  machine.gitSequences.set("fetch", [lock, ok()]);
+  const pauses: number[] = [];
+
+  assert.equal(
+    refreshRemoteRefs(machine, REPOSITORY, "main", BRANCH, TIMEOUT, (milliseconds) => pauses.push(milliseconds)),
+    undefined,
+  );
+  assert.deepEqual(machine.gitCommands(), [
+    "fetch origin refs/heads/main:refs/remotes/origin/main",
+    "fetch origin refs/heads/main:refs/remotes/origin/main",
+    `ls-remote --exit-code --heads origin ${BRANCH}`,
+  ]);
+  assert.deepEqual(pauses, [1_000]);
+
+  const repeated = new Machine();
+  const second = failed("error: cannot lock ref 'refs/remotes/origin/main': again");
+  repeated.gitSequences.set("fetch", [lock, second]);
+  assert.deepEqual(
+    refreshRemoteRefs(repeated, REPOSITORY, "main", BRANCH, TIMEOUT, () => undefined),
+    second,
+  );
+  assert.deepEqual(repeated.gitCommands(), [
+    "fetch origin refs/heads/main:refs/remotes/origin/main",
+    "fetch origin refs/heads/main:refs/remotes/origin/main",
+  ]);
+
+  const other = new Machine();
+  other.git.set("fetch", failed("could not reach origin"));
+  const noPauses: number[] = [];
+  assert.equal(
+    refreshRemoteRefs(other, REPOSITORY, "main", BRANCH, TIMEOUT, (milliseconds) => noPauses.push(milliseconds))
+      ?.stderr,
+    "could not reach origin",
+  );
+  assert.equal(other.gitCommands().length, 1);
+  assert.deepEqual(noPauses, []);
 });
 
 test("the helm opens a worktree without a workspace before it removes it", () => {
