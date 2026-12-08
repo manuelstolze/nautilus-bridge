@@ -1,3 +1,4 @@
+import { blockingSleep, fetchBranch, parseLsRemoteCommit, type Sleeper } from "./branch-fetch.ts";
 import type { JsonRecord, Runner } from "./types.ts";
 
 // The credentials in a remote URL must not appear in an error message.
@@ -49,12 +50,14 @@ function errorMessage(error: unknown): string {
 
 // Move a local default branch only when the remote contains it and Git can
 // fast-forward it without overwriting local work. A warning never stops the
-// delegation or cleanup that called this function.
+// delegation or cleanup that called this function. The fetch tolerates a
+// race with another fetch of the same ref (see fetchBranch).
 export function fastForwardDefaultBranch(
   runner: Runner,
   repositoryPath: string,
   branch: string,
   fetched: boolean,
+  sleep: Sleeper = blockingSleep,
 ): string | undefined {
   try {
     const origin = runner.run("git", ["-C", repositoryPath, "remote", "get-url", "origin"]);
@@ -73,11 +76,11 @@ export function fastForwardDefaultBranch(
         return kept(branch, `could not fetch ${branch} from origin: ${gitError(remoteBranch)}`);
       }
 
-      const fetchedBranch = runner.run(
-        "git",
-        ["-C", repositoryPath, "fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`],
-        FETCH_TIMEOUT,
-      );
+      const fetchedBranch = fetchBranch(runner, repositoryPath, branch, {
+        ...FETCH_TIMEOUT,
+        expectedCommit: parseLsRemoteCommit(remoteBranch.stdout),
+        sleep,
+      });
       if (fetchedBranch.code !== 0) {
         return kept(branch, `could not fetch ${branch} from origin: ${gitError(fetchedBranch)}`);
       }
