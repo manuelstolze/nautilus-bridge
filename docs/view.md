@@ -12,7 +12,7 @@ bridge view [--no-watch]
 
 ### Startup checks
 
-The viewer needs the Logbook and at least one volume. A failed `bridge view` prints its message on standard error. Before it draws the screen, it runs `logbook --version --json` and requires version `^2.0 || ^0.1`. An old or unreadable version stops the viewer with `module-version-unsupported`, an external error with exit code 4, and says to run `git pull && npm ci` in the Logbook checkout.
+The viewer needs the Logbook and at least one volume. A failed `bridge view` prints its message on standard error. Before it draws the screen, it runs `logbook --version --json` and requires version `^2.0 || ^0.1`. An old or unreadable version stops the viewer with `module-version-unsupported`, an external error with exit code 4, and says to run `brew upgrade nautilus-logbook`, or `git pull && npm ci` in the checkout that `NAUTILUS_LOGBOOK` names.
 
 - Without the Logbook command, found as in [Finding them](structure.md#finding-them), it returns `logbook-unavailable`, an external error with exit code 4. The message says that the command is not available on `PATH` or through `NAUTILUS_LOGBOOK`.
 - It runs `logbook check --json` once. When a warning says no volume is registered, it returns `refused`, exit code 3, and prints ``The Logbook has no volume. Create one with `logbook init <name> <path>`.``

@@ -11,7 +11,7 @@ bridge unqueue <change-id> [--json]
 
 Failed command output and shared exit codes follow [Command errors](structure.md#command-errors).
 
-Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^2.0 || ^0.1`. Before it calls Charts, it reads `charts --version --json` once and requires `^4.0 || ^0.1`. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
+Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^2.0 || ^0.1`. Before it calls Charts, it reads `charts --version --json` once and requires `^4.0 || ^0.1`. An old or unreadable Logbook version stops the command and says to run `brew upgrade nautilus-logbook`, or `git pull && npm ci` in the checkout that `NAUTILUS_LOGBOOK` names. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
 
 `bridge-tasks` proposes queuing by default after task approval, in the main session also when a subagent drafted the task list, in one confirmation line: `Queue <change-id> on <branch> with <harness-type>, model <model>, review <yes|no>? (yes / change / no)`. Only the change owner's `yes` runs `bridge queue`. `change` lets the change owner edit the branch, harness type, model, or review request and shows the line again. `no` or no answer queues nothing. The change owner may ask for `bridge-delegate` directly as a fallback. Unrecorded changes are never queued.
 

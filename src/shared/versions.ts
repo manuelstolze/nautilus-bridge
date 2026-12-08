@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { moduleTransport } from "./modules.ts";
 import type { CommandResult, ModuleLocation } from "./types.ts";
 import { fileURLToPath } from "node:url";
@@ -108,8 +109,11 @@ export async function checkModuleVersion(
   };
 }
 
-export function logbookVersionMessage(check: ModuleVersionCheck): string {
-  return `Logbook version ${check.version ?? "unknown"} is not supported. Supported range is ${MODULE_VERSION_RANGES.logbook}. Update in the Logbook module with \`git pull && npm ci\`.`;
+export function logbookVersionMessage(check: ModuleVersionCheck, location: ModuleLocation): string {
+  // An override runs <checkout>/bin/logbook.js; any other Logbook is the Homebrew formula.
+  const script = location.overridden ? location.args[0] : undefined;
+  const update = script ? `git pull && npm ci in ${dirname(dirname(script))}` : "brew upgrade nautilus-logbook";
+  return `Logbook version ${check.version ?? "unknown"} is not supported. Supported range is ${MODULE_VERSION_RANGES.logbook}. Update it with ${update}.`;
 }
 
 export function moduleVersion(output: string, module: ModuleName): string | undefined {

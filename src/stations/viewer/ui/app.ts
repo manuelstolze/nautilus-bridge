@@ -65,7 +65,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     const version = await checkModuleVersion(options.logbook, "logbook", run);
     if (!version.supported) {
       return fail(
-        bridgeError("module-version-unsupported", logbookVersionMessage(version), {
+        bridgeError("module-version-unsupported", logbookVersionMessage(version, options.logbook), {
           module: "logbook",
           version: version.version ?? "unknown",
           supported_range: MODULE_VERSION_RANGES.logbook,

@@ -183,7 +183,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
       runner.run(command, commandArgs),
     );
     if (!version.supported)
-      return refuse("module-version-unsupported", logbookVersionMessage(version), {
+      return refuse("module-version-unsupported", logbookVersionMessage(version, modules.logbook), {
         module: "logbook",
         version: version.version ?? "unknown",
         supported_range: MODULE_VERSION_RANGES.logbook,
@@ -337,7 +337,7 @@ export async function runUnqueue(args: string[], dependencies: QueueDependencies
       dependencies.runner.run(command, commandArgs),
     );
     if (!version.supported) {
-      const typed = bridgeError("module-version-unsupported", logbookVersionMessage(version), {
+      const typed = bridgeError("module-version-unsupported", logbookVersionMessage(version, modules.logbook), {
         change: changeId,
         module: "logbook",
         version: version.version ?? "unknown",

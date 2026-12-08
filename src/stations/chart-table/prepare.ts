@@ -274,7 +274,7 @@ export async function runPrepare(args: string[], dependencies: PrepareDependenci
         runner.run(command, commandArgs),
       );
       if (!version.supported) {
-        const typed = bridgeError("module-version-unsupported", logbookVersionMessage(version), {
+        const typed = bridgeError("module-version-unsupported", logbookVersionMessage(version, modules.logbook), {
           module: "logbook",
           version: version.version ?? "unknown",
           supported_range: MODULE_VERSION_RANGES.logbook,
