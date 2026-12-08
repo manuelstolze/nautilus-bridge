@@ -2738,6 +2738,91 @@ test("--harness-type claude asks the agent pane for Claude through main, and Pi 
   }
 });
 
+test("delegate uses the saved harness and model when the change records none", async () => {
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsDirectory = join(configHome, "nautilus-bridge");
+    await mkdir(settingsDirectory, { recursive: true });
+    await writeFile(
+      join(settingsDirectory, "settings.json"),
+      JSON.stringify({
+        version: 1,
+        harnessType: "claude",
+        harnessModel: "sonnet",
+      }),
+    );
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const runner = routedRunner(fake, { hc });
+    const env = { ...environment(fixture), XDG_CONFIG_HOME: configHome, HC_TERMINAL_ID: "t0" };
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        runner,
+        env,
+        logbookFor(fake),
+      ),
+    );
+
+    assert.equal(code, 0, output);
+    const report = JSON.parse(output) as { agent: string };
+    assert.equal(report.agent, "claude");
+    const agent = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.deepEqual(agent?.argv, ["/opt/bin/claude", "--model", "sonnet"]);
+  });
+});
+
+test("given harness types and recorded models take priority over saved defaults", async () => {
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsDirectory = join(configHome, "nautilus-bridge");
+    await mkdir(settingsDirectory, { recursive: true });
+    await writeFile(
+      join(settingsDirectory, "settings.json"),
+      JSON.stringify({ version: 1, harnessType: "claude", harnessModel: "sonnet" }),
+    );
+    const fake = new FakeRunner(fixture);
+    const env = { ...environment(fixture), XDG_CONFIG_HOME: configHome };
+    const run = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "pi"],
+      fake,
+      env,
+      logbookFor(fake),
+      paneFor(fake),
+    );
+    assert.equal(run.kind, "report");
+    if (run.kind === "report") assert.equal(run.report.agent, "pi");
+    assert.equal(paneFor(fake).prepared[0]?.harnessType, "pi");
+    assert.equal((paneFor(fake).prepared[0] as PrepareOptions & { model?: string }).model, undefined);
+  });
+
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    const settingsDirectory = join(configHome, "nautilus-bridge");
+    await mkdir(settingsDirectory, { recursive: true });
+    await writeFile(
+      join(settingsDirectory, "settings.json"),
+      JSON.stringify({ version: 1, harnessType: "claude", harnessModel: "sonnet" }),
+    );
+    const fake = new FakeRunner(fixture);
+    fake.change.harness_type = "claude";
+    fake.change.harness_model = "opus";
+    const hc = new InMemoryHc(() => 0, fake);
+    const runner = routedRunner(fake, { hc });
+    const { code, output } = await captureStdout(() =>
+      main(
+        ["delegate", "NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--json"],
+        runner,
+        { ...environment(fixture), XDG_CONFIG_HOME: configHome, HC_TERMINAL_ID: "t0" },
+        logbookFor(fake),
+      ),
+    );
+    assert.equal(code, 0, output);
+    const agent = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.deepEqual(agent?.argv, ["/opt/bin/claude", "--model", "opus"]);
+  });
+});
+
 test("the Bridge offers the same agents as the picker script", async () => {
   const script = await readFile(PICKER, "utf8");
   const list = /^HARNESS_TYPES="([^"]*)"$/m.exec(script)?.[1];

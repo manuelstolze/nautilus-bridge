@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { harnessModels, isKnownModel } from "../../shared/harness-models.ts";
 import { discoverModules } from "../../shared/modules.ts";
+import { readSettings } from "../../shared/settings.ts";
 import type { Change, Logbook } from "../../shared/logbook.ts";
 import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
@@ -18,7 +19,13 @@ import {
   resolveBase,
 } from "./repository.ts";
 export { recordableRemote, withoutUserInfo } from "./repository.ts";
-import { HARNESS_TYPE_NAMES, herdrAgentName, isHarnessType, type HarnessType } from "./harness-types.ts";
+import {
+  defaultHarness,
+  HARNESS_TYPE_NAMES,
+  herdrAgentName,
+  isHarnessType,
+  type HarnessType,
+} from "./harness-types.ts";
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type PrepareOptions, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
@@ -115,9 +122,14 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   if ("message" in read) return read;
   const { repositoryId, recordedChange, machine, recordedSpecBody, unrecordedPaths } = read;
 
+  const savedHarness = defaultHarness(readSettings(environment, homeDirectory));
   const harnessModel =
     options.model ??
-    (recordedChange?.harnessModel && recordedChange.harnessModel !== "none" ? recordedChange.harnessModel : "default");
+    (recordedChange?.harnessModel && recordedChange.harnessModel !== "none"
+      ? recordedChange.harnessModel
+      : options.harnessType === savedHarness.harnessType
+        ? savedHarness.harnessModel
+        : "default");
   const modelList = harnessModels(environment, homeDirectory);
   addWarnings(baseDetails, modelList.warnings);
   if (!isKnownModel(options.harnessType, harnessModel, modelList.models)) {

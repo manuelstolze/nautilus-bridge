@@ -104,16 +104,24 @@ async function run(
   changes: Change[],
   configure: (runner: FakeRunner) => void = () => {},
   useInMemoryLogbook = true,
+  settings?: Record<string, unknown>,
 ): Promise<Run> {
   const root = await mkdtemp(join(tmpdir(), "bridge-queue-"));
   try {
     const repository = join(root, "repository");
     const logbookDirectory = join(root, "logbook");
     const charts = join(root, "charts");
-    for (const path of [repository, join(logbookDirectory, "bin"), join(charts, "bin")])
+    const configHome = join(root, "config");
+    for (const path of [
+      repository,
+      join(logbookDirectory, "bin"),
+      join(charts, "bin"),
+      join(configHome, "nautilus-bridge"),
+    ])
       await mkdir(path, { recursive: true });
     await writeFile(join(logbookDirectory, "bin", "logbook.js"), "process.exit(0);\n");
     await writeFile(join(charts, "bin", "charts.js"), "process.exit(0);\n");
+    if (settings) await writeFile(join(configHome, "nautilus-bridge", "settings.json"), JSON.stringify(settings));
     const runner = new FakeRunner(repository);
     configure(runner);
     const logbook = createInMemoryLogbook({ changes });
@@ -121,7 +129,12 @@ async function run(
     let stderr = "";
     const dependencies = {
       runner,
-      environment: { NAUTILUS_HOME: root, NAUTILUS_LOGBOOK: logbookDirectory, NAUTILUS_CHARTS: charts },
+      environment: {
+        NAUTILUS_HOME: root,
+        NAUTILUS_LOGBOOK: logbookDirectory,
+        NAUTILUS_CHARTS: charts,
+        XDG_CONFIG_HOME: configHome,
+      },
       homeDirectory: root,
       ...(useInMemoryLogbook ? { logbook } : {}),
       stdout: (text: string) => {
@@ -153,6 +166,53 @@ test("queue records the branch, harness type, and remote of an approved change, 
     result.stdout,
     /Queued NBR-0006 on branch feat\/NBR-0006-sample with harness type pi, model default, review no\./,
   );
+});
+
+test("queue uses saved harness and model defaults when the change has none", async () => {
+  const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--json"], [change()], () => {}, true, {
+    version: 1,
+    harnessType: "claude",
+    harnessModel: "sonnet",
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    {
+      operation: "record",
+      changeId: "NBR-0006",
+      fields: { branch: BRANCH, harnessType: "claude", harnessModel: "sonnet", remote: ORIGIN },
+    },
+    { operation: "queue", changeId: "NBR-0006" },
+  ]);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.harness_type, "claude");
+  assert.equal(output.harness_model, "sonnet");
+});
+
+test("recorded or given harness values beat saved defaults", async () => {
+  const settings = { version: 1, harnessType: "claude", harnessModel: "sonnet" };
+  const recorded = await run(
+    "queue",
+    ["NBR-0006", "--branch", BRANCH, "--json"],
+    [change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN })],
+    () => {},
+    true,
+    settings,
+  );
+  assert.equal(recorded.code, 0, recorded.stderr);
+  assert.equal((JSON.parse(recorded.stdout) as Record<string, unknown>).harness_type, "pi");
+  assert.equal((JSON.parse(recorded.stdout) as Record<string, unknown>).harness_model, "default");
+
+  const given = await run(
+    "queue",
+    ["NBR-0006", "--branch", BRANCH, "--harness-type", "pi", "--json"],
+    [change()],
+    () => {},
+    true,
+    settings,
+  );
+  assert.equal(given.code, 0, given.stderr);
+  assert.equal((JSON.parse(given.stdout) as Record<string, unknown>).harness_type, "pi");
+  assert.equal((JSON.parse(given.stdout) as Record<string, unknown>).harness_model, "default");
 });
 
 test("queue records an allowed model and review request", async () => {

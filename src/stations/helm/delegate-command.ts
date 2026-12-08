@@ -4,6 +4,7 @@ import { booleanOption, integerOption, parseCommandArguments, stringOption } fro
 import { bridgeCommand } from "../../shared/commands.ts";
 import { errorExitCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook } from "../../shared/logbook.ts";
+import { readSettings } from "../../shared/settings.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { CHANGE_ID, type Environment, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
@@ -11,7 +12,7 @@ import type { AgentPane } from "./agent-pane.ts";
 import { detectBackend } from "./backend.ts";
 import { DELEGATE_TEMPLATE_PATH } from "./delegate-prompt.ts";
 import { stop, type Report } from "./delegate-report.ts";
-import { DEFAULT_HARNESS_TYPE, isHarnessType } from "./harness-types.ts";
+import { defaultHarness, isHarnessType } from "./harness-types.ts";
 import { agentPaneFor, DEFAULT_TIMEOUT_MS, delegate, realRuntime, type DelegateOptions } from "./helm.ts";
 
 // `bridge delegate` on the command line: its arguments and its report.
@@ -26,7 +27,7 @@ export async function runDelegateCommand(
   logbookOverride?: Logbook,
   agentPaneOverride?: AgentPane,
 ): Promise<DelegateCommandResult> {
-  const options = parseDelegateOptions(args);
+  const options = parseDelegateOptions(args, environment);
   if (typeof options === "object" && "error" in options) {
     const report: Report = stop("usage", options.error, { claimed: false });
     return { kind: "report", code: errorExitCode(report.error!), report, json: args.includes("--json") };
@@ -77,7 +78,7 @@ export async function runDelegateCommand(
   return { kind: "report", code: report.ok ? 0 : errorExitCode(report.error!), report, json: options.json };
 }
 
-function parseDelegateOptions(args: string[]): DelegateOptions | "help" | { error: string } {
+function parseDelegateOptions(args: string[], environment: Environment): DelegateOptions | "help" | { error: string } {
   const parsed = parseCommandArguments(bridgeCommand("delegate"), args);
   if (!parsed.ok) return { error: parsed.message };
   if (parsed.help) return "help";
@@ -90,6 +91,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" | { erro
   const withReview = booleanOption(options, "with-review");
   if (withReview && !resume) return { error: "--with-review is valid only with --resume" };
   const givenHarnessType = stringOption(options, "harness-type");
+  const savedHarness = defaultHarness(readSettings(environment, homedir()));
   const repoPath = stringOption(options, "repo-path");
   return {
     changeId,
@@ -97,7 +99,7 @@ function parseDelegateOptions(args: string[]): DelegateOptions | "help" | { erro
     base: stringOption(options, "base") ?? "",
     repoPath: repoPath === undefined ? undefined : resolve(repoPath),
     harnessType:
-      givenHarnessType !== undefined && isHarnessType(givenHarnessType) ? givenHarnessType : DEFAULT_HARNESS_TYPE,
+      givenHarnessType !== undefined && isHarnessType(givenHarnessType) ? givenHarnessType : savedHarness.harnessType,
     harnessTypeGiven: givenHarnessType !== undefined,
     model: stringOption(options, "model"),
     resume,

@@ -4,6 +4,7 @@ import { bridgeError, bridgeErrorOutput, errorExitCode, moduleError } from "../.
 import { harnessModels, isKnownModel, type HarnessType } from "../../shared/harness-models.ts";
 import type { BridgeError, ErrorCode } from "../../shared/errors.ts";
 import { createLogbook, type Logbook, type RecordedFields } from "../../shared/logbook.ts";
+import { readSettings } from "../../shared/settings.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { ticketMismatch } from "../../shared/scope.ts";
@@ -12,7 +13,7 @@ import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts"
 import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
 import { bridgeCommand } from "../../shared/commands.ts";
 import { findRepository } from "../../shared/repository.ts";
-import { HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
+import { defaultHarness, HARNESS_TYPES as HARNESS_PICKER } from "./harness-types.ts";
 import {
   emptyRepositoryHint,
   invalidBranchName,
@@ -206,7 +207,10 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   const shown = await logbook.show(changeId);
   if (!shown.ok) return forward(shown.failure?.code ?? "external", shown.error, shown.failure?.details);
   const change = shown.value;
-  const harnessType = parsed.harnessType ?? change.harnessType ?? undefined;
+  const settings = readSettings(dependencies.environment, dependencies.homeDirectory ?? homedir());
+  const savedHarness = defaultHarness(settings);
+  const harnessType =
+    parsed.harnessType ?? change.harnessType ?? (savedHarness.harnessTypeSaved ? savedHarness.harnessType : undefined);
   if (!harnessType) {
     return refuse("usage", "queue requires --harness-type <type> or a recorded harness type.");
   }
@@ -225,16 +229,16 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
       return refuse("not-approved", `${name}.md must be approved before ${changeId} is queued.`, { documents: [name] });
   }
   if (change.claimedBy !== null) return refuse("refused", `${changeId} is claimed by ${change.claimedBy}.`);
-  let modelWarnings: string[] = [];
-  if (parsed.model !== undefined) {
-    const modelList = harnessModels(dependencies.environment, dependencies.homeDirectory ?? homedir());
-    modelWarnings = modelList.warnings;
-    if (!isKnownModel(harnessType as HarnessType, parsed.model, modelList.models)) {
-      return refuse(
-        "usage",
-        `unknown harness model ${parsed.model} for ${harnessType}. Valid models: ${modelList.models[harnessType as HarnessType].join(", ")}.`,
-      );
-    }
+  const recordedModel = change.harnessModel && change.harnessModel !== "none" ? change.harnessModel : undefined;
+  const savedModel = harnessType === savedHarness.harnessType ? savedHarness.harnessModel : "default";
+  const harnessModel = parsed.model ?? recordedModel ?? savedModel;
+  const modelList = harnessModels(dependencies.environment, dependencies.homeDirectory ?? homedir());
+  const modelWarnings = [...settings.warnings, ...(harnessModel !== "default" ? modelList.warnings : [])];
+  if (parsed.model !== undefined && !isKnownModel(harnessType as HarnessType, parsed.model, modelList.models)) {
+    return refuse(
+      "usage",
+      `unknown harness model ${parsed.model} for ${harnessType}. Valid models: ${modelList.models[harnessType as HarnessType].join(", ")}.`,
+    );
   }
   if (change.branch !== null && change.branch !== branch) {
     return refuse("branch-mismatch", `${changeId} already records branch ${change.branch}.`);
@@ -259,9 +263,14 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   const fields: RecordedFields = {};
   if (change.branch !== branch) fields.branch = branch;
   if (change.harnessType !== harnessType) fields.harnessType = harnessType;
-  if (parsed.model !== undefined) {
-    const recordedModel = parsed.model === "default" ? "none" : parsed.model;
-    if ((change.harnessModel ?? "none") !== recordedModel) fields.harnessModel = recordedModel;
+  const modelToRecord =
+    parsed.model ??
+    (!recordedModel && savedHarness.harnessModelSaved && harnessType === savedHarness.harnessType
+      ? savedHarness.harnessModel
+      : undefined);
+  if (modelToRecord !== undefined) {
+    const nextModel = modelToRecord === "default" ? "none" : modelToRecord;
+    if ((change.harnessModel ?? "none") !== nextModel) fields.harnessModel = nextModel;
   }
   const reviewRequest = parsed.reviewRequest ?? change.reviewRequest;
   if (parsed.reviewRequest !== undefined && parsed.reviewRequest !== change.reviewRequest) {
@@ -283,7 +292,6 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     warnings.push(...queued.warnings);
   }
 
-  const harnessModel = parsed.model ?? change.harnessModel ?? "default";
   const reviewLabel = reviewRequest ? "yes" : "no";
   const changed = Object.keys(fields).length > 0 || !change.queued || targetChanged;
   const message = changed
