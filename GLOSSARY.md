@@ -70,6 +70,9 @@ _Avoid_: pinned machine, assigned machine
 The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
 
+**Watcher settings**:
+The per-machine limits and default harness that the watcher and delegation read, changed with `bridge settings`.
+
 **Delegation pause**:
 The change owner's choice that the watcher on one machine delegates no queued change until they lift it. The watcher keeps following merge requests, marking changes done, and cleaning up. Queued changes stay queued, and the pause lasts across watcher restarts.
 _Avoid_: Auto-delegation off, watcher pause, paused queue
