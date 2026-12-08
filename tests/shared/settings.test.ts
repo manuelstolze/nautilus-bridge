@@ -29,7 +29,15 @@ test("a missing settings file means off, without a warning", () => {
   withConfig((environment, path) => {
     assert.deepEqual(readSettings(environment, "/unused-home"), {
       path,
-      settings: { trustRepository: false },
+      settings: {
+        trustRepository: false,
+        maxAgents: 3,
+        maxReviews: 1,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: true, maxReviews: true, interval: true, harnessType: true, harnessModel: true },
       warnings: [],
     });
   });
@@ -84,6 +92,16 @@ test("bridge settings --trust-repository on creates the file with version 1", ()
       path,
       trust_repository: true,
       deck: null,
+      max_agents: 3,
+      max_agents_default: true,
+      max_reviews: 1,
+      max_reviews_default: true,
+      interval: 300,
+      interval_default: true,
+      harness_type: "pi",
+      harness_type_default: true,
+      harness_model: "default",
+      harness_model_default: true,
       changed: true,
       warnings: [],
     });
@@ -126,7 +144,10 @@ test("bridge settings shows the settings without writing, and warns on an invali
     const shown = runSettingsCommand([], environment, "/unused-home");
     assert.ok(shown.kind === "report");
     assert.equal(shown.json, false);
-    assert.equal(settingsText(shown.report), `settings: ${path}\ntrust repository: off\ndeck: not set\n`);
+    assert.equal(
+      settingsText(shown.report),
+      `settings: ${path}\ntrust repository: off\ndeck: not set\nmax agents: 3 (default)\nmax reviews: 1 (default)\ninterval: 300 (default)\nharness type: pi (default)\nharness model: default (default)\n`,
+    );
     assert.equal(existsSync(path), false);
     writeSettings(path, "[]");
     const invalid = runSettingsCommand(["--json"], environment, "/unused-home");
@@ -219,6 +240,45 @@ test("bridge settings removes values set to default", () => {
     );
     assert.ok(result.kind === "report");
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1 });
+  });
+});
+
+test("bridge settings reports each effective default in text and JSON", () => {
+  withConfig((environment) => {
+    const result = runSettingsCommand(["--json"], environment, "/unused-home");
+    assert.ok(result.kind === "report");
+    assert.deepEqual(
+      [
+        result.report.max_agents,
+        result.report.max_reviews,
+        result.report.interval,
+        result.report.harness_type,
+        result.report.harness_model,
+      ],
+      [3, 1, 300, "pi", "default"],
+    );
+    assert.ok(
+      result.report.max_agents_default &&
+        result.report.max_reviews_default &&
+        result.report.interval_default &&
+        result.report.harness_type_default &&
+        result.report.harness_model_default,
+    );
+    assert.equal(result.report.trust_repository, false);
+    assert.equal(result.report.changed, false);
+  });
+});
+
+test("an invalid setting key reports a warning and uses its default", () => {
+  withConfig((environment, path) => {
+    writeSettings(path, JSON.stringify({ version: 1, maxAgents: 0, maxReviews: 2 }));
+    const result = runSettingsCommand(["--json"], environment, "/unused-home");
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.max_agents, 3);
+    assert.equal(result.report.max_agents_default, true);
+    assert.equal(result.report.max_reviews, 2);
+    assert.equal(result.report.max_reviews_default, false);
+    assert.match(result.report.warnings[0] ?? "", /maxAgents/);
   });
 });
 

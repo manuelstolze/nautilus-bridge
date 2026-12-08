@@ -8,22 +8,52 @@ import { isMissingFile } from "./files.ts";
 import type { Environment } from "./types.ts";
 
 // The Bridge's per-machine settings. A missing key uses its command default.
+export const DEFAULT_WATCH_SETTINGS = {
+  maxAgents: 3,
+  maxReviews: 1,
+  interval: 300,
+  harnessType: "pi",
+  harnessModel: "default",
+} as const;
+
 export type BridgeSettings = {
   trustRepository: boolean;
   deck?: string;
-  maxAgents?: number;
-  maxReviews?: number;
-  interval?: number;
-  harnessType?: "pi" | "claude";
-  harnessModel?: string;
+  maxAgents: number;
+  maxReviews: number;
+  interval: number;
+  harnessType: "pi" | "claude";
+  harnessModel: string;
 };
-export type SettingsRead = { path: string; settings: BridgeSettings; warnings: string[] };
+export type SettingDefaults = {
+  maxAgents: boolean;
+  maxReviews: boolean;
+  interval: boolean;
+  harnessType: boolean;
+  harnessModel: boolean;
+};
+export type SettingsRead = {
+  path: string;
+  settings: BridgeSettings;
+  defaults: SettingDefaults;
+  warnings: string[];
+};
 
 export type SettingsReport = {
   ok: true;
   path: string;
   trust_repository: boolean;
   deck: string | null;
+  max_agents: number;
+  max_agents_default: boolean;
+  max_reviews: number;
+  max_reviews_default: boolean;
+  interval: number;
+  interval_default: boolean;
+  harness_type: "pi" | "claude";
+  harness_type_default: boolean;
+  harness_model: string;
+  harness_model_default: boolean;
   changed: boolean;
   warnings: string[];
 };
@@ -44,19 +74,34 @@ export function settingsPath(environment: Environment = process.env, home = home
 // off, with a warning that names the file.
 export function readSettings(environment: Environment = process.env, home = homedir()): SettingsRead {
   const path = settingsPath(environment, home);
-  const off: BridgeSettings = { trustRepository: false };
+  const defaults = defaultSettings();
   let content: string;
   try {
     content = readFileSync(path, "utf8");
   } catch (error) {
-    if (isMissingFile(error)) return { path, settings: off, warnings: [] };
-    return { path, settings: off, warnings: [`Cannot read Bridge settings ${path}: ${errorText(error)}; using off.`] };
+    if (isMissingFile(error)) return { path, settings: defaults, defaults: defaultFlags(), warnings: [] };
+    return {
+      path,
+      settings: defaults,
+      defaults: defaultFlags(),
+      warnings: [`Cannot read Bridge settings ${path}: ${errorText(error)}; using defaults.`],
+    };
   }
   const parsed = parseSettings(content);
   if (!parsed.ok) {
-    return { path, settings: off, warnings: [`Bridge settings ${path} are invalid: ${parsed.reason}; using off.`] };
+    return {
+      path,
+      settings: defaults,
+      defaults: defaultFlags(),
+      warnings: [`Bridge settings ${path} are invalid: ${parsed.reason}; using defaults.`],
+    };
   }
-  return { path, settings: parsed.settings, warnings: [] };
+  return {
+    path,
+    settings: parsed.settings,
+    defaults: parsed.defaults,
+    warnings: parsed.warnings.map((warning) => `Bridge settings ${path}: ${warning}`),
+  };
 }
 
 // Sets `trustRepository`, creating the file when it is missing. Other keys of
@@ -153,6 +198,16 @@ export function runSettingsCommand(
       path,
       trust_repository: current.settings.trustRepository,
       deck: current.settings.deck ?? null,
+      max_agents: current.settings.maxAgents,
+      max_agents_default: current.defaults.maxAgents,
+      max_reviews: current.settings.maxReviews,
+      max_reviews_default: current.defaults.maxReviews,
+      interval: current.settings.interval,
+      interval_default: current.defaults.interval,
+      harness_type: current.settings.harnessType,
+      harness_type_default: current.defaults.harnessType,
+      harness_model: current.settings.harnessModel,
+      harness_model_default: current.defaults.harnessModel,
       changed,
       warnings: [...warnings, ...current.warnings],
     },
@@ -164,13 +219,22 @@ export function settingsText(report: SettingsReport): string {
     `settings: ${report.path}`,
     `trust repository: ${report.trust_repository ? "on" : "off"}`,
     `deck: ${report.deck ?? "not set"}`,
+    `max agents: ${report.max_agents}${report.max_agents_default ? " (default)" : ""}`,
+    `max reviews: ${report.max_reviews}${report.max_reviews_default ? " (default)" : ""}`,
+    `interval: ${report.interval}${report.interval_default ? " (default)" : ""}`,
+    `harness type: ${report.harness_type}${report.harness_type_default ? " (default)" : ""}`,
+    `harness model: ${report.harness_model}${report.harness_model_default ? " (default)" : ""}`,
   ];
-  if (report.changed) lines.unshift(`Turned trust repository ${report.trust_repository ? "on" : "off"}.`);
+  if (report.changed) lines.unshift("Bridge settings changed.");
   for (const warning of report.warnings) lines.push(`warning: ${warning}`);
   return `${lines.join("\n")}\n`;
 }
 
-function parseSettings(content: string): { ok: true; settings: BridgeSettings } | { ok: false; reason: string } {
+function parseSettings(
+  content: string,
+):
+  | { ok: true; settings: BridgeSettings; defaults: SettingDefaults; warnings: string[] }
+  | { ok: false; reason: string } {
   let value: unknown;
   try {
     value = JSON.parse(content);
@@ -180,42 +244,85 @@ function parseSettings(content: string): { ok: true; settings: BridgeSettings } 
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ok: false, reason: "expected a JSON object" };
   }
-  const settings = value as Record<string, unknown>;
-  if (settings.version !== SETTINGS_VERSION) return { ok: false, reason: `expected "version": ${SETTINGS_VERSION}` };
-  const trust = settings.trustRepository;
+  const stored = value as Record<string, unknown>;
+  if (stored.version !== SETTINGS_VERSION) return { ok: false, reason: `expected "version": ${SETTINGS_VERSION}` };
+  const trust = stored.trustRepository;
   if (trust !== undefined && typeof trust !== "boolean") {
     return { ok: false, reason: 'expected "trustRepository" to be true or false' };
   }
-  const deck = settings.deck;
+  const deck = stored.deck;
   if (deck !== undefined && (typeof deck !== "string" || !isAbsolute(deck))) {
     return { ok: false, reason: 'expected "deck" to be an absolute path' };
   }
-  const maxAgents = readIntegerSetting(settings, "maxAgents", 1);
-  if (!maxAgents.ok) return maxAgents;
-  const maxReviews = readIntegerSetting(settings, "maxReviews", 1);
-  if (!maxReviews.ok) return maxReviews;
-  const interval = readIntegerSetting(settings, "interval", 60);
-  if (!interval.ok) return interval;
-  const harnessType = settings.harnessType;
-  if (harnessType !== undefined && harnessType !== "pi" && harnessType !== "claude") {
-    return { ok: false, reason: 'expected "harnessType" to be pi or claude' };
+  const settings = defaultSettings();
+  const defaults = defaultFlags();
+  const warnings: string[] = [];
+  settings.trustRepository = trust === true;
+  if (deck !== undefined) settings.deck = deck;
+  readStoredInteger(stored, "maxAgents", 1, settings, defaults, warnings);
+  readStoredInteger(stored, "maxReviews", 1, settings, defaults, warnings);
+  readStoredInteger(stored, "interval", 60, settings, defaults, warnings);
+  readStoredHarnessType(stored, settings, defaults, warnings);
+  readStoredHarnessModel(stored, settings, defaults, warnings);
+  return { ok: true, settings, defaults, warnings };
+}
+
+function defaultSettings(): BridgeSettings {
+  return { trustRepository: false, ...DEFAULT_WATCH_SETTINGS };
+}
+
+function defaultFlags(): SettingDefaults {
+  return { maxAgents: true, maxReviews: true, interval: true, harnessType: true, harnessModel: true };
+}
+
+function readStoredInteger<Key extends "maxAgents" | "maxReviews" | "interval">(
+  stored: Record<string, unknown>,
+  key: Key,
+  minimum: number,
+  settings: BridgeSettings,
+  defaults: SettingDefaults,
+  warnings: string[],
+): void {
+  const value = stored[key];
+  if (value === undefined) return;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum) {
+    warnings.push(`invalid "${key}"; using ${DEFAULT_WATCH_SETTINGS[key]}.`);
+    return;
   }
-  const harnessModel = settings.harnessModel;
-  if (harnessModel !== undefined && (typeof harnessModel !== "string" || harnessModel.length === 0)) {
-    return { ok: false, reason: 'expected "harnessModel" to be a non-empty name' };
+  settings[key] = value;
+  defaults[key] = false;
+}
+
+function readStoredHarnessType(
+  stored: Record<string, unknown>,
+  settings: BridgeSettings,
+  defaults: SettingDefaults,
+  warnings: string[],
+): void {
+  const value = stored.harnessType;
+  if (value === undefined) return;
+  if (value !== "pi" && value !== "claude") {
+    warnings.push('invalid "harnessType"; using pi.');
+    return;
   }
-  return {
-    ok: true,
-    settings: {
-      trustRepository: trust === true,
-      ...(deck !== undefined ? { deck } : {}),
-      ...(maxAgents.value !== undefined ? { maxAgents: maxAgents.value } : {}),
-      ...(maxReviews.value !== undefined ? { maxReviews: maxReviews.value } : {}),
-      ...(interval.value !== undefined ? { interval: interval.value } : {}),
-      ...(harnessType !== undefined ? { harnessType } : {}),
-      ...(harnessModel !== undefined ? { harnessModel } : {}),
-    },
-  };
+  settings.harnessType = value;
+  defaults.harnessType = false;
+}
+
+function readStoredHarnessModel(
+  stored: Record<string, unknown>,
+  settings: BridgeSettings,
+  defaults: SettingDefaults,
+  warnings: string[],
+): void {
+  const value = stored.harnessModel;
+  if (value === undefined) return;
+  if (typeof value !== "string" || value.length === 0) {
+    warnings.push('invalid "harnessModel"; using default.');
+    return;
+  }
+  settings.harnessModel = value;
+  defaults.harnessModel = false;
 }
 
 // Sets one key. Nothing is written when a valid file already holds the value.
@@ -236,7 +343,9 @@ function writeSettings(
   home: string,
 ): { changed: boolean; warnings: string[] } {
   const current = readSettings(environment, home);
-  const valid = current.warnings.length === 0;
+  const valid = current.warnings.every(
+    (warning) => !warning.startsWith("Cannot read") && !warning.includes(" are invalid:"),
+  );
   const existing = valid ? existingObject(current.path) : {};
   const next: Record<string, unknown> = { ...existing, version: SETTINGS_VERSION, ...updates };
   for (const key of removals) delete next[key];
@@ -254,7 +363,7 @@ function writeSettings(
     }
     throw error;
   }
-  const warnings = current.warnings.map((warning) => warning.replace(/; using off\.$/, "; replaced it."));
+  const warnings = current.warnings.map((warning) => warning.replace(/; using (?:off|defaults)\.$/, "; replaced it."));
   return { changed: true, warnings };
 }
 
@@ -263,19 +372,6 @@ function settingNumber(option: string, value: string, minimum: number): number |
     return `--${option} must be a whole number at least ${minimum}, or default`;
   }
   return Number(value);
-}
-
-function readIntegerSetting(
-  settings: Record<string, unknown>,
-  key: string,
-  minimum: number,
-): { ok: true; value?: number } | { ok: false; reason: string } {
-  const value = settings[key];
-  if (value === undefined) return { ok: true };
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum) {
-    return { ok: false, reason: `expected "${key}" to be a whole number at least ${minimum}` };
-  }
-  return { ok: true, value };
 }
 
 // The keys of a settings file that readSettings found valid, or none when it

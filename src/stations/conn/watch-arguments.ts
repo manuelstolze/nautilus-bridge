@@ -7,14 +7,15 @@ import {
 } from "../../shared/arguments.ts";
 import { bridgeCommand } from "../../shared/commands.ts";
 import type { Backend } from "../helm/backend.ts";
+import { DEFAULT_WATCH_SETTINGS } from "../../shared/settings.ts";
 import type { WatchLogOptions } from "./watch-log.ts";
 
 // The arguments of `bridge watch` and its help.
 
-export const DEFAULT_INTERVAL_SECONDS = 300;
+export const DEFAULT_INTERVAL_SECONDS = DEFAULT_WATCH_SETTINGS.interval;
 export const MINIMUM_INTERVAL_SECONDS = 60;
-export const DEFAULT_MAX_AGENTS = 3;
-export const DEFAULT_MAX_REVIEWS = 1;
+export const DEFAULT_MAX_AGENTS = DEFAULT_WATCH_SETTINGS.maxAgents;
+export const DEFAULT_MAX_REVIEWS = DEFAULT_WATCH_SETTINGS.maxReviews;
 
 export function usage(): string {
   return [
