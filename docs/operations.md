@@ -1,6 +1,6 @@
 # Operations
 
-This document is for the change owner who runs the Bridge on their machines. It lists the environment variables the Bridge reads, the files it keeps, and how to update, clean up, uninstall, and troubleshoot it. [Getting started](overview.md#getting-started) sets up the whole stack.
+This document is for the change owner who runs the Bridge on their machines. It lists the environment variables the Bridge reads, the files it keeps, and how to update, clean up, uninstall, and troubleshoot it. [Getting started](overview.md#getting-started) sets up the whole stack. To install only the Bridge, add the tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes, then run `brew install manuelstolze/nautilus/nautilus-bridge`. To work on the Bridge itself, see [Development setup](../README.md#development-setup).
 
 ## Environment variables
 
@@ -45,26 +45,27 @@ rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/nautilus-bridge/readiness.json"
 ## Update the Bridge
 
 1. Stop the watcher on this machine: `bridge watch --stop`. A running watcher keeps its code and prompt templates until it stops, and warns when the Bridge version changes; see [Bridge updates](watch.md#bridge-updates).
-2. Pull and install:
+2. Upgrade:
 
    ```bash
-   cd "$NAUTILUS_HOME/nautilus-bridge" && git pull && npm ci
+   brew upgrade nautilus-bridge
    ```
 
 3. Check that `bridge --version` shows the new version, and run `bridge deck init <your deck>` to add and repair the deck's links.
 4. Start the watcher again with `bridge watch` inside Herdr TUI or herdr-core, or open `bridge view`, which starts one when none runs.
 
-Update the other modules the same way. An old Logbook stops Bridge commands with a message that says to run `git pull && npm ci` in its checkout; see [Calling modules](overview.md#calling-modules).
+Update the other modules with `brew upgrade <formula>`, such as `brew upgrade nautilus-logbook`. An old Logbook stops Bridge commands with a message that says how to update it; see [Calling modules](overview.md#calling-modules).
 
 ## Uninstall
 
 1. Stop the watcher: `bridge watch --stop`. Note your deck's folder, which `bridge settings` shows.
-2. Remove the command link and the checkout:
+2. Uninstall the formula:
 
    ```bash
-   rm -f "$HOME/.local/bin/bridge"
-   rm -rf "$NAUTILUS_HOME/nautilus-bridge"
+   brew uninstall nautilus-bridge
    ```
+
+   If an old `~/.local/bin/bridge` link to a checkout is left, remove it too.
 
 3. Remove the state directory, the configuration folder, and the temporary folder:
 
@@ -74,13 +75,13 @@ Update the other modules the same way. An old Logbook stops Bridge commands with
    rm -rf "${TMPDIR:-/tmp}/nautilus-bridge"
    ```
 
-4. Remove the deck. List it first with `ls -A <your deck>`. When it holds only what `bridge deck init` made, delete the folder. When it also holds your own things, such as module checkouts, remove only `AGENTS.md`, `CLAUDE.md`, `docs`, `CONSTITUTION.md`, `src`, and the Bridge's entries in `.agents/skills/`, `.claude/skills/`, and `.claude/settings.json`. Deleting a link keeps what it points to. Claude keeps its trust entry for the deck's path in `~/.claude.json`.
+4. Remove the deck folder. List it first with `ls -A <your deck>`. When it holds only what `bridge deck init` made, delete the folder. When it also holds your own things, such as module checkouts, remove only `AGENTS.md`, `CLAUDE.md`, `docs`, `CONSTITUTION.md`, `src`, and the Bridge's entries in `.agents/skills/`, `.claude/skills/`, and `.claude/settings.json`. Deleting a link keeps what it points to. Claude keeps its trust entry for the deck's path in `~/.claude.json`.
 
 Worktrees of delegated changes stay in the target repositories; remove them with `git worktree remove` after their changes are done. Recorded changes stay in the Logbook.
 
 ## Troubleshooting
 
-- **`module-version-unsupported`.** A module checkout is older than the range in [Compatibility](overview.md#compatibility). Update it with `git pull && npm ci` in its checkout.
+- **`module-version-unsupported`.** A module is older than the range in [Compatibility](overview.md#compatibility). Update it with `brew upgrade <formula>`, such as `brew upgrade nautilus-logbook`, or with `git pull && npm ci` in a checkout that an override such as `NAUTILUS_LOGBOOK` names.
 - **`not-in-herdr`.** `delegate`, `review`, and `watch` need Herdr TUI or herdr-core; start the session inside one. `bridge watch --once` runs without it.
 - **An invalid machine name.** Set `NAUTILUS_MACHINE` to a valid name; see [What `delegate` does](delegate.md#what-delegate-does).
 - **A second watcher is `refused`.** Another watcher on this machine holds `watch.lock`. Check it with `bridge watch --status`, and stop it with `bridge watch --stop`.
