@@ -5,6 +5,29 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+9.4.0 (2026-12-04)
+- Version: 9.3.0 → 9.4.0
+- Changed rules: VII added. The Bridge's documentation never mentions
+  another Nautilus module's documentation and restates what it needs
+  (ADR 0040). VI now says each module owns its copy of
+  docs/conventions.md: a departure changes the Bridge's copy, and the
+  same change follows in every other module's copy, starting in any
+  module (ADR 0040 partly supersedes ADR 0039). IV describes the
+  sections that `logbook new` creates instead of naming the Logbook's
+  documents. Module-owner approval came through the change owner's
+  approval of the NBR-0124 specification.
+- Affected guidance: docs/constitution-history.md, docs/conventions.md,
+  docs/adr/0039-shared-conventions-are-copied-from-the-bridge.md,
+  docs/adr/0040-module-documentation-is-self-contained.md,
+  docs/adr/README.md, docs/overview.md, docs/structure.md, AGENTS.md,
+  CONTRIBUTING.md, GLOSSARY.md, the skill bridge-charts-onboard, and
+  package.json.
+- Open follow-up: Charts, the Library, the Logbook, and the Lookout add
+  the same rule to their own constitutions, own their copies of
+  docs/conventions.md, and restate what they now cite from Bridge
+  documents, in their own changes (NCH, NLI, NLK, and NLO follow-ups
+  of NBR-0124). (open)
+
 9.3.0 (2026-12-04)
 - Version: 9.2.0 → 9.3.0
 - Changed rules: VI added. Every change follows docs/conventions.md, the

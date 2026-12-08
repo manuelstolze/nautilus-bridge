@@ -1,33 +1,24 @@
 <!--
 Sync Impact Report
 
-9.4.0 (2026-12-04)
-- Version: 9.3.0 → 9.4.0
-- Changed rules: VII added. The Bridge's documentation never mentions
-  another Nautilus module's documentation and restates what it needs
-  (ADR 0040). VI now says each module owns its copy of
-  docs/conventions.md: a departure changes the Bridge's copy, and the
-  same change follows in every other module's copy, starting in any
-  module (ADR 0040 partly supersedes ADR 0039). IV describes the
-  sections that `logbook new` creates instead of naming the Logbook's
-  documents. Module-owner approval came through the change owner's
-  approval of the NBR-0124 specification.
-- Affected guidance: docs/constitution-history.md, docs/conventions.md,
-  docs/adr/0039-shared-conventions-are-copied-from-the-bridge.md,
-  docs/adr/0040-module-documentation-is-self-contained.md,
-  docs/adr/README.md, docs/overview.md, docs/structure.md, AGENTS.md,
-  CONTRIBUTING.md, GLOSSARY.md, the skill bridge-charts-onboard, and
+9.5.0 (2026-12-08)
+- Version: 9.4.0 → 9.5.0
+- Changed rules: IV. The Bridge's responsibilities add setting up the
+  deck, the folder where Nautilus agent sessions start (ADR 0043). No
+  other rule changes. Module-owner approval came through the change
+  owner's approval of the NBR-0134 specification.
+- Affected guidance: docs/constitution-history.md,
+  docs/adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md,
+  docs/adr/0043-agent-sessions-start-on-a-deck.md, docs/adr/README.md,
+  docs/overview.md, docs/structure.md, docs/operations.md,
+  docs/herdr-setup.md, README.md, CONTRIBUTING.md, GLOSSARY.md, and
   package.json.
-- Open follow-up: Charts, the Library, the Logbook, and the Lookout add
-  the same rule to their own constitutions, own their copies of
-  docs/conventions.md, and restate what they now cite from Bridge
-  documents, in their own changes (NCH, NLI, NLK, and NLO follow-ups
-  of NBR-0124). (open)
+- Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 9.4.0
+Version 9.5.0
 
 These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Other conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md). The shared skill layout and command-line contract are in the shared conventions that [rule VI](#vi-every-change-follows-the-shared-conventions) binds every change to.
 
@@ -71,6 +62,7 @@ The Bridge is responsible for:
 - Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, and pause and resume the watcher's delegation on its machine, but writes nothing itself (ADR 0012, ADR 0026).
 - Cloning a target repository to a local path that the change owner confirmed, while onboarding it into Charts, and keeping that clone (ADR 0033).
 - Starting an advisory, local review of a delegated change when the change owner asks for it, with read-only review agents. The review never approves, marks ready, or merges a merge request, and the change owner still checks every merge request (ADR 0022, ADR 0027).
+- Setting up the deck, the folder where Nautilus agent sessions start, with the Bridge's session instructions, permissions, and links to its skills, when the change owner asks for it (ADR 0043).
 - Keeping the overview of all Nautilus modules.
 - Moving data between modules through their commands when a responsibility moves from one module to another, such as the repository-key migration.
 

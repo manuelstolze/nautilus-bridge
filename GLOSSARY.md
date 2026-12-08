@@ -50,6 +50,10 @@ _Avoid_: Temporary change, draft change, local change
 Giving an approved change to one implementation agent in its own worktree of the target repository. Resuming continues an earlier delegation.
 _Avoid_: Handoff, dispatch
 
+**Deck**:
+The folder where Nautilus agent sessions start. It is a place on one machine, not a repository, and not a Herdr workspace, which is an open context in Herdr with tabs and panes.
+_Avoid_: Workspace, Nautilus home
+
 **Specify session**:
 An agent session that the Bridge opens for the change owner to clarify and draft one change.
 _Avoid_: delegation, implementation agent
@@ -165,7 +169,7 @@ The herdr-app space for a target repository's main checkout, under which herdr-a
 _Avoid_: Repository workspace, for herdr-core
 
 **Repository trust**:
-Claude's per-repository answer that lets it start in that repository and its worktrees without asking. Claude records it for the main checkout; the Bridge may record it when the `trustRepository` setting is on, or with `bridge trust`.
+Claude's per-repository answer that lets it start in that repository and its worktrees without asking. Claude records it for the main checkout; the Bridge may record it when the `trustRepository` setting is on, or with `bridge trust`. The Bridge records the same answer for the deck.
 _Avoid_: Folder trust, workspace trust
 
 **Repository workspace**:
