@@ -7,25 +7,19 @@
 // Ink and the screens load only after the startup checks, so a viewer that
 // cannot start reports it without loading them.
 
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 import type { Instance } from "ink";
 import { bridgeError, errorExitCode, type BridgeError } from "../../../shared/errors.ts";
-import { isMissingFile } from "../../../shared/files.ts";
 import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
-import { listLogDays, logFileName } from "../../../shared/daily-log.ts";
-import { WATCHER_LOG } from "../../../shared/watch-events.ts";
 import { readDelegationPause, stateDirectory } from "../../../shared/watcher-files.ts";
 import { createDelegationPauseController } from "../delegation-pause.ts";
 import {
   addViewerNotice,
   applyDocumentLoad,
   applyLoad,
-  applyLog,
   applySyncRefresh,
   errorMessage,
   handleKey,
@@ -43,6 +37,7 @@ import {
   type ViewerNotice,
   type ViewState,
 } from "../view.ts";
+import { createWatcherLogRefresh } from "../watcher-log-refresh.ts";
 import { createWatcherController, liveWatcherFailures } from "../watcher.ts";
 import { colorDepth, setColorDepth } from "./palette.ts";
 
@@ -100,16 +95,6 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
   const logDirectory = options.startWatcher?.directory ?? bridgeStateDirectory;
   const readDelegationPaused = options.readDelegationPaused ?? (() => readDelegationPause(logDirectory).paused);
   const readFailures = options.readWatcherFailures ?? (() => liveWatcherFailures(logDirectory));
-  const readWatcherLog =
-    options.readWatcherLog ??
-    (async (date: Date) => {
-      try {
-        return await readFile(join(logDirectory, logFileName(WATCHER_LOG, date)), "utf8");
-      } catch (error) {
-        if (isMissingFile(error)) return undefined;
-        throw error;
-      }
-    });
   const input = process.stdin;
   const output = process.stdout;
   // The colour depth comes from COLORTERM, TERM, and NO_COLOR (ADR 0025).
@@ -164,10 +149,18 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     let ink: Instance | undefined;
     let drawFailed = false;
     let documentLoad = 0;
-    let logLoad = 0;
     let polling = false;
     let forceSyncPending = false;
     let interval: NodeJS.Timeout;
+    const refreshWatcherLog = createWatcherLogRefresh({
+      directory: logDirectory,
+      now,
+      read: options.readWatcherLog,
+      state: () => viewState,
+      update: (next) => {
+        viewState = next;
+      },
+    });
 
     // Unmounting Ink leaves the alternate screen and shows the cursor. If Ink
     // never drew or could not unmount, the viewer writes both itself.
@@ -283,43 +276,6 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
         }
       }
       finish(exitCode, error);
-    };
-
-    const refreshWatcherLog = async (step?: -1 | 1): Promise<void> => {
-      if (viewState.screen !== "log") return;
-      const today = now();
-      const todayName = today.toISOString().slice(0, 10);
-      let day = viewState.logDay ?? "today";
-      if (step !== undefined) {
-        const currentName = day === "today" ? todayName : day;
-        let days: string[];
-        try {
-          days = listLogDays(logDirectory, WATCHER_LOG).filter((value) => value < todayName);
-        } catch (error) {
-          viewState = { ...viewState, logError: errorMessage(error) };
-          return;
-        }
-        const target =
-          step < 0
-            ? days.filter((value) => value < currentName).at(-1)
-            : (days.find((value) => value > currentName) ?? (day === "today" ? undefined : "today"));
-        if (!target) return;
-        day = target;
-      }
-      const date = day === "today" ? today : new Date(`${day}T00:00:00Z`);
-      const name = date.toISOString().slice(0, 10);
-      const load = ++logLoad;
-      viewState = { ...viewState, logDay: day };
-      try {
-        const text = await readWatcherLog(date);
-        if (load === logLoad && viewState.screen === "log" && viewState.logDay === day) {
-          viewState = applyLog(viewState, name, text);
-        }
-      } catch (error) {
-        if (load === logLoad && viewState.screen === "log" && viewState.logDay === day) {
-          viewState = applyLog(viewState, name, undefined, errorMessage(error));
-        }
-      }
     };
 
     const loadCurrentDocument = async () => {

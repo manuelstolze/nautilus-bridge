@@ -164,6 +164,7 @@ nautilus-bridge/
 │           ├── view-state.ts    # the viewer state and the selection rules
 │           ├── view-text.ts     # text helpers the viewer's parts share
 │           ├── view.ts          # bridge view arguments and startup; re-exports view-*.ts
+│           ├── watcher-log-refresh.ts # loads the log screen's day of the watcher log
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/
 │   ├── deck-agents.md           # the deck's AGENTS.md
