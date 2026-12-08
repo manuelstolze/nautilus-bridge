@@ -216,10 +216,10 @@ Every Nautilus module with a `package.json` declares these versions. A toolchain
 
 This walkthrough sets up the whole stack on one machine, from an empty folder to a smoke test. Each module's README holds only its own setup.
 
-1. Choose the folder that holds the module checkouts and set `NAUTILUS_HOME` to it in your shell profile. Every step below uses it:
+1. Choose the folder that holds the module checkouts and set `NAUTILUS_HOME` to it in your shell profile. Every step below uses it. Keep it apart from your deck (step 9), `~/nautilus` by default:
 
    ```bash
-   export NAUTILUS_HOME="$HOME/nautilus"
+   export NAUTILUS_HOME="$HOME/nautilus-modules"
    ```
 
 2. Install Node 26 or later. See [Toolchain](#toolchain) for the shared versions.
@@ -273,8 +273,15 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
       library shelf clone <shelf> --path <path> --remote <url>
       ```
 
-9. Make the skills available to your agent. Pi reads `.agents/skills/`. Claude reads the tracked skill links in each module's `.claude/skills/`; no setup is needed.
-10. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
+9. Set up your deck, the folder where Nautilus agent sessions start, and start every session there:
+
+   ```bash
+   bridge deck init
+   cd ~/nautilus
+   ```
+
+   The deck links the Bridge's skills into `.agents/skills/`, which Pi reads, and `.claude/skills/`, which Claude reads; see [The deck](structure.md#the-deck). To use another module's skill on the deck, link it into both folders as that module's README describes.
+10. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session on the deck inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
 11. On a second machine, repeat these steps, clone the same volume, catalog, and shelf remotes instead of creating new ones, and set `NAUTILUS_MACHINE` in your shell profile when the lowercased host name is not the machine name you want in claims; see [operations](operations.md#environment-variables).
 12. Check each module, then run the smoke test with a repository from your catalog:
 

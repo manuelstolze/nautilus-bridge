@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0043
 ---
 
 # The Bridge records Claude's repository trust in Claude's file

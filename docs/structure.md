@@ -72,6 +72,8 @@ nautilus-bridge/
 │   │   ├── describe.ts          # bridge describe output, as JSON or prose
 │   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── failure-class.ts     # watcher failure classes and login failures
+│   │   ├── deck-files.ts        # the deck's file system operations
+│   │   ├── deck.ts              # bridge deck init: the deck's files and links
 │   │   ├── files.ts             # isMissingFile: whether an error means a missing file
 │   │   ├── frontmatter.ts
 │   │   ├── harness-models.ts    # this machine's harness model list
@@ -164,6 +166,8 @@ nautilus-bridge/
 │           ├── view.ts          # bridge view arguments and startup; re-exports view-*.ts
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/
+│   ├── deck-agents.md           # the deck's AGENTS.md
+│   ├── deck-claude-settings.json # the deck's .claude/settings.json
 │   ├── herdr-plus-worktree.toml # example Herdr Plus worktree layout with the harness picker
 │   └── specify-readiness.txt    # the specify session's readiness request
 ├── tests/                       # node:test files, one folder per src/ folder
@@ -249,6 +253,8 @@ A failed command with `--json` returns an error object, for example `{"error":{"
 | `push-rejected` | 3 | The remote rejected the claim push |
 | `invalid-document` | 3 | A document fails validation; passed through from the Logbook |
 | `approval-order` | 3 | A document must be approved first; passed through from the Logbook |
+| `deck-missing` | 3 | No deck is set up, or its folder is missing |
+| `deck-conflict` | 3 | The deck has an entry that `bridge deck init` does not replace |
 | `external` | 4 | An external command or resource failed |
 | `logbook-unavailable` | 4 | The Logbook command is not available |
 | `module-version-unsupported` | 4 | A required module version is not supported |
@@ -340,7 +346,22 @@ For an unrecorded change, it first decides the path as described in [Unrecorded 
 
 ### Specify sessions
 
-`bridge specify <repository-id> --readiness` (helm, `src/stations/helm/specify.ts`) opens a [specify session](../GLOSSARY.md) for a readiness request, so the change owner or the Lookout view need not start an agent by hand. It needs Charts to list the repository with a usable local path, and runs the harness check for `--harness-type`, Claude by default, before anything opens. On herdr-core it starts one hc terminal labelled `nautilus.role=specify` in the repository space (ADR 0032), with no change label; on Herdr TUI it opens one tab in the repository workspace and answers the harness picker. The session's working directory is the Bridge checkout of the running command, found from `scripts/bridge.ts` through symlinks, so the harness loads the Bridge's skills. It never creates a worktree. The session gets the one-line request from `templates/specify-readiness.txt`, and `bridge-specify` then runs `lookout suggest` as its "Look up readiness" step. Only readiness requests are supported, so `--readiness` is required.
+`bridge specify <repository-id> --readiness` (helm, `src/stations/helm/specify.ts`) opens a [specify session](../GLOSSARY.md) for a readiness request, so the change owner or the Lookout view need not start an agent by hand. It needs Charts to list the repository with a usable local path, and runs the harness check for `--harness-type`, Claude by default, before anything opens. On herdr-core it starts one hc terminal labelled `nautilus.role=specify` in the repository space (ADR 0032), with no change label; on Herdr TUI it opens one tab in the repository workspace and answers the harness picker. The session's working directory is [the deck](#the-deck), so the harness loads the Bridge's skills; without a deck, or when its folder is gone, the command stops with `deck-missing`. With `trustRepository` on, it records Claude's trust for the deck before Claude starts. It never creates a worktree. The session gets the one-line request from `templates/specify-readiness.txt`, and `bridge-specify` then runs `lookout suggest` as its "Look up readiness" step. Only readiness requests are supported, so `--readiness` is required.
+
+## The deck
+
+The [deck](../GLOSSARY.md) is the folder where Nautilus agent sessions start ([ADR 0043](adr/0043-agent-sessions-start-on-a-deck.md)). `bridge deck init [path] [--force] [--json]` (`src/shared/deck.ts`) sets it up at `path`, or at `~/nautilus`, saves its path as `deck` in the Bridge settings, and records Claude's trust for it.
+
+| In the deck | Is |
+| --- | --- |
+| `AGENTS.md`, `.claude/settings.json` | Files from `templates/deck-*`. The settings allow `bridge`, `logbook`, `charts`, `library`, and `lookout`. |
+| `CLAUDE.md` | A link to `AGENTS.md`. |
+| `docs`, `CONSTITUTION.md`, `src` | Links to the same entries of the Bridge root. |
+| `.agents/skills/`, `.claude/skills/` | Real folders with one link per top-level entry of the Bridge root's folder of the same name. |
+
+The Bridge root is `NAUTILUS_BRIDGE_ROOT` when it names an existing absolute folder, otherwise the folder of the running command, found through symlinks; the output names it as `bridge_root`.
+
+Running `init` again is safe. It adds missing links, repairs links that point elsewhere, and keeps `AGENTS.md`, `CLAUDE.md`, and `.claude/settings.json` that differ from the templates unless `--force` is set. In the skill folders it changes only links into a Bridge folder, and removes one whose entry no longer exists; your own entries and other modules' links stay, with a warning when one takes the name of a Bridge skill. A real file or folder where a link belongs, or a linked `.agents` or `.claude` folder, stops the run with `deck-conflict` before anything changes.
 
 ## Tasks
 
@@ -363,6 +384,7 @@ The command references live in their own documents:
 - [docs/watch.md](watch.md): `watch` and `watch --once`.
 - [docs/view.md](view.md): `view`, including the `w` key on the watcher log screen.
 - [Specify sessions](#specify-sessions): `specify`.
+- [The deck](#the-deck): `deck init`.
 - [docs/herdr-setup.md](herdr-setup.md#claude-and-repository-trust): `bridge settings` and `bridge trust`, which record Claude's repository trust ([ADR 0042](adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md)).
 - `bridge describe --json`: each command's `usage`, argument and option schemas, `output` fields, and error codes; `bridge describe` prints the same as prose.
 
