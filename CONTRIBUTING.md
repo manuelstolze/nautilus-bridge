@@ -49,6 +49,13 @@ The Bridge version describes its commands and their contract. Check it with `bri
 - **Minor:** a command, option, output field, or error code is added.
 - **Patch:** a change callers cannot see, such as a fix or a documentation change.
 
+While the major version is 0, until the public release, these rules apply instead:
+
+- **Minor:** a command, option, output field, or error code is removed or changes its meaning.
+- **Patch:** a command, option, output field, or error code is added, or a change callers cannot see, such as a fix or a documentation change.
+
+From 1.0.0 on, the major, minor, and patch rules above apply again.
+
 Set the version in the merge request. The bump is its own commit, which changes only `package.json` and `package-lock.json`:
 
 1. Edit `version` in `package.json`.
