@@ -282,6 +282,31 @@ test("an invalid setting key reports a warning and uses its default", () => {
   });
 });
 
+test("bridge settings validates models for the resulting harness before writing", () => {
+  withConfig((environment, path) => {
+    const saved = runSettingsCommand(["--harness-type", "claude", "--model", "sonnet"], environment, "/unused-home");
+    assert.ok(saved.kind === "report");
+    const before = readFileSync(path, "utf8");
+
+    const wrongType = runSettingsCommand(["--harness-type", "pi"], environment, "/unused-home");
+    assert.ok(wrongType.kind === "error");
+    assert.equal(wrongType.error.code, "usage");
+    assert.match(wrongType.error.message, /default/);
+    assert.equal(readFileSync(path, "utf8"), before);
+
+    const resetModel = runSettingsCommand(["--harness-type", "pi", "--model", "default"], environment, "/unused-home");
+    assert.ok(resetModel.kind === "report");
+    assert.equal(readSettings(environment, "/unused-home").settings.harnessType, "pi");
+    assert.equal(readSettings(environment, "/unused-home").settings.harnessModel, "default");
+
+    const unknownModel = runSettingsCommand(["--model", "gpt-x"], environment, "/unused-home");
+    assert.ok(unknownModel.kind === "error");
+    assert.equal(unknownModel.error.code, "usage");
+    assert.match(unknownModel.error.message, /default/);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, harnessType: "pi" });
+  });
+});
+
 test("bridge settings validates every numeric setting before writing", () => {
   for (const [option, value] of [
     ["--max-agents", "0"],

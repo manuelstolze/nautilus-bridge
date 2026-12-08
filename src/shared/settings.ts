@@ -5,6 +5,7 @@ import { booleanOption, parseCommandArguments, stringOption } from "./arguments.
 import { bridgeCommand } from "./commands.ts";
 import { bridgeError, type BridgeError } from "./errors.ts";
 import { isMissingFile } from "./files.ts";
+import { harnessModels } from "./harness-models.ts";
 import type { Environment } from "./types.ts";
 
 // The Bridge's per-machine settings. A missing key uses its command default.
@@ -166,14 +167,36 @@ export function runSettingsCommand(
       updates[key] = number;
     }
   }
-  for (const [option, key] of [
-    ["harness-type", "harnessType"],
-    ["model", "harnessModel"],
-  ] as const) {
-    const value = stringOption(parsed.options, option);
-    if (value === undefined) continue;
-    if (value === "default") removals.push(key);
-    else updates[key] = value;
+  const harnessTypeOption = stringOption(parsed.options, "harness-type");
+  const modelOption = stringOption(parsed.options, "model");
+  if (harnessTypeOption !== undefined || modelOption !== undefined) {
+    const current = readSettings(environment, home);
+    const typeValue =
+      harnessTypeOption === "default"
+        ? DEFAULT_WATCH_SETTINGS.harnessType
+        : (harnessTypeOption ?? current.settings.harnessType);
+    if (typeValue !== "pi" && typeValue !== "claude") {
+      return { kind: "error", json, error: bridgeError("usage", "--harness-type must be pi, claude, or default") };
+    }
+    const harnessType = typeValue;
+    const harnessModel = modelOption === "default" ? "default" : (modelOption ?? current.settings.harnessModel);
+    const models = harnessModels(environment, home).models[harnessType];
+    if (!models.includes(harnessModel)) {
+      const value = modelOption ?? harnessTypeOption ?? "";
+      const message =
+        modelOption !== undefined
+          ? `--model ${value} is not valid for ${harnessType}. Valid models: ${models.join(", ")}.`
+          : `--harness-type ${value} leaves model ${harnessModel} invalid. Valid models: ${models.join(", ")}.`;
+      return { kind: "error", json, error: bridgeError("usage", message) };
+    }
+  }
+  if (harnessTypeOption !== undefined) {
+    if (harnessTypeOption === "default") removals.push("harnessType");
+    else updates.harnessType = harnessTypeOption;
+  }
+  if (modelOption !== undefined) {
+    if (modelOption === "default") removals.push("harnessModel");
+    else updates.harnessModel = modelOption;
   }
   const path = settingsPath(environment, home);
   let changed = false;
