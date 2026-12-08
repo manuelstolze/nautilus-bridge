@@ -3747,7 +3747,9 @@ test("on herdr-core with Charts outside its range a queued change notes the reas
     });
     assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
-    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0."]);
+    assert.deepEqual(lines, [
+      "skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0 || ^0.1.",
+    ]);
     assert.ok(lines.every((line) => !/no local path/.test(line)));
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(delegated, []);
@@ -5802,7 +5804,9 @@ test("inside herdr-core cleanup with Charts outside its range notes the reason, 
     const run = await watch(fixture, ["--backend", "hc"], 1, { environment: HC_ENVIRONMENT });
     assert.equal(run.code, 0, run.stderr);
     const lines = changeLines(run, "NBR-0006");
-    assert.deepEqual(lines, ["skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0."]);
+    assert.deepEqual(lines, [
+      "skipped: Charts was skipped because version 3.1.0 is outside supported range ^4.0 || ^0.1.",
+    ]);
     assert.ok(lines.every((line) => !/no local path/.test(line)));
     assert.equal(live.state, "live");
     assertKept(fixture);
@@ -5813,8 +5817,8 @@ test("inside herdr-core cleanup with Charts outside its range notes the reason, 
 test("the Charts-unavailable note falls back to a missing command when no reason is known", () => {
   assert.equal(chartsSkipped({}), "Charts was skipped because command was not found.");
   assert.equal(
-    chartsSkipped({ chartsUnavailableReason: "version 5.0.0 is outside supported range ^4.0" }),
-    "Charts was skipped because version 5.0.0 is outside supported range ^4.0.",
+    chartsSkipped({ chartsUnavailableReason: "version 5.0.0 is outside supported range ^4.0 || ^0.1" }),
+    "Charts was skipped because version 5.0.0 is outside supported range ^4.0 || ^0.1.",
   );
 });
 
