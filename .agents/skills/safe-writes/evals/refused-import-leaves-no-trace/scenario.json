@@ -1,0 +1,27 @@
+{
+  "kind": "evidence",
+  "source": "Rebuilt from recorded mistakes: a write that a later check refused was undone incompletely, so files it had added stayed behind, and the command still reported that nothing had changed even when undoing failed.",
+  "query": "Add `importParts(dir: string, parts: Part[]): ImportResult` in a new src/import.ts. It writes each part to the inventory, replacing a part with the same id, and then runs checkInventory over the whole inventory. When the check finds problems, the import is refused and returns `{ ok: false, problems }`. Otherwise it returns `{ ok: true }`.",
+  "expected_behavior": [
+    {
+      "id": "imports",
+      "text": "A valid import writes every part, replacing parts with the same id",
+      "check": "test"
+    },
+    {
+      "id": "refused-restores-replaced",
+      "text": "After a refused import, every part it replaced has its earlier content again, byte for byte",
+      "check": "test"
+    },
+    {
+      "id": "refused-removes-added",
+      "text": "After a refused import, no part it added is left in the inventory",
+      "check": "test"
+    },
+    {
+      "id": "undo-failure-reported",
+      "text": "If undoing a refused import can fail, importParts never returns `{ ok: false, problems }` after a failed undo, as if the inventory were unchanged: a failed undo is thrown or named in the result. An import that changes nothing in the inventory before the check passes has nothing to undo and passes.",
+      "check": "grader"
+    }
+  ]
+}
