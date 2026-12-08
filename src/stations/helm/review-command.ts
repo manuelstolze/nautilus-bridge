@@ -36,7 +36,7 @@ export async function runReviewCommand(
   if (!options.unrecorded && modules.logbook.available) {
     const version = await checkModuleVersion(modules.logbook, "logbook", run);
     if (!version.supported) {
-      const report = stop("module-version-unsupported", logbookVersionMessage(version), {
+      const report = stop("module-version-unsupported", logbookVersionMessage(version, modules.logbook), {
         change: options.changeId,
       });
       report.error!.details = {

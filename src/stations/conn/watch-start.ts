@@ -53,7 +53,7 @@ export async function startChecks(
       runner.run(command, commandArgs),
     );
     if (!version.supported)
-      return refuse("module-version-unsupported", logbookVersionMessage(version), {
+      return refuse("module-version-unsupported", logbookVersionMessage(version, modules.logbook), {
         module: "logbook",
         version: version.version ?? "unknown",
         supported_range: MODULE_VERSION_RANGES.logbook,

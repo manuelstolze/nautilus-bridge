@@ -46,7 +46,7 @@ export async function runDelegateCommand(
         agent: options.harnessType,
         claimed: false,
       };
-      const report = stop("module-version-unsupported", logbookVersionMessage(version), {
+      const report = stop("module-version-unsupported", logbookVersionMessage(version, modules.logbook), {
         ...details,
         module: "logbook",
         version: version.version ?? "unknown",

@@ -12,6 +12,7 @@ import {
   parseVersion,
   supportsVersion,
 } from "../../src/shared/versions.ts";
+import { discoverModules } from "../../src/shared/modules.ts";
 
 test("each module accepts 0.1.x and refuses 0.2.0, 1.0.0, and the old majors", () => {
   assert.deepEqual(MODULE_VERSION_RANGES, { logbook: "^0.1", charts: "^0.1", lookout: "^0.1", library: "^0.1" });
@@ -81,10 +82,18 @@ test("rejects Logbook 1.3.0 with the version message and accepts 0.1.0", async (
   const oldVersion = await check("1.3.0");
   assert.equal(oldVersion.supported, false);
   assert.equal(
-    logbookVersionMessage(oldVersion),
-    "Logbook version 1.3.0 is not supported. Supported range is ^0.1. Update in the Logbook module with `git pull && npm ci`.",
+    logbookVersionMessage(oldVersion, location),
+    "Logbook version 1.3.0 is not supported. Supported range is ^0.1. Update it with brew upgrade nautilus-logbook.",
   );
   assert.deepEqual(await check("0.1.0"), { supported: true, version: "0.1.0" });
+});
+
+test("names the checkout to update when NAUTILUS_LOGBOOK supplies the Logbook", () => {
+  const { logbook } = discoverModules({ NAUTILUS_LOGBOOK: "/work/nautilus-logbook" }, "/home/owner");
+  assert.equal(
+    logbookVersionMessage({ supported: false, version: "1.3.0" }, logbook),
+    "Logbook version 1.3.0 is not supported. Supported range is ^0.1. Update it with git pull && npm ci in /work/nautilus-logbook.",
+  );
 });
 
 test("reads only a well-formed version record for the requested module", () => {
