@@ -133,7 +133,7 @@ The Bridge's one-shot commands keep each failed module call in the command log, 
 
 A module's commands are the only way to reach its data. Input and output are text: arguments, standard input, and `--json`. No path into a module's store crosses between modules. The boundary has three reasons: each module alone defines and writes its format; a person can install some modules without the others, and the Bridge keeps working without the Logbook, Charts, the Library, and the Lookout; and the commands save tokens with `--json`, `--section`, compact output, and `describe --json`. See [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md). npm installs module dependencies; it does not run module commands. Paths to the change owner's repositories, such as those Charts resolves, are data and may cross. See [ADR 0006](adr/0006-modules-reach-each-other-only-through-their-commands.md) and each module's constitution.
 
-Before `watch`, `view`, `prepare`, `delegate`, `review`, `queue`, `unqueue`, and `specify` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^2.0 || ^0.1` for Logbook, `^4.0 || ^0.1` for Charts, and `^2.0 || ^0.1` for Lookout. An old or unreadable Logbook version stops the command and says to run `git pull && npm ci` in the Logbook checkout. An old or unreadable Charts version makes Charts unavailable for that command. `bridge-specify` reads the Lookout's version the same way before `lookout suggest`, only for a readiness request; an old or missing Lookout makes it unavailable for that request, and nothing else stops. No Bridge command runs `lookout`. The check guards against a stale module checkout on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
+Before `watch`, `view`, `prepare`, `delegate`, `review`, `queue`, `unqueue`, and `specify` call a module, the Bridge reads its version with `--version --json`. The Bridge supports `^2.0 || ^0.1` for Logbook, `^4.0 || ^0.1` for Charts, and `^2.0 || ^0.1` for Lookout. An old or unreadable Logbook version stops the command and says to run `brew upgrade nautilus-logbook`, or `git pull && npm ci` in the checkout that `NAUTILUS_LOGBOOK` names. An old or unreadable Charts version makes Charts unavailable for that command. `bridge-specify` reads the Lookout's version the same way before `lookout suggest`, only for a readiness request; an old or missing Lookout makes it unavailable for that request, and nothing else stops. No Bridge command runs `lookout`. The check guards against a stale module on one of the change owner's machines, and it goes away with the monorepo; see [ADR 0023](adr/0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md).
 
 The Bridge reaches recorded Logbook data only through its commands. It uses `new`, `write`, and `approve` to specify and plan changes, `show --document` to read document text, `record` to store implementation details, and `done` to finish a merged change. See [the Bridge structure](structure.md#other-modules) for the stage details. The `bridge-charts-onboard` skill guides a new Charts entry and hands it off; `bridge-charts` updates repository entries and adds handed-off ones. Systems and externals go to Charts' own `charts` skill.
 
@@ -216,43 +216,21 @@ Every Nautilus module with a `package.json` declares these versions. A toolchain
 
 ## Getting started
 
-This walkthrough sets up the whole stack on one machine, from an empty folder to a smoke test. Each module's README holds only its own setup.
+This walkthrough sets up the whole stack on one machine, from installing to a smoke test. Each module's README holds only its own setup.
 
-1. Choose the folder that holds the module checkouts and set `NAUTILUS_HOME` to it in your shell profile. Every step below uses it. Keep it apart from your deck (step 9), `~/nautilus` by default:
-
-   ```bash
-   export NAUTILUS_HOME="$HOME/nautilus-modules"
-   ```
-
-2. Install Node 26 or later. See [Toolchain](#toolchain) for the shared versions.
-3. Clone the released modules. Sonar is not released yet and has no repository to clone.
+1. Install [Homebrew](https://brew.sh). It installs the Node that the module commands run on.
+2. Add the Nautilus tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes.
+3. Install the five released modules. Sonar is not released yet.
 
    ```bash
-   mkdir -p "$NAUTILUS_HOME"
-   for m in charts logbook library bridge lookout; do
-     git clone "https://github.com/manuelstolze/nautilus-$m.git" "$NAUTILUS_HOME/nautilus-$m"
-   done
+   brew install manuelstolze/nautilus/nautilus-bridge nautilus-charts nautilus-logbook nautilus-library nautilus-lookout
    ```
 
-4. Install each module's dependencies:
-
-   ```bash
-   for m in charts logbook library bridge lookout; do (cd "$NAUTILUS_HOME/nautilus-$m" && npm ci); done
-   ```
-
-5. Link the module commands into `~/.local/bin`:
-
-   ```bash
-   mkdir -p "$HOME/.local/bin"
-   for m in charts logbook library bridge lookout; do
-     ln -sfn "$NAUTILUS_HOME/nautilus-$m/bin/$m.js" "$HOME/.local/bin/$m"
-   done
-   ```
-
-   Add `~/.local/bin` to `PATH` in your shell profile, then open a new shell. To test a Logbook, Charts, or Lookout checkout instead of the linked command, set `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, or `NAUTILUS_LOOKOUT` to its path; see [Finding modules](#finding-modules).
+4. If you linked checkouts' commands before, remove the old links, such as `~/.local/bin/bridge`, before or after step 3, so that they do not hide the installed commands.
+5. Open a new shell. To work on a module itself, use a checkout; see [Development setup](../README.md#development-setup) for the Bridge's.
 6. Install at least one harness and log it in: Pi (`pi`) or Claude Code (`claude`). The [harness check](herdr-setup.md#the-harness-check) needs `claude auth status` to report `loggedIn: true`, or `pi --list-models` to list a model. For Pi models other than its default, list their IDs in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`, for example `{"pi":["openai/gpt-5"]}`; `bridge describe --json` then shows them under `harness_models`. For Claude, run `bridge settings --trust-repository on`, or `bridge trust <local path>` once per repository, so that Claude does not stop new worktrees at its trust question; see [Claude and repository trust](herdr-setup.md#claude-and-repository-trust).
 7. Log in to the code host of your target repositories: `gh auth login` for GitHub, `glab auth login` for GitLab. The implementation agent opens merge requests with them, and the watcher finds them.
-8. Set up the record modules in this order. Each `<path>` is your choice and lies outside the module checkouts, for example `~/nautilus-data/logbook/team` (example only).
+8. Set up the record modules in this order. Each `<path>` is your choice and lies outside any module checkout, for example `~/nautilus-data/logbook/team` (example only).
 
    1. A Logbook volume, for example `private`. There is no default volume.
 
@@ -275,7 +253,7 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
       library shelf clone <shelf> --path <path> --remote <url>
       ```
 
-9. Set up your deck, the folder where Nautilus agent sessions start, and start every session there:
+9. Set up your deck, the folder where Nautilus agent sessions start, and start every agent session on the deck:
 
    ```bash
    bridge deck init
@@ -288,7 +266,7 @@ This walkthrough sets up the whole stack on one machine, from an empty folder to
 12. Check each module, then run the smoke test with a repository from your catalog:
 
     ```bash
-    for m in charts logbook library bridge lookout; do (cd "$NAUTILUS_HOME/nautilus-$m" && npm run -s check); done
+    for m in charts logbook library bridge lookout; do $m --version; done
     bridge prepare <repository-id> --json
     lookout check
     ```
