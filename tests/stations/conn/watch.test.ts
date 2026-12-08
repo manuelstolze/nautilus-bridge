@@ -3907,8 +3907,21 @@ test("four held changes are kept when max_agents is lowered to two", async () =>
       warnings: [],
     });
     const delegated: Delegated[] = [];
-    const run = await watch(fixture, [], 1, { ...fakeDelegate(delegated), readSettings });
+    let stateAfterPoll: WatcherState | undefined;
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      stateAfterPoll = readState(fixture);
+    });
+    const run = await watch(fixture, [], 1, { ...fakeDelegate(delegated), readSettings }, time);
     assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      [
+        stateAfterPoll?.agents_held,
+        stateAfterPoll?.max_agents,
+        stateAfterPoll?.reviews_running,
+        stateAfterPoll?.max_reviews,
+      ],
+      [4, 2, 0, 1],
+    );
     assert.deepEqual(delegated, []);
     assert.deepEqual(claims(fixture), []);
     assert.deepEqual(

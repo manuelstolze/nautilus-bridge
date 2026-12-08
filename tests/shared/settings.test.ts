@@ -214,6 +214,17 @@ test("bridge settings writes all watcher and harness values in one update", () =
     );
     assert.ok(result.kind === "report");
     assert.equal(result.report.changed, true);
+    assert.deepEqual(
+      [
+        result.report.max_agents,
+        result.report.max_reviews,
+        result.report.interval,
+        result.report.max_agents_default,
+        result.report.max_reviews_default,
+        result.report.interval_default,
+      ],
+      [4, 2, 120, false, false, false],
+    );
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
       version: 1,
       maxAgents: 4,
@@ -239,7 +250,15 @@ test("bridge settings removes values set to default", () => {
       "/unused-home",
     );
     assert.ok(result.kind === "report");
+    assert.equal(result.report.max_agents, 3);
+    assert.equal(result.report.max_agents_default, true);
+    assert.equal(result.report.interval, 300);
+    assert.equal(result.report.interval_default, true);
+    assert.equal(result.report.changed, true);
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1 });
+    const again = runSettingsCommand(["--max-agents", "default", "--interval", "default"], environment, "/unused-home");
+    assert.ok(again.kind === "report");
+    assert.equal(again.report.changed, false);
   });
 });
 
