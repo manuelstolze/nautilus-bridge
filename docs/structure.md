@@ -40,8 +40,8 @@ nautilus-bridge/
 │       └── update-constitution/
 ├── .claude/skills/              # tracked relative symlinks to .agents/skills/ for Claude Code
 ├── .github/workflows/
-│   ├── check.yml                # npm run check on merge requests and pushes to main
-│   └── tag-version.yml          # tags v<version> on main
+│   ├── check.yml                # npm run check on merge requests
+│   └── tag-version.yml          # checks main, then tags v<version>
 ├── bin/
 │   └── bridge.js                # PATH command and Node version check
 ├── brand/                       # logos and icons, with module logos in brand/modules/

@@ -55,7 +55,7 @@ Set the version in the merge request. The bump is its own commit, which changes 
 2. Run `npm install --package-lock-only` so that `package-lock.json` carries the same version.
 3. Commit with `🔧 chore(<scope>): bump version to <x.y.z>`, with the scope from [Commit messages](#commit-messages).
 
-Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`; do not tag by hand.
+Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`, only after `npm run check` passes on the pushed commit; do not tag by hand. A version that a failed check left untagged is tagged by the next green push to `main`.
 
 ## Branches and merge requests
 
