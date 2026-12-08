@@ -86,14 +86,34 @@ The Bridge finds these modules as [Finding modules](docs/overview.md#finding-mod
 
 These steps set up the Bridge. [Getting started](docs/overview.md#getting-started) sets up all modules.
 
+Install the Bridge with Homebrew. First add the tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes. Then:
+
 ```bash
-cd "$HOME/nautilus-modules/nautilus-bridge"
-npm ci
-npm run check
-node bin/bridge.js deck init
+brew install manuelstolze/nautilus/nautilus-bridge
+bridge deck init
 ```
 
-`bridge deck init [path] [--force]` sets up the deck. Start your agent sessions there, not in this checkout, which is the place to work on the Bridge itself. Running it again after an update adds and repairs links; it keeps files you edited unless you pass `--force`. A deck made from a checkout links into it, so the branch checked out there decides which skills the deck sees.
+Update with `brew upgrade nautilus-bridge`, as [Update the Bridge](docs/operations.md#update-the-bridge) sets out, and remove it with `brew uninstall nautilus-bridge`; see [Uninstall](docs/operations.md#uninstall).
+
+If you linked a checkout's command before, remove the old `~/.local/bin/bridge` link, before or after installing with Homebrew, so that it does not hide the installed command. Then run `bridge deck init` again so that the deck links point at the installed Bridge.
+
+`bridge deck init [path] [--force]` sets up the deck. Start your agent sessions there. Running it again after an update adds and repairs links; it keeps files you edited unless you pass `--force`.
+
+To delegate, install Herdr TUI or herdr-core and start your agent session on the deck inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type and model per delegation.
+
+## Development setup
+
+Use a checkout to work on the Bridge itself, not to install it.
+
+```bash
+git clone https://github.com/manuelstolze/nautilus-bridge.git
+cd nautilus-bridge
+npm ci
+npm run check
+node bin/bridge.js --version
+```
+
+Run the checkout's command with `node bin/bridge.js`. To have the Bridge call a checkout of another module, set `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, or `NAUTILUS_LOOKOUT` to its path; see [Finding modules](docs/overview.md#finding-modules). A deck made from a checkout with `node bin/bridge.js deck init` links into it, so the branch checked out there decides which skills the deck sees.
 
 Skills live in `.agents/skills/`. For Claude Code, their links in `.claude/skills/` are tracked. To add a link for a new skill, run:
 
@@ -104,8 +124,6 @@ ln -s ../../.agents/skills/<path> .claude/skills/<name>
 For example, `bridge-charts-onboard` is linked with `ln -s ../../.agents/skills/bridge-charts-onboard .claude/skills/bridge-charts-onboard`.
 
 On Windows, enable Developer Mode and run `git config --global core.symlinks true` before cloning. Otherwise, Git checks out symlinks as text files.
-
-To delegate, install Herdr TUI or herdr-core and start your agent session on the deck inside it, as described in [docs/herdr-setup.md](docs/herdr-setup.md). The same guide explains how to choose the harness type and model per delegation.
 
 ## Rules
 
