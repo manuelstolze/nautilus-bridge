@@ -197,7 +197,7 @@ function change(overrides: Partial<Change> = {}): Change {
 // A temporary Git repository without origin, checked out on the change's
 // branch one commit after main, and a Herdr worktree for it.
 function world(options: { worktree?: boolean; changes?: Change[] } = {}): World {
-  const root = mkdtempSync(join(tmpdir(), "bridge-review-command-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-review-command-")));
   const repository = join(root, "repository");
   mkdirSync(repository);
   sh(repository, ["init", "-q", "-b", "main"]);
