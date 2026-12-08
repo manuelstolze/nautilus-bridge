@@ -100,8 +100,8 @@ function reviewCandidate(context: ReviewContext, change: Change): boolean {
   );
 }
 
-// Starts reviews in Logbook order while fewer than --max-reviews watcher
-// reviews run. A change is reviewed when its worktree is on this machine, its
+// Starts reviews in Logbook order while fewer than the saved watcher review
+// limit is reached. A change is reviewed when its worktree is on this machine, its
 // newest merge request is open with the review label, and its head commit has
 // no report folder yet, from the watcher or from `bridge review`. A failure
 // to start is logged for that change, and the next change is tried.

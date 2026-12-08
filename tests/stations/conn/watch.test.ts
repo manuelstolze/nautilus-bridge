@@ -3543,6 +3543,37 @@ test("lowering max_agents between polls stops new claims and logs one change", a
   });
 });
 
+test("four held changes are kept when max_agents is lowered to two", async () => {
+  const held = [1, 2, 3, 4].map((number) =>
+    change({ id: `NBR-000${number}`, branch: `feat/held-${number}`, claimedBy: "laptop-1" }),
+  );
+  await withFixture([...held, queued()], async (fixture) => {
+    charted(fixture);
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: 2,
+        maxReviews: 1,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 1, { ...fakeDelegate(delegated), readSettings });
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(
+      fixture.logbook.changes.filter((change) => change.claimedBy === "laptop-1").map(({ id }) => id),
+      held.map(({ id }) => id),
+    );
+  });
+});
+
 test("with --max-agents 1 and one held change, no claim is made", async () => {
   const held = change({ id: "NBR-0005", branch: "feat/held", claimedBy: "laptop-1" });
   await withFixture([held, queued()], async (fixture) => {
@@ -5432,6 +5463,52 @@ test("bridge watch --once starts and ends no review", async () => {
     const again = await once(fixture, reviews.dependencies);
     assert.deepEqual(reviewLines(again, "NBR-0006"), []);
     assert.equal(readReviewRecord(reportFolder(fixture, "NBR-0006"))?.ended, undefined);
+  });
+});
+
+test("lowering max_reviews keeps two running reviews and starts no third", async () => {
+  const first = heldForReview();
+  const second = heldForReview({ id: "NBR-0007", branch: "feat/NBR-0007-other" });
+  await withFixture([first, second], async (fixture) => {
+    worktreeHere(fixture);
+    worktreeHere(fixture, second.branch!);
+    hostShows(fixture, BRANCH);
+    hostShows(fixture, second.branch!);
+    const reviews = fakeReviews(fixture);
+    let lowered = false;
+    const readSettings = (): SettingsRead => ({
+      path: "settings.json",
+      settings: {
+        trustRepository: false,
+        maxAgents: 3,
+        maxReviews: lowered ? 1 : 2,
+        interval: 300,
+        harnessType: "pi",
+        harnessModel: "default",
+      },
+      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      warnings: [],
+    });
+    const time = clock("2026-11-17T10:00:00Z", () => {
+      if (!lowered) {
+        lowered = true;
+        fixture.logbook.changes.push(heldForReview({ id: "NBR-0008", branch: "feat/NBR-0008-other" }));
+        worktreeHere(fixture, "feat/NBR-0008-other");
+        hostShows(fixture, "feat/NBR-0008-other");
+      }
+    });
+    const run = await watch(fixture, [], 2, { ...reviews.dependencies, readSettings }, time);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      reviews.requests.map(({ changeId }) => changeId),
+      [first.id, second.id],
+    );
+    assert.equal(readReviewRecord(reportFolder(fixture, first.id))?.ended, undefined);
+    assert.equal(readReviewRecord(reportFolder(fixture, second.id))?.ended, undefined);
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: max_reviews 2 → 1"],
+    );
   });
 });
 
