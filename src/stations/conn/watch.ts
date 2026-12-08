@@ -362,7 +362,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     waitController?.abort();
   });
   const sleep = dependencies.sleep ?? defaultSleep;
-  let lastPollStartedAt = now();
+  let lastPollStartedAt: Date;
   const tookOver = (taken: Lock): void => {
     if (taken.takenOver !== undefined) {
       log(watchEvent.lockTakeover(taken.takenOver || undefined));

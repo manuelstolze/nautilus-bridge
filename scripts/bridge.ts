@@ -196,7 +196,10 @@ export async function main(
   }
   if (command === "settings") {
     const { runSettingsCommand, settingsText, settingsUsage } = await import("../src/shared/settings.ts");
-    const result = runSettingsCommand(args, environment, homedir());
+    const { signalWatcher } = await import("../src/stations/conn/watch-control.ts");
+    const result = runSettingsCommand(args, environment, homedir(), (signal, directory) => {
+      signalWatcher(signal, directory);
+    });
     if (result.kind === "help") {
       process.stdout.write(`${settingsUsage()}\n`);
       return 0;

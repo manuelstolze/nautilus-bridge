@@ -1416,8 +1416,9 @@ test("the watcher switches daily logs at UTC midnight and deletes the newly expi
     const yesterday = readableLog(fixture, "2026-11-20").join("\n");
     const today = readableLog(fixture, "2026-11-21").join("\n");
     assert.match(yesterday, /2026-11-20T23:59:58Z watch started/);
-    assert.match(yesterday, /2026-11-20T23:59:59Z NBR-0006 open/);
-    assert.match(today, /2026-11-21T00:00:00Z NBR-0007 open/);
+    assert.doesNotMatch(yesterday, /NBR-0006 open/);
+    assert.match(today, /2026-11-21T00:00:00Z NBR-0006 open/);
+    assert.match(today, /2026-11-21T00:00:01Z NBR-0007 open/);
     assert.match(today, /2026-11-21T00:00:01Z watch stopped/);
     assert.equal(existsSync(dailyLogPath(fixture, "2026-11-07")), false);
     assert.equal(readFileSync(join(fixture.state, "notes.txt"), "utf8"), "keep\n");

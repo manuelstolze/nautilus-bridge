@@ -120,11 +120,20 @@ test("the watch entry lists --status, --json, and --stop and the status output f
   const watch = description.commands.find((command) => command.name === "watch");
   assert.ok(watch);
   const options = watch.options.properties as Record<string, unknown>;
-  for (const option of ["status", "json", "stop"]) assert.ok(option in options, option);
+  for (const option of ["status", "json", "stop", "poll-now"]) assert.ok(option in options, option);
+  for (const option of ["interval", "max-agents", "max-reviews"]) assert.equal(option in options, false, option);
+  const view = description.commands.find((command) => command.name === "view");
+  const viewOptions = view?.options.properties as Record<string, unknown>;
+  assert.deepEqual(Object.keys(viewOptions), ["no-watch"]);
   assert.deepEqual(Object.keys(watch.output?.fields ?? {}), [
     "watcher_running",
     "delegation_paused",
     "delegation_paused_since",
+    "agents_held",
+    "max_agents",
+    "reviews_running",
+    "max_reviews",
+    "interval",
     "warnings",
   ]);
 });
@@ -480,12 +489,30 @@ test("describe lists settings and trust with their options, output fields, and e
   const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
   const settings = description.commands.find((command) => command.name === "settings");
   assert.ok(settings);
-  assert.deepEqual(Object.keys(settings.options.properties as Record<string, unknown>), ["trust-repository", "json"]);
+  assert.deepEqual(Object.keys(settings.options.properties as Record<string, unknown>), [
+    "max-agents",
+    "max-reviews",
+    "interval",
+    "harness-type",
+    "model",
+    "trust-repository",
+    "json",
+  ]);
   assert.deepEqual(Object.keys(settings.output.fields), [
     "ok",
     "path",
     "trust_repository",
     "deck",
+    "max_agents",
+    "max_agents_default",
+    "max_reviews",
+    "max_reviews_default",
+    "interval",
+    "interval_default",
+    "harness_type",
+    "harness_type_default",
+    "harness_model",
+    "harness_model_default",
     "changed",
     "warnings",
   ]);
@@ -515,6 +542,16 @@ test("bridge settings --json prints the settings from XDG_CONFIG_HOME", async ()
     path: "/missing-bridge-config/nautilus-bridge/settings.json",
     trust_repository: false,
     deck: null,
+    max_agents: 3,
+    max_agents_default: true,
+    max_reviews: 1,
+    max_reviews_default: true,
+    interval: 300,
+    interval_default: true,
+    harness_type: "pi",
+    harness_type_default: true,
+    harness_model: "default",
+    harness_model_default: true,
     changed: false,
     warnings: [],
   });

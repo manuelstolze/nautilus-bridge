@@ -7,7 +7,6 @@ import { bridgeError, type BridgeError } from "./errors.ts";
 import { isMissingFile } from "./files.ts";
 import { harnessModels } from "./harness-models.ts";
 import { stateDirectory } from "./watcher-files.ts";
-import { signalWatcher } from "../stations/conn/watch-control.ts";
 import type { Environment } from "./types.ts";
 
 // The Bridge's per-machine settings. A missing key uses its command default.
@@ -161,9 +160,7 @@ export function runSettingsCommand(
   args: string[],
   environment: Environment = process.env,
   home = homedir(),
-  notifyWatcher: (signal: NodeJS.Signals, directory: string) => void = (signal, directory) => {
-    signalWatcher(signal, directory);
-  },
+  notifyWatcher: (signal: NodeJS.Signals, directory: string) => void = () => {},
 ): SettingsCommandResult {
   const parsed = parseCommandArguments(bridgeCommand("settings"), args);
   const json = args.includes("--json");
