@@ -616,7 +616,7 @@ test("delegate checks the Logbook version before its first Logbook call", async 
       claimed: false,
       module: "logbook",
       version: "1.3.0",
-      supported_range: "^2.0",
+      supported_range: "^2.0 || ^0.1",
     });
     assert.match(result.report.message, /1\.3\.0/);
     assert.match(result.report.message, /\^2\.0/);
@@ -721,7 +721,7 @@ test("delegate errors keep their specific codes, details, and category exit code
       configure: (runner) => {
         runner.logbookVersion = "1.3.0";
       },
-      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0" },
+      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0 || ^0.1" },
     },
     {
       name: "repository-unavailable",

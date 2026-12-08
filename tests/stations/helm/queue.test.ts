@@ -611,7 +611,7 @@ test("queue JSON failures include typed codes and details", async () => {
       },
       code: 4,
       category: "external",
-      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0" },
+      details: { module: "logbook", version: "1.3.0", supported_range: "^2.0 || ^0.1" },
     },
   ];
   for (const item of cases) {
