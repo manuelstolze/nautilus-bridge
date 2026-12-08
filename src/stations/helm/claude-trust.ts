@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { isMissingFile } from "../../shared/files.ts";
@@ -69,6 +69,19 @@ export function mainCheckoutPath(runner: Runner, path: string): string | undefin
   if (result.code !== 0 || !commonDirectory) return undefined;
   const absolute = resolve(path, commonDirectory);
   return basename(absolute) === ".git" ? dirname(absolute) : absolute;
+}
+
+// Records Claude's trust for a folder outside Git, such as the deck, under the
+// folder's real path: Claude keys trust by path. A failure is returned, never
+// thrown.
+export function recordFolderTrust(folder: string, files: ClaudeTrustFiles = claudeTrustFiles()): ClaudeTrustResult {
+  let path: string;
+  try {
+    path = realpathSync(folder);
+  } catch (error) {
+    return { result: "failed", reason: `cannot resolve ${folder}: ${errorText(error)}` };
+  }
+  return recordClaudeTrust(path, files);
 }
 
 // Records Claude's trust for a repository's main checkout in

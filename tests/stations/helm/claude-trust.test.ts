@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { mainCheckoutPath, recordClaudeTrust, type ClaudeTrustFiles } from "../../../src/stations/helm/claude-trust.ts";
+import {
+  mainCheckoutPath,
+  recordClaudeTrust,
+  recordFolderTrust,
+  type ClaudeTrustFiles,
+} from "../../../src/stations/helm/claude-trust.ts";
 import type { Runner } from "../../../src/shared/types.ts";
 
 const CLAUDE_FILE = "/home/me/.claude.json";
@@ -159,4 +167,29 @@ test("a linked worktree resolves to its main checkout", () => {
     "--path-format=absolute",
     "--git-common-dir",
   ]);
+});
+
+// recordFolderTrust takes no runner, so it cannot start Git.
+test("a folder outside Git is trusted under its real path, also through a symlink, keeping other entries", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-folder-trust-")));
+  try {
+    const folder = join(root, "deck");
+    mkdirSync(folder);
+    const link = join(root, "link");
+    symlinkSync(folder, link);
+    const files = memoryFiles({ projects: { "/other": { hasTrustDialogAccepted: true } } });
+    assert.deepEqual(recordFolderTrust(link, files), { result: "written" });
+    assert.deepEqual(stored(files), {
+      projects: { "/other": { hasTrustDialogAccepted: true }, [folder]: { hasTrustDialogAccepted: true } },
+    });
+    assert.deepEqual(recordFolderTrust(folder, files), { result: "already" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a missing folder is a trust failure and writes nothing", () => {
+  const files = memoryFiles({ projects: {} });
+  assert.equal(recordFolderTrust("/missing-bridge-deck", files).result, "failed");
+  assert.deepEqual(files.writes, []);
 });
