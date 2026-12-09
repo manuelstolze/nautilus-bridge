@@ -70,6 +70,8 @@ nautilus-bridge/
 │   │   ├── arguments.ts         # parses every command's arguments from its commands.ts entry
 │   │   ├── charts.ts            # Charts repository lookup
 │   │   ├── command-log.ts       # command log: failed module calls of one-shot commands
+│   │   ├── command-schema.ts    # the command schema type and its argument helpers
+│   │   ├── commands-setup.ts    # the second half of the BRIDGE_COMMANDS table: queue through describe
 │   │   ├── commands.ts          # command schemas: the BRIDGE_COMMANDS table
 │   │   ├── daily-log.ts         # daily JSONL logs: writing, file names, retention
 │   │   ├── default-branch.ts    # default branch and its fast-forward
@@ -126,11 +128,13 @@ nautilus-bridge/
 │       │   ├── delegate-report.ts # the delegation report and its stop helpers
 │       │   ├── git-worktree.ts  # Git worktrees for herdr-core
 │       │   ├── harness-check.ts # the harness check before a claim or review
+│       │   ├── herdr-pane.ts    # Herdr pane calls that the agent pane and review tabs share
 │       │   ├── harness-types.ts # harness types and Herdr agent names
 │       │   ├── hc-agent-pane.ts # the herdr-core side of a delegation and review
 │       │   ├── helm.ts          # delegate: from the checks through the claim to the prompt
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
+│       │   ├── review-tabs.ts   # the review tabs of the Herdr TUI side
 │       │   ├── review-command.ts # bridge review: usage, arguments, and text output
 │       │   ├── review-prompt.ts # reads the review template and fills one axis's prompt
 │       │   ├── review-watcher.ts # starts a review for the watcher
