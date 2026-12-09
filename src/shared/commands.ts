@@ -554,7 +554,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
     options: jsonObject({
       force: {
         type: "boolean",
-        description: "replace AGENTS.md, CLAUDE.md, and .claude/settings.json that differ from the templates",
+        description: "replace AGENTS.md, CLAUDE.md, .claude/settings.json, and RULES.md that differ from the Bridge's",
       },
       json: { type: "boolean", description: "print the result as JSON" },
     }),
@@ -564,7 +564,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         ok: "whether the deck is set up",
         path: "the deck's folder",
         bridge_root: "the Bridge folder the links point into: NAUTILUS_BRIDGE_ROOT, or the Bridge's real folder",
-        links: "each link's path in the deck with its state: created, repaired, ok, or removed",
+        links:
+          "each link's path in the deck with its state: created, repaired, ok, or removed (links to Bridge folders the deck no longer has)",
         files: "each file's path in the deck with its state: written, kept, replaced, or unchanged",
         trust: "written when Claude's trust for the deck was recorded, already when it was set",
         warnings: "skill links left as they are, or that an invalid settings file was replaced",

@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   bridgeCheckout,
+  DECK_SKILLS,
   deckText,
   runDeckCommand,
   type DeckDependencies,
@@ -31,8 +32,10 @@ import { recordFolderTrust, claudeTrustFiles } from "../../src/stations/helm/cla
 
 const REPOSITORY_ROOT = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 const ENTRY_PATH = join(REPOSITORY_ROOT, "scripts", "bridge.ts");
-const WHOLE_LINKS = ["docs", "CONSTITUTION.md", "src"];
-const SKILL_FOLDERS = [".agents/skills", ".claude/skills"];
+const WHOLE_LINKS = ["guide", "templates"];
+const EARLIER_LINKS = ["docs", "CONSTITUTION.md", "src"];
+const START = "<!-- nautilus-bridge:session-rules:start -->";
+const END = "<!-- nautilus-bridge:session-rules:end -->";
 
 type World = {
   home: string;
@@ -75,29 +78,32 @@ function states(entries: Array<{ path: string; state: string }>): Record<string,
   return Object.fromEntries(entries.map(({ path, state }) => [path, state]));
 }
 
-// A minimal Bridge folder with one skill, as a package or an earlier checkout.
-function fakeBridge(root: string, skills = ["bridge-specify"]): string {
-  mkdirSync(join(root, "docs"), { recursive: true });
-  mkdirSync(join(root, "src"));
-  writeFileSync(join(root, "CONSTITUTION.md"), "");
+// A minimal Bridge folder with the deck's material and the skills named. The
+// other skills are development skills, as in a checkout.
+function fakeBridge(root: string, otherSkills: string[] = []): string {
+  mkdirSync(join(root, "guide"), { recursive: true });
+  mkdirSync(join(root, "templates"));
+  writeFileSync(join(root, "RULES.md"), `Intro\n${START}\nBridge rules\n${END}\n\n## Your rules\n`);
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "nautilus-bridge" }));
-  for (const folder of SKILL_FOLDERS) {
-    mkdirSync(join(root, folder), { recursive: true });
-    for (const skill of skills) mkdirSync(join(root, folder, skill));
-  }
+  for (const skill of DECK_SKILLS) mkdirSync(join(root, skill.path), { recursive: true });
+  for (const skill of otherSkills) mkdirSync(join(root, ".agents", "skills", skill), { recursive: true });
   return root;
 }
 
 function assertDeckLinks(deck: string, root: string): void {
   for (const entry of WHOLE_LINKS) assert.equal(readlinkSync(join(deck, entry)), join(root, entry), entry);
-  for (const folder of SKILL_FOLDERS) {
-    assert.equal(lstatSync(join(deck, folder)).isDirectory(), true, folder);
-    const names = readdirSync(join(root, folder));
-    assert.deepEqual(readdirSync(join(deck, folder)).sort(), names.sort(), folder);
-    for (const name of names) {
-      assert.equal(readlinkSync(join(deck, folder, name)), join(root, folder, name), name);
-    }
+  for (const entry of EARLIER_LINKS) assert.equal(deckFiles.kind(join(deck, entry)), "missing", entry);
+  const topSkills = DECK_SKILLS.filter((skill) => skill.path.split("/").length === 3).map((skill) => skill.name);
+  const engineering = DECK_SKILLS.filter((skill) => skill.path.split("/").length === 4).map((skill) => skill.name);
+  assert.deepEqual(readdirSync(join(deck, ".agents/skills")).sort(), [...topSkills, "engineering"].sort());
+  assert.equal(lstatSync(join(deck, ".agents/skills/engineering")).isDirectory(), true);
+  assert.deepEqual(readdirSync(join(deck, ".agents/skills/engineering")).sort(), engineering.sort());
+  assert.deepEqual(readdirSync(join(deck, ".claude/skills")).sort(), DECK_SKILLS.map((skill) => skill.name).sort());
+  for (const skill of DECK_SKILLS) {
+    assert.equal(readlinkSync(join(deck, skill.path)), join(root, skill.path), skill.name);
+    assert.equal(readlinkSync(join(deck, ".claude/skills", skill.name)), join(root, skill.path), skill.name);
   }
+  assert.equal(readFileSync(join(deck, "RULES.md"), "utf8"), readFileSync(join(root, "RULES.md"), "utf8"));
 }
 
 test("init sets up ~/nautilus with the files and links, saves the deck, and records trust", () => {
@@ -126,6 +132,7 @@ test("init sets up ~/nautilus with the files and links, saves the deck, and reco
       "AGENTS.md": "written",
       "CLAUDE.md": "written",
       ".claude/settings.json": "written",
+      "RULES.md": "written",
     });
     assert.equal(report.trust, "written");
     assert.deepEqual(report.warnings, []);
@@ -151,9 +158,10 @@ test("the skill paths of the workflow skills resolve from the deck", () => {
   withWorld((world) => {
     init(world);
     const skill = join(world.deck, ".agents", "skills", "bridge-delegate", "SKILL.md");
-    assert.match(readFileSync(skill, "utf8"), /\.\.\/\.\.\/\.\.\/docs\/delegate\.md/);
+    assert.match(readFileSync(skill, "utf8"), /\.\.\/\.\.\/\.\.\/guide\/delegate\.md/);
     for (const path of [
-      resolve(dirname(skill), "../../../docs/delegate.md"),
+      resolve(dirname(skill), "../../../guide/delegate.md"),
+      resolve(dirname(skill), "../../../templates/delegate-prompt.md"),
       join(world.deck, ".agents/skills/engineering/grilling/SKILL.md"),
       join(world.deck, ".claude/skills/bridge-specify/SKILL.md"),
     ]) {
@@ -233,33 +241,84 @@ test("a link in the skill folders that points outside a Bridge folder stays, als
   });
 });
 
-test("a link to a Bridge entry that no longer exists is removed", () => {
+test("a Bridge skill link that is no longer on the deck is removed, and the owner's alias to a deck skill stays", () => {
   withWorld((world) => {
     init(world);
-    const link = join(world.deck, ".agents", "skills", "retired");
-    symlinkSync(join(REPOSITORY_ROOT, ".agents", "skills", "retired"), link);
-    // The owner's own name for an entry that still exists stays.
+    const retired = join(world.deck, ".agents", "skills", "retired");
+    symlinkSync(join(REPOSITORY_ROOT, ".agents", "skills", "retired"), retired);
+    const development = join(world.deck, ".claude", "skills", "safe-writes");
+    symlinkSync(join(REPOSITORY_ROOT, ".agents", "skills", "safe-writes"), development);
     const alias = join(world.deck, ".agents", "skills", "my-grilling");
     symlinkSync(join(REPOSITORY_ROOT, ".agents", "skills", "engineering", "grilling"), alias);
     const report = init(world);
     assert.equal(states(report.links)[".agents/skills/retired"], "removed");
-    assert.equal(deckFiles.kind(link), "missing");
+    assert.equal(states(report.links)[".claude/skills/safe-writes"], "removed");
+    assert.equal(deckFiles.kind(retired), "missing");
+    assert.equal(deckFiles.kind(development), "missing");
     assert.equal(lstatSync(alias).isSymbolicLink(), true);
   });
 });
 
-test("links into an earlier Bridge folder are repaired or removed, whether it still exists or not", () => {
+// A deck as 0.2.5 set it up: whole links to docs, CONSTITUTION.md, and src, and a
+// link for every top-level skill entry, development skills and engineering included.
+function earlierDeck(world: World, root: string): void {
+  const development = ["codebase-design", "safe-writes", "security-and-hardening"];
+  for (const entry of ["docs", "src"]) mkdirSync(join(root, entry));
+  writeFileSync(join(root, "CONSTITUTION.md"), "");
+  for (const skill of ["update-constitution"])
+    mkdirSync(join(root, ".agents/skills/engineering", skill), { recursive: true });
+  for (const skill of development) mkdirSync(join(root, ".agents/skills", skill));
+  mkdirSync(join(root, ".claude/skills"), { recursive: true });
+  mkdirSync(join(world.deck, ".agents/skills"), { recursive: true });
+  mkdirSync(join(world.deck, ".claude/skills"), { recursive: true });
+  for (const entry of ["docs", "src", "CONSTITUTION.md"]) symlinkSync(join(root, entry), join(world.deck, entry));
+  const top = [
+    ...DECK_SKILLS.filter((skill) => skill.path.split("/").length === 3).map((skill) => skill.name),
+    ...development,
+  ];
+  for (const name of top) {
+    symlinkSync(join(root, ".agents/skills", name), join(world.deck, ".agents/skills", name));
+    symlinkSync(join(root, ".claude/skills", name), join(world.deck, ".claude/skills", name));
+  }
+  symlinkSync(join(root, ".agents/skills/engineering"), join(world.deck, ".agents/skills/engineering"));
+  for (const name of ["grilling", "domain-modeling", "update-constitution"]) {
+    symlinkSync(join(root, ".agents/skills/engineering", name), join(world.deck, ".claude/skills", name));
+  }
+}
+
+test("a deck from 0.2.5 loses its links to docs, src, the constitution, and development skills, whether the earlier folder exists or not", () => {
   for (const deleted of [false, true]) {
     withWorld((world) => {
-      const earlier = fakeBridge(join(world.home, "earlier"), ["bridge-specify", "retired"]);
-      init(world, [], { NAUTILUS_BRIDGE_ROOT: earlier });
+      const earlier = fakeBridge(join(world.home, "earlier"));
+      earlierDeck(world, earlier);
+      writeFileSync(join(world.deck, "notes.md"), "mine\n");
+      mkdirSync(join(world.deck, "mine"));
+      const charts = join(world.home, "charts", ".agents", "skills", "charts");
+      mkdirSync(charts, { recursive: true });
+      writeFileSync(join(world.home, "charts", "package.json"), JSON.stringify({ name: "nautilus-charts" }));
+      symlinkSync(charts, join(world.deck, ".agents/skills/charts"));
+      symlinkSync(world.home, join(world.deck, "elsewhere"));
       if (deleted) rmSync(earlier, { recursive: true });
       const report = init(world);
       const found = states(report.links);
-      assert.equal(found[".agents/skills/retired"], "removed", `deleted: ${deleted}`);
-      assert.equal(found[".agents/skills/bridge-specify"], "repaired", `deleted: ${deleted}`);
-      assert.equal(found.docs, "repaired");
+      for (const entry of ["docs", "src", "CONSTITUTION.md", ".agents/skills/engineering"]) {
+        assert.equal(found[entry], "removed", `${entry}, deleted: ${deleted}`);
+      }
+      for (const entry of [
+        ".agents/skills/safe-writes",
+        ".claude/skills/codebase-design",
+        ".claude/skills/update-constitution",
+      ]) {
+        assert.equal(found[entry], "removed", `${entry}, deleted: ${deleted}`);
+      }
+      assert.equal(found[".agents/skills/bridge-specify"], "repaired");
+      assert.equal(found.guide, "repaired");
+      assert.equal(readlinkSync(join(world.deck, ".agents/skills/charts")), charts);
+      unlinkSync(join(world.deck, ".agents/skills/charts"));
       assertDeckLinks(world.deck, REPOSITORY_ROOT);
+      assert.equal(readFileSync(join(world.deck, "notes.md"), "utf8"), "mine\n");
+      assert.equal(lstatSync(join(world.deck, "mine")).isDirectory(), true);
+      assert.equal(readlinkSync(join(world.deck, "elsewhere")), world.home);
       assert.deepEqual(report.warnings, []);
     });
   }
@@ -285,13 +344,13 @@ test("a second init changes nothing and says so", () => {
 test("init repairs deleted and misdirected links, and keeps an edited file until --force", () => {
   withWorld((world) => {
     init(world);
-    unlinkSync(join(world.deck, "docs"));
-    unlinkSync(join(world.deck, "src"));
-    symlinkSync(world.home, join(world.deck, "src"));
+    unlinkSync(join(world.deck, "guide"));
+    unlinkSync(join(world.deck, "templates"));
+    symlinkSync(world.home, join(world.deck, "templates"));
     unlinkSync(join(world.deck, ".agents/skills/bridge-tasks"));
     unlinkSync(join(world.deck, ".claude/skills/bridge-specify"));
     symlinkSync(
-      join(REPOSITORY_ROOT, ".claude/skills/bridge-tasks"),
+      join(REPOSITORY_ROOT, ".agents/skills/bridge-tasks"),
       join(world.deck, ".claude/skills/bridge-specify"),
     );
     writeFileSync(join(world.deck, "AGENTS.md"), "mine\n");
@@ -300,7 +359,7 @@ test("init repairs deleted and misdirected links, and keeps an edited file until
 
     const report = init(world);
     const found = states(report.links);
-    for (const path of ["docs", "src", ".agents/skills/bridge-tasks", ".claude/skills/bridge-specify"]) {
+    for (const path of ["guide", "templates", ".agents/skills/bridge-tasks", ".claude/skills/bridge-specify"]) {
       assert.equal(found[path], "repaired", path);
     }
     assertDeckLinks(world.deck, REPOSITORY_ROOT);
@@ -308,6 +367,7 @@ test("init repairs deleted and misdirected links, and keeps an edited file until
       "AGENTS.md": "kept",
       "CLAUDE.md": "kept",
       ".claude/settings.json": "unchanged",
+      "RULES.md": "unchanged",
     });
     assert.match(deckText(report), /^file kept: AGENTS\.md$/m);
     assert.equal(readFileSync(join(world.deck, "AGENTS.md"), "utf8"), "mine\n");
@@ -322,13 +382,13 @@ test("init repairs deleted and misdirected links, and keeps an edited file until
 
 test("a real folder where a link belongs is a conflict that changes nothing, also with --force", () => {
   withWorld((world) => {
-    mkdirSync(join(world.deck, "docs"), { recursive: true });
-    writeFileSync(join(world.deck, "docs", "note.md"), "mine\n");
+    mkdirSync(join(world.deck, "guide"), { recursive: true });
+    writeFileSync(join(world.deck, "guide", "note.md"), "mine\n");
     mkdirSync(join(world.deck, ".agents", "skills", "bridge-specify"), { recursive: true });
     for (const args of [[], ["--force"]]) {
-      assert.deepEqual(conflict(world, args), ["docs", ".agents/skills/bridge-specify"]);
-      assert.deepEqual(readdirSync(world.deck).sort(), [".agents", "docs"]);
-      assert.deepEqual(readdirSync(join(world.deck, "docs")), ["note.md"]);
+      assert.deepEqual(conflict(world, args), ["guide", ".agents/skills/bridge-specify"]);
+      assert.deepEqual(readdirSync(world.deck).sort(), [".agents", "guide"]);
+      assert.deepEqual(readdirSync(join(world.deck, "guide")), ["note.md"]);
       assert.equal(existsSync(settingsPath({}, world.home)), false);
       assert.equal(existsSync(join(world.home, ".claude.json")), false);
     }
@@ -340,9 +400,41 @@ test("a linked skill folder is a conflict, so nothing is written through it", ()
     const root = fakeBridge(join(world.home, "bridge"));
     mkdirSync(world.deck);
     symlinkSync(join(root, ".agents"), join(world.deck, ".agents"));
+    const before = readdirSync(join(root, ".agents", "skills")).sort();
     assert.deepEqual(conflict(world), [".agents"]);
-    assert.deepEqual(readdirSync(join(root, ".agents", "skills")), ["bridge-specify"]);
+    assert.deepEqual(readdirSync(join(root, ".agents", "skills")).sort(), before);
     assert.equal(lstatSync(join(root, ".agents", "skills", "bridge-specify")).isDirectory(), true);
+  });
+});
+
+// The Bridge's RULES.md, with the owner's text before and after its block.
+const BRIDGE_RULES = readFileSync(join(REPOSITORY_ROOT, "RULES.md"), "utf8");
+
+test("RULES.md gets its Bridge block restored and keeps the owner's rules byte for byte", () => {
+  withWorld((world) => {
+    init(world);
+    const mine = "My intro \u00e4\n\n";
+    const owner = "\n- Never touch ~/private.\r\n- Tabs\there  \n";
+    const edited = mine + BRIDGE_RULES.replace("Only the change owner approves", "Anyone approves") + owner;
+    writeFileSync(join(world.deck, "RULES.md"), edited);
+    const report = init(world);
+    assert.equal(states(report.files)["RULES.md"], "replaced");
+    assert.equal(readFileSync(join(world.deck, "RULES.md"), "utf8"), mine + BRIDGE_RULES + owner);
+    assert.equal(states(init(world).files)["RULES.md"], "unchanged");
+  });
+});
+
+test("RULES.md without the markers is a conflict that changes nothing, and --force writes the Bridge's", () => {
+  withWorld((world) => {
+    mkdirSync(world.deck);
+    writeFileSync(join(world.deck, "RULES.md"), "mine\n");
+    assert.deepEqual(conflict(world), ["RULES.md"]);
+    assert.deepEqual(readdirSync(world.deck), ["RULES.md"]);
+    assert.equal(readFileSync(join(world.deck, "RULES.md"), "utf8"), "mine\n");
+    assert.equal(existsSync(settingsPath({}, world.home)), false);
+    const forced = init(world, ["--force"]);
+    assert.equal(states(forced.files)["RULES.md"], "replaced");
+    assert.equal(readFileSync(join(world.deck, "RULES.md"), "utf8"), BRIDGE_RULES);
   });
 });
 
