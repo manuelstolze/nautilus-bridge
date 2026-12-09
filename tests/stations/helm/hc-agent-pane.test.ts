@@ -417,7 +417,7 @@ test("a Claude blocked on its trust question stops with the resume hint and no p
       [
         "The agent in hc terminal t1 became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:",
         "    Do you trust the files in this folder?",
-        "The agent may be asking whether to trust the folder; answer it with hc attach t1 and resume with --resume. See docs/herdr-setup.md.",
+        "The agent may be asking whether to trust the folder; answer it with hc attach t1 and resume with --resume. See guide/herdr-setup.md.",
       ].join("\n"),
     );
     assert.equal(prepared.details.agent_status, "blocked");
@@ -448,7 +448,7 @@ test("a Pi blocked without a model quotes its last 5 screen lines and gives no t
         "    Error: No API key found for the selected model",
         "    Use /login",
         "    >",
-        "Pi may have no model: attach with hc attach t1, then log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.",
+        "Pi may have no model: attach with hc attach t1, then log in to a provider with /login or configure a model, and resume with --resume. See guide/herdr-setup.md.",
       ].join("\n"),
     );
     assert.doesNotMatch(prepared.message, /trust/);

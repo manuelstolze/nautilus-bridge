@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This folder is a Nautilus deck: the place where Nautilus agent sessions start. It is not a repository. The workflow skills are in `.agents/skills/`, and `docs/`, `CONSTITUTION.md`, and `src/` link to the Bridge, whose rules every workflow skill follows. `bridge deck init` set this folder up.
+This folder is a Nautilus deck: the place where Nautilus agent sessions start. It is not a repository. The workflow skills are in `.agents/skills/`. `RULES.md` holds the session rules every session follows: the Bridge keeps its block current, and your own rules go below it. `guide/` explains how to use the Bridge, and `templates/` holds its prompt templates. `bridge deck init` set this folder up.
 
 ## Tools
 
@@ -22,4 +22,4 @@ To list everything in Charts, run `charts find --catalog <name>` once for each c
 
 Ask for the change and name its target repository; `bridge-specify` clarifies it and drafts the specification and plan, and `bridge-tasks` drafts the task list. Only the change owner approves. Delegate only when the change owner asks, with `bridge-delegate`.
 
-A target repository is a separate folder: find its local path through Charts, and follow its own instructions when you work in it.
+A target repository is a separate folder: find its local path through Charts. Its own constitution and instructions still apply when a session works there.

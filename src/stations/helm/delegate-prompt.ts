@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { logbookShellCommand, type Logbook, type LogbookDocumentName } from "../../shared/logbook.ts";
+import { templatePath } from "../../shared/templates.ts";
 import { documentLink, hostTool, type HostTool } from "../../shared/remote.ts";
 import type { ModuleLocation } from "../../shared/types.ts";
 import type { DelegateOptions } from "./helm.ts";
 
-export const DELEGATE_TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "delegate-prompt.md");
+export const DELEGATE_TEMPLATE_PATH = templatePath("delegate-prompt.md");
 
 export type UnrecordedPaths = { spec: string; plan: string; tasks: string };
 

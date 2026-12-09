@@ -5,7 +5,7 @@ description: Update one repository entry in Nautilus Charts, or add one handed o
 
 # Add or update a repository entry
 
-The Logbook, not Charts, records repository keys: `bridge-specify` adds one at the repository's first recorded change ([ADR 0003](../../../docs/adr/0003-change-ids-use-a-repository-key.md)). This skill never asks for, checks, adds, changes, or shows one. When a request names a repository key, say so and run no command for it.
+The Logbook, not Charts, records repository keys: `bridge-specify` adds one at the repository's first recorded change. This skill never asks for, checks, adds, changes, or shows one. When a request names a repository key, say so and run no command for it.
 
 Use this skill only for repository entries: to update an existing entry, or to add one that `bridge-specify` or [`bridge-charts-onboard`](../bridge-charts-onboard/SKILL.md) hands off. When the change owner asks directly for a new entry, use `bridge-charts-onboard` instead. If the change owner asks for a system or external service, stop and tell them to use Charts' own `charts` skill in the Charts repository. Make no changes or writes. For a direct update request or an agreed handoff from `bridge-specify` or `bridge-charts-onboard`, the request is approval to add or update the entry. Do not ask for a second general confirmation. Ask only for missing details, a possible name match, confirmation of a repository remote, or which repository to handle first when several are named.
 

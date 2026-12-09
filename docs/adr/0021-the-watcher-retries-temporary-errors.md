@@ -31,4 +31,4 @@ The viewer shows a retried change as `retrying since HH:MM (<reason>)` on its ro
 - The Bridge adds the `unauthenticated` error code, a minor version change under ADR 0017.
 - Logbook external failures are all retried, so a Logbook remote that rejects credentials shows as retrying until the Logbook reports `unauthenticated` in its own change.
 - A timeout from the 60-second limits that NBR-0062 adds counts as an external failure.
-- `docs/watch.md` and `docs/view.md` change with the code.
+- `guide/watch.md` and `guide/view.md` change with the code.

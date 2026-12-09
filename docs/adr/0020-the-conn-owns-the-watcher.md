@@ -15,7 +15,7 @@ ADR 0013 put the poll loop and queued delegation into the radio only because sta
 - **Keep ADR 0013.** Rejected: the radio keeps deciding what to delegate, mark done, and clean up, which is more than reporting the host's state, and a later Radio room module would have to take the delegation with it.
 - **Plain folders without stations.** Rejected: the watcher is a job a person on a ship would name, which is the test ADR 0008 sets for a station.
 - **Pilot, Quartermaster, Ship's bell, or Crow's nest.** Rejected: a pilot guides a ship through one passage, a quartermaster keeps stores or steers, a ship's bell only marks time, and a crow's nest only looks out. None of them gives the helm its orders.
-- **Captain.** Rejected: the captain decides, and under [constitution rule I](../../CONSTITUTION.md#i-only-the-change-owner-approves) only the change owner decides. The watcher carries out what the change owner has queued and approved.
+- **Captain.** Rejected: the captain decides, and under [session rule I](../../RULES.md#i-only-the-change-owner-approves) only the change owner decides. The watcher carries out what the change owner has queued and approved.
 
 ## Consequences
 

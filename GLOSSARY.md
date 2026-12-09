@@ -51,8 +51,12 @@ Giving an approved change to one implementation agent in its own worktree of the
 _Avoid_: Handoff, dispatch
 
 **Deck**:
-The folder where Nautilus agent sessions start. It is a place on one machine, not a repository, and not a Herdr workspace, which is an open context in Herdr with tabs and panes.
+The folder where Nautilus agent sessions start, with the Bridge's guide, templates, workflow skills, and session rules. It is a place on one machine, not a repository, and not a Herdr workspace, which is an open context in Herdr with tabs and panes.
 _Avoid_: Workspace, Nautilus home
+
+**Session rules**:
+The rules every Nautilus agent session follows wherever it starts: only the change owner approves, delegate only on direct request, and the target repository's constitution comes first. The Bridge keeps its rules current; the change owner may add their own.
+_Avoid_: usage constitution, deck constitution
 
 **Specify session**:
 An agent session that the Bridge opens for the change owner to clarify and draft one change.

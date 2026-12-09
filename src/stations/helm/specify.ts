@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
 import { bridgeCommand } from "../../shared/commands.ts";
 import { ChartCommandError, showChart } from "../../shared/charts.ts";
 import { bridgeError, errorExitCode, moduleError, type BridgeError, type ErrorCode } from "../../shared/errors.ts";
 import { discoverModules, isDirectory } from "../../shared/modules.ts";
 import { readSettings } from "../../shared/settings.ts";
+import { templatePath } from "../../shared/templates.ts";
 import type { Environment, ModuleDiscovery, Runner } from "../../shared/types.ts";
 import { checkModuleVersion } from "../../shared/versions.ts";
 import { createReviewTabs, type AgentStatus, type ReviewTabs, type Runtime } from "./agent-pane.ts";
@@ -34,11 +34,9 @@ import { ensureRepositoryWorkspace, WorktreeError } from "./worktree.ts";
 // the repository's herdr-app space or Herdr TUI workspace, with the deck as its
 // working directory, so the harness loads the Bridge's skills (ADR 0043).
 // No change exists yet, so it has no change label, no worktree, and no claim;
-// the session only clarifies and drafts (constitution rule IV).
+// the session only clarifies and drafts (constitution rule II).
 
-export const SPECIFY_READINESS_TEMPLATE_PATH = fileURLToPath(
-  new URL("../../../templates/specify-readiness.txt", import.meta.url),
-);
+export const SPECIFY_READINESS_TEMPLATE_PATH = templatePath("specify-readiness.txt");
 
 // A specify session runs Claude unless the change owner names another harness.
 export const SPECIFY_DEFAULT_HARNESS: HarnessType = "claude";

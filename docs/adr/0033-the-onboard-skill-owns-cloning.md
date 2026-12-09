@@ -4,7 +4,7 @@ status: accepted
 
 # The onboard skill owns cloning a repository it brings into Charts
 
-When the change owner adds a repository to Charts and it has no local checkout, the `bridge-charts-onboard` skill clones the confirmed remote into a local folder the change owner confirmed, and the clone stays. A local checkout lets the skill draft the description from the README and propose dependencies from the code, and the local path belongs in the Charts entry anyway. `bridge-charts` keeps its "never clone" rule and stays the single writer of repository entries. [Constitution Article IV](../../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities) lists this responsibility; readiness checks still use only temporary shallow clones (ADR 0019).
+When the change owner adds a repository to Charts and it has no local checkout, the `bridge-charts-onboard` skill clones the confirmed remote into a local folder the change owner confirmed, and the clone stays. A local checkout lets the skill draft the description from the README and propose dependencies from the code, and the local path belongs in the Charts entry anyway. `bridge-charts` keeps its "never clone" rule and stays the single writer of repository entries. [Constitution rule II](../../CONSTITUTION.md#ii-the-bridge-stays-within-its-responsibilities) lists this responsibility; readiness checks still use only temporary shallow clones (ADR 0019).
 
 ## Considered options
 

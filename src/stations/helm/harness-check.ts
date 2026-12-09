@@ -7,7 +7,7 @@ import type { HarnessType } from "./harness-types.ts";
 // command, which costs no tokens (NBR-0095). The hints here are shared by the
 // check and by the `blocked` failures of both backends.
 
-const SETUP_GUIDE = "docs/herdr-setup.md";
+const SETUP_GUIDE = "guide/herdr-setup.md";
 const CHECK_TIMEOUT_MS = 30_000;
 const PI_NO_MODELS = "No models available";
 

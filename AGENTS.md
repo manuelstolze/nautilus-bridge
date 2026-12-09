@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository is the Bridge, the Nautilus specification workflow. Rules are in [CONSTITUTION.md](CONSTITUTION.md); the shared skill layout and command-line contract are in [docs/conventions.md](docs/conventions.md); all other conventions and the map of every document are in [CONTRIBUTING.md](CONTRIBUTING.md); terms are in [GLOSSARY.md](GLOSSARY.md).
+This repository is the Bridge, the Nautilus specification workflow. Rules are in [CONSTITUTION.md](CONSTITUTION.md) and the session rules in [RULES.md](RULES.md); the shared skill layout and command-line contract are in [docs/conventions.md](docs/conventions.md); all other conventions and the map of every document are in [CONTRIBUTING.md](CONTRIBUTING.md); terms are in [GLOSSARY.md](GLOSSARY.md).
 
 ## Tools
 
@@ -18,4 +18,4 @@ The Nautilus modules are commands on `PATH`. Run `<tool> describe --json` for ev
 
 To list everything in Charts, run `charts find --catalog <name>` once for each catalog from `charts catalog list`. To add a new Charts entry, follow `bridge-charts-onboard`. To update an entry, follow `bridge-charts` for repositories and Charts' own `charts` skill, in the Charts repository, for systems and externals.
 
-Bridge code reaches these modules only through their commands; see [docs/overview.md](docs/overview.md#calling-modules).
+Bridge code reaches these modules only through their commands; see [guide/overview.md](guide/overview.md#calling-modules).

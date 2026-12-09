@@ -1,46 +1,37 @@
 <!--
 Sync Impact Report
 
-9.5.0 (2026-12-08)
-- Version: 9.4.0 → 9.5.0
-- Changed rules: IV. The Bridge's responsibilities add setting up the
-  deck, the folder where Nautilus agent sessions start (ADR 0043). No
-  other rule changes. Module-owner approval came through the change
-  owner's approval of the NBR-0134 specification.
-- Affected guidance: docs/constitution-history.md,
-  docs/adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md,
-  docs/adr/0043-agent-sessions-start-on-a-deck.md, docs/adr/README.md,
-  docs/overview.md, docs/structure.md, docs/operations.md,
-  docs/herdr-setup.md, README.md, CONTRIBUTING.md, GLOSSARY.md, and
-  package.json.
-- Open follow-up: none.
+10.0.0 (2026-12-09)
+- Version: 9.5.0 → 10.0.0
+- Changed rules: I (only the change owner approves), II (delegate only
+  on direct request), and V (the target repository's constitution comes
+  first) move unchanged in meaning to RULES.md as session rules I–III
+  (ADR 0046). The remaining rules renumber I–IV in their current order
+  (III→I, IV→II, VI→III, VII→IV). Rule II's deck bullet names the
+  session rules, guide, templates, and workflow skills. Governance says
+  the Bridge's rules live in CONSTITUTION.md and RULES.md, both change
+  only through update-constitution, and one version covers both. Major
+  because rules are removed. Module-owner approval came through the
+  change owner's approval of the NBR-0143 specification.
+- Affected guidance: RULES.md, docs/constitution-history.md,
+  docs/adr/0046-the-deck-and-the-package-carry-only-consumer-material.md,
+  docs/adr/README.md, docs/overview.md, docs/structure.md, README.md,
+  CONTRIBUTING.md, AGENTS.md, GLOSSARY.md, the skills bridge-tasks,
+  bridge-charts-onboard, bridge-delegate, and package.json.
+- Open follow-up: the homebrew-nautilus formula installs only the
+  package's files (a follow-up change with NBR-0143 as prerequisite).
+  (open)
 -->
 
 # nautilus-bridge Constitution
 
-Version 9.5.0
+Version 10.0.0
 
-These are the mandatory rules for the Bridge. They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Other conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md). The shared skill layout and command-line contract are in the shared conventions that [rule VI](#vi-every-change-follows-the-shared-conventions) binds every change to.
+These are the mandatory rules for the Bridge, together with the session rules in [RULES.md](RULES.md). They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Other conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md). The shared skill layout and command-line contract are in the shared conventions that [rule III](#iii-every-change-follows-the-shared-conventions) binds every change to.
 
 ## Rules
 
-### I. Only the change owner approves
-
-Agents draft and edit documents, but never approve them. An agent sets `approved` only after the change owner's explicit approval in the current session, and never on its own judgment. Approval from an earlier session or request does not carry over.
-
-Every approval of a recorded change is committed in the change's Logbook volume with this message:
-
-```text
-📝 docs(logbook): approve <change-id> <documents>
-```
-
-An unrecorded change is approved in its documents' frontmatter, without a commit (ADR 0001).
-
-### II. Delegate only on direct request
-
-The Bridge delegates or resumes a change only when the change owner directly asks for it in the current session, or when the change owner has queued it. Queuing is the change owner's direct request. In both cases, `spec.md`, `plan.md`, and `tasks.md` must be approved, every prerequisite must be done, and the Bridge must have claimed the change for its machine first (ADR 0009). It never infers the request from an earlier one.
-
-### III. Other modules stay optional
+### I. Other modules stay optional
 
 The Bridge works without the Logbook, Charts, the Library, and the Lookout. Without the Logbook, it offers an unrecorded change (ADR 0001).
 
@@ -50,19 +41,19 @@ This binds the workflow, not development. When another module is the target repo
 
 As a workflow module, it resolves IDs through Charts when it writes them (ADR 0002).
 
-### IV. The Bridge stays within its responsibilities
+### II. The Bridge stays within its responsibilities
 
 The Bridge is responsible for:
 
 - Clarifying a change with the change owner and drafting its specification, plan, and task list.
-- Opening an agent session that specifies a change, when the change owner asks for it directly or through the Lookout view. The session only clarifies and drafts; approval stays with the change owner (rule I).
+- Opening an agent session that specifies a change, when the change owner asks for it directly or through the Lookout view. The session only clarifies and drafts; approval stays with the change owner (session rule I).
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
 - Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, and pause and resume the watcher's delegation on its machine, but writes nothing itself (ADR 0012, ADR 0026).
 - Cloning a target repository to a local path that the change owner confirmed, while onboarding it into Charts, and keeping that clone (ADR 0033).
 - Starting an advisory, local review of a delegated change when the change owner asks for it, with read-only review agents. The review never approves, marks ready, or merges a merge request, and the change owner still checks every merge request (ADR 0022, ADR 0027).
-- Setting up the deck, the folder where Nautilus agent sessions start, with the Bridge's session instructions, permissions, and links to its skills, when the change owner asks for it (ADR 0043).
+- Setting up the deck, the folder where Nautilus agent sessions start, with the session rules, the guide, the templates, and the workflow skills, when the change owner asks for it (ADR 0043, ADR 0046).
 - Keeping the overview of all Nautilus modules.
 - Moving data between modules through their commands when a responsibility moves from one module to another, such as the repository-key migration.
 
@@ -76,15 +67,11 @@ The Bridge is not responsible for:
 
 Work that belongs to another module goes to that module.
 
-### V. The target repository's constitution comes first
-
-When the target repository has a `CONSTITUTION.md`, the Bridge checks the specification and plan against it, and the delegation tells the implementation agent to follow it. A conflict with it does not stop the work: the implementation agent adapts the change within the plan deviation limits, or else the work waits for the change owner. The Bridge never changes a target repository's constitution as a side effect of another change.
-
-### VI. Every change follows the shared conventions
+### III. Every change follows the shared conventions
 
 Every change to this repository follows the [shared Nautilus conventions](docs/conventions.md): the skill layout and the command-line contract. Each module owns its copy of `docs/conventions.md`. A change that departs from them changes this module's own `docs/conventions.md`, and the same change follows in every other module's copy in that module's own change; such a change may start in any module (ADR 0039, ADR 0040). The conventions' content stays in that document; this rule holds only the obligation.
 
-### VII. The documentation is self-contained
+### IV. The documentation is self-contained
 
 The Bridge's documentation never mentions another Nautilus module's documentation. This covers links, file paths into another module, source paths included, plain-text citations of another module's ADRs by name or number, and pointers to another module's README, glossary, skills, or other documents. The Bridge restates in its own words what it needs. It may name another module, its commands, and its skills, and may link to a repository's root (ADR 0040).
 
@@ -92,6 +79,7 @@ Existing ADRs and the entries in `docs/constitution-history.md` stay as written.
 
 ## Governance
 
-- This file is the only source of the Bridge's mandatory rules. Other documents and skills link to a rule instead of copying it.
+- The Bridge's mandatory rules live in two files: this constitution, for development, and [RULES.md](RULES.md), the session rules that every agent session follows. Development follows both. Both change only through the `update-constitution` skill and with the module owner's explicit approval, and this file's version covers both.
+- Each rule is written once. Other documents and skills link to a rule instead of copying it.
 - A rule that comes from an architecture decision names its ADR. The ADR keeps the reasons and the rejected options.
-- Change these rules only through the `update-constitution` skill and with the module owner's explicit approval. That skill sets the version and adds a Sync Impact Report at the top of this file.
+- That skill sets the version and adds a Sync Impact Report at the top of this file.

@@ -19,9 +19,9 @@ const WORKTREE = "/worktrees/feat-NBR-0006-sample";
 // A one-line prompt longer than Herdr's line limit, as a rendered prompt is.
 const PROMPT = `Implement the approved change. ${"x".repeat(1_100)}`;
 const CLAUDE_HINT =
-  "The agent may be asking whether to trust the folder; answer it in the pane and resume with --resume. See docs/herdr-setup.md.";
+  "The agent may be asking whether to trust the folder; answer it in the pane and resume with --resume. See guide/herdr-setup.md.";
 const PI_HINT =
-  "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.";
+  "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See guide/herdr-setup.md.";
 // Pi's screen without a model login, with more than 5 non-blank lines.
 const PI_SCREEN =
   "pi v1.6.1\n\nmodel: none\n> \nWarning: no model selected\nError: No API key found for the selected model\nUse /login to log in to a provider\n> \n\n";
@@ -557,7 +557,7 @@ test("stops when the layout started a different agent", async () => {
   assert.deepEqual(await refused(world, { harnessType: "claude", harnessTypeGiven: true }), {
     ok: false,
     message:
-      "The worktree started 'pi' instead of 'claude'. No prompt was sent. Install the harness picker: docs/herdr-setup.md",
+      "The worktree started 'pi' instead of 'claude'. No prompt was sent. Install the harness picker: guide/herdr-setup.md",
     details: { workspace: "workspace-new", worktree: WORKTREE, agent_status: "idle" },
   });
   assert.equal(calls(world.herdr, "pane", "send-text"), 0);

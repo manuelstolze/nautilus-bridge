@@ -55,7 +55,7 @@ const BLOCKED_BY = [
 ];
 const BLOCKED_MESSAGE =
   "NBR-0006 is blocked by its prerequisites: NLO-0011 (approved), NCH-0009 (abandoned), NBR-0099 (not in the Logbook). Nothing was delegated.";
-const TEMPLATE = fileURLToPath(new URL("../../../src/stations/helm/delegate-prompt.md", import.meta.url));
+const TEMPLATE = fileURLToPath(new URL("../../../templates/delegate-prompt.md", import.meta.url));
 const BRIDGE_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const PICKER = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
 const APPROVED: {

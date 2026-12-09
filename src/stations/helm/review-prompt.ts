@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { templatePath } from "../../shared/templates.ts";
 import { fillTemplate, templateSection } from "./delegate-prompt.ts";
 
 // The review prompt template: one shared part, an uncommitted-changes part,
 // and one `# Axis: <name>` section per review axis.
 
-export const REVIEW_TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "review-prompt.md");
+export const REVIEW_TEMPLATE_PATH = templatePath("review-prompt.md");
 
 const PROMPT_HEADING = "# Prompt";
 const UNCOMMITTED_HEADING = "# Uncommitted changes";

@@ -12,7 +12,7 @@ A change stays on the backend that started it. `bridge delegate --resume` and `b
 
 1. Install Herdr as described on [herdr.dev](https://herdr.dev). The Bridge needs `herdr` 0.9.5 or a later 0.9 release; with another version, a command that opens a Herdr workspace stops with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Open your [deck](structure.md#the-deck) in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
+3. Open your [deck](changes.md#the-deck) in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
 
 The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
 
@@ -70,15 +70,15 @@ Keep the picker in the first tab, so it lands in the worktree's first pane.
 
 ## herdr-core
 
-herdr-core (`hc`) runs programs in persistent terminals and reports the status of recognized agents, such as Claude and Pi, with `hc get --json`. On herdr-core the Bridge needs neither Herdr's command-line tool nor its server, and never runs `herdr`. The herdr-app interface is optional. Bridge does not start herdr-app or call it ([ADR 0029](adr/0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md), [ADR 0032](adr/0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md)).
+herdr-core (`hc`) runs programs in persistent terminals and reports the status of recognized agents, such as Claude and Pi, with `hc get --json`. On herdr-core the Bridge needs neither Herdr's command-line tool nor its server, and never runs `herdr`. The herdr-app interface is optional. Bridge does not start herdr-app or call it. You choose one backend: Herdr TUI, or herdr-core with the optional herdr-app. They cannot run at the same time, and a change stays on the backend that started it.
 
 1. Install herdr-core so that `hc` is on `PATH`. The Bridge reads hc's JSON and needs `hc --version` 0.1.22 or a later 0.1 release; `hc update --version 0.1.22` installs at least that version. Another version stops `bridge delegate`, `bridge review`, and `bridge watch` with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Start your agent session in an hc terminal on your [deck](structure.md#the-deck), for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
+3. Start your agent session in an hc terminal on your [deck](changes.md#the-deck), for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
 
 On herdr-core:
 
-- Before a direct or watcher-queued implementation claim, a resume, and a review, Bridge makes sure the target repository has a [repository space](../GLOSSARY.md), so herdr-app nests the change's space under it. Any live hc terminal with a `herdr.space` label that started in the repository's main checkout counts, your own too. Otherwise Bridge starts one idle shell there with `hc run --bg --keep`, labelled `herdr.space=nautilus-repo-<repository-id>` and `nautilus.role=repository`, without focusing it. If that fails, Bridge reports a warning, or the watcher logs one, and continues: the space only affects how herdr-app shows things.
+- Before a direct or watcher-queued implementation claim, a resume, and a review, Bridge makes sure the target repository has a repository space, the herdr-app space for the repository's main checkout, so herdr-app nests the change's space under it. Any live hc terminal with a `herdr.space` label that started in the repository's main checkout counts, your own too. Otherwise Bridge starts one idle shell there with `hc run --bg --keep`, labelled `herdr.space=nautilus-repo-<repository-id>` and `nautilus.role=repository`, without focusing it. If that fails, Bridge reports a warning, or the watcher logs one, and continues: the space only affects how herdr-app shows things.
 - Bridge creates a plain Git worktree at `~/.herdr/worktrees/<repository folder>/<branch, lower-cased, "/" replaced by "-">` and starts the given agent, `pi` or `claude`, in a new hc terminal there, by the absolute path that the [harness check](#the-harness-check) found on the Bridge's `PATH`. A non-default model adds `--model <name>` and the `nautilus.model=<name>` label. Find the terminal with `hc ls --label nautilus.change=<change-id>` and take it over with `hc attach <address>`.
 - The terminal has no parent (`--no-parent`), so it keeps running after the Bridge command ends.
 - A change belongs to herdr-core when an hc terminal, live or finished, carries its `nautilus.change` label. A worktree for the branch without one is treated as an existing worktree: delegation stops with `worktree-exists`, a resume needs `--resume`, and cleanup keeps it.
@@ -88,7 +88,7 @@ On herdr-core:
 
 ## The harness check
 
-Before it claims a change, and before `bridge review` starts a review agent, the Bridge runs a [harness check](../GLOSSARY.md): it finds the harness program on the Bridge's `PATH` with `command -v`, then asks the harness, with the harness's own status command run by that absolute path, whether it can run a turn. The check costs no tokens.
+Before it claims a change, and before `bridge review` starts a review agent, the Bridge runs a harness check, which confirms that the harness on this machine is installed, can be found, and is logged in to a model: it finds the harness program on the Bridge's `PATH` with `command -v`, then asks the harness, with the harness's own status command run by that absolute path, whether it can run a turn. The check costs no tokens.
 
 A harness that `command -v` does not find fails the check with `<Harness> is not on this machine's PATH (command -v <name> finds nothing). Install it or add it to PATH, then try again.` On herdr-core, the Bridge starts the harness with `hc run` by the absolute path the check found. The hc holder runs programs with its own `PATH`, which depends on how herdr-core was started: herdr-app on Windows starts it in WSL through a non-login `sh -c`, without `~/.local/bin`, nvm, or linuxbrew. The absolute path makes that `PATH` irrelevant. The `nautilus.harness` label still holds the harness type. The Herdr TUI starts the harness by name, since its pane shell has your `PATH`.
 
@@ -104,19 +104,19 @@ An agent that reports `blocked` before the prompt is sent stops the command with
 ```text
 The agent in hc terminal t1w became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:
     Error: No API key found for the selected model
-Pi may have no model: attach with hc attach t1w, then log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.
+Pi may have no model: attach with hc attach t1w, then log in to a provider with /login or configure a model, and resume with --resume. See guide/herdr-setup.md.
 ```
 
 ### Claude and repository trust
 
 Claude asks whether you trust a repository the first time it starts in it. It asks once per repository: the question names the repository's main checkout, and one yes covers every worktree of that repository. Until you answer, Herdr TUI or hc reports Claude as `blocked`, and `bridge delegate` stops without sending the prompt.
 
-To answer for a repository before Claude asks, record its [repository trust](../GLOSSARY.md) with the Bridge:
+To answer for a repository before Claude asks, record its repository trust with the Bridge. Repository trust is Claude's per-repository answer that lets it start in that repository and its worktrees without asking; Claude records it for the main checkout, and the Bridge records the same answer for the deck:
 
 - `bridge trust <local path>` records it once for the repository at that path, whatever the setting below. A linked worktree's path records it for its main checkout. `bridge-charts-onboard` offers this when it adds a repository with a local path.
 - `bridge settings --trust-repository on` turns on the per-machine setting `trustRepository` in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/settings.json`. With it on, the Bridge records the trust before Claude starts for `bridge delegate`, also with `--resume`, a watcher delegation, and `bridge review`, on Herdr TUI and herdr-core, and for the deck before `bridge specify` starts Claude; `bridge deck init` records the deck's trust whatever the setting. Review records it also when the Herdr TUI picker chooses the harness later. `bridge delegate` and `bridge review` print `trusted in Claude: <path>`, and the watcher logs `bridge.watch.change.repository_trusted`. `bridge settings` shows the setting; `--trust-repository off` turns it off. A missing file or key means off, and an invalid file means off with a warning that names it.
 
-The Bridge writes `projects["<main checkout>"].hasTrustDialogAccepted: true` into Claude's own file, `~/.claude.json`, and changes nothing else there ([ADR 0042](adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md)). When the flag is already set, it writes nothing. When the write fails, it warns, and the watcher logs `bridge.watch.change.trust_warning`, and starts Claude anyway.
+The Bridge writes `projects["<main checkout>"].hasTrustDialogAccepted: true` into Claude's own file, `~/.claude.json`, and changes nothing else there. When the flag is already set, it writes nothing. When the write fails, it warns, and the watcher logs `bridge.watch.change.trust_warning`, and starts Claude anyway.
 
 If Claude still asks, answer the question in the worktree's pane, or in its hc terminal with `hc attach <address>`, then run the same `bridge delegate` command again with `--resume`.
 

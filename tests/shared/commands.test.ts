@@ -599,12 +599,12 @@ test("bridge deck init works from the command line and reports a conflict as JSO
     assert.equal((JSON.parse(shown.stdout) as { deck: string }).deck, report.path);
 
     const other = join(home, "other");
-    mkdirSync(join(other, "docs"), { recursive: true });
+    mkdirSync(join(other, "guide"), { recursive: true });
     const conflict = await capture(() => main(["deck", "init", other, "--json"], noCommands, environment));
     assert.equal(conflict.code, 3);
     const { error } = JSON.parse(conflict.stdout) as { error: { code: string; details: { entries: string[] } } };
     assert.equal(error.code, "deck-conflict");
-    assert.deepEqual(error.details.entries, ["docs"]);
+    assert.deepEqual(error.details.entries, ["guide"]);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
