@@ -3,6 +3,9 @@
 // files and exits with code 1 when one is broken. It reads Markdown links,
 // reference definitions, and HTML src, srcset, and href attributes, skips
 // code spans and fenced blocks, and checks anchors by GitHub's heading slugs.
+// Files that the package ships to the deck (guide/, RULES.md, templates/, and the
+// bridge-* skills) may link only to files the package ships, which "files" in
+// package.json lists.
 // Run it from the repository root. It uses only Node and Git.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -13,6 +16,10 @@ const IGNORED_FILES = new Set([
   ".agents/skills/engineering/domain-modeling/ADR-FORMAT.md",
   ".agents/skills/engineering/domain-modeling/GLOSSARY-FORMAT.md",
 ]);
+
+// The files that carry the deck's text. Their links must stay inside the package.
+const SHIPPED_TEXT = [/^guide\//, /^RULES\.md$/, /^templates\//, /^\.agents\/skills\/bridge-[^/]+\//];
+const shipped = JSON.parse(readFileSync("package.json", "utf8")).files ?? [];
 
 const listed = spawnSync("git", ["ls-files", "-z", "--", "*.md"], { encoding: "utf8" });
 if (listed.status !== 0) {
@@ -25,7 +32,7 @@ const slugCache = new Map();
 const problems = [];
 for (const file of files) {
   for (const { line, target } of linksOf(readFileSync(file, "utf8"))) {
-    const problem = checkTarget(file, target);
+    const problem = checkTarget(file, target) ?? checkShipped(file, target);
     if (problem) problems.push(`${file}:${line}: ${problem}`);
   }
 }
@@ -46,6 +53,17 @@ function checkTarget(file, target) {
   if (anchor === undefined || !path.endsWith(".md") || statSync(path).isDirectory()) return undefined;
   if (!slugsOf(path).has(decodeURIComponent(anchor).toLowerCase())) return `missing anchor ${target}`;
   return undefined;
+}
+
+// Returns a reason when a file that ships links to a path the package does not ship.
+function checkShipped(file, target) {
+  if (!SHIPPED_TEXT.some((pattern) => pattern.test(file))) return undefined;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) return undefined;
+  const [rawPath] = splitAnchor(target);
+  if (!rawPath) return undefined;
+  const path = normalize(join(dirname(file), decodeURIComponent(rawPath)));
+  const isShipped = shipped.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry));
+  return isShipped ? undefined : `links to ${target}, which the package does not ship`;
 }
 
 function splitAnchor(target) {
