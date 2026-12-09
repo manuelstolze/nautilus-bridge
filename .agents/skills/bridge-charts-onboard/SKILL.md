@@ -53,7 +53,7 @@ When the repository has no local checkout:
    git clone "$REMOTE" "$PARENT_FOLDER/<repository folder>"
    ```
 
-3. Then read the clone as a local checkout. The clone stays; it becomes the entry's local path (constitution rule II, ADR 0033).
+3. Then read the clone as a local checkout. The clone stays; it becomes the entry's local path (constitution rule II).
 
 Clone nothing without confirmation. Fetch from, push to, or contact no remote other than that one clone. Never show or record a URL with credentials in it: when a remote or a local Git remote holds a password or token, say that it holds credentials and ask the change owner for a credential-free remote.
 
