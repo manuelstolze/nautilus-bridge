@@ -75,7 +75,7 @@ Update the other modules with `brew upgrade <formula>`, such as `brew upgrade na
    rm -rf "${TMPDIR:-/tmp}/nautilus-bridge"
    ```
 
-4. Remove the deck folder. List it first with `ls -A <your deck>`. When it holds only what `bridge deck init` made, delete the folder. When it also holds your own things, such as module checkouts, remove only `AGENTS.md`, `CLAUDE.md`, `docs`, `CONSTITUTION.md`, `src`, and the Bridge's entries in `.agents/skills/`, `.claude/skills/`, and `.claude/settings.json`. Deleting a link keeps what it points to. Claude keeps its trust entry for the deck's path in `~/.claude.json`.
+4. Remove the deck folder. List it first with `ls -A <your deck>`. When it holds only what `bridge deck init` made, delete the folder. When it also holds your own things, such as module checkouts, remove only `AGENTS.md`, `CLAUDE.md`, `RULES.md`, `guide`, `templates`, and the Bridge's entries in `.agents/skills/`, `.claude/skills/`, and `.claude/settings.json`. `RULES.md` is a copy, so copy out your own rules first if you want them. Deleting a link keeps what it points to; a deck from 0.2.5 or earlier may also still have `docs`, `CONSTITUTION.md`, and `src` links to remove. Claude keeps its trust entry for the deck's path in `~/.claude.json`.
 
 Worktrees of delegated changes stay in the target repositories; remove them with `git worktree remove` after their changes are done. Recorded changes stay in the Logbook.
 
