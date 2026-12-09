@@ -116,7 +116,6 @@ nautilus-bridge/
 │       │   ├── backend.ts       # Herdr TUI or herdr-core, and a change's backend
 │       │   ├── delegate-change.ts # reads and checks the change a delegation sends
 │       │   ├── delegate-command.ts # bridge delegate: arguments and the command's run
-│       │   ├── delegate-prompt.md
 │       │   ├── delegate-prompt.ts # reads the delegation template and fills its sections
 │       │   ├── delegate-queued.ts # delegates a change the watcher has claimed
 │       │   ├── delegate-report.ts # the delegation report and its stop helpers
@@ -128,7 +127,6 @@ nautilus-bridge/
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
 │       │   ├── review-command.ts # bridge review: usage, arguments, and text output
-│       │   ├── review-prompt.md # one shared part and one section per review axis
 │       │   ├── review-prompt.ts # reads the review template and fills one axis's prompt
 │       │   ├── review-watcher.ts # starts a review for the watcher
 │       │   ├── review.ts        # starts the review agents of a change

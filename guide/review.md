@@ -33,7 +33,7 @@ A merge request with the label `nautilus-review` gets a review of each new head 
 
 ## Review axes
 
-The axes come from the `# Axis:` sections of `review-prompt.md` in `templates/`. A new axis is one more section, and its agent writes one more axis file.
+The axes come from the `# Axis:` sections of [`templates/review-prompt.md`](../templates/review-prompt.md). A new axis is one more section, and its agent writes one more axis file.
 
 | Axis | Reviews | Against |
 | --- | --- | --- |

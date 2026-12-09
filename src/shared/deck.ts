@@ -1,12 +1,12 @@
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { booleanOption, parseCommandArguments } from "./arguments.ts";
 import { bridgeCommand } from "./commands.ts";
 import { deckFiles, type DeckFiles } from "./deck-files.ts";
 import { bridgeError, type BridgeError } from "./errors.ts";
 import { writeDeck } from "./settings.ts";
+import { templatePath } from "./templates.ts";
 import type { Environment } from "./types.ts";
 
 // The deck is the folder where Nautilus agent sessions start (ADR 0043). It
@@ -324,9 +324,6 @@ function isWithin(entry: string, folder: string): boolean {
   return entry === folder || entry.startsWith(`${folder}${sep}`);
 }
 
-function templatePath(name: string): string {
-  return fileURLToPath(new URL(`../../templates/${name}`, import.meta.url));
-}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
