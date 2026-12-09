@@ -6,6 +6,22 @@
   "bin": {
     "bridge": "bin/bridge.js"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "templates/",
+    "guide/",
+    "RULES.md",
+    "scripts/bridge.ts",
+    "scripts/start-agent.sh",
+    ".agents/skills/bridge-charts/",
+    ".agents/skills/bridge-charts-onboard/",
+    ".agents/skills/bridge-delegate/",
+    ".agents/skills/bridge-specify/",
+    ".agents/skills/bridge-tasks/",
+    ".agents/skills/engineering/domain-modeling/",
+    ".agents/skills/engineering/grilling/"
+  ],
   "engines": {
     "node": ">=26"
   },
@@ -15,9 +31,10 @@
     "format:check": "prettier --check \"**/*.{ts,js,mjs,json}\"",
     "lint": "oxlint --type-aware .",
     "lint:links": "node scripts/check-links.mjs",
+    "lint:package": "node scripts/check-package.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/**/*.test.ts\"",
-    "check": "npm run format:check && npm run lint && npm run lint:links && npm run typecheck && npm test"
+    "check": "npm run format:check && npm run lint && npm run lint:links && npm run lint:package && npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
