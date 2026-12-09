@@ -30,8 +30,41 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      created: ${{ steps.tag.outputs.created }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-tags: true
-      - run: node scripts/tag-version.mjs
+      - id: tag
+        run: node scripts/tag-version.mjs
+
+  notify-tap:
+    needs: tag
+    if: needs.tag.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check tap token
+        env:
+          NAUTILUS_TAP_TOKEN: ${{ secrets.NAUTILUS_TAP_TOKEN }}
+        run: |
+          if [ -z "$NAUTILUS_TAP_TOKEN" ]; then
+            echo "::error::NAUTILUS_TAP_TOKEN is missing; use scripts/bump in homebrew-nautilus to publish the formula manually."
+            exit 1
+          fi
+      - name: Send release notice
+        env:
+          GH_TOKEN: ${{ secrets.NAUTILUS_TAP_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          if gh api --method POST repos/manuelstolze/homebrew-nautilus/dispatches \
+            -f event_type=module-released \
+            -f 'client_payload[formula]=nautilus-bridge' \
+            -f "client_payload[tag]=$TAG"; then
+            echo "Sent module-released notice for $TAG."
+          else
+            echo "::error::repository_dispatch failed; the tag remains. Use scripts/bump in homebrew-nautilus to publish the formula manually."
+            exit 1
+          fi
