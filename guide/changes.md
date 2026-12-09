@@ -40,7 +40,7 @@ A failed command with `--json` returns an error object, for example `{"error":{"
 | `remote-unreachable` | 4 | The change volume remote cannot be reached |
 | `unauthenticated` | 4 | A tool's login is missing or was rejected |
 
-The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never touches a repository key, which the Logbook records. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([constitution rule II](../CONSTITUTION.md#ii-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, a missing key record, or a missing local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
+The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never touches a repository key, which the Logbook records. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path (the Bridge's constitution allows this, and the clone stays), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, a missing key record, or a missing local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
 
 ## Unrecorded changes
 
@@ -100,13 +100,13 @@ The `needs_owner` codes:
 
 [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on each code as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md#needs-owner) says.
 
-The Logbook enforces a key's form and uniqueness ([ADR 0003](adr/0003-change-ids-use-a-repository-key.md)), so `prepare` does not check either.
+The Logbook enforces a key's form and uniqueness, so `prepare` does not check either.
 
 ## Specify and plan
 
 The `bridge-specify` skill:
 
-It keeps the main session's context small, and the approved documents are the implementation agent's complete handoff ([ADR 0028](adr/0028-specifying-keeps-its-main-context-small.md)). Its `SKILL.md` holds the common steps; `rare-paths.md`, `library-offer.md`, and `after-approval.md` in its folder hold the rest and are read only when needed.
+It keeps the main session's context small, and the approved documents are the implementation agent's complete handoff. Its `SKILL.md` holds the common steps; `rare-paths.md`, `library-offer.md`, and `after-approval.md` in its folder hold the rest and are read only when needed.
 
 1. Runs `bridge prepare` for the target repository's ID, key, local path, ticket key, volume, instruction files, and Logbook warnings. It asks the change owner about all `needs_owner` items in one batch, acts on each code as `rare-paths.md` says, and runs `prepare` again after a `bridge-charts` or `bridge-charts-onboard` handoff. For a readiness request only, from `bridge specify --readiness` or the change owner's words, it then runs `lookout suggest` when the Lookout is available at `^0.1`, shows one Lookout alert, and uses the missing checks and facts while clarifying and drafting.
 2. Reads only the instruction files that `prepare` reports, such as `AGENTS.md` and `CONSTITUTION.md`, and the files needed to understand the change. It checks the specification and plan against the target repository's constitution and stops on a conflict until the change owner resolves it.
@@ -122,11 +122,11 @@ For an unrecorded change, it first decides the path as described in [Unrecorded 
 
 ### Specify sessions
 
-`bridge specify <repository-id> --readiness` (helm, `src/stations/helm/specify.ts`) opens a [specify session](../GLOSSARY.md) for a readiness request, so the change owner or the Lookout view need not start an agent by hand. It needs Charts to list the repository with a usable local path, and runs the harness check for `--harness-type`, Claude by default, before anything opens. On herdr-core it starts one hc terminal labelled `nautilus.role=specify` in the repository space (ADR 0032), with no change label; on Herdr TUI it opens one tab in the repository workspace and answers the harness picker. The session's working directory is [the deck](#the-deck), so the harness loads the Bridge's skills; without a deck, or when its folder is gone, the command stops with `deck-missing`. With `trustRepository` on, it records Claude's trust for the deck before Claude starts. It never creates a worktree. The session gets the one-line request from `templates/specify-readiness.txt`, and `bridge-specify` then runs `lookout suggest` as its "Look up readiness" step. Only readiness requests are supported, so `--readiness` is required.
+`bridge specify <repository-id> --readiness` (helm, `src/stations/helm/specify.ts`) opens a specify session for a readiness request, so the change owner or the Lookout view need not start an agent by hand. It needs Charts to list the repository with a usable local path, and runs the harness check for `--harness-type`, Claude by default, before anything opens. On herdr-core it starts one hc terminal labelled `nautilus.role=specify` in the repository space, with no change label; on Herdr TUI it opens one tab in the repository workspace and answers the harness picker. The session's working directory is [the deck](#the-deck), so the harness loads the Bridge's skills; without a deck, or when its folder is gone, the command stops with `deck-missing`. With `trustRepository` on, it records Claude's trust for the deck before Claude starts. It never creates a worktree. The session gets the one-line request from `templates/specify-readiness.txt`, and `bridge-specify` then runs `lookout suggest` as its "Look up readiness" step. Only readiness requests are supported, so `--readiness` is required.
 
 ## The deck
 
-The [deck](../GLOSSARY.md) is the folder where Nautilus agent sessions start ([ADR 0043](adr/0043-agent-sessions-start-on-a-deck.md)). `bridge deck init [path] [--force] [--json]` (`src/shared/deck.ts`) sets it up at `path`, or at `~/nautilus`, saves its path as `deck` in the Bridge settings, and records Claude's trust for it.
+The deck is the folder where Nautilus agent sessions start. `bridge deck init [path] [--force] [--json]` (`src/shared/deck.ts`) sets it up at `path`, or at `~/nautilus`, saves its path as `deck` in the Bridge settings, and records Claude's trust for it.
 
 | In the deck | Is |
 | --- | --- |

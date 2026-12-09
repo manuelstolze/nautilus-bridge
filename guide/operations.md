@@ -1,6 +1,6 @@
 # Operations
 
-This document is for the change owner who runs the Bridge on their machines. It lists the environment variables the Bridge reads, the files it keeps, and how to update, clean up, uninstall, and troubleshoot it. [Getting started](overview.md#getting-started) sets up the whole stack. To install only the Bridge, add the tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes, then run `brew install manuelstolze/nautilus/nautilus-bridge`. To work on the Bridge itself, see [Development setup](../README.md#development-setup).
+This document is for the change owner who runs the Bridge on their machines. It lists the environment variables the Bridge reads, the files it keeps, and how to update, clean up, uninstall, and troubleshoot it. [Getting started](overview.md#getting-started) sets up the whole stack. To install only the Bridge, add the tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes, then run `brew install manuelstolze/nautilus/nautilus-bridge`. To work on the Bridge itself, see Development setup in the repository README.
 
 ## Environment variables
 
@@ -29,14 +29,14 @@ The state directory is `${XDG_STATE_HOME:-~/.local/state}/nautilus-bridge/`, one
 | --- | --- |
 | `watch.lock` | The process ID of the running watcher; see [Lock](watch.md#lock). |
 | `watch-YYYY-MM-DD.jsonl` | One UTC day of the [watcher log](watch.md#log): one OpenTelemetry log record per line, with `Timestamp`, `SeverityText`, `SeverityNumber`, `Body`, and `Attributes` holding `event.name`. Read it with `bridge watch --log`. The watcher keeps 14 days and removes older ones, also older plain-text `watch-YYYY-MM-DD.log` days. |
-| `commands-YYYY-MM-DD.jsonl` | One UTC day of the [command log](../GLOSSARY.md): one record per line, in the format of the watcher log, for each failed Logbook or Charts call of `delegate`, `review`, `prepare`, `specify`, `queue`, and `unqueue` (event `bridge.command.module_failed`, [ADR 0038](../docs/adr/0038-one-shot-commands-record-failed-module-calls.md)). No file exists for a day without a failure. Read it with `jq . commands-YYYY-MM-DD.jsonl`. The commands keep 14 days and remove older `commands-` days, never `watch-` days. |
+| `commands-YYYY-MM-DD.jsonl` | One UTC day of the command log: one record per line, in the format of the watcher log, for each failed Logbook or Charts call of `delegate`, `review`, `prepare`, `specify`, `queue`, and `unqueue` (event `bridge.command.module_failed`). No file exists for a day without a failure. Read it with `jq . commands-YYYY-MM-DD.jsonl`. The commands keep 14 days and remove older `commands-` days, never `watch-` days. |
 | `watcher-state.json` | Failures, changes that need the change owner, and held-agent and running-review counts with their limits, for the viewer; see [State file](watch.md#state-file). |
 | `claims-seen.json` | When the watcher first saw each claim of this machine without a merge request; see [Delegation](watch.md#delegation). |
 | `delegation-paused` | The time the [delegation pause](watch.md#delegation-pause) started. A missing file means delegation is on. |
 
 ### Leftover readiness.json
 
-Before [ADR 0035](../docs/adr/0035-agent-readiness-moves-to-the-lookout.md), the Bridge saved the last agent readiness result as `readiness.json` in the state directory. Nothing reads it now, and the Lookout keeps its own report. Delete it by hand:
+Earlier Bridge versions saved the last agent readiness result as `readiness.json` in the state directory. Nothing reads it now, and the Lookout keeps its own report. Delete it by hand:
 
 ```bash
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/nautilus-bridge/readiness.json"

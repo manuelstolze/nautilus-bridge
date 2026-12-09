@@ -1,6 +1,6 @@
 # Review
 
-`bridge review` starts an advisory [review](../GLOSSARY.md) of a delegated change: one review agent per review axis, each in a fresh session in its own Herdr tab or hc terminal in the change's worktree ([ADR 0027](../docs/adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). The review is separate from the implementation agent ([ADR 0022](../docs/adr/0022-review-is-a-separate-step.md)). It never approves, marks ready, or merges a merge request; the change owner still checks every merge request ([constitution rule II](../CONSTITUTION.md#ii-the-bridge-stays-within-its-responsibilities)).
+`bridge review` starts an advisory review of a delegated change: one review agent per review axis, each in a fresh session in its own Herdr tab or hc terminal in the change's worktree. The review is separate from the implementation agent. It never approves, marks ready, or merges a merge request; the change owner still checks every merge request (the Bridge never does these).
 
 ```text
 bridge review <change-id> [options]
@@ -16,7 +16,7 @@ bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]
 | `--unrecorded` | Read an [unrecorded change](changes.md#unrecorded-changes) from the temporary folder. |
 | `--json` | Print the result, or the [shared error shape](changes.md#command-errors), as JSON. |
 
-The command runs inside Herdr TUI or herdr-core, as [Herdr setup](herdr-setup.md) describes, and stops with `not-in-herdr` elsewhere. A change is reviewed on the backend that started it: a change with hc terminals stops inside Herdr TUI with `refused` and a message that names herdr-core. Inside herdr-core, only hc is asked, so the review never runs `herdr` ([ADR 0032](../docs/adr/0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md)). Inside herdr-core, it then makes sure the target repository has a [repository space](herdr-setup.md#herdr-core) in herdr-app, so the change's space nests under it; a failure is a warning, and the review continues. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
+The command runs inside Herdr TUI or herdr-core, as [Herdr setup](herdr-setup.md) describes, and stops with `not-in-herdr` elsewhere. A change is reviewed on the backend that started it: a change with hc terminals stops inside Herdr TUI with `refused` and a message that names herdr-core. Inside herdr-core, only hc is asked, so the review never runs `herdr`. Inside herdr-core, it then makes sure the target repository has a [repository space](herdr-setup.md#herdr-core) in herdr-app, so the change's space nests under it; a failure is a warning, and the review continues. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
 
 When the harness is known, from `--harness-type` or the recorded harness type, as herdr-core always needs, the command runs the [harness check](herdr-setup.md#the-harness-check) before it finds the worktree: `claude auth status` must report `loggedIn: true`, and `pi --list-models` must list at least one model, which for Pi means logging in with `/login` or configuring a model. A failed check starts no review agent and stops with `error.code: external`, exit code 4, and the harness message, ending in `Nothing was reviewed.` When the Herdr TUI picker chooses the harness later, the command runs no harness check. A review agent that reports `blocked` before its prompt fails with the last 5 non-blank lines of its screen and a hint for its harness, as [Blocked agents](herdr-setup.md#blocked-agents) describes.
 
@@ -33,7 +33,7 @@ A merge request with the label `nautilus-review` gets a review of each new head 
 
 ## Review axes
 
-The axes come from the `# Axis:` sections of [`src/stations/helm/review-prompt.md`](../src/stations/helm/review-prompt.md). A new axis is one more section, and its agent writes one more axis file.
+The axes come from the `# Axis:` sections of `review-prompt.md` in `templates/`. A new axis is one more section, and its agent writes one more axis file.
 
 | Axis | Reviews | Against |
 | --- | --- | --- |
