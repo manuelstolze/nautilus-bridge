@@ -19,4 +19,4 @@ The implementation agent pushes its branch and opens a draft merge request as it
 - `gh` and `glab` must be installed and logged in for the agent and for the change owner. GitHub Enterprise and other hosts are not supported.
 - A change delegated before this decision has no recorded branch, so `bridge merge-request` skips it until the change owner delegates it again or records `remote` and `branch` by hand.
 - A closed merge request is only recorded. It does not set a change to `abandoned`.
-- Constitution rule IV names this decision.
+- Constitution rule II names this decision.

@@ -1,6 +1,6 @@
 # Review
 
-`bridge review` starts an advisory [review](../GLOSSARY.md) of a delegated change: one review agent per review axis, each in a fresh session in its own Herdr tab or hc terminal in the change's worktree ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). The review is separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)). It never approves, marks ready, or merges a merge request; the change owner still checks every merge request ([constitution](../CONSTITUTION.md), rule IV).
+`bridge review` starts an advisory [review](../GLOSSARY.md) of a delegated change: one review agent per review axis, each in a fresh session in its own Herdr tab or hc terminal in the change's worktree ([ADR 0027](adr/0027-the-bridge-opens-one-review-agent-per-axis.md)). The review is separate from the implementation agent ([ADR 0022](adr/0022-review-is-a-separate-step.md)). It never approves, marks ready, or merges a merge request; the change owner still checks every merge request ([constitution rule II](../CONSTITUTION.md#ii-the-bridge-stays-within-its-responsibilities)).
 
 ```text
 bridge review <change-id> [options]

@@ -5,6 +5,20 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+9.5.0 (2026-12-08)
+- Version: 9.4.0 → 9.5.0
+- Changed rules: IV. The Bridge's responsibilities add setting up the
+  deck, the folder where Nautilus agent sessions start (ADR 0043). No
+  other rule changes. Module-owner approval came through the change
+  owner's approval of the NBR-0134 specification.
+- Affected guidance: docs/constitution-history.md,
+  docs/adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md,
+  docs/adr/0043-agent-sessions-start-on-a-deck.md, docs/adr/README.md,
+  docs/overview.md, docs/structure.md, docs/operations.md,
+  docs/herdr-setup.md, README.md, CONTRIBUTING.md, GLOSSARY.md, and
+  package.json.
+- Open follow-up: none.
+
 9.4.0 (2026-12-04)
 - Version: 9.3.0 → 9.4.0
 - Changed rules: VII added. The Bridge's documentation never mentions

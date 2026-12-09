@@ -13,7 +13,7 @@ The viewer shows the watcher log on its own screen, opened with `l`. It reads th
 ## Considered options
 
 - **Open the watcher in its own Herdr pane.** Rejected: the change owner wants the watcher to start and stop with the viewer, not to leave a pane to manage.
-- **Run the poll loop inside the viewer process.** Rejected: the viewer would write to the Logbook itself and stop being read-only, which constitution rule IV forbids.
+- **Run the poll loop inside the viewer process.** Rejected: the viewer would write to the Logbook itself and stop being read-only, which constitution rule II forbids.
 - **Open both from the Herdr project layout.** Rejected: it only works with that layout, and the viewer still could not show the watcher's state.
 - **Restart a failed watcher automatically.** Rejected: most start failures, such as a logged-out `gh`, repeat until the change owner acts, so a restart would only loop.
 - **One log file per change.** Rejected: watcher events that belong to no change still need a file, and the change ID on each line already tells changes apart.
@@ -24,4 +24,4 @@ The viewer shows the watcher log on its own screen, opened with `l`. It reads th
 - The viewer needs what the watcher needs only to start it: without the Logbook, `gh` or `glab`, or Herdr, it runs without a watcher and says so.
 - The watcher writes nothing to standard output when the viewer runs it, so its lines do not break the viewer's screen. The log file is the only record.
 - The old `watch.log` is renamed once to the date of its last line, and then ages out like the other daily files.
-- Constitution rule IV's "read-only viewer" is clarified through the `update-constitution` skill: the viewer starts and stops the watcher but writes nothing itself.
+- Constitution rule II's "read-only viewer" is clarified through the `update-constitution` skill: the viewer starts and stops the watcher but writes nothing itself.

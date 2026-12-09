@@ -14,7 +14,7 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 
 ## Shared conventions
 
-The skill layout and the command-line contract follow [the shared conventions](./docs/conventions.md), as [rule VI](./CONSTITUTION.md#vi-every-change-follows-the-shared-conventions) of the constitution requires. The Bridge owns its copy of `docs/conventions.md`, as every module owns its own: a change to it may start in any module, and the same change follows in every other module's copy in that module's own change. All other rules are in this guide; every module's `CONTRIBUTING.md` aligns with its branch, commit, version, tooling, repository-file, and check rules.
+The skill layout and the command-line contract follow [the shared conventions](./docs/conventions.md), as [constitution rule III](./CONSTITUTION.md#iii-every-change-follows-the-shared-conventions) requires. The Bridge owns its copy of `docs/conventions.md`, as every module owns its own: a change to it may start in any module, and the same change follows in every other module's copy in that module's own change. All other rules are in this guide; every module's `CONTRIBUTING.md` aligns with its branch, commit, version, tooling, repository-file, and check rules.
 
 ## Tooling
 
@@ -142,7 +142,7 @@ The Bridge owns its copy of the engineering skills in `.agents/skills/engineerin
 
 ## Documentation
 
-Each fact has one home. Other documents link to the home instead of copying it, in at most one sentence without conditions. Rules live in [CONSTITUTION.md](./CONSTITUTION.md), such as calling other modules in rule III and the ticket in rule IV, and the reasons for decisions in the [ADRs](./docs/adr/).
+Each fact has one home. Other documents link to the home instead of copying it, in at most one sentence without conditions. Rules live in [CONSTITUTION.md](./CONSTITUTION.md), such as calling other modules in constitution rule I and the ticket in constitution rule II, and the reasons for decisions in the [ADRs](./docs/adr/).
 
 | Document | Purpose and audience | Home of |
 | --- | --- | --- |

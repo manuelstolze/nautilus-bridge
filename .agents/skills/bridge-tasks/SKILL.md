@@ -71,7 +71,7 @@ If the approved specification or plan does not support a required task, stop and
 
 ## Queue the change
 
-This step is only for a recorded change. After the task list is approved, propose queuing it so a watcher delegates it when ready. Queuing is the change owner's request to delegate ([rule II](../../../CONSTITUTION.md#ii-delegate-only-on-direct-request)). Do not queue without the change owner's `yes` on the confirm line.
+This step is only for a recorded change. After the task list is approved, propose queuing it so a watcher delegates it when ready. Queuing is the change owner's request to delegate (session rule II in `RULES.md`). Do not queue without the change owner's `yes` on the confirm line.
 
 1. When the opening Logbook result is not in hand, for example after a subagent drafted the task list, read it with `logbook show <change-id> --json`. Use its `repository` field to find the target repository in Charts. Find the `charts` command on `PATH`. When `NAUTILUS_CHARTS` names a checkout, use `node "$NAUTILUS_CHARTS/bin/charts.js"` instead. A missing command means Charts is unavailable. Read the repository entry with:
 

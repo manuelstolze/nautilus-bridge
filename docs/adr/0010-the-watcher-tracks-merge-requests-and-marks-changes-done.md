@@ -4,7 +4,7 @@ status: partly superseded by ADR 0012 and ADR 0022
 
 # The watcher tracks merge requests and marks changes done
 
-Replaces ADR 0005 once the first watcher change lands with the amendment of constitution rule IV.
+Replaces ADR 0005 once the first watcher change lands with the amendment of constitution rule II.
 
 The implementation agent still pushes its branch and opens a draft merge request as its last step, once every check passes and no code review finding is open. It now gives the merge request the label `nautilus` and creates the label in the repository when it is missing, so the change owner can tell agent-opened merge requests apart on the host. The branch recorded at delegation still finds the merge request on the host, with `gh` for `github.com` and `glab` for every other host, and the Logbook stores a snapshot of its link and status. The Logbook stays storage only and contacts no host (ADR 0002).
 

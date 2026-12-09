@@ -34,7 +34,7 @@ import { ensureRepositoryWorkspace, WorktreeError } from "./worktree.ts";
 // the repository's herdr-app space or Herdr TUI workspace, with the deck as its
 // working directory, so the harness loads the Bridge's skills (ADR 0043).
 // No change exists yet, so it has no change label, no worktree, and no claim;
-// the session only clarifies and drafts (constitution rule IV).
+// the session only clarifies and drafts (constitution rule II).
 
 export const SPECIFY_READINESS_TEMPLATE_PATH = fileURLToPath(
   new URL("../../../templates/specify-readiness.txt", import.meta.url),

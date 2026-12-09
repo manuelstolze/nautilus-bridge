@@ -197,7 +197,7 @@ At the end of specifying, the Bridge offers to hand knowledge found along the wa
 
 ## Principles
 
-- **The change owner approves.** Only the change owner approves documents, and each approval is committed with a fixed message, as [rule I of the Bridge constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
+- **The change owner approves.** Only the change owner approves documents, and each approval is committed with a fixed message, as [session rule I](../RULES.md#i-only-the-change-owner-approves) sets out.
 - **Git is the record.** Documents and entries are plain files in Git. History replaces fingerprints, copies, and run records.
 - **Save tokens.** One small file per entry, a one-line summary for every Library entry, compact one-line script output, `--json` for scripts, and `show --section` to read only what is needed.
 - **Fixed vocabularies.** IDs are lowercase kebab-case and equal to the file name. Tags and statuses come from fixed lists that the checks enforce.
@@ -302,7 +302,7 @@ Everything runs on the change owner's machines, one watcher on each, and the Bri
 
 The watcher lives in its own station, the Conn, which orders the helm and listens to the radio ([ADR 0020](adr/0020-the-conn-owns-the-watcher.md)).
 
-The change owner keeps writing and approving every document and merging every change. Rule I stays. Every other part of this workflow that has been decided is built.
+The change owner keeps writing and approving every document and merging every change. Session rule I stays. Every other part of this workflow that has been decided is built.
 
 Not in the target:
 
@@ -320,6 +320,6 @@ Still open: who approves documents if the change owner ever stops doing it, who 
 - **Approval is a rule, not a lock.** Agents can technically edit frontmatter. The fixed approval commit message makes approvals auditable, not enforced.
 - **Delegation needs Herdr.** Without Herdr TUI or herdr-core, the Bridge cannot open a worktree or start an agent. A change stays on the backend that started it.
 - **No shared `nautilus` command.** Each module owns its command; see [Not in version 1](structure.md#not-in-version-1).
-- **The change owner still starts each change.** The watcher delegates only changes the change owner has queued, and the change owner still approves every document and merges every change, as rules I and II of the [Bridge constitution](../CONSTITUTION.md) require. See [Workflow](#workflow).
+- **The change owner still starts each change.** The watcher delegates only changes the change owner has queued, and the change owner still approves every document and merges every change, as session rules I and II in [RULES.md](../RULES.md) require. See [Workflow](#workflow).
 - **Machines share no checkouts.** The watcher delegates from each machine's local checkout as it is, and claims never expire; see [Watch](watch.md#watch).
 - **The watcher stops on errors that need the change owner.** It retries temporary failures, such as a host outage or a failed Logbook push, with backoff from the poll interval up to 15 minutes, and isolates them per change and per host ([ADR 0021](adr/0021-the-watcher-retries-temporary-errors.md)). A lost login, a usage error, or an unsupported module version still stops `bridge watch`, and nothing is refreshed until the change owner starts it again. A delegation that fails after its claim waits for the change owner. See [Errors](watch.md#errors).

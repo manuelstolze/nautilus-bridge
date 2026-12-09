@@ -265,7 +265,7 @@ A failed command with `--json` returns an error object, for example `{"error":{"
 | `remote-unreachable` | 4 | The change volume remote cannot be reached |
 | `unauthenticated` | 4 | A tool's login is missing or was rejected |
 
-The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never touches a repository key, which the Logbook records. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([Article IV](../CONSTITUTION.md#iv-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, a missing key record, or a missing local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
+The Bridge adds and updates repository entries in Charts only through `bridge-charts`, which uses `charts add --catalog <name>` and `charts set --catalog <name>` and never touches a repository key, which the Logbook records. A new entry the change owner asks for starts in [`bridge-charts-onboard`](../.agents/skills/bridge-charts-onboard/SKILL.md): it proposes field values from sibling entries and the repository, may clone the repository to a confirmed local path ([constitution rule II](../CONSTITUTION.md#ii-the-bridge-stays-within-its-responsibilities), ADR 0033), confirms all values in one round, and hands repositories to `bridge-charts` and systems and externals to Charts' own `charts` skill. [`bridge-specify`](../.agents/skills/bridge-specify/SKILL.md) acts on the `needs_owner` items of `bridge prepare` for a missing repository, a missing key record, or a missing local path, as its [`rare-paths.md`](../.agents/skills/bridge-specify/rare-paths.md) says.
 
 ## Unrecorded changes
 
@@ -289,9 +289,9 @@ flowchart TD
 
 ## Approval
 
-Only the change owner approves, as [rule I of the constitution](../CONSTITUTION.md#i-only-the-change-owner-approves) sets out.
+Only the change owner approves, as [session rule I](../RULES.md#i-only-the-change-owner-approves) sets out.
 
-For a recorded change, the skills use `logbook approve` after the change owner approves. The Logbook commits the approval with the fixed message from rule I. For example: `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
+For a recorded change, the skills use `logbook approve` after the change owner approves. The Logbook commits the approval with the fixed message from session rule I. For example: `📝 docs(logbook): approve NBR-0012 spec and plan`. Small fixes and changes after approval follow the rules in the Logbook's `docs/structure.md`.
 
 `bridge-tasks` runs `logbook check --json`, and `bridge-specify` gets the same check from `bridge prepare`; both show its warnings.
 
