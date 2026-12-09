@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0045
 ---
 
 # The module boundary serves encapsulation, partial installs, and tokens
