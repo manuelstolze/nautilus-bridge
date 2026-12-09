@@ -104,7 +104,7 @@ An agent that reports `blocked` before the prompt is sent stops the command with
 ```text
 The agent in hc terminal t1w became 'blocked' before the prompt was sent. No prompt was sent. The agent's screen ends with:
     Error: No API key found for the selected model
-Pi may have no model: attach with hc attach t1w, then log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.
+Pi may have no model: attach with hc attach t1w, then log in to a provider with /login or configure a model, and resume with --resume. See guide/herdr-setup.md.
 ```
 
 ### Claude and repository trust

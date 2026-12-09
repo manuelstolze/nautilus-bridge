@@ -7,7 +7,7 @@
 #
 # repo = "*" applies the layout to every repository. A layout with a
 # specific repo name overrides it for that repository.
-# See docs/herdr-setup.md.
+# See guide/herdr-setup.md.
 
 repo = "*"
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Harness picker: asks which harness type starts the implementation agent in this pane
-# and replaces itself with it. See docs/herdr-setup.md.
+# and replaces itself with it. See guide/herdr-setup.md.
 
 # One entry per harness type as <key>:<command>. The first entry is the Enter
 # default. Keep in sync with HARNESS_TYPES in src/stations/helm/harness-types.ts.

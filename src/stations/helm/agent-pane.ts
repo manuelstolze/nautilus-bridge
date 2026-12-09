@@ -71,7 +71,7 @@ const HERDR_LINE_LIMIT_BYTES = 1_024;
 // treating the pane as a plain shell.
 const GRACE_PERIOD_MS = 10_000;
 const PICKER_MARKER = "Nautilus harness type?";
-const SETUP_GUIDE = "docs/herdr-setup.md";
+const SETUP_GUIDE = "guide/herdr-setup.md";
 
 export function createAgentPane({ runner, runtime }: { runner: Runner; runtime: Runtime }): AgentPane {
   return {

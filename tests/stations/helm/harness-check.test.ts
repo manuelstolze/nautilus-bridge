@@ -153,7 +153,7 @@ test("a blocked failure quotes the last 5 non-blank screen lines, then the hint"
       "    four",
       "    five",
       "    No API key found for the selected model",
-      "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See docs/herdr-setup.md.",
+      "Pi may have no model: in the pane, log in to a provider with /login or configure a model, and resume with --resume. See guide/herdr-setup.md.",
     ].join("\n"),
   );
 });
