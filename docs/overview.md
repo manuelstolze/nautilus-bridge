@@ -231,12 +231,22 @@ This walkthrough sets up the whole stack on one machine, from installing to a sm
 5. Open a new shell. To work on a module itself, use a checkout; see [Development setup](../README.md#development-setup) for the Bridge's.
 6. Install at least one harness and log it in: Pi (`pi`) or Claude Code (`claude`). The [harness check](herdr-setup.md#the-harness-check) needs `claude auth status` to report `loggedIn: true`, or `pi --list-models` to list a model. For Pi models other than its default, list their IDs in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`, for example `{"pi":["openai/gpt-5"]}`; `bridge describe --json` then shows them under `harness_models`. For Claude, run `bridge settings --trust-repository on`, or `bridge trust <local path>` once per repository, so that Claude does not stop new worktrees at its trust question; see [Claude and repository trust](herdr-setup.md#claude-and-repository-trust).
 7. Log in to the code host of your target repositories: `gh auth login` for GitHub, `glab auth login` for GitLab. The implementation agent opens merge requests with them, and the watcher finds them.
-8. Set up the record modules in this order. Each `<path>` is your choice and lies outside any module checkout, for example `~/nautilus-data/logbook/team` (example only).
+8. Set your Git identity before you create records. Every Logbook, Charts, and Library record write commits, so Git needs your name and email:
+
+   ```bash
+   git config --global user.name "<name>"
+   git config --global user.email "<email>"
+   ```
+
+9. Set up the record modules in this order. Each `<path>` is your choice and lies outside any module checkout, for example `~/nautilus-data/logbook/team` (example only).
 
    1. A Logbook volume, for example `private`. There is no default volume.
 
+      Create a new volume, or clone one you already keep in Git:
+
       ```bash
-      logbook init <volume> <path>
+      logbook init <volume> <path> --remote <url>
+      logbook clone <volume> <path> --remote <url>
       ```
 
    2. A Charts catalog. Create a new one, or clone one you already keep in Git:
@@ -246,7 +256,13 @@ This walkthrough sets up the whole stack on one machine, from installing to a sm
       charts catalog clone <catalog> --path <path> --remote <url>
       ```
 
-      When you add or update a repository, set its local path with `--local-path <path>`. The `bridge-charts-onboard` skill guides a new entry.
+      Add your first repository with its required name and description, its Git remote, and its default branch:
+
+      ```bash
+      charts add repository <repository-id> --catalog <catalog> --data '{"name":"<name>","description":"<purpose>","remote":"<url>","default-branch":"main"}' --local-path <path>
+      ```
+
+      The Lookout needs the default branch to check the repository. The `bridge-charts-onboard` skill guides any other fields for a new entry.
    3. A Library shelf. Create a new one, or clone one you already keep in Git. Every new entry names its shelf; `library shelf list` shows the shelves:
 
       ```bash
@@ -254,7 +270,7 @@ This walkthrough sets up the whole stack on one machine, from installing to a sm
       library shelf clone <shelf> --path <path> --remote <url>
       ```
 
-9. Set up your deck, the folder where Nautilus agent sessions start, and start every agent session on the deck:
+10. Set up your deck, the folder where Nautilus agent sessions start, and start every agent session on the deck:
 
    ```bash
    bridge deck init
@@ -262,9 +278,9 @@ This walkthrough sets up the whole stack on one machine, from installing to a sm
    ```
 
    The deck links the Bridge's skills into `.agents/skills/`, which Pi reads, and `.claude/skills/`, which Claude reads; see [The deck](structure.md#the-deck). To use another module's skill on the deck, link it into both folders as that module's README describes.
-10. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session on the deck inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
-11. On a second machine, repeat these steps, clone the same volume, catalog, and shelf remotes instead of creating new ones, and set `NAUTILUS_MACHINE` in your shell profile when the lowercased host name is not the machine name you want in claims; see [operations](operations.md#environment-variables).
-12. Check each module, then run the smoke test with a repository from your catalog:
+11. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session on the deck inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
+12. On a second machine, use `logbook clone <volume> <path> --remote <url>`, `charts catalog clone <catalog> --path <path> --remote <url>`, and `library shelf clone <shelf> --path <path> --remote <url>` with the same remotes instead of creating new ones. Set `NAUTILUS_MACHINE` in your shell profile when the lowercased host name is not the machine name you want in claims; see [operations](operations.md#environment-variables).
+13. Check each module, then run the smoke test with a repository from your catalog:
 
     ```bash
     for m in charts logbook library bridge lookout; do $m --version; done
@@ -272,7 +288,7 @@ This walkthrough sets up the whole stack on one machine, from installing to a sm
     lookout check
     ```
 
-    `bridge prepare` reports the repository's ID, key, local path, and volume with no `needs_owner` item once the Logbook has a key record for it; otherwise it reports `key-missing` until `bridge-specify` records one, and `lookout check` saves a readiness report for every repository in Charts.
+    `bridge prepare` reports the repository's ID, key, local path, and volume with no `needs_owner` item once the Logbook has a key record for it; otherwise it reports `key-missing` until `bridge-specify` records one. `lookout check` saves a readiness report for every repository in Charts. If it reports a repository as `not checked`, the cause is no default branch in Charts. Set `default-branch` on the repository entry with `bridge-charts` or `charts set <repository-id> --catalog <catalog> --data '{"default-branch":"main"}'`, then run `lookout check` again.
 
 ## Workflow
 
