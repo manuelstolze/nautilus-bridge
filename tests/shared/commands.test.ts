@@ -8,6 +8,7 @@ import { main } from "../../scripts/bridge.ts";
 import { ERROR_CODES } from "../../src/shared/errors.ts";
 import { BRIDGE_COMMANDS } from "../../src/shared/commands.ts";
 import { describeBridge } from "../../src/shared/describe.ts";
+import { MODULE_VERSION_RANGES } from "../../src/shared/versions.ts";
 import { toRecord, WATCH_EVENTS, watchEvent } from "../../src/shared/watch-events.ts";
 import type { Runner } from "../../src/shared/types.ts";
 
@@ -269,8 +270,10 @@ test("describe --json prints the stored snapshot, apart from the version", async
     const result = await capture(() => main(["describe", "--json"], noCommands, {}));
     assert.equal(result.code, 0);
     assert.equal(result.stderr, "");
-    const described = JSON.parse(result.stdout) as { version: string };
+    const described = JSON.parse(result.stdout) as ReturnType<typeof describeBridge>;
     assert.match(described.version, /^\d+\.\d+\.\d+$/);
+    assert.deepEqual(described.requires, MODULE_VERSION_RANGES);
+    assert.deepEqual(Object.keys(described.requires).sort(), ["charts", "library", "logbook", "lookout"]);
     // The version changes with every release, so the snapshot holds 0.0.0.
     assert.equal(JSON.stringify({ ...described, version: "0.0.0" }), JSON.stringify(JSON.parse(snapshot)));
   } finally {

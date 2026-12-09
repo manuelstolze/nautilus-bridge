@@ -62,7 +62,7 @@ Set the version in the merge request. The bump is its own commit, which changes 
 2. Run `npm install --package-lock-only` so that `package-lock.json` carries the same version.
 3. Commit with `🔧 chore(<scope>): bump version to <x.y.z>`, with the scope from [Commit messages](#commit-messages).
 
-Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`, only after `npm run check` passes on the pushed commit; do not tag by hand. A version that a failed check left untagged is tagged by the next green push to `main`.
+Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`, only after `npm run check` passes on the pushed commit; do not tag by hand. A version that a failed check left untagged is tagged by the next green push to `main`. Each newly pushed tag sends a `module-released` notice to the `homebrew-nautilus` tap through `notify-tap`. This job needs the `NAUTILUS_TAP_TOKEN` secret. If the notice fails, the tag remains; run `scripts/bump` in the tap to publish the formula manually.
 
 ## Branches and merge requests
 
