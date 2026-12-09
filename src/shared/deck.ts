@@ -237,6 +237,15 @@ function deckConflicts(path: string, force: boolean, bridge: BridgeFolders, file
   return [...badFolders, ...links, ...fileFolders, ...rules];
 }
 
+// Whether RULES.md in the deck exists, is not the Bridge's, and has no Bridge
+// block to replace, so that only --force may write it.
+function rulesConflict(path: string, force: boolean, files: DeckFiles): boolean {
+  const destination = join(path, RULES_FILE);
+  if (force || files.kind(destination) === "missing" || files.kind(destination) === "folder") return false;
+  const current = files.read(destination);
+  return current !== undefined && sessionRulesBlock(current) === undefined;
+}
+
 function setUpDeck(
   path: string,
   force: boolean,
@@ -289,11 +298,6 @@ function setUpDeck(
   };
 }
 
-function linkState(link: string, target: string, missingState: LinkState, files: DeckFiles): LinkState {
-  if (files.kind(link) === "missing") return missingState;
-  return files.readLink(link) === target ? "ok" : "repaired";
-}
-
 // Links the deck's skills and removes the links to Bridge skills that are no
 // longer on the deck. Links to anything else stay.
 function setUpSkills(
@@ -336,6 +340,11 @@ function setUpSkills(
     }
   }
   return links;
+}
+
+function linkState(link: string, target: string, missingState: LinkState, files: DeckFiles): LinkState {
+  if (files.kind(link) === "missing") return missingState;
+  return files.readLink(link) === target ? "ok" : "repaired";
 }
 
 // Removes the links in the deck's root that point into a Bridge folder and are
@@ -407,15 +416,6 @@ function writeClaudeLink(path: string, force: boolean, files: DeckFiles): { path
   if (kind !== "missing" && !force) return { path: CLAUDE_LINK.path, state: "kept" };
   files.link(CLAUDE_LINK.target, destination);
   return { path: CLAUDE_LINK.path, state: kind === "missing" ? "written" : "replaced" };
-}
-
-// Whether RULES.md in the deck exists, is not the Bridge's, and has no Bridge
-// block to replace, so that only --force may write it.
-function rulesConflict(path: string, force: boolean, files: DeckFiles): boolean {
-  const destination = join(path, RULES_FILE);
-  if (force || files.kind(destination) === "missing" || files.kind(destination) === "folder") return false;
-  const current = files.read(destination);
-  return current !== undefined && sessionRulesBlock(current) === undefined;
 }
 
 // Copies the Bridge's RULES.md to a new deck. On an existing one it replaces
