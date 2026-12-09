@@ -42,7 +42,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0020: The Conn owns the watcher](0020-the-conn-owns-the-watcher.md) (accepted)
 - [ADR 0021: The watcher retries temporary errors](0021-the-watcher-retries-temporary-errors.md) (accepted)
 - [ADR 0022: Review is a separate step, not the implementation agent's](0022-review-is-a-separate-step.md) (accepted)
-- [ADR 0023: The module boundary serves encapsulation, partial installs, and tokens](0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md) (accepted)
+- [ADR 0023: The module boundary serves encapsulation, partial installs, and tokens](0023-the-module-boundary-serves-encapsulation-partial-installs-and-tokens.md) (partly superseded by ADR 0045)
 - [ADR 0024: The viewer draws with Ink](0024-the-viewer-draws-with-ink.md) (partly superseded by ADR 0025)
 - [ADR 0025: The viewer uses its own palette](0025-the-viewer-uses-its-own-palette.md) (accepted)
 - [ADR 0026: The change owner pauses the watcher's delegation](0026-the-change-owner-pauses-the-watchers-delegation.md) (accepted)
@@ -64,6 +64,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0042: The Bridge records Claude's repository trust in Claude's file](0042-the-bridge-records-claude-repository-trust-in-claudes-file.md) (partly superseded by ADR 0043)
 - [ADR 0043: Agent sessions start on a deck](0043-agent-sessions-start-on-a-deck.md) (accepted)
 - [ADR 0044: Watcher settings are per-machine and live](0044-watcher-settings-are-per-machine-and-live.md) (accepted)
+- [ADR 0045: The monorepo move waits for 1.0.0](0045-the-monorepo-move-waits-for-1-0-0.md) (accepted)
 
 ## Follow-up tasks
 
