@@ -1,6 +1,6 @@
 # Herdr setup
 
-`bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core. Herdr TUI support is to be removed later, but no change plans it yet. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started).
+`bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core. Herdr TUI support is to be removed later, but no change plans it yet. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](../docs/overview.md#getting-started).
 
 Watcher limits and the poll interval are per-machine settings. `bridge settings` shows and changes them. A running watcher reads changes live. `bridge watch --status` shows agent and review slot counts, and `bridge watch --poll-now` requests a poll. Saved harness defaults guide `bridge queue` and `bridge delegate` when a change has no recorded or given choice; see [Watch](watch.md#watch) and [Queue and delegate](delegate.md#queue-and-delegate).
 
@@ -12,7 +12,7 @@ A change stays on the backend that started it. `bridge delegate --resume` and `b
 
 1. Install Herdr as described on [herdr.dev](https://herdr.dev). The Bridge needs `herdr` 0.9.5 or a later 0.9 release; with another version, a command that opens a Herdr workspace stops with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Open your [deck](structure.md#the-deck) in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
+3. Open your [deck](../docs/structure.md#the-deck) in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
 
 The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
 
@@ -70,11 +70,11 @@ Keep the picker in the first tab, so it lands in the worktree's first pane.
 
 ## herdr-core
 
-herdr-core (`hc`) runs programs in persistent terminals and reports the status of recognized agents, such as Claude and Pi, with `hc get --json`. On herdr-core the Bridge needs neither Herdr's command-line tool nor its server, and never runs `herdr`. The herdr-app interface is optional. Bridge does not start herdr-app or call it ([ADR 0029](adr/0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md), [ADR 0032](adr/0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md)).
+herdr-core (`hc`) runs programs in persistent terminals and reports the status of recognized agents, such as Claude and Pi, with `hc get --json`. On herdr-core the Bridge needs neither Herdr's command-line tool nor its server, and never runs `herdr`. The herdr-app interface is optional. Bridge does not start herdr-app or call it ([ADR 0029](../docs/adr/0029-on-herdr-core-the-bridge-creates-its-own-worktrees.md), [ADR 0032](../docs/adr/0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md)).
 
 1. Install herdr-core so that `hc` is on `PATH`. The Bridge reads hc's JSON and needs `hc --version` 0.1.22 or a later 0.1 release; `hc update --version 0.1.22` installs at least that version. Another version stops `bridge delegate`, `bridge review`, and `bridge watch` with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Start your agent session in an hc terminal on your [deck](structure.md#the-deck), for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
+3. Start your agent session in an hc terminal on your [deck](../docs/structure.md#the-deck), for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
 
 On herdr-core:
 
@@ -116,7 +116,7 @@ To answer for a repository before Claude asks, record its [repository trust](../
 - `bridge trust <local path>` records it once for the repository at that path, whatever the setting below. A linked worktree's path records it for its main checkout. `bridge-charts-onboard` offers this when it adds a repository with a local path.
 - `bridge settings --trust-repository on` turns on the per-machine setting `trustRepository` in `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/settings.json`. With it on, the Bridge records the trust before Claude starts for `bridge delegate`, also with `--resume`, a watcher delegation, and `bridge review`, on Herdr TUI and herdr-core, and for the deck before `bridge specify` starts Claude; `bridge deck init` records the deck's trust whatever the setting. Review records it also when the Herdr TUI picker chooses the harness later. `bridge delegate` and `bridge review` print `trusted in Claude: <path>`, and the watcher logs `bridge.watch.change.repository_trusted`. `bridge settings` shows the setting; `--trust-repository off` turns it off. A missing file or key means off, and an invalid file means off with a warning that names it.
 
-The Bridge writes `projects["<main checkout>"].hasTrustDialogAccepted: true` into Claude's own file, `~/.claude.json`, and changes nothing else there ([ADR 0042](adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md)). When the flag is already set, it writes nothing. When the write fails, it warns, and the watcher logs `bridge.watch.change.trust_warning`, and starts Claude anyway.
+The Bridge writes `projects["<main checkout>"].hasTrustDialogAccepted: true` into Claude's own file, `~/.claude.json`, and changes nothing else there ([ADR 0042](../docs/adr/0042-the-bridge-records-claude-repository-trust-in-claudes-file.md)). When the flag is already set, it writes nothing. When the write fails, it warns, and the watcher logs `bridge.watch.change.trust_warning`, and starts Claude anyway.
 
 If Claude still asks, answer the question in the worktree's pane, or in its hc terminal with `hc attach <address>`, then run the same `bridge delegate` command again with `--resume`.
 

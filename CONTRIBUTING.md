@@ -9,8 +9,8 @@ nautilus-bridge is the specification workflow of Nautilus. Read [the README](./R
 - Update documentation when a change affects how the module is used.
 - Check changes with commands or examples suited to the files changed.
 - Do not commit credentials, secrets, personal settings, or machine-specific paths.
-- Changes to TypeScript code follow the [newspaper code structure convention](./.agents/skills/engineering/newspaper-code-structure/SKILL.md).
-- Tests and process calls follow the [testing boundaries convention](./.agents/skills/engineering/testing-boundaries/SKILL.md). The Bridge's only boundary file is `src/shared/processes.ts`: it starts the processes the viewer runs and runs module commands without blocking the viewer. No other file in `src` imports `node:child_process`; the real synchronous runner lives in `scripts/bridge.ts`, which is the entry point and is not bound. `tests/shared/import-rules.test.ts` enforces the list.
+- Changes to TypeScript code follow the [newspaper code structure convention](.agents/skills/engineering/newspaper-code-structure/SKILL.md).
+- Tests and process calls follow the [testing boundaries convention](.agents/skills/engineering/testing-boundaries/SKILL.md). The Bridge's only boundary file is `src/shared/processes.ts`: it starts the processes the viewer runs and runs module commands without blocking the viewer. No other file in `src` imports `node:child_process`; the real synchronous runner lives in `scripts/bridge.ts`, which is the entry point and is not bound. `tests/shared/import-rules.test.ts` enforces the list.
 
 ## Shared conventions
 
@@ -62,7 +62,7 @@ Set the version in the merge request. The bump is its own commit, which changes 
 2. Run `npm install --package-lock-only` so that `package-lock.json` carries the same version.
 3. Commit with `🔧 chore(<scope>): bump version to <x.y.z>`, with the scope from [Commit messages](#commit-messages).
 
-Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](./.github/workflows/tag-version.yml) tags `v<version>` on `main`, only after `npm run check` passes on the pushed commit; do not tag by hand. A version that a failed check left untagged is tagged by the next green push to `main`. Each newly pushed tag sends a `module-released` notice to the `homebrew-nautilus` tap through `notify-tap`. This job needs the `NAUTILUS_TAP_TOKEN` secret. If the notice fails, the tag remains; run `scripts/bump` in the tap to publish the formula manually.
+Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](.github/workflows/tag-version.yml) tags `v<version>` on `main`, only after `npm run check` passes on the pushed commit; do not tag by hand. A version that a failed check left untagged is tagged by the next green push to `main`. Each newly pushed tag sends a `module-released` notice to the `homebrew-nautilus` tap through `notify-tap`. This job needs the `NAUTILUS_TAP_TOKEN` secret. If the notice fails, the tag remains; run `scripts/bump` in the tap to publish the formula manually.
 
 ## Branches and merge requests
 
@@ -124,13 +124,13 @@ The scope is the branch scope. For a recorded change, it is the change's scope f
 🐛 fix(ABC-0): check the approved plan
 ```
 
-Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope, and body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why in the body when the subject does not make it clear. A commit made without delegation needs no `Task:` trailer. See [docs/delegate.md](docs/delegate.md#delegation-prompt) for delegated commit rules.
+Keep each commit focused. Keep the header at 72 characters or fewer, including the emoji and scope, and body lines at 72 characters or fewer. Use a command in the subject, such as `add` or `fix`, and do not end it with a period. Explain why in the body when the subject does not make it clear. A commit made without delegation needs no `Task:` trailer. See [guide/delegate.md](guide/delegate.md#delegation-prompt) for delegated commit rules.
 
 These rules cover commits in this repository. Commits that a module's commands make in its data, such as a Logbook volume, follow that module's documentation. A version bump is its own commit, `🔧 chore(<scope>): bump version to <x.y.z>`, as [Versions](#versions) sets out.
 
 ## Workflow
 
-Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [docs/delegate.md](./docs/delegate.md) for the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When the sections that `logbook new` creates change, update the section lists for unrecorded changes in the skills to match them.
+Read [docs/structure.md](./docs/structure.md) for the stages and skills, and [guide/delegate.md](./guide/delegate.md) for the `delegate` command. Approval, delegation, calls to other modules, and the Bridge's responsibilities follow the [constitution](./CONSTITUTION.md). When the sections that `logbook new` creates change, update the section lists for unrecorded changes in the skills to match them.
 
 ## Skills
 
@@ -142,7 +142,7 @@ The Bridge owns its copy of the engineering skills in `.agents/skills/engineerin
 
 ## Documentation
 
-Each fact has one home. Other documents link to the home instead of copying it, in at most one sentence without conditions. Rules live in [CONSTITUTION.md](./CONSTITUTION.md), such as calling other modules in constitution rule I and the ticket in constitution rule II, and the reasons for decisions in the [ADRs](./docs/adr/).
+Each fact has one home. Other documents link to the home instead of copying it, in at most one sentence without conditions. Rules live in [CONSTITUTION.md](./CONSTITUTION.md), such as calling other modules in constitution rule I and the ticket in constitution rule II, and the reasons for decisions in the [ADRs](./docs/adr).
 
 | Document | Purpose and audience | Home of |
 | --- | --- | --- |
@@ -150,21 +150,21 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
 | [docs/conventions.md](./docs/conventions.md) | Shared conventions that every Nautilus module relies on, for contributors to any module; copied unchanged into the other modules | The skill layout and the command-line contract |
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules and the Bridge's error codes; `bridge prepare` with its output fields and `needs_owner` codes; `bridge deck init` and the deck's layout; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
-| [docs/delegate.md](./docs/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what `delegate` fills into the delegation prompt and why |
-| [docs/review.md](./docs/review.md) | The `review` command, for contributors | Finding the worktree, the reviewed commit range, the review axes and their tabs, the review label, the review report folder and format, and the verdict |
-| [docs/watch.md](./docs/watch.md) | The `watch` command, for contributors | Marking done, the watcher's start checks and lock, the refresh, cleanup, queued delegation, watcher reviews, `watch --once`, stale claims, errors, and log |
-| [docs/view.md](./docs/view.md) | The `view` command, for contributors | The viewer's startup checks, layouts, keys, refresh, colour, and how it starts the watcher |
-| [docs/operations.md](./docs/operations.md) | Running the Bridge, for the change owner | The environment variables the Bridge reads, the state directory's files, updating with the watcher restart, uninstalling, removing the leftover `readiness.json`, and troubleshooting |
+| [guide/delegate.md](./guide/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what `delegate` fills into the delegation prompt and why |
+| [guide/review.md](./guide/review.md) | The `review` command, for contributors | Finding the worktree, the reviewed commit range, the review axes and their tabs, the review label, the review report folder and format, and the verdict |
+| [guide/watch.md](./guide/watch.md) | The `watch` command, for contributors | Marking done, the watcher's start checks and lock, the refresh, cleanup, queued delegation, watcher reviews, `watch --once`, stale claims, errors, and log |
+| [guide/view.md](./guide/view.md) | The `view` command, for contributors | The viewer's startup checks, layouts, keys, refresh, colour, and how it starts the watcher |
+| [guide/operations.md](./guide/operations.md) | Running the Bridge, for the change owner | The environment variables the Bridge reads, the state directory's files, updating with the watcher restart, uninstalling, removing the leftover `readiness.json`, and troubleshooting |
 | [docs/adr/README.md](./docs/adr/README.md) | Architecture decisions, for contributors | When to write an ADR, how to change a decision, and the list of records with their statuses |
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
-| [`.agents/skills/engineering/`](./.agents/skills/engineering/) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, `testing-boundaries`, and `update-constitution`; the Bridge's own copy |
-| [templates/herdr-plus-worktree.toml](./templates/herdr-plus-worktree.toml) | An example Herdr Plus worktree layout, for the change owner | The layout that starts the harness picker in a new worktree; see [Herdr Plus](./docs/herdr-setup.md#herdr-plus) |
+| [`.agents/skills/engineering/`](.agents/skills/engineering) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, `testing-boundaries`, and `update-constitution`; the Bridge's own copy |
+| [templates/herdr-plus-worktree.toml](./templates/herdr-plus-worktree.toml) | An example Herdr Plus worktree layout, for the change owner | The layout that starts the harness picker in a new worktree; see [Herdr Plus](./guide/herdr-setup.md#herdr-plus) |
 | [templates/deck-agents.md](./templates/deck-agents.md) | The instructions of sessions on the deck | The deck's tool table and how to start a change; see [The deck](./docs/structure.md#the-deck) |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
-| [`.agents/skills/bridge-*`](./.agents/skills/) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the `bridge prepare` setup with its `needs_owner` actions, the Charts handoff, the exploration and tasks subagents, and the ticket question in `bridge-specify`, the `Files:` line in `bridge-tasks`, updating repository entries and adding handed-off ones with `charts add` and `charts set` in `bridge-charts` without replacing a key, gathering, confirming, and handing off a new entry in `bridge-charts-onboard`, handing systems and externals to Charts' own skill, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
+| [`.agents/skills/bridge-*`](.agents/skills) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the `bridge prepare` setup with its `needs_owner` actions, the Charts handoff, the exploration and tasks subagents, and the ticket question in `bridge-specify`, the `Files:` line in `bridge-tasks`, updating repository entries and adding handed-off ones with `charts add` and `charts set` in `bridge-charts` without replacing a key, gathering, confirming, and handing off a new entry in `bridge-charts-onboard`, handing systems and externals to Charts' own skill, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
 | [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: reading the documents, commit layout, plan deviation limits, the report with its acceptance trace and code review warning, the merge request step per host tool with its `nautilus` and `nautilus-review` labels and the assignment to the change owner, and the resume section with the latest review |
 | [src/stations/helm/review-prompt.md](./src/stations/helm/review-prompt.md) | The review agents' instructions | Prompt wording: the shared part with the read-only rule and the axis file format, and one section per review axis |
-| [docs/herdr-setup.md](./docs/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
+| [guide/herdr-setup.md](./guide/herdr-setup.md) | Setting up Herdr TUI or herdr-core, and the harness picker, for the change owner | Harness picker outcomes and the herdr-core setup |
 | [CONSTITUTION.md](./CONSTITUTION.md) | Mandatory rules, for everyone | The Bridge's rules, its version, and the newest Sync Impact Report |
 | [AGENTS.md](./AGENTS.md) | Entry point, for any agent working in this repository; `CLAUDE.md` links to it | The Nautilus command reference: what each tool holds and how to list its scopes |
 | CONTRIBUTING.md | Bridge-specific conventions, for contributors | Change discipline with the boundary files, the tooling with the compiler flags, the linter, the formatter, and the catch rule, repository files, versions, branches and merge requests, commit messages, skill notes, the workflow, checks and testing, the merge request checklist, and this map |
