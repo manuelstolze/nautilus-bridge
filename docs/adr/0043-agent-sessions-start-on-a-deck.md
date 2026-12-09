@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: partly superseded by ADR 0046
 ---
 
 # Agent sessions start on a deck

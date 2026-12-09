@@ -97,7 +97,7 @@ Update with `brew upgrade nautilus-bridge`, as [Update the Bridge](guide/operati
 
 If you linked a checkout's command before, remove the old `~/.local/bin/bridge` link, before or after installing with Homebrew, so that it does not hide the installed command. Then run `bridge deck init` again so that the deck links point at the installed Bridge.
 
-`bridge deck init [path] [--force]` sets up the deck. Start your agent sessions there. Running it again after an update adds and repairs links; it keeps files you edited unless you pass `--force`.
+`bridge deck init [path] [--force]` sets up the deck. Start your agent sessions there. Run it again after every update: it adds and repairs links, refreshes the Bridge block of `RULES.md`, removes links the deck no longer has, and keeps files you edited unless you pass `--force`.
 
 To delegate, install Herdr TUI or herdr-core and start your agent session on the deck inside it, as described in [guide/herdr-setup.md](guide/herdr-setup.md). The same guide explains how to choose the harness type and model per delegation.
 

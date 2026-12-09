@@ -38,7 +38,7 @@ nautilus-bridge/
 │       ├── newspaper-code-structure/
 │       ├── testing-boundaries/  # fakes, injected ports, and boundary files
 │       └── update-constitution/
-├── .claude/skills/              # tracked relative symlinks to .agents/skills/ for Claude Code
+├── .claude/skills/              # tracked relative symlinks to .agents/skills/ for Claude Code; not shipped
 ├── .github/workflows/
 │   ├── check.yml                # npm run check on merge requests
 │   └── tag-version.yml          # checks main, then tags v<version>
@@ -48,18 +48,22 @@ nautilus-bridge/
 ├── docs/
 │   ├── adr/                     # architecture decision records, listed in docs/adr/README.md
 │   ├── constitution-history.md  # earlier Sync Impact Reports
+│   ├── overview.md              # principles and toolchain; the overview itself is in guide/
+│   └── structure.md             # this document
+├── guide/                       # the consumer documentation; the deck links it and the package ships it
+│   ├── changes.md               # command errors, unrecorded changes, approval, prepare, specify, tasks, the deck
 │   ├── delegate.md              # queue, unqueue, delegate, and the delegation prompt
 │   ├── herdr-setup.md           # Herdr TUI, herdr-core, and harness picker setup
 │   ├── operations.md            # environment variables, state files, update, and uninstall
 │   ├── overview.md              # all Nautilus modules
 │   ├── review.md                # review, the review axes, and the review report
-│   ├── structure.md             # this document
 │   ├── view.md                  # the viewer
 │   └── watch.md                 # watch and watch --once
 ├── scripts/
-│   ├── bridge.ts                # command entry
-│   ├── check-links.mjs          # relative Markdown link and anchor check
-│   ├── start-agent.sh           # harness picker
+│   ├── bridge.ts                # command entry; ships
+│   ├── check-links.mjs          # relative Markdown link and anchor check, and the shipped-link rule
+│   ├── check-package.mjs        # npm pack dry run: only runtime and deck material
+│   ├── start-agent.sh           # harness picker; ships
 │   └── tag-version.mjs          # the tag-version workflow's tag step
 ├── src/
 │   ├── shared/
@@ -73,7 +77,7 @@ nautilus-bridge/
 │   │   ├── errors.ts            # typed errors and shared exit codes
 │   │   ├── failure-class.ts     # watcher failure classes and login failures
 │   │   ├── deck-files.ts        # the deck's file system operations
-│   │   ├── deck.ts              # bridge deck init: the deck's files and links
+│   │   ├── deck.ts              # bridge deck init: the deck's files and links, and DECK_SKILLS
 │   │   ├── files.ts             # isMissingFile: whether an error means a missing file
 │   │   ├── frontmatter.ts
 │   │   ├── harness-models.ts    # this machine's harness model list
@@ -90,6 +94,7 @@ nautilus-bridge/
 │   │   ├── review-report.ts     # review report folder, axis files, and verdict
 │   │   ├── scope.ts
 │   │   ├── settings.ts          # bridge settings: the per-machine settings file
+│   │   ├── templates.ts         # the path of a file in templates/
 │   │   ├── types.ts             # shared types and the runner and process starter ports
 │   │   ├── versions.ts          # supported module version ranges
 │   │   └── watcher-files.ts     # watcher lock, delegation pause, and state files
@@ -166,8 +171,10 @@ nautilus-bridge/
 │           └── watcher.ts       # starts and stops the watcher child
 ├── templates/
 │   ├── deck-agents.md           # the deck's AGENTS.md
+│   ├── delegate-prompt.md       # the delegation and resume prompts
 │   ├── deck-claude-settings.json # the deck's .claude/settings.json
 │   ├── herdr-plus-worktree.toml # example Herdr Plus worktree layout with the harness picker
+│   ├── review-prompt.md         # one shared part and one section per review axis
 │   └── specify-readiness.txt    # the specify session's readiness request
 ├── tests/                       # node:test files, one folder per src/ folder
 │   ├── fixtures/                # pinned prompts, pane captures, and viewer samples
@@ -185,12 +192,13 @@ nautilus-bridge/
 ├── CONTRIBUTING.md
 ├── GLOSSARY.md
 ├── README.md
+├── RULES.md                     # the session rules; the deck copies it
 ├── package-lock.json
 ├── package.json
 └── tsconfig.json
 ```
 
-The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (Oxlint, type-aware), the relative Markdown link and anchor check, the type check, and the tests, in that order. `src/shared/processes.ts` is the only boundary file in `src`: the viewer gets its process starter and its non-blocking command runner injected from it through `scripts/bridge.ts`, as the [testing boundaries convention](../.agents/skills/engineering/testing-boundaries/SKILL.md) requires.
+The tooling follows the [shared toolchain](overview.md#toolchain): TypeScript in ES modules that Node 26 or later runs directly, `tsc --noEmit` with `erasableSyntaxOnly`, and `node:test`. The `bridge` command checks Node before it loads the Bridge. `npm run check` runs lint (Oxlint, type-aware), the relative Markdown link and anchor check, the package check, the type check, and the tests, in that order. `src/shared/processes.ts` is the only boundary file in `src`: the viewer gets its process starter and its non-blocking command runner injected from it through `scripts/bridge.ts`, as the [testing boundaries convention](../.agents/skills/engineering/testing-boundaries/SKILL.md) requires.
 
 ## Stations
 

@@ -51,7 +51,7 @@ rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/nautilus-bridge/readiness.json"
    brew upgrade nautilus-bridge
    ```
 
-3. Check that `bridge --version` shows the new version, and run `bridge deck init <your deck>` to add and repair the deck's links.
+3. Check that `bridge --version` shows the new version, and run `bridge deck init <your deck>` again after every upgrade. It adds and repairs the deck's links, replaces the Bridge block of `RULES.md` and keeps your own rules, and from 0.2.6 on removes the links to `docs`, `src`, `CONSTITUTION.md`, and the development skills that earlier versions made.
 4. Start the watcher again with `bridge watch` inside Herdr TUI or herdr-core, or open `bridge view`, which starts one when none runs.
 
 Update the other modules with `brew upgrade <formula>`, such as `brew upgrade nautilus-logbook`. An old Logbook stops Bridge commands with a message that says how to update it; see [Calling modules](overview.md#calling-modules).

@@ -229,7 +229,7 @@ This walkthrough sets up the whole stack on one machine, from installing to a sm
    cd ~/nautilus
    ```
 
-   The deck links the Bridge's skills into `.agents/skills/`, which Pi reads, and `.claude/skills/`, which Claude reads; see [The deck](changes.md#the-deck). To use another module's skill on the deck, link it into both folders as that module's README describes.
+   The deck links the Bridge's workflow skills into `.agents/skills/`, which Pi reads, and `.claude/skills/`, which Claude reads; see [The deck](changes.md#the-deck). To use another module's skill on the deck, link it into both folders as that module's README describes.
 11. To delegate, install [Herdr](https://herdr.dev), Herdr TUI or herdr-core, and run your agent session on the deck inside it. See [Herdr setup](herdr-setup.md). The other stages work without Herdr.
 12. On a second machine, use `logbook clone <volume> <path> --remote <url>`, `charts catalog clone <catalog> --path <path> --remote <url>`, and `library shelf clone <shelf> --path <path> --remote <url>` with the same remotes instead of creating new ones. Set `NAUTILUS_MACHINE` in your shell profile when the lowercased host name is not the machine name you want in claims; see [operations](operations.md#environment-variables).
 13. Check each module, then run the smoke test with a repository from your catalog:

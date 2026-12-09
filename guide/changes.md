@@ -126,18 +126,21 @@ For an unrecorded change, it first decides the path as described in [Unrecorded 
 
 ## The deck
 
-The deck is the folder where Nautilus agent sessions start. `bridge deck init [path] [--force] [--json]` (`src/shared/deck.ts`) sets it up at `path`, or at `~/nautilus`, saves its path as `deck` in the Bridge settings, and records Claude's trust for it.
+The deck is the folder where Nautilus agent sessions start. It holds only what a session needs: the guide, the session rules, the prompt templates, and the workflow skills. `bridge deck init [path] [--force] [--json]` (`src/shared/deck.ts`) sets it up at `path`, or at `~/nautilus`, saves its path as `deck` in the Bridge settings, and records Claude's trust for it.
 
 | In the deck | Is |
 | --- | --- |
 | `AGENTS.md`, `.claude/settings.json` | Files from `templates/deck-*`. The settings allow `bridge`, `logbook`, `charts`, `library`, and `lookout`. |
 | `CLAUDE.md` | A link to `AGENTS.md`. |
-| `docs`, `CONSTITUTION.md`, `src` | Links to the same entries of the Bridge root. |
-| `.agents/skills/`, `.claude/skills/` | Real folders with one link per top-level entry of the Bridge root's folder of the same name. |
+| `RULES.md` | A copy of the Bridge's session rules: a Bridge block between two marker lines, and below it `## Your rules` for the rules you add. |
+| `guide`, `templates` | Links to the same folders of the Bridge root. |
+| `.agents/skills/`, `.claude/skills/` | Real folders with links to the `bridge-*` skills, `grilling`, and `domain-modeling`. `.agents/skills/engineering/` is a real folder that holds the links to the last two, because `bridge-specify` names them at that path. The `.claude/skills/` links point at the same skill folders. |
+
+The deck has no link to the Bridge's `docs`, `src`, or `CONSTITUTION.md`, and none to its development skills.
 
 The Bridge root is `NAUTILUS_BRIDGE_ROOT` when it names an existing absolute folder, otherwise the folder of the running command, found through symlinks; the output names it as `bridge_root`.
 
-Running `init` again is safe. It adds missing links, repairs links that point elsewhere, and keeps `AGENTS.md`, `CLAUDE.md`, and `.claude/settings.json` that differ from the templates unless `--force` is set. In the skill folders it changes only links into a Bridge folder, and removes one whose entry no longer exists; your own entries and other modules' links stay, with a warning when one takes the name of a Bridge skill. A real file or folder where a link belongs, or a linked `.agents` or `.claude` folder, stops the run with `deck-conflict` before anything changes.
+Running `init` again is safe. It adds missing links, repairs links that point elsewhere, and keeps `AGENTS.md`, `CLAUDE.md`, and `.claude/settings.json` that differ from the templates unless `--force` is set. It replaces only the Bridge block of `RULES.md` and keeps everything else, so your own rules stay. A `RULES.md` without the two marker lines stops the run with `deck-conflict`, unless `--force` is set, which writes the whole file anew. It removes links in the deck's root, and skill links, that point into a Bridge folder but are no longer part of the deck, such as `docs`, `src`, `CONSTITUTION.md`, and development skills; this migrates a deck that an earlier version set up. It never removes a real file or folder, or a link that does not point into a Bridge folder, so your own entries and other modules' skill links stay, with a warning when one takes the name of a Bridge skill. A real file or folder where a link belongs, or a linked `.agents` or `.claude` folder, stops the run with `deck-conflict` before anything changes.
 
 ## Tasks
 

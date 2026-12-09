@@ -62,9 +62,10 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0040: Module documentation is self-contained](0040-module-documentation-is-self-contained.md) (accepted)
 - [ADR 0041: Oxlint's type-aware linting replaces ESLint](0041-oxlint-type-aware-linting-replaces-eslint.md) (accepted)
 - [ADR 0042: The Bridge records Claude's repository trust in Claude's file](0042-the-bridge-records-claude-repository-trust-in-claudes-file.md) (partly superseded by ADR 0043)
-- [ADR 0043: Agent sessions start on a deck](0043-agent-sessions-start-on-a-deck.md) (accepted)
+- [ADR 0043: Agent sessions start on a deck](0043-agent-sessions-start-on-a-deck.md) (partly superseded by ADR 0046)
 - [ADR 0044: Watcher settings are per-machine and live](0044-watcher-settings-are-per-machine-and-live.md) (accepted)
 - [ADR 0045: The monorepo move waits for 1.0.0](0045-the-monorepo-move-waits-for-1-0-0.md) (accepted)
+- [ADR 0046: The deck and the package carry only consumer material](0046-the-deck-and-the-package-carry-only-consumer-material.md) (accepted)
 
 ## Follow-up tasks
 
