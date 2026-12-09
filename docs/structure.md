@@ -131,6 +131,7 @@ nautilus-bridge/
 │       │   ├── herdr-pane.ts    # Herdr pane calls that the agent pane and review tabs share
 │       │   ├── harness-types.ts # harness types and Herdr agent names
 │       │   ├── hc-agent-pane.ts # the herdr-core side of a delegation and review
+│       │   ├── hc-terminals.ts  # hc terminal calls that a delegation and a review share
 │       │   ├── helm.ts          # delegate: from the checks through the claim to the prompt
 │       │   ├── queue.ts         # bridge queue and unqueue
 │       │   ├── repository.ts    # target repository lookup
