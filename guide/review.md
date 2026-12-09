@@ -13,8 +13,8 @@ bridge review <repository-id>/<slug> --unrecorded --branch <branch> [options]
 | `--repo-path <path>` | The target repository's path when Charts has no usable one. |
 | `--branch <branch>` | The change's branch when none is recorded, and always for an unrecorded change. A branch that differs from the recorded one stops with `branch-mismatch`. |
 | `--base <ref>` | The base to compare with. Default: the Charts default branch, else `origin/HEAD`, else `main`. |
-| `--unrecorded` | Read an [unrecorded change](../docs/structure.md#unrecorded-changes) from the temporary folder. |
-| `--json` | Print the result, or the [shared error shape](../docs/structure.md#command-errors), as JSON. |
+| `--unrecorded` | Read an [unrecorded change](changes.md#unrecorded-changes) from the temporary folder. |
+| `--json` | Print the result, or the [shared error shape](changes.md#command-errors), as JSON. |
 
 The command runs inside Herdr TUI or herdr-core, as [Herdr setup](herdr-setup.md) describes, and stops with `not-in-herdr` elsewhere. A change is reviewed on the backend that started it: a change with hc terminals stops inside Herdr TUI with `refused` and a message that names herdr-core. Inside herdr-core, only hc is asked, so the review never runs `herdr` ([ADR 0032](../docs/adr/0032-on-herdr-core-the-bridge-opens-a-herdr-app-repository-space-and-never-calls-herdr.md)). Inside herdr-core, it then makes sure the target repository has a [repository space](herdr-setup.md#herdr-core) in herdr-app, so the change's space nests under it; a failure is a warning, and the review continues. It reads a recorded change with `logbook show`, without checking approval or prerequisites, and claims nothing. It writes nothing to the Logbook and touches no merge request.
 

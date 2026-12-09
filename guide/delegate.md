@@ -9,7 +9,7 @@ bridge queue <change-id> --branch <branch> [--harness-type <pi|claude>] [--model
 bridge unqueue <change-id> [--json]
 ```
 
-Failed command output and shared exit codes follow [Command errors](../docs/structure.md#command-errors).
+Failed command output and shared exit codes follow [Command errors](changes.md#command-errors).
 
 Before `queue`, `unqueue`, or recorded `delegate` calls Logbook, it reads `logbook --version --json` once. It requires `^0.1`. Before it calls Charts, it reads `charts --version --json` once and requires `^0.1`. An old or unreadable Logbook version stops the command and says to run `brew upgrade nautilus-logbook`, or `git pull && npm ci` in the checkout that `NAUTILUS_LOGBOOK` names. An old or unreadable Charts version makes Charts unavailable; `--repo-path` still works.
 

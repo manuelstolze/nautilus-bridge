@@ -1,6 +1,6 @@
 # Herdr setup
 
-`bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core. Herdr TUI support is to be removed later, but no change plans it yet. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](../docs/overview.md#getting-started).
+`bridge delegate`, `bridge review`, and `bridge watch` run inside [Herdr](https://herdr.dev): either Herdr TUI (`herdr`) or herdr-core (`hc`), the terminal core under herdr-app. Both work while the change owner moves to herdr-core. Herdr TUI support is to be removed later, but no change plans it yet. The Bridge picks the backend from where it runs: herdr-core when `HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is also set, else Herdr TUI when `HERDR_ENV` is `1`. Outside both, these commands stop with `not-in-herdr`, except `bridge watch --once`. The `bridge` and module commands must be on `PATH`; see [module setup](overview.md#getting-started).
 
 Watcher limits and the poll interval are per-machine settings. `bridge settings` shows and changes them. A running watcher reads changes live. `bridge watch --status` shows agent and review slot counts, and `bridge watch --poll-now` requests a poll. Saved harness defaults guide `bridge queue` and `bridge delegate` when a change has no recorded or given choice; see [Watch](watch.md#watch) and [Queue and delegate](delegate.md#queue-and-delegate).
 
@@ -12,7 +12,7 @@ A change stays on the backend that started it. `bridge delegate --resume` and `b
 
 1. Install Herdr as described on [herdr.dev](https://herdr.dev). The Bridge needs `herdr` 0.9.5 or a later 0.9 release; with another version, a command that opens a Herdr workspace stops with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Open your [deck](../docs/structure.md#the-deck) in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
+3. Open your [deck](changes.md#the-deck) in Herdr and start your agent session there. Herdr sets `HERDR_ENV=1` in its panes.
 
 The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
 
@@ -74,7 +74,7 @@ herdr-core (`hc`) runs programs in persistent terminals and reports the status o
 
 1. Install herdr-core so that `hc` is on `PATH`. The Bridge reads hc's JSON and needs `hc --version` 0.1.22 or a later 0.1 release; `hc update --version 0.1.22` installs at least that version. Another version stops `bridge delegate`, `bridge review`, and `bridge watch` with a message that names it.
 2. Install the agents you want to delegate to, `pi` or `claude`, so that they start from a shell prompt, and log each in to a model; see [The harness check](#the-harness-check).
-3. Start your agent session in an hc terminal on your [deck](../docs/structure.md#the-deck), for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
+3. Start your agent session in an hc terminal on your [deck](changes.md#the-deck), for example with `hc run claude` there, or from herdr-app. hc sets `HC_TERMINAL_ID` in its terminals.
 
 On herdr-core:
 

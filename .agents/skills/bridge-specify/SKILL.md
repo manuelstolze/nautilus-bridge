@@ -62,7 +62,7 @@ After the last two, skip the searches and the offer.
 3. Check the target's constitution. On a conflict, show the rule and stop for the change owner; never change it.
 4. Confirm the repository ID and a kebab-case slug, not four digits only.
 5. Recorded: ask once for a ticket. With a `resolved_ticket_key` from `prepare`, accept only `<key>-<number>`, default `<key>-0`; on a mismatch show `ticket <ticket> does not match ticket key <key>; expected <key>-<number>` and stop. See [Ticket scope](../../../guide/delegate.md#ticket-scope). Never contact a ticket tracker.
-6. Major version: when the change raises a Nautilus module's major version, list each consumer row with that module as provider in the range table of [Compatibility](../../../docs/overview.md#compatibility), and propose a range change for each consumer in the same series, before drafting.
+6. Major version: when the change raises a Nautilus module's major version, list each consumer row with that module as provider in the range table of [Compatibility](../../../guide/overview.md#compatibility), and propose a range change for each consumer in the same series, before drafting.
 
 ## Explore the code
 

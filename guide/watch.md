@@ -18,7 +18,7 @@ bridge watch --log [--date <YYYY-MM-DD> | --follow] [--json]
 
 The limits and poll interval are per-machine settings. `max_agents` defaults to 3 and must be at least 1. `max_reviews` defaults to 1 and must be at least 1. `interval` defaults to 300 seconds and must be at least 60. Change them with `bridge settings`; use `bridge settings --json` to read their effective values and default flags. The saved harness type and model are also used as delegation defaults. The watcher reads settings at start, at each poll, and before each claim and review. A change to a limit does not stop running work. It only blocks new work when a limit is full. A change to the poll interval reschedules the next poll. The start line names the limits and interval in use. The state file and status report show agent and review slot counts.
 
-The Bridge supports Logbook versions in `^0.1` and Charts versions in `^0.1`. An old or unreadable Logbook version stops the watcher and says to run `brew upgrade nautilus-logbook`, or `git pull && npm ci` in the checkout that `NAUTILUS_LOGBOOK` names. An old or unreadable Charts version makes Charts unavailable and logs why. Failed command messages and shared exit codes are in [Command errors](../docs/structure.md#command-errors).
+The Bridge supports Logbook versions in `^0.1` and Charts versions in `^0.1`. An old or unreadable Logbook version stops the watcher and says to run `brew upgrade nautilus-logbook`, or `git pull && npm ci` in the checkout that `NAUTILUS_LOGBOOK` names. An old or unreadable Charts version makes Charts unavailable and logs why. Failed command messages and shared exit codes are in [Command errors](changes.md#command-errors).
 
 ### Delegation pause
 

@@ -1,19 +1,19 @@
 # Operations
 
-This document is for the change owner who runs the Bridge on their machines. It lists the environment variables the Bridge reads, the files it keeps, and how to update, clean up, uninstall, and troubleshoot it. [Getting started](../docs/overview.md#getting-started) sets up the whole stack. To install only the Bridge, add the tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes, then run `brew install manuelstolze/nautilus/nautilus-bridge`. To work on the Bridge itself, see [Development setup](../README.md#development-setup).
+This document is for the change owner who runs the Bridge on their machines. It lists the environment variables the Bridge reads, the files it keeps, and how to update, clean up, uninstall, and troubleshoot it. [Getting started](overview.md#getting-started) sets up the whole stack. To install only the Bridge, add the tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes, then run `brew install manuelstolze/nautilus/nautilus-bridge`. To work on the Bridge itself, see [Development setup](../README.md#development-setup).
 
 ## Environment variables
 
 | Variable | Effect |
 | --- | --- |
 | `NAUTILUS_MACHINE` | The machine name in claims and target machines. Without it, the Bridge uses the lowercased host name. An invalid name stops `delegate` and `watch`; see [What `delegate` does](delegate.md#what-delegate-does). |
-| `NAUTILUS_LOGBOOK` | A Logbook checkout to run with Node, as `bin/logbook.js`, instead of `logbook` on `PATH`; see [Finding modules](../docs/overview.md#finding-modules). |
+| `NAUTILUS_LOGBOOK` | A Logbook checkout to run with Node, as `bin/logbook.js`, instead of `logbook` on `PATH`; see [Finding modules](overview.md#finding-modules). |
 | `NAUTILUS_CHARTS` | A Charts checkout to run instead of `charts` on `PATH`. |
-| `NAUTILUS_BRIDGE_ROOT` | The Bridge folder that `bridge deck init` links the deck to, when it names an existing absolute folder. Otherwise the links point at the running Bridge's real folder. A packaged install sets it to a path that survives upgrades; see [The deck](../docs/structure.md#the-deck). |
+| `NAUTILUS_BRIDGE_ROOT` | The Bridge folder that `bridge deck init` links the deck to, when it names an existing absolute folder. Otherwise the links point at the running Bridge's real folder. A packaged install sets it to a path that survives upgrades; see [The deck](changes.md#the-deck). |
 | `NAUTILUS_LOOKOUT` | A Lookout checkout for `bridge-specify` to run instead of `lookout` on `PATH`. No Bridge command runs `lookout`. |
 | `XDG_STATE_HOME` | The parent of the [state directory](#state-directory), `~/.local/state` when unset. |
 | `XDG_CONFIG_HOME` | The parent of the Bridge's configuration folder, `~/.config` when unset. It holds `nautilus-bridge/harness-models.json`, the Pi models that `bridge describe --json` lists; see [Harness models](herdr-setup.md#harness-models). It also holds `nautilus-bridge/settings.json`, this machine's Bridge settings, which `bridge settings` shows and changes. Settings include watcher limits, poll interval, and saved harness type and model, as well as `deck` and Claude repository trust. A running watcher reads changes live. Use `bridge watch --status` to see slot use and `bridge watch --poll-now` to request a poll. `bridge settings --trust-repository on` makes the Bridge record Claude's trust before Claude starts, and `bridge trust <local path>` records it for one repository; see [Claude and repository trust](herdr-setup.md#claude-and-repository-trust). |
-| `TMPDIR` | The temporary folder, `/tmp` when unset. It holds [unrecorded changes](../docs/structure.md#unrecorded-changes) and [review reports](review.md) under `nautilus-bridge/`. |
+| `TMPDIR` | The temporary folder, `/tmp` when unset. It holds [unrecorded changes](changes.md#unrecorded-changes) and [review reports](review.md) under `nautilus-bridge/`. |
 | `HC_TERMINAL_ID` | Set by herdr-core in its terminals. When set, the Bridge uses herdr-core, even when `HERDR_ENV` is also set; see [Herdr setup](herdr-setup.md). |
 | `HERDR_ENV` | Set to `1` by Herdr TUI in its panes. Without `HC_TERMINAL_ID`, the Bridge then uses Herdr TUI. |
 | `NO_COLOR` | When set to any value, the viewer writes no colour and no text style. |
@@ -54,7 +54,7 @@ rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/nautilus-bridge/readiness.json"
 3. Check that `bridge --version` shows the new version, and run `bridge deck init <your deck>` to add and repair the deck's links.
 4. Start the watcher again with `bridge watch` inside Herdr TUI or herdr-core, or open `bridge view`, which starts one when none runs.
 
-Update the other modules with `brew upgrade <formula>`, such as `brew upgrade nautilus-logbook`. An old Logbook stops Bridge commands with a message that says how to update it; see [Calling modules](../docs/overview.md#calling-modules).
+Update the other modules with `brew upgrade <formula>`, such as `brew upgrade nautilus-logbook`. An old Logbook stops Bridge commands with a message that says how to update it; see [Calling modules](overview.md#calling-modules).
 
 ## Uninstall
 
@@ -81,7 +81,7 @@ Worktrees of delegated changes stay in the target repositories; remove them with
 
 ## Troubleshooting
 
-- **`module-version-unsupported`.** A module is older than the range in [Compatibility](../docs/overview.md#compatibility). Update it with `brew upgrade <formula>`, such as `brew upgrade nautilus-logbook`, or with `git pull && npm ci` in a checkout that an override such as `NAUTILUS_LOGBOOK` names.
+- **`module-version-unsupported`.** A module is older than the range in [Compatibility](overview.md#compatibility). Update it with `brew upgrade <formula>`, such as `brew upgrade nautilus-logbook`, or with `git pull && npm ci` in a checkout that an override such as `NAUTILUS_LOGBOOK` names.
 - **`not-in-herdr`.** `delegate`, `review`, and `watch` need Herdr TUI or herdr-core; start the session inside one. `bridge watch --once` runs without it.
 - **An invalid machine name.** Set `NAUTILUS_MACHINE` to a valid name; see [What `delegate` does](delegate.md#what-delegate-does).
 - **A second watcher is `refused`.** Another watcher on this machine holds `watch.lock`. Check it with `bridge watch --status`, and stop it with `bridge watch --stop`.

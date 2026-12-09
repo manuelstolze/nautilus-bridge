@@ -43,7 +43,7 @@ Every Nautilus module has these files at its root.
 
 ## Versions
 
-The Bridge version describes its commands and their contract. Check it with `bridge --version`; use the `major.minor.patch` format. The Bridge checks the versions of the modules it calls before use; see [Calling modules](./docs/overview.md#calling-modules) for the supported ranges.
+The Bridge version describes its commands and their contract. Check it with `bridge --version`; use the `major.minor.patch` format. The Bridge checks the versions of the modules it calls before use; see [Calling modules](./guide/overview.md#calling-modules) for the supported ranges.
 
 - **Major:** a command, option, output field, or error code is removed or changes its meaning.
 - **Minor:** a command, option, output field, or error code is added.
@@ -62,7 +62,7 @@ Set the version in the merge request. The bump is its own commit, which changes 
 2. Run `npm install --package-lock-only` so that `package-lock.json` carries the same version.
 3. Commit with `🔧 chore(<scope>): bump version to <x.y.z>`, with the scope from [Commit messages](#commit-messages).
 
-Then, in a separate commit, update the Bridge's release in the [Modules](./docs/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](.github/workflows/tag-version.yml) tags `v<version>` on `main`, only after `npm run check` passes on the pushed commit; do not tag by hand. A version that a failed check left untagged is tagged by the next green push to `main`. Each newly pushed tag sends a `module-released` notice to the `homebrew-nautilus` tap through `notify-tap`. This job needs the `NAUTILUS_TAP_TOKEN` secret. If the notice fails, the tag remains; run `scripts/bump` in the tap to publish the formula manually.
+Then, in a separate commit, update the Bridge's release in the [Modules](./guide/overview.md#modules) table of the overview. After the merge, the [`tag-version` workflow](.github/workflows/tag-version.yml) tags `v<version>` on `main`, only after `npm run check` passes on the pushed commit; do not tag by hand. A version that a failed check left untagged is tagged by the next green push to `main`. Each newly pushed tag sends a `module-released` notice to the `homebrew-nautilus` tap through `notify-tap`. This job needs the `NAUTILUS_TAP_TOKEN` secret. If the notice fails, the tag remains; run `scripts/bump` in the tap to publish the formula manually.
 
 ## Branches and merge requests
 
@@ -147,7 +147,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | Document | Purpose and audience | Home of |
 | --- | --- | --- |
 | [README.md](./README.md) | Getting started with the Bridge, for a new user | How to ask for each stage and run each command, what the Bridge needs, and the Bridge's own setup |
-| [docs/overview.md](./docs/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
+| [guide/overview.md](./guide/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
 | [docs/conventions.md](./docs/conventions.md) | Shared conventions that every Nautilus module relies on, for contributors to any module; copied unchanged into the other modules | The skill layout and the command-line contract |
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules and the Bridge's error codes; `bridge prepare` with its output fields and `needs_owner` codes; `bridge deck init` and the deck's layout; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
 | [guide/delegate.md](./guide/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what `delegate` fills into the delegation prompt and why |
@@ -159,7 +159,7 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 | [docs/constitution-history.md](./docs/constitution-history.md) | The constitution's history, for contributors | Earlier Sync Impact Reports and whether their follow-ups are open or closed |
 | [`.agents/skills/engineering/`](.agents/skills/engineering) | Shared engineering skills, for any agent in any module | `domain-modeling` with the ADR and glossary formats, `grilling` with its `grill-me` and `grill-with-docs` shortcuts, `newspaper-code-structure`, `testing-boundaries`, and `update-constitution`; the Bridge's own copy |
 | [templates/herdr-plus-worktree.toml](./templates/herdr-plus-worktree.toml) | An example Herdr Plus worktree layout, for the change owner | The layout that starts the harness picker in a new worktree; see [Herdr Plus](./guide/herdr-setup.md#herdr-plus) |
-| [templates/deck-agents.md](./templates/deck-agents.md) | The instructions of sessions on the deck | The deck's tool table and how to start a change; see [The deck](./docs/structure.md#the-deck) |
+| [templates/deck-agents.md](./templates/deck-agents.md) | The instructions of sessions on the deck | The deck's tool table and how to start a change; see [The deck](./guide/changes.md#the-deck) |
 | [GLOSSARY.md](./GLOSSARY.md) | Terms, for everyone | Definitions: what each term is, not what an agent does |
 | [`.agents/skills/bridge-*`](.agents/skills) | Agent steps, for the Bridge agent | Conditions, branches, questions to the change owner, and commands: the `bridge prepare` setup with its `needs_owner` actions, the Charts handoff, the exploration and tasks subagents, and the ticket question in `bridge-specify`, the `Files:` line in `bridge-tasks`, updating repository entries and adding handed-off ones with `charts add` and `charts set` in `bridge-charts` without replacing a key, gathering, confirming, and handing off a new entry in `bridge-charts-onboard`, handing systems and externals to Charts' own skill, and the repository path that the change owner gives in `bridge-specify` and `bridge-delegate` |
 | [src/stations/helm/delegate-prompt.md](./src/stations/helm/delegate-prompt.md) | The implementation agent's instructions | Prompt wording: reading the documents, commit layout, plan deviation limits, the report with its acceptance trace and code review warning, the merge request step per host tool with its `nautilus` and `nautilus-review` labels and the assignment to the change owner, and the resume section with the latest review |

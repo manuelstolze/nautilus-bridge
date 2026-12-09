@@ -16,7 +16,7 @@
 
 The Bridge is where work is ordered. It drafts the specification and plan for a change to one target repository with the change owner. After the change owner approves them, `bridge-specify` continues with the task list in the same session. The change owner approves the task list separately. `bridge-tasks` can also start alone. On explicit request, the Bridge delegates the approved change to one implementation agent in a separate Herdr worktree.
 
-The Bridge also keeps [the overview of all Nautilus modules](docs/overview.md).
+The Bridge also keeps [the overview of all Nautilus modules](guide/overview.md).
 
 ## Service map
 
@@ -38,11 +38,11 @@ Solid lines are required. Dashed lines are optional: the Bridge works without `n
 
 ## Stages
 
-A change passes through three stages: specify and plan, tasks, and delegate. `bridge-specify` continues into `bridge-tasks` after the change owner approves the specification and plan. The task list still needs its own approval. See [docs/structure.md](docs/structure.md#stages). Without the Logbook, or on request, a change is an [unrecorded change](docs/structure.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](guide/delegate.md#delegation-prompt) sets out. For a recorded change, its body ends with a `## Nautilus` section that links the approved specification, plan, and task list; see [Document links](guide/delegate.md#document-links).
+A change passes through three stages: specify and plan, tasks, and delegate. `bridge-specify` continues into `bridge-tasks` after the change owner approves the specification and plan. The task list still needs its own approval. See [docs/structure.md](docs/structure.md#stages). Without the Logbook, or on request, a change is an [unrecorded change](guide/changes.md#unrecorded-changes) that lasts only until the computer restarts. After delegation, the implementation agent can open a draft merge request, as the [delegation prompt](guide/delegate.md#delegation-prompt) sets out. For a recorded change, its body ends with a `## Nautilus` section that links the approved specification, plan, and task list; see [Document links](guide/delegate.md#document-links).
 
 ## Use
 
-Run `bridge deck init` once on each machine. It sets up your [deck](GLOSSARY.md), `~/nautilus` by default, the folder where Nautilus agent sessions start; see [The deck](docs/structure.md#the-deck). Ask the Bridge agent, for example Pi or Claude, in a session on the deck:
+Run `bridge deck init` once on each machine. It sets up your [deck](GLOSSARY.md), `~/nautilus` by default, the folder where Nautilus agent sessions start; see [The deck](guide/changes.md#the-deck). Ask the Bridge agent, for example Pi or Claude, in a session on the deck:
 
 - "Specify a change to `<repository>`: …" starts `bridge-specify`. The agent sets up with `bridge prepare`, then grills the change with domain modeling until it is clear, while a background subagent explores the code when the harness offers subagents. It drafts the specification and plan, with the plan's decisions, for approval. After approval, it checks the Library version and offers Library drafts in one question that names the shelf to draft on, without a candidate picker, then has `bridge-tasks` draft the task list in a fresh-context subagent, or inline without subagents, and asks for its approval in the same session.
 - "Draft the tasks for `<change-id>`" starts `bridge-tasks` alone, inline. After specification and plan approval, `bridge-specify` starts it automatically. Each task names the files it reads or changes in a `Files:` line.
@@ -59,7 +59,7 @@ Run `bridge specify <repository-id> --readiness [--harness-type pi|claude] [--js
 
 Run `bridge review <change-id>` inside Herdr TUI or herdr-core to start an advisory review of a delegated change. It opens one review agent per review axis, Spec and Standards, each in its own tab or hc terminal in the change's worktree, and the viewer shows the verdict. A merge request with the label `nautilus-review`, which `bridge delegate --review` has the agent add, gets this review for each new head commit from the watcher, up to `--max-reviews` at once, 1 by default; `bridge delegate --resume --with-review` gives a resumed agent the latest review report. The change owner still checks every merge request. See [Review](guide/review.md).
 
-Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` to resolve repository facts before specifying; `bridge-specify` runs it as its first step. It only reads Charts, the Logbook, and the target repository. Its `needs_owner` list names decisions for the change owner; see [Prepare](docs/structure.md#prepare) for its output fields and codes.
+Run `bridge prepare <repository> [--unrecorded] [--repo-path <path>] [--json]` to resolve repository facts before specifying; `bridge-specify` runs it as its first step. It only reads Charts, the Logbook, and the target repository. Its `needs_owner` list names decisions for the change owner; see [Prepare](guide/changes.md#prepare) for its output fields and codes.
 
 After task approval, `bridge-tasks` proposes this line: `Queue <change-id> on <branch> with <harness-type>, model <model>, review <yes|no>? (yes / change / no)`. Only `yes` queues the change. `change` lets the change owner edit the branch, harness type, model, or review request and confirm again; `no` or no answer queues nothing. The queue command is `bridge queue <change-id> --branch <branch> --harness-type <pi|claude> --model <model> [--review|--no-review]`. Use `--review` for a yes review request or `--no-review` for no. `bridge unqueue <change-id>` removes it until it is claimed; see [Queue](guide/delegate.md#queue). `bridge describe --json` lists the models available on this machine: Claude aliases are built in, and Pi IDs come from `${XDG_CONFIG_HOME:-~/.config}/nautilus-bridge/harness-models.json`. `default` starts the harness without `--model`. Non-default models work only in herdr-core; Herdr TUI refuses them.
 
@@ -80,11 +80,11 @@ A machine claims changes under its name: `NAUTILUS_MACHINE` when it is set, othe
 | [`nautilus-charts`](https://github.com/manuelstolze/nautilus-charts) | `bridge-charts-onboard` guides new entries and hands them off. `bridge-charts` updates repository entries and adds handed-off ones through `charts add` and `charts set`; the Logbook, not Charts, records repository keys. Use Charts' own `charts` skill for systems and external services. Without Charts, `bridge-specify` asks the change owner for the repository ID and local path; see [`bridge-specify`](.agents/skills/bridge-specify/SKILL.md). |
 | [`nautilus-library`](https://github.com/manuelstolze/nautilus-library) | The Bridge skips the knowledge lookup and drafting. |
 
-The Bridge finds these modules as [Finding modules](docs/overview.md#finding-modules) describes, and calls them through the [module command contract](docs/overview.md#calling-modules).
+The Bridge finds these modules as [Finding modules](guide/overview.md#finding-modules) describes, and calls them through the [module command contract](guide/overview.md#calling-modules).
 
 ## Setup
 
-These steps set up the Bridge. [Getting started](docs/overview.md#getting-started) sets up all modules.
+These steps set up the Bridge. [Getting started](guide/overview.md#getting-started) sets up all modules.
 
 Install the Bridge with Homebrew. First add the tap and run `brew trust` for it, as [the tap repository](https://github.com/manuelstolze/homebrew-nautilus) describes. Then:
 
@@ -113,7 +113,7 @@ npm run check
 node bin/bridge.js --version
 ```
 
-Run the checkout's command with `node bin/bridge.js`. To have the Bridge call a checkout of another module, set `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, or `NAUTILUS_LOOKOUT` to its path; see [Finding modules](docs/overview.md#finding-modules). A deck made from a checkout with `node bin/bridge.js deck init` links into it, so the branch checked out there decides which skills the deck sees.
+Run the checkout's command with `node bin/bridge.js`. To have the Bridge call a checkout of another module, set `NAUTILUS_LOGBOOK`, `NAUTILUS_CHARTS`, or `NAUTILUS_LOOKOUT` to its path; see [Finding modules](guide/overview.md#finding-modules). A deck made from a checkout with `node bin/bridge.js deck init` links into it, so the branch checked out there decides which skills the deck sees.
 
 Skills live in `.agents/skills/`. For Claude Code, their links in `.claude/skills/` are tracked. To add a link for a new skill, run:
 

@@ -4,7 +4,7 @@ Read only the section that `SKILL.md` names. Each section replaces the matching 
 
 ## Needs owner
 
-Use this for the `needs_owner` items of "Prepare" in `SKILL.md`. [Prepare](../../../docs/structure.md#prepare) lists the codes and what each means; this table gives only your action for each. Ask about all items in one batch, then act on each by its `code`. Each item has a `message` to show and `details` with the values named below. After a `bridge-charts` or `bridge-charts-onboard` handoff or a `logbook key add`, run `prepare` again and continue only when its result shows the handed-over value. When either skill stops or fails, stop and create no Logbook change for that repository. On agreement, hand values to `bridge-charts` without asking for another general confirmation.
+Use this for the `needs_owner` items of "Prepare" in `SKILL.md`. [Prepare](../../../guide/changes.md#prepare) lists the codes and what each means; this table gives only your action for each. Ask about all items in one batch, then act on each by its `code`. Each item has a `message` to show and `details` with the values named below. After a `bridge-charts` or `bridge-charts-onboard` handoff or a `logbook key add`, run `prepare` again and continue only when its result shows the handed-over value. When either skill stops or fails, stop and create no Logbook change for that repository. On agreement, hand values to `bridge-charts` without asking for another general confirmation.
 
 | Code | Action |
 | --- | --- |
