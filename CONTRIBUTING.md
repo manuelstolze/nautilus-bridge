@@ -146,9 +146,12 @@ Each fact has one home. Other documents link to the home instead of copying it, 
 
 | Document | Purpose and audience | Home of |
 | --- | --- | --- |
-| [README.md](./README.md) | Getting started with the Bridge, for a new user | How to ask for each stage and run each command, what the Bridge needs, and the Bridge's own setup |
+| [guide/overview.md](./guide/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, setup of all modules, the workflow, and the limitations of Nautilus |
+| [docs/overview.md](./docs/overview.md) | The principles and the toolchain, for contributors | The shared principles and toolchain versions that every module follows |
 | [guide/overview.md](./guide/overview.md) | Nautilus as a whole, for anyone | The modules and how they connect, finding modules, the life of a change at stage level, principles, the toolchain, setup of all modules, the workflow, and the limitations of Nautilus |
-| [docs/conventions.md](./docs/conventions.md) | Shared conventions that every Nautilus module relies on, for contributors to any module; copied unchanged into the other modules | The skill layout and the command-line contract |
+| [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; how the Bridge finds and calls other modules; the delegation prompt and command pointers; the Bridge's limitations and open points |
+| [guide/changes.md](./guide/changes.md) | Working with a change, for the change owner | The Bridge's error codes; unrecorded changes; approval mechanics; `bridge prepare` with its output fields and `needs_owner` codes; specify and plan, and tasks; specify sessions; `bridge deck init` and the deck's layout |
+| [RULES.md](./RULES.md) | The session rules, for every agent session | The rules every session follows wherever it starts; the deck copies it; it changes only through `update-constitution` |
 | [docs/structure.md](./docs/structure.md) | The Bridge's design, for contributors | Layout, stages, and stations; other modules and the Bridge's error codes; `bridge prepare` with its output fields and `needs_owner` codes; `bridge deck init` and the deck's layout; unrecorded changes; approval mechanics; the checks around a Logbook write; specify and plan, and tasks; the Bridge's limitations and open points |
 | [guide/delegate.md](./guide/delegate.md) | The `queue`, `unqueue`, and `delegate` commands, for contributors | Queuing, the repository path option, branch and base, the machine name and the claim, recording `remote` and `branch`, prompt sending, and what `delegate` fills into the delegation prompt and why |
 | [guide/review.md](./guide/review.md) | The `review` command, for contributors | Finding the worktree, the reviewed commit range, the review axes and their tabs, the review label, the review report folder and format, and the verdict |
