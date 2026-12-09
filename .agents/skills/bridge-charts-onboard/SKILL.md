@@ -17,7 +17,7 @@ Find the `charts` command and the registered catalogs as [`bridge-charts`](../br
 
 1. Ask the change owner which listed catalog the new entry goes into, unless they named one.
 2. Settle the entry type: `repository`, `system`, or `external`. Ask when the request does not make it clear.
-3. Get the new entry's ID from the change owner. For a repository, also get its remote or its local path. Never make up an ID. Do not ask for a repository key: the Logbook, not Charts, records it, and `bridge-specify` adds it at the repository's first recorded change ([ADR 0003](../../../docs/adr/0003-change-ids-use-a-repository-key.md)).
+3. Get the new entry's ID from the change owner. For a repository, also get its remote or its local path. Never make up an ID. Do not ask for a repository key: the Logbook, not Charts, records it, and `bridge-specify` adds it at the repository's first recorded change.
 
 ## Find sibling entries
 
