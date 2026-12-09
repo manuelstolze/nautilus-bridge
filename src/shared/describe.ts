@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { BRIDGE_COMMANDS, type BridgeCommand } from "./commands.ts";
 import { ERROR_CODES } from "./errors.ts";
 import { harnessModels } from "./harness-models.ts";
+import { MODULE_VERSION_RANGES } from "./versions.ts";
 
 // A command as describe --json prints it: its usage forms in one help line.
 export type DescribedCommand = Omit<BridgeCommand, "usage"> & { usage: string };
@@ -14,6 +15,7 @@ export function describeBridge(
 ): {
   module: string;
   version: string;
+  requires: typeof MODULE_VERSION_RANGES;
   errors: Array<{ code: string; category: string; exit_code: number; meaning: string }>;
   commands: DescribedCommand[];
   harness_models: ReturnType<typeof harnessModels>["models"];
@@ -23,6 +25,7 @@ export function describeBridge(
   return {
     module: "bridge",
     version,
+    requires: MODULE_VERSION_RANGES,
     errors: Object.entries(ERROR_CODES).map(([code, value]) => ({
       code,
       category: value.category,

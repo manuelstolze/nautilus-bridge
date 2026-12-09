@@ -1,6 +1,12 @@
 {
   "module": "bridge",
   "version": "0.0.0",
+  "requires": {
+    "logbook": "^0.1",
+    "charts": "^0.1",
+    "lookout": "^0.1",
+    "library": "^0.1"
+  },
   "errors": [
     {
       "code": "usage",
