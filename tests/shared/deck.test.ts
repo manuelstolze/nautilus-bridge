@@ -479,6 +479,23 @@ test("RULES.md gets its Bridge block restored and keeps the owner's rules byte f
   });
 });
 
+test("init brings the domain documents rule into the Bridge block of an existing deck and keeps the owner's rules", () => {
+  withWorld((world) => {
+    init(world);
+    const owner = "\n- Never touch ~/private.\n";
+    const earlier = BRIDGE_RULES.replace(/### IV\. Domain documents[\s\S]*?(?=<!-- nautilus-bridge)/, "");
+    assert.notEqual(earlier, BRIDGE_RULES);
+    writeFileSync(join(world.deck, "RULES.md"), earlier + owner);
+    const report = init(world);
+    assert.equal(states(report.files)["RULES.md"], "replaced");
+    const rules = readFileSync(join(world.deck, "RULES.md"), "utf8");
+    const block = rules.slice(rules.indexOf(START), rules.indexOf(END));
+    assert.match(block, /^### IV\. Domain documents go into the target repository$/m);
+    assert.match(block, /never into the deck\./);
+    assert.equal(rules.slice(rules.indexOf(END)), BRIDGE_RULES.slice(BRIDGE_RULES.indexOf(END)) + owner);
+  });
+});
+
 test("RULES.md without the markers is a conflict that changes nothing, and --force writes the Bridge's", () => {
   withWorld((world) => {
     mkdirSync(world.deck);

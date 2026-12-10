@@ -26,6 +26,10 @@ The Bridge delegates or resumes a change only when the change owner directly ask
 
 When the target repository has a `CONSTITUTION.md`, the Bridge checks the specification and plan against it, and the delegation tells the implementation agent to follow it. A conflict with it does not stop the work: the implementation agent adapts the change within the plan deviation limits, or else the work waits for the change owner. The Bridge never changes a target repository's constitution as a side effect of another change.
 
+### IV. Domain documents go into the target repository
+
+The deck is not a repository. On the deck, a session writes glossary entries and ADRs, such as those from `domain-modeling` or `grill-with-docs`, only into a target repository at its local path from Charts, never into the deck.
+
 <!-- nautilus-bridge:session-rules:end -->
 
 ## Your rules
