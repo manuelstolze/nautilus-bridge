@@ -90,7 +90,11 @@ function fakeBridge(root: string, otherSkills: string[] = []): string {
   return root;
 }
 
-function assertDeckLinks(deck: string, root: string): void {
+function assertDeckLinks(
+  deck: string,
+  root: string,
+  rules: string = readFileSync(join(root, "RULES.md"), "utf8"),
+): void {
   for (const entry of WHOLE_LINKS) assert.equal(readlinkSync(join(deck, entry)), join(root, entry), entry);
   for (const entry of EARLIER_LINKS) assert.equal(deckFiles.kind(join(deck, entry)), "missing", entry);
   const topSkills = DECK_SKILLS.filter((skill) => skill.path.split("/").length === 3).map((skill) => skill.name);
@@ -103,7 +107,7 @@ function assertDeckLinks(deck: string, root: string): void {
     assert.equal(readlinkSync(join(deck, skill.path)), join(root, skill.path), skill.name);
     assert.equal(readlinkSync(join(deck, ".claude/skills", skill.name)), join(root, skill.path), skill.name);
   }
-  assert.equal(readFileSync(join(deck, "RULES.md"), "utf8"), readFileSync(join(root, "RULES.md"), "utf8"));
+  assert.equal(readFileSync(join(deck, "RULES.md"), "utf8"), rules);
 }
 
 test("init sets up ~/nautilus with the files and links, saves the deck, and records trust", () => {
@@ -188,6 +192,36 @@ test("a new deck links the grill shortcuts to the Bridge root's engineering skil
       assert.equal(readlinkSync(join(world.deck, entry)), target, entry);
       assert.equal(statSync(join(world.deck, entry, "SKILL.md")).isFile(), true, entry);
     }
+  });
+});
+
+test("init on a deck set up without the grill shortcuts adds their links and changes nothing else", () => {
+  withWorld((world) => {
+    init(world);
+    for (const entry of GRILL_SHORTCUT_LINKS) unlinkSync(join(world.deck, entry));
+    writeFileSync(join(world.deck, "notes.md"), "mine\n");
+    const rules = `${readFileSync(join(world.deck, "RULES.md"), "utf8")}\n- Keep my rule.\n`;
+    writeFileSync(join(world.deck, "RULES.md"), rules);
+    const kept = ["AGENTS.md", ".claude/settings.json", "notes.md"];
+    const before = kept.map((entry) => readFileSync(join(world.deck, entry), "utf8"));
+    const report = init(world);
+    const changed = report.links.filter(({ state }) => state !== "ok");
+    assert.deepEqual(changed.map(({ path }) => path).sort(), [...GRILL_SHORTCUT_LINKS].sort());
+    assert.equal(
+      changed.every(({ state }) => state === "repaired"),
+      true,
+    );
+    for (const entry of GRILL_SHORTCUT_LINKS)
+      assert.match(deckText(report), new RegExp(`^link repaired: ${entry}$`, "m"));
+    assert.equal(
+      report.files.every(({ state }) => state === "unchanged"),
+      true,
+    );
+    assertDeckLinks(world.deck, REPOSITORY_ROOT, rules);
+    assert.deepEqual(
+      kept.map((entry) => readFileSync(join(world.deck, entry), "utf8")),
+      before,
+    );
   });
 });
 
