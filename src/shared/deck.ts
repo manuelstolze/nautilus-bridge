@@ -60,6 +60,8 @@ export const DECK_SKILLS = [
   { name: "bridge-specify", path: ".agents/skills/bridge-specify" },
   { name: "bridge-tasks", path: ".agents/skills/bridge-tasks" },
   { name: "domain-modeling", path: ".agents/skills/engineering/domain-modeling" },
+  { name: "grill-me", path: ".agents/skills/engineering/grill-me" },
+  { name: "grill-with-docs", path: ".agents/skills/engineering/grill-with-docs" },
   { name: "grilling", path: ".agents/skills/engineering/grilling" },
 ] as const;
 

@@ -170,6 +170,27 @@ test("the skill paths of the workflow skills resolve from the deck", () => {
   });
 });
 
+// Named here rather than read from DECK_SKILLS, so dropping a shortcut from
+// the list fails this test.
+const GRILL_SHORTCUT_LINKS = [
+  ".agents/skills/engineering/grill-me",
+  ".agents/skills/engineering/grill-with-docs",
+  ".claude/skills/grill-me",
+  ".claude/skills/grill-with-docs",
+];
+
+test("a new deck links the grill shortcuts to the Bridge root's engineering skills", () => {
+  withWorld((world) => {
+    init(world);
+    for (const entry of GRILL_SHORTCUT_LINKS) {
+      const name = entry.split("/").at(-1) ?? "";
+      const target = join(REPOSITORY_ROOT, ".agents/skills/engineering", name);
+      assert.equal(readlinkSync(join(world.deck, entry)), target, entry);
+      assert.equal(statSync(join(world.deck, entry, "SKILL.md")).isFile(), true, entry);
+    }
+  });
+});
+
 test("the links point into NAUTILUS_BRIDGE_ROOT when it names an existing absolute folder", () => {
   withWorld((world) => {
     const root = fakeBridge(join(world.home, "opt-real"));
