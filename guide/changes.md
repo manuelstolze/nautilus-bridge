@@ -132,9 +132,9 @@ The deck is the folder where Nautilus agent sessions start. It holds only what a
 | --- | --- |
 | `AGENTS.md`, `.claude/settings.json` | Files from `templates/deck-*`. The settings allow `bridge`, `logbook`, `charts`, `library`, and `lookout`. |
 | `CLAUDE.md` | A link to `AGENTS.md`. |
-| `RULES.md` | A copy of the Bridge's session rules: a Bridge block between two marker lines, and below it `## Your rules` for the rules you add. |
+| `RULES.md` | A copy of the Bridge's session rules: a Bridge block between two marker lines, and below it `## Your rules` for the rules you add. The Bridge block includes the deck's rule on domain documents: glossary entries and ADRs go into the target repository, never into the deck. |
 | `guide`, `templates` | Links to the same folders of the Bridge root. |
-| `.agents/skills/`, `.claude/skills/` | Real folders with links to the `bridge-*` skills, `grilling`, and `domain-modeling`. `.agents/skills/engineering/` is a real folder that holds the links to the last two, because `bridge-specify` names them at that path. The `.claude/skills/` links point at the same skill folders. |
+| `.agents/skills/`, `.claude/skills/` | Real folders with links to the `bridge-*` skills, `grilling`, `domain-modeling`, and the change owner's shortcuts `grill-me` and `grill-with-docs`. `.agents/skills/engineering/` is a real folder that holds the links to the last four, because `bridge-specify` names `grilling` and `domain-modeling` at that path. The `.claude/skills/` links point at the same skill folders. |
 
 The deck has no link to the Bridge's `docs`, `src`, or `CONSTITUTION.md`, and none to its development skills.
 

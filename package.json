@@ -1,6 +1,6 @@
 {
   "name": "nautilus-bridge",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "type": "module",
   "bin": {
@@ -20,6 +20,8 @@
     ".agents/skills/bridge-specify/",
     ".agents/skills/bridge-tasks/",
     ".agents/skills/engineering/domain-modeling/",
+    ".agents/skills/engineering/grill-me/",
+    ".agents/skills/engineering/grill-with-docs/",
     ".agents/skills/engineering/grilling/"
   ],
   "engines": {
