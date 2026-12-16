@@ -823,7 +823,7 @@ test("at 160 and 80 columns the log screen sits one row below the tab bar", () =
         logLines: ["first entry", "second entry"],
       }),
     ).map(plain);
-    assert.match(log[0], /^ Changes +\[l Log\] *$/);
+    assert.match(log[0], /^ Changes +\[l Log\] +, Settings *$/);
     assert.match(log[1], /^ Watcher log 2026-11-17 +\[watcher off\]$/);
     assert.deepEqual(log.slice(2, 4).map(inside), [" first entry", " second entry"]);
     assert.doesNotMatch(log.join("\n"), /[╭╮╰╯│─]/);
@@ -1871,10 +1871,75 @@ test("below 100 columns the list and the reader are full-width screens", () => {
   );
 });
 
+test("the settings screen shows the five values and marks only the reported defaults", () => {
+  const report = settingsReport({
+    max_agents: 3,
+    max_agents_default: false,
+    interval: 120,
+    interval_default: false,
+    harness_model: "opus",
+    harness_model_default: false,
+  });
+  const lines = renderLines(
+    h(ViewerScreen, { state: settingsState({ width: 80, height: 16, settings: report }) }),
+    80,
+    16,
+  ).map(plain);
+  assert.match(lines[0], /^ Changes +l Log +\[, Settings\] *$/);
+  assert.match(lines[1], /^ Watcher settings/);
+  const body = lines.join("\n");
+  assert.match(body, /▸ Max agents +3 *│?$/m);
+  assert.match(body, /  Max reviews +1 \(default\)/);
+  assert.match(body, /  Interval +120 s *│?$/m);
+  assert.match(body, /  Harness type +claude \(default\)/);
+  assert.match(body, /  Harness model +opus *│?$/m);
+  assert.equal(body.match(/\(default\)/g)?.length, 2);
+  assert.match(lines[15], /Enter edit · r reset/);
+  assert.match(lines[15], /Esc\/q back/);
+});
+
+test("the settings screen shows the edit in progress and the message line", () => {
+  const number = renderLines(
+    h(ViewerScreen, {
+      state: settingsState({
+        width: 80,
+        height: 16,
+        settingsRow: 2,
+        settingsEdit: { kind: "number", setting: "interval", text: "12" },
+        settingsMessage: "--interval must be at least 60",
+      }),
+    }),
+    80,
+    16,
+  )
+    .map(plain)
+    .join("\n");
+  assert.match(number, /▸ Interval +\[12▏\] *$/m);
+  assert.match(number, /--interval must be at least 60/);
+  assert.match(number, /0-9 type · Backspace delete · Enter confirm · Esc cancel/);
+
+  const choice = renderLines(
+    h(ViewerScreen, {
+      state: settingsState({
+        width: 80,
+        height: 16,
+        settingsRow: 3,
+        settingsEdit: { kind: "model-for-type", harnessType: "pi", options: ["default"], index: 0 },
+      }),
+    }),
+    80,
+    16,
+  )
+    .map(plain)
+    .join("\n");
+  assert.match(choice, /Model for pi/);
+  assert.match(choice, /    ▸ default/);
+});
+
 test("at 80 by 24 the list and the reader sit one row below the tab bar", () => {
   const list = render(splitState({ width: 80, height: 24 })).map(plain);
   assert.equal(list.length, 24);
-  assert.match(list[0], /^\[Changes\] +l Log *$/);
+  assert.match(list[0], /^\[Changes\] +l Log +, Settings *$/);
   assert.equal(inside(list[1]), " Changes (open, 3)");
   assert.equal(inside(list[2]), " nautilus-bridge");
   assert.equal(inside(list[3]), "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]");
