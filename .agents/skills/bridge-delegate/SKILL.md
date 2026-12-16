@@ -7,7 +7,7 @@ description: Delegate an approved change to an implementation agent in a worktre
 
 Delegate the approved change to one implementation agent in a worktree, inside Herdr TUI or herdr-core. The implementation agent does not review its own branch; the change owner can start an advisory review with `bridge review` and still reviews the merge request (ADR 0022, ADR 0027).
 
-Delegating a recorded change claims it for this machine first (ADR 0009). The machine name is `NAUTILUS_MACHINE`, else the lowercased host name. A change claimed by another machine is refused. A watcher may also delegate a queued change on its own; delegating a queued change by hand is allowed, and its claim makes the watcher skip it.
+Delegating a recorded change claims it for this machine first (ADR 0009). The machine name is `NAUTILUS_MACHINE`, else the lowercased host name. A change claimed by another machine is refused. A watcher may also delegate a queued change on its own: one targeted at its machine, which `bridge queue` sets by default, or an untargeted change while its `delegate_untargeted` setting is on. Delegating a queued change by hand is allowed on any machine, whatever its target machine, and its claim makes the watcher skip it.
 
 ## Recover a watcher failure
 
