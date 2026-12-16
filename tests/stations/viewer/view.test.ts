@@ -37,6 +37,8 @@ import {
   type ViewState,
 } from "../../../src/stations/viewer/view.ts";
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
+import { harnessModels } from "../../../src/shared/harness-models.ts";
+import type { SettingsReport } from "../../../src/shared/settings.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { toRecord, watchEvent, type WatchEvent } from "../../../src/shared/watch-events.ts";
 import { readDelegationPause, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
@@ -427,6 +429,97 @@ test("a log opened from the reader keeps its return after a settings visit", () 
   const back = handleKey(settings, "escape").state;
   assert.equal(back.screen, "log");
   assert.equal(handleKey(back, "escape").state.screen, "reader");
+});
+
+// A `bridge settings --json` report with every value at its default.
+function settingsReport(overrides: Partial<SettingsReport> = {}): SettingsReport {
+  return {
+    ok: true,
+    path: "/config/nautilus-bridge/settings.json",
+    trust_repository: false,
+    deck: null,
+    max_agents: 2,
+    max_agents_default: true,
+    max_reviews: 1,
+    max_reviews_default: true,
+    interval: 300,
+    interval_default: true,
+    harness_type: "claude",
+    harness_type_default: true,
+    harness_model: "default",
+    harness_model_default: true,
+    changed: false,
+    warnings: [],
+    ...overrides,
+  };
+}
+
+const SETTINGS_MODELS = { claude: ["default", "opus", "sonnet", "haiku"], pi: ["default"] };
+
+function settingsState(overrides: Partial<ViewState> = {}): ViewState {
+  return state({ screen: "settings", settings: settingsReport(), settingsModels: SETTINGS_MODELS, ...overrides });
+}
+
+test("j/k and the arrows select a settings row and stop at the ends", () => {
+  let current = settingsState();
+  for (const key of ["j", "down", "j", "j", "j", "j"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsRow, 4);
+  for (const key of ["k", "up", "K"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsRow, 1);
+  for (const key of ["k", "k"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsRow, 0);
+});
+
+test("Enter on a number row opens a digits-only input, and Esc cancels it with no effect", () => {
+  for (const settingsRow of [0, 1, 2]) {
+    let result = handleKey(settingsState({ settingsRow }), "enter");
+    assert.equal(result.effect, undefined);
+    assert.equal(result.state.settingsEdit?.kind, "number");
+    for (const key of ["1", "a", "2", "x", "0", "backspace", "5"]) {
+      result = handleKey(result.state, key);
+      assert.equal(result.effect, undefined);
+    }
+    assert.deepEqual(result.state.settingsEdit, {
+      kind: "number",
+      setting: ["maxAgents", "maxReviews", "interval"][settingsRow],
+      text: "125",
+    });
+    const cancelled = handleKey(result.state, "escape");
+    assert.equal(cancelled.effect, undefined);
+    assert.equal(cancelled.state.settingsEdit, undefined);
+    assert.equal(cancelled.state.screen, "settings");
+  }
+});
+
+test("Enter on harness type or model offers only the allowed values", () => {
+  const type = handleKey(settingsState({ settingsRow: 3 }), "enter").state.settingsEdit;
+  assert.deepEqual(type, { kind: "choice", setting: "harnessType", options: ["claude", "pi"], index: 0 });
+  const claude = handleKey(settingsState({ settingsRow: 4 }), "enter").state.settingsEdit;
+  assert.deepEqual(claude, { kind: "choice", setting: "harnessModel", options: SETTINGS_MODELS.claude, index: 0 });
+  const pi = settingsState({ settingsRow: 4, settings: settingsReport({ harness_type: "pi" }) });
+  const piEdit = handleKey(pi, "enter").state.settingsEdit;
+  assert.deepEqual(piEdit, { kind: "choice", setting: "harnessModel", options: ["default"], index: 0 });
+
+  let current = handleKey(settingsState({ settingsRow: 4 }), "enter").state;
+  for (const key of ["j", "down", "j", "j", "j"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsEdit?.kind === "choice" && current.settingsEdit.index, 3);
+  current = handleKey(current, "k").state;
+  assert.equal(current.settingsEdit?.kind === "choice" && current.settingsEdit.index, 2);
+  const cancelled = handleKey(current, "escape");
+  assert.equal(cancelled.effect, undefined);
+  assert.equal(cancelled.state.settingsEdit, undefined);
+});
+
+test("the model choice comes from harnessModels() when the viewer has not read it", () => {
+  const edit = handleKey(state({ screen: "settings", settings: settingsReport(), settingsRow: 4 }), "enter").state
+    .settingsEdit;
+  assert.deepEqual(edit?.kind === "choice" && edit.options, harnessModels().models.claude);
+});
+
+test("Enter starts no edit before the settings are read", () => {
+  const result = handleKey(state({ screen: "settings" }), "enter");
+  assert.equal(result.state.settingsEdit, undefined);
+  assert.equal(result.effect, undefined);
 });
 
 test("w toggles the watcher only on the log screen", () => {
