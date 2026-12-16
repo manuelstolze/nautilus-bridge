@@ -28,8 +28,8 @@ Otherwise it finds the target repository as `delegate` does, through Charts, els
 The `bridge-delegate` skill agrees the branch, base, and harness type with the change owner, then runs:
 
 ```bash
-bridge delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--model <name>] [--repo-path <path>] [--resume [--with-review]] [--review] [--timeout <seconds>] [--json]
-bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--model <name>] [--repo-path <path>] [--resume [--with-review]] [--review] [--timeout <seconds>] [--json]
+bridge delegate <change-id> --branch <branch> --base <ref> [--harness-type <pi|claude>] [--model <name>] [--repo-path <path>] [--resume [--with-review]] [--review] [--backend <hc|herdr>] [--timeout <seconds>] [--json]
+bridge delegate <repository-id>/<slug> --unrecorded --branch <branch> --base <ref> [--harness-type <pi|claude>] [--model <name>] [--repo-path <path>] [--resume [--with-review]] [--review] [--backend <hc|herdr>] [--timeout <seconds>] [--json]
 ```
 
 A watcher delegates a queued change the same way, with the recorded branch, harness type, model, and review request; see [Watch](watch.md#watch). `bridge delegate` stays the fallback, and delegating a queued change by hand is allowed: its claim makes the watcher skip the change.
@@ -37,6 +37,8 @@ A watcher delegates a queued change the same way, with the recorded branch, harn
 A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. `--unrecorded` reads an unrecorded change from its temporary folder instead of the Logbook. Without it, `delegate` accepts only a change ID.
 
 `--review`, with or without `--resume`, tells the agent to add the `nautilus-review` label to the merge request; see [Review label](#review-label). `--with-review` gives a resumed agent the change's latest review report and is valid only with `--resume`; without it, it is a `usage` error with exit code 1. See [Resume with the review](#resume-with-the-review).
+
+`--backend <hc|herdr>` delegates on herdr-core (`hc`) or Herdr TUI (`herdr`) instead of the backend found from the environment, so a program that runs in neither, such as a herdr-app mod, can delegate; it wins even inside the other backend's terminal. Leave it out when you run `delegate` from a Herdr TUI pane or a herdr-core terminal. Any other value, or no value, is a `usage` error with exit code 1 before the claim. Before the branch check, the claim, any worktree, and any Herdr call, `delegate` checks that the given backend answers, as [`bridge watch --backend`](watch.md#watch) does: `hc server status --json` and a supported `hc --version` for `hc`, `herdr workspace list` for `herdr`. Otherwise it stops with `error.code: external` and `<backend> does not answer: <cause> Nothing was delegated.` (for an unsupported hc, the version message). A change stays on the backend that started it: `--resume` with the other backend is refused as without the option.
 
 ### Branch and base
 
@@ -62,7 +64,7 @@ The default commit header is `<emoji> <type>(<scope>): <subject>`. When the scop
 
 ```mermaid
 flowchart TD
-    Start([bridge delegate]) --> Herdr{Inside Herdr TUI<br/>or herdr-core?}
+    Start([bridge delegate]) --> Herdr{--backend answers,<br/>or inside Herdr TUI<br/>or herdr-core?}
     Herdr -->|no| Stop([Stop and report])
     Herdr -->|yes| Branch{Valid branch name?}
     Branch -->|no| Stop
@@ -110,7 +112,7 @@ flowchart TD
     Continue --> Print
 ```
 
-1. Checks that it runs inside herdr-core (`HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is too) or Herdr TUI (`HERDR_ENV=1`); otherwise it stops with `not-in-herdr`, which names both. Inside herdr-core it also checks that `hc --version` is within `^0.1.22`, whose JSON the Bridge reads. It then checks the branch name before any Logbook call, fetch, or Herdr call: a name is valid only when `git check-ref-format refs/heads/<branch>` accepts it, it does not start with `-`, and it contains no `@{`. Otherwise it stops with `error.code: usage`, exit code 1, and `'<branch>' is not a valid Git branch name. Nothing was delegated.`
+1. With `--backend`, checks that the given backend answers and stops with `external` otherwise; see [Delegate](#delegate). Without it, checks that it runs inside herdr-core (`HC_TERMINAL_ID` is set, even when an inherited `HERDR_ENV` is too) or Herdr TUI (`HERDR_ENV=1`); otherwise it stops with `not-in-herdr`, which names both. Inside herdr-core it also checks that `hc --version` is within `^0.1.22`, whose JSON the Bridge reads. It then checks the branch name before any Logbook call, fetch, or Herdr call: a name is valid only when `git check-ref-format refs/heads/<branch>` accepts it, it does not start with `-`, and it contains no `@{`. Otherwise it stops with `error.code: usage`, exit code 1, and `'<branch>' is not a valid Git branch name. Nothing was delegated.`
 2. For a recorded change, reads statuses and prerequisites with `logbook show <change-id> --json`. It stops unless the specification, plan, and task list are all `approved`. A status failure uses `error.code: not-approved` and lists the documents in `error.details.documents`. It then applies the shared prerequisite rule. If any prerequisite is not `done`, it stops before reading the specification, claiming, rendering a prompt, or calling Herdr. A JSON failure uses `error.code: prerequisites-open`; `error.details.blocked_by` lists every blocking prerequisite ID and reason in order. A missing or empty prerequisite list does not block. Without the Logbook, it stops and points to `--unrecorded`. It then computes the machine name: `NAUTILUS_MACHINE` when it is set, else the lowercased host name. The name must match the Logbook's rule: lowercase letters, digits, dots, and hyphens, starting with a letter or digit, with at most 63 characters. Otherwise it stops with exit code 1 and a message that names the value and `NAUTILUS_MACHINE`, before any Logbook write.
 3. With `--unrecorded`, it reads approval from the temporary documents' frontmatter instead. It does not check prerequisites. It stops if the folder is missing, a document is not approved, or the folder or a document is unsafe. Because `/tmp` can be shared, it rejects links and entries owned by another user.
 4. Resolves the target repository's local path through Charts, or from `--repo-path` when Charts is unavailable or has no usable path. It reads the target repository's `origin` remote with `git remote get-url origin`. Charts does not store a path that the change owner gives, so they give it again with each delegation. The prompt depends on whether the remote exists; see [Delegation prompt](#delegation-prompt).

@@ -65,6 +65,8 @@ function helpText(): string {
     "                         so the watcher reviews each new head commit.",
     "  --with-review          With --resume, give the agent the change's latest review report.",
     "  --unrecorded           Read an unrecorded change from the temporary folder, not the Logbook.",
+    "  --backend <hc|herdr>   Delegate on herdr-core (hc) or Herdr TUI (herdr) from any process;",
+    "                         stops before the claim when that backend does not answer.",
     "  --timeout <seconds>   Wait limit for a new agent (default: 120).",
     "  --json                 Print the compact result as JSON.",
     "  -h, --help             Show this help.",
