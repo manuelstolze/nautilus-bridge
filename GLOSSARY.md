@@ -105,7 +105,7 @@ The Bridge station that keeps the watch: it runs the watcher, decides which merg
 _Avoid_: Watch station, orchestrator
 
 **Machine name**:
-The name of one of the change owner's machines in claims and target machines. It is the lowercased host name unless the change owner sets another.
+The name of one of the change owner's machines in claims and target machines. It is the lowercased host name unless the change owner sets another. `bridge settings` reports it, as `null` with a warning when it is not valid.
 _Avoid_: Host name, machine ID
 
 **State directory**:
