@@ -18,6 +18,7 @@ import {
   failureMarker,
   applyLoad,
   applyRefresh,
+  createSettingsCalls,
   handleKey,
   loadRecorded,
   loadVolumes,
@@ -37,6 +38,8 @@ import {
   type ViewState,
 } from "../../../src/stations/viewer/view.ts";
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
+import { harnessModels } from "../../../src/shared/harness-models.ts";
+import type { SettingsReport } from "../../../src/shared/settings.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { toRecord, watchEvent, type WatchEvent } from "../../../src/shared/watch-events.ts";
 import { readDelegationPause, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
@@ -135,6 +138,8 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     logDate: "2026-11-17",
     logExists: false,
     logReturn: "list",
+    settingsReturn: "list",
+    settingsRow: 0,
     logScroll: 0,
     records,
     showAll: false,
@@ -189,6 +194,9 @@ test("view arguments reject removed watcher settings and keep no-watch", () => {
   assert.match(viewUsage(), /--no-watch/);
   assert.doesNotMatch(viewUsage(), /--interval|--max-agents|--max-reviews/);
   assert.match(viewUsage(), /press w on the log screen to start or stop it/);
+  assert.match(viewUsage(), /Press , for the settings screen/);
+  assert.match(viewUsage(), /r resets it to its default/);
+  assert.match(viewUsage(), /Each change runs\nbridge settings/);
 });
 
 test("an empty Logbook shows the empty list state", () => {
@@ -383,6 +391,202 @@ test("l opens the log from list and reader, and Esc or l returns to the origin",
   const editing = handleKey(state({ filterEditing: true }), "l").state;
   assert.equal(editing.filter, "l");
   assert.equal(editing.screen, "list");
+});
+
+test(", opens settings from list, reader, and log, and Esc or q returns to the origin unchanged", () => {
+  const records = ["NBR-0001", "NBR-0002"].map((id) => record({ id, repository: "nautilus-bridge", slug: id }));
+  for (const width of [80, 120]) {
+    for (const screen of ["list", "reader", "log"] as const) {
+      const current = withLayout(
+        state({ screen, width, records, selectedId: "NBR-0002", scroll: 3, logScroll: 2, logReturn: "reader" }),
+      );
+      const opened = handleKey(current, ",");
+      assert.equal(opened.state.screen, "settings", `${screen} at ${width}`);
+      assert.equal(opened.state.settingsReturn, screen);
+      assert.deepEqual(opened.effect, { type: "load-settings" });
+      for (const key of ["escape", "q", "Q"]) {
+        const back = handleKey(opened.state, key);
+        assert.equal(back.effect, undefined);
+        assert.deepEqual(withoutSettings(back.state), withoutSettings(current), `${key} back to ${screen} at ${width}`);
+      }
+    }
+  }
+});
+
+// The viewer state without the settings screen's own fields.
+function withoutSettings(value: ViewState): Partial<ViewState> {
+  const rest: Partial<ViewState> = { ...value };
+  for (const key of Object.keys(rest) as Array<keyof ViewState>) if (key.startsWith("settings")) delete rest[key];
+  return rest;
+}
+
+test(", while typing the list filter is filter text", () => {
+  const result = handleKey(state({ filter: "a", filterEditing: true }), ",");
+  assert.equal(result.state.screen, "list");
+  assert.equal(result.state.filter, "a,");
+  assert.equal(result.effect, undefined);
+});
+
+test("a log opened from the reader keeps its return after a settings visit", () => {
+  const log = handleKey(state({ screen: "reader" }), "l").state;
+  const settings = handleKey(log, ",").state;
+  const back = handleKey(settings, "escape").state;
+  assert.equal(back.screen, "log");
+  assert.equal(handleKey(back, "escape").state.screen, "reader");
+});
+
+// A `bridge settings --json` report with every value at its default.
+function settingsReport(overrides: Partial<SettingsReport> = {}): SettingsReport {
+  return {
+    ok: true,
+    path: "/config/nautilus-bridge/settings.json",
+    trust_repository: false,
+    deck: null,
+    max_agents: 2,
+    max_agents_default: true,
+    max_reviews: 1,
+    max_reviews_default: true,
+    interval: 300,
+    interval_default: true,
+    harness_type: "claude",
+    harness_type_default: true,
+    harness_model: "default",
+    harness_model_default: true,
+    changed: false,
+    warnings: [],
+    ...overrides,
+  };
+}
+
+const SETTINGS_MODELS = { claude: ["default", "opus", "sonnet", "haiku"], pi: ["default"] };
+
+function settingsState(overrides: Partial<ViewState> = {}): ViewState {
+  return state({ screen: "settings", settings: settingsReport(), settingsModels: SETTINGS_MODELS, ...overrides });
+}
+
+test("j/k and the arrows select a settings row and stop at the ends", () => {
+  let current = settingsState();
+  for (const key of ["j", "down", "j", "j", "j", "j"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsRow, 4);
+  for (const key of ["k", "up", "K"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsRow, 1);
+  for (const key of ["k", "k"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsRow, 0);
+});
+
+test("Enter on a number row opens a digits-only input, and Esc cancels it with no effect", () => {
+  for (const settingsRow of [0, 1, 2]) {
+    let result = handleKey(settingsState({ settingsRow }), "enter");
+    assert.equal(result.effect, undefined);
+    assert.equal(result.state.settingsEdit?.kind, "number");
+    for (const key of ["1", "a", "2", "x", "0", "backspace", "5"]) {
+      result = handleKey(result.state, key);
+      assert.equal(result.effect, undefined);
+    }
+    assert.deepEqual(result.state.settingsEdit, {
+      kind: "number",
+      setting: ["maxAgents", "maxReviews", "interval"][settingsRow],
+      text: "125",
+    });
+    const cancelled = handleKey(result.state, "escape");
+    assert.equal(cancelled.effect, undefined);
+    assert.equal(cancelled.state.settingsEdit, undefined);
+    assert.equal(cancelled.state.screen, "settings");
+  }
+});
+
+test("Enter on harness type or model offers only the allowed values", () => {
+  const type = handleKey(settingsState({ settingsRow: 3 }), "enter").state.settingsEdit;
+  assert.deepEqual(type, { kind: "choice", setting: "harnessType", options: ["claude", "pi"], index: 0 });
+  const claude = handleKey(settingsState({ settingsRow: 4 }), "enter").state.settingsEdit;
+  assert.deepEqual(claude, { kind: "choice", setting: "harnessModel", options: SETTINGS_MODELS.claude, index: 0 });
+  const pi = settingsState({ settingsRow: 4, settings: settingsReport({ harness_type: "pi" }) });
+  const piEdit = handleKey(pi, "enter").state.settingsEdit;
+  assert.deepEqual(piEdit, { kind: "choice", setting: "harnessModel", options: ["default"], index: 0 });
+
+  let current = handleKey(settingsState({ settingsRow: 4 }), "enter").state;
+  for (const key of ["j", "down", "j", "j", "j"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsEdit?.kind === "choice" && current.settingsEdit.index, 3);
+  current = handleKey(current, "k").state;
+  assert.equal(current.settingsEdit?.kind === "choice" && current.settingsEdit.index, 2);
+  const cancelled = handleKey(current, "escape");
+  assert.equal(cancelled.effect, undefined);
+  assert.equal(cancelled.state.settingsEdit, undefined);
+});
+
+test("the model choice comes from harnessModels() when the viewer has not read it", () => {
+  const edit = handleKey(state({ screen: "settings", settings: settingsReport(), settingsRow: 4 }), "enter").state
+    .settingsEdit;
+  assert.deepEqual(edit?.kind === "choice" && edit.options, harnessModels().models.claude);
+});
+
+test("Enter starts no edit before the settings are read", () => {
+  const result = handleKey(state({ screen: "settings" }), "enter");
+  assert.equal(result.state.settingsEdit, undefined);
+  assert.equal(result.effect, undefined);
+});
+
+// Presses the keys in order and returns the last result.
+function pressKeys(current: ViewState, keys: string[]) {
+  let result = { state: current } as ReturnType<typeof handleKey>;
+  for (const key of keys) result = handleKey(result.state, key);
+  return result;
+}
+
+test("confirming an edit gives one change-setting effect with the row's flag", () => {
+  const cases: Array<[number, string[], string[]]> = [
+    [0, ["enter", "3", "enter"], ["--max-agents", "3"]],
+    [1, ["enter", "2", "enter"], ["--max-reviews", "2"]],
+    [2, ["enter", "1", "2", "0", "enter"], ["--interval", "120"]],
+    [3, ["enter", "j", "enter"], ["--harness-type", "pi"]],
+    [4, ["enter", "j", "enter"], ["--model", "opus"]],
+  ];
+  for (const [settingsRow, keys, flags] of cases) {
+    const result = pressKeys(settingsState({ settingsRow }), keys);
+    assert.deepEqual(result.effect, { type: "change-setting", flags });
+    assert.equal(result.state.settingsEdit, undefined);
+    assert.equal(result.state.settingsRunning, true);
+  }
+});
+
+test("Enter on an empty number input runs nothing", () => {
+  const result = pressKeys(settingsState({ settingsRow: 2 }), ["enter", "enter"]);
+  assert.equal(result.effect, undefined);
+  assert.equal(result.state.settingsEdit, undefined);
+});
+
+test("r resets the selected setting with default", () => {
+  const flags = ["--max-agents", "--max-reviews", "--interval", "--harness-type", "--model"];
+  for (const [settingsRow, flag] of flags.entries()) {
+    const result = handleKey(settingsState({ settingsRow }), "r");
+    assert.deepEqual(result.effect, { type: "change-setting", flags: [flag, "default"] });
+  }
+});
+
+test("a harness type that leaves the saved model invalid asks for a model and sends both flags", () => {
+  const current = settingsState({ settingsRow: 3, settings: settingsReport({ harness_model: "opus" }) });
+  const chosen = pressKeys(current, ["enter", "j", "enter"]);
+  assert.equal(chosen.effect, undefined);
+  assert.deepEqual(chosen.state.settingsEdit, {
+    kind: "model-for-type",
+    harnessType: "pi",
+    options: ["default"],
+    index: 0,
+  });
+  const confirmed = handleKey(chosen.state, "enter");
+  assert.deepEqual(confirmed.effect, {
+    type: "change-setting",
+    flags: ["--harness-type", "pi", "--model", "default"],
+  });
+  const cancelled = handleKey(chosen.state, "escape");
+  assert.equal(cancelled.effect, undefined);
+  assert.equal(cancelled.state.settingsEdit, undefined);
+});
+
+test("no settings change starts while a bridge settings call runs", () => {
+  const running = settingsState({ settingsRunning: true });
+  assert.equal(handleKey(running, "r").effect, undefined);
+  assert.equal(handleKey(running, "enter").state.settingsEdit, undefined);
 });
 
 test("w toggles the watcher only on the log screen", () => {
@@ -623,7 +827,7 @@ test("at 160 and 80 columns the log screen sits one row below the tab bar", () =
         logLines: ["first entry", "second entry"],
       }),
     ).map(plain);
-    assert.match(log[0], /^ Changes +\[l Log\] *$/);
+    assert.match(log[0], /^ Changes +\[l Log\] +, Settings *$/);
     assert.match(log[1], /^ Watcher log 2026-11-17 +\[watcher off\]$/);
     assert.deepEqual(log.slice(2, 4).map(inside), [" first entry", " second entry"]);
     assert.doesNotMatch(log.join("\n"), /[╭╮╰╯│─]/);
@@ -1671,10 +1875,75 @@ test("below 100 columns the list and the reader are full-width screens", () => {
   );
 });
 
+test("the settings screen shows the five values and marks only the reported defaults", () => {
+  const report = settingsReport({
+    max_agents: 3,
+    max_agents_default: false,
+    interval: 120,
+    interval_default: false,
+    harness_model: "opus",
+    harness_model_default: false,
+  });
+  const lines = renderLines(
+    h(ViewerScreen, { state: settingsState({ width: 80, height: 16, settings: report }) }),
+    80,
+    16,
+  ).map(plain);
+  assert.match(lines[0], /^ Changes +l Log +\[, Settings\] *$/);
+  assert.match(lines[1], /^ Watcher settings/);
+  const body = lines.join("\n");
+  assert.match(body, /▸ Max agents +3 *│?$/m);
+  assert.match(body, /  Max reviews +1 \(default\)/);
+  assert.match(body, /  Interval +120 s *│?$/m);
+  assert.match(body, /  Harness type +claude \(default\)/);
+  assert.match(body, /  Harness model +opus *│?$/m);
+  assert.equal(body.match(/\(default\)/g)?.length, 2);
+  assert.match(lines[15], /j\/k · Enter edit · r reset/);
+  assert.match(lines[15], /Esc\/q back/);
+});
+
+test("the settings screen shows the edit in progress and the message line", () => {
+  const number = renderLines(
+    h(ViewerScreen, {
+      state: settingsState({
+        width: 80,
+        height: 16,
+        settingsRow: 2,
+        settingsEdit: { kind: "number", setting: "interval", text: "12" },
+        settingsMessage: "--interval must be at least 60",
+      }),
+    }),
+    80,
+    16,
+  )
+    .map(plain)
+    .join("\n");
+  assert.match(number, /▸ Interval +\[12▏\] *$/m);
+  assert.match(number, /--interval must be at least 60/);
+  assert.match(number, /0-9 type · Backspace delete · Enter confirm · Esc cancel/);
+
+  const choice = renderLines(
+    h(ViewerScreen, {
+      state: settingsState({
+        width: 80,
+        height: 16,
+        settingsRow: 3,
+        settingsEdit: { kind: "model-for-type", harnessType: "pi", options: ["default"], index: 0 },
+      }),
+    }),
+    80,
+    16,
+  )
+    .map(plain)
+    .join("\n");
+  assert.match(choice, /Model for pi/);
+  assert.match(choice, /    ▸ default/);
+});
+
 test("at 80 by 24 the list and the reader sit one row below the tab bar", () => {
   const list = render(splitState({ width: 80, height: 24 })).map(plain);
   assert.equal(list.length, 24);
-  assert.match(list[0], /^\[Changes\] +l Log *$/);
+  assert.match(list[0], /^\[Changes\] +l Log +, Settings *$/);
   assert.equal(inside(list[1]), " Changes (open, 3)");
   assert.equal(inside(list[2]), " nautilus-bridge");
   assert.equal(inside(list[3]), "> NBR-0029 viewer-panels  ● ○ · [blocked] [mr open]");
@@ -3207,6 +3476,236 @@ test("the viewer reads the delegation pause on refresh and writes nothing to its
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// A settings command fake: it records each call's arguments and answers a
+// read with the current report, a change with the changed report, and a
+// failure for the flags that fail.
+function settingsCommand(initial: SettingsReport, failures: Record<string, string> = {}) {
+  let report = initial;
+  const calls: string[][] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    const flags = args.slice(1, -1);
+    const failure = failures[flags.join(" ")];
+    if (failure)
+      return {
+        code: 1,
+        stdout: JSON.stringify({ error: { code: "usage", message: failure, details: {} } }),
+        stderr: "",
+      };
+    if (flags.length > 0) report = { ...report, ...changedValues(flags), changed: true };
+    return { code: 0, stdout: JSON.stringify(report), stderr: "" };
+  };
+  return { calls, run, report: () => report };
+}
+
+function changedValues(flags: string[]): Partial<SettingsReport> {
+  const values: Partial<SettingsReport> = {};
+  for (let index = 0; index < flags.length; index += 2) {
+    const value = flags[index + 1] ?? "";
+    if (value === "default") continue;
+    if (flags[index] === "--interval") Object.assign(values, { interval: Number(value), interval_default: false });
+    if (flags[index] === "--max-agents")
+      Object.assign(values, { max_agents: Number(value), max_agents_default: false });
+    if (flags[index] === "--harness-type") Object.assign(values, { harness_type: value, harness_type_default: false });
+    if (flags[index] === "--model") Object.assign(values, { harness_model: value, harness_model_default: false });
+  }
+  return values;
+}
+
+function settingsCalls(
+  run: (args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>,
+  initial: ViewState,
+  models = { models: SETTINGS_MODELS, warnings: [] as string[] },
+) {
+  let current = initial;
+  const call = createSettingsCalls({
+    run,
+    models: () => models,
+    state: () => current,
+    update: (next) => {
+      current = next;
+    },
+  });
+  return { call, state: () => current };
+}
+
+test("a settings change runs one call with its flags, then one read, and shows the read report", async () => {
+  const cases = [
+    ["--max-agents", "3"],
+    ["--max-reviews", "2"],
+    ["--interval", "120"],
+    ["--harness-type", "pi"],
+    ["--model", "opus"],
+    ["--interval", "default"],
+    ["--harness-type", "pi", "--model", "default"],
+  ];
+  for (const flags of cases) {
+    const command = settingsCommand(settingsReport());
+    const calls = settingsCalls(command.run, settingsState({ settingsRunning: true }));
+    await calls.call(flags);
+    assert.deepEqual(
+      command.calls,
+      [
+        ["settings", ...flags, "--json"],
+        ["settings", "--json"],
+      ],
+      flags.join(" "),
+    );
+    assert.deepEqual(calls.state().settings, command.report());
+    assert.equal(calls.state().settingsRunning, false);
+    assert.equal(calls.state().settingsMessage, undefined);
+  }
+});
+
+test("opening settings reads them once with bridge settings --json", async () => {
+  const command = settingsCommand(settingsReport({ interval: 90, interval_default: false }));
+  const calls = settingsCalls(command.run, state({ screen: "settings" }));
+  await calls.call();
+  assert.deepEqual(command.calls, [["settings", "--json"]]);
+  assert.equal(calls.state().settings?.interval, 90);
+  assert.deepEqual(calls.state().settingsModels, SETTINGS_MODELS);
+});
+
+test("a second settings call while one runs starts no command", async () => {
+  const command = settingsCommand(settingsReport());
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls = settingsCalls(async (args) => {
+    await gate;
+    return command.run(args);
+  }, settingsState());
+  const first = calls.call(["--interval", "120"]);
+  await calls.call(["--max-agents", "4"]);
+  await calls.call();
+  release();
+  await first;
+  assert.deepEqual(command.calls, [
+    ["settings", "--interval", "120", "--json"],
+    ["settings", "--json"],
+  ]);
+});
+
+test("a failing settings call shows its message and keeps the values last reported", async () => {
+  const previous = settingsReport({ interval: 300 });
+  const failure = "--interval must be a whole number at least 60, or default";
+  const command = settingsCommand(previous, { "--interval 30": failure });
+  const calls = settingsCalls(command.run, settingsState({ settings: previous, settingsRunning: true }));
+  await calls.call(["--interval", "30"]);
+  assert.deepEqual(command.calls, [["settings", "--interval", "30", "--json"]]);
+  assert.equal(calls.state().settingsMessage, failure);
+  assert.deepEqual(calls.state().settings, previous);
+  assert.equal(calls.state().settingsRunning, false);
+  assert.equal(calls.state().screen, "settings");
+
+  const stderrOnly = settingsCalls(
+    async () => ({ code: 4, stdout: "", stderr: "first\nbridge: command not found\n" }),
+    settingsState({ settings: previous }),
+  );
+  await stderrOnly.call();
+  assert.equal(stderrOnly.state().settingsMessage, "bridge: command not found");
+  assert.deepEqual(stderrOnly.state().settings, previous);
+
+  const thrown = settingsCalls(
+    async () => {
+      throw new Error("spawn bridge ENOENT");
+    },
+    settingsState({ settings: previous }),
+  );
+  await thrown.call();
+  assert.equal(thrown.state().settingsMessage, "spawn bridge ENOENT");
+  assert.deepEqual(thrown.state().settings, previous);
+});
+
+test("a report with warnings shows them inline with its values", async () => {
+  const warning = "Cannot read settings file /config/nautilus-bridge/settings.json: bad JSON; using defaults.";
+  const command = settingsCommand(settingsReport({ warnings: [warning] }));
+  const calls = settingsCalls(command.run, settingsState({ settings: settingsReport({ interval: 120 }) }), {
+    models: SETTINGS_MODELS,
+    warnings: ["Harness model config is invalid; using default for pi."],
+  });
+  await calls.call();
+  assert.equal(calls.state().settingsMessage, `${warning} Harness model config is invalid; using default for pi.`);
+  assert.equal(calls.state().settings?.interval, 300);
+});
+
+test("the running viewer runs bridge settings on opening and after each change, and on no other key", async () => {
+  const command = settingsCommand(settingsReport());
+  const failure = "--interval must be a whole number at least 60, or default";
+  const failing = settingsCommand(settingsReport(), { "--interval 30": failure });
+  const runs: string[][] = [];
+  const configHome = await mkdtemp(join(tmpdir(), "bridge-view-settings-"));
+  const savedConfigHome = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = configHome;
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 120 });
+  const keys: Array<[string | undefined, string | undefined]> = [
+    ["j", "j"],
+    [",", undefined],
+    ["j", "j"],
+    ["j", "j"],
+    [undefined, "return"],
+    ["1", undefined],
+    ["2", undefined],
+    ["0", undefined],
+    [undefined, "return"],
+    ["r", "r"],
+    [undefined, "return"],
+    ["3", undefined],
+    ["0", undefined],
+    [undefined, "return"],
+    ["k", "k"],
+    [undefined, "escape"],
+    ["q", "q"],
+  ];
+  try {
+    let fail = false;
+    const result = await runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        processes: {
+          start: () => assert.fail("the settings screen must not start a process"),
+          commandRunner: () => async (commandName, args) => {
+            assert.equal(commandName, "bridge");
+            runs.push(args);
+            if (args.includes("30")) fail = true;
+            return fail ? failing.run(args) : command.run(args);
+          },
+        },
+      },
+      () => {
+        let delay = 0;
+        for (const [text, name] of keys) {
+          delay += 40;
+          setTimeout(() => process.stdin.emit("keypress", text, name ? { name } : {}), delay);
+        }
+      },
+    );
+    assert.equal(result.code, 0);
+    assert.deepEqual(runs, [
+      ["settings", "--json"],
+      ["settings", "--interval", "120", "--json"],
+      ["settings", "--json"],
+      ["settings", "--interval", "default", "--json"],
+      ["settings", "--json"],
+      ["settings", "--interval", "30", "--json"],
+    ]);
+    const screen = plain(result.stdout);
+    assert.match(screen, /Watcher settings/);
+    assert.match(screen, /120 s/);
+    assert.match(screen, /--interval must be a whole number at least 60, or default/);
+  } finally {
+    if (savedConfigHome === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = savedConfigHome;
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+    await rm(configHome, { recursive: true, force: true });
   }
 });
 

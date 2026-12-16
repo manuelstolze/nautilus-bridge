@@ -36,7 +36,11 @@ export function withLayout(state: ViewState): ViewState {
 // Whether the screen shows a document: always in the split layout, and in
 // the reader of the single layout.
 export function showsDocument(state: ViewState): boolean {
-  return state.screen !== "log" && (layoutFor(state.width) === "split" || state.screen === "reader");
+  return (
+    state.screen !== "log" &&
+    state.screen !== "settings" &&
+    (layoutFor(state.width) === "split" || state.screen === "reader")
+  );
 }
 
 const LIST_HELP = "↑↓ j/k move · s sync · Enter open · a all · / filter · q quit";
@@ -52,6 +56,12 @@ const READER_HELP_COMPACT = "s sync · ←/→ pan · m raw";
 const SPLIT_LIST_HELP = "↑↓ j/k · Tab/Enter doc · 1-3 · a all · / filter · s sync";
 
 const SPLIT_READER_HELP = "↑↓ j/k · ←/→ pan · m raw · PgUp/Dn · 1-3 · v review · s sync · Shift-Tab/h/Esc/q";
+
+export const SETTINGS_HELP = "↑↓ j/k · Enter edit · r reset";
+
+export const SETTINGS_NUMBER_HELP = "0-9 type · Backspace delete · Enter confirm";
+
+export const SETTINGS_CHOICE_HELP = "↑↓ j/k · Enter confirm";
 
 // The watcher pill: on, retrying since a time, stopped on error, off, or
 // stopping.
@@ -345,8 +355,9 @@ export function splitView(state: ViewState): ScreenView & { sizes: SplitSizes } 
 }
 
 // The tab of the current screen: Changes for the list, the reader, and the
-// split layout, then the log.
+// split layout, then the log, then the settings.
 export function screenTab(state: Pick<ViewState, "screen">): number {
+  if (state.screen === "settings") return 2;
   return state.screen === "log" ? 1 : 0;
 }
 

@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { emitKeypressEvents } from "node:readline";
 import type { Instance } from "ink";
 import { bridgeError, errorExitCode, type BridgeError } from "../../../shared/errors.ts";
+import { harnessModels } from "../../../shared/harness-models.ts";
 import { createLogbook } from "../../../shared/logbook.ts";
 import { moduleTransport } from "../../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../../shared/versions.ts";
@@ -27,6 +28,7 @@ import {
   loadRows,
   loadVolumes,
   readDocument,
+  createSettingsCalls,
   showsDocument,
   startupProblem,
   terminalKey,
@@ -40,6 +42,9 @@ import {
 import { createWatcherLogRefresh } from "../watcher-log-refresh.ts";
 import { createWatcherController, liveWatcherFailures } from "../watcher.ts";
 import { colorDepth, setColorDepth } from "./palette.ts";
+
+// The settings screen changes settings only through this command (ADR 0047).
+const SETTINGS_COMMAND = "bridge";
 
 const ALT_SCREEN_OFF = "\u001b[?1049l";
 const CURSOR_SHOW = "\u001b[?25h";
@@ -56,6 +61,7 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
 
   const commands = new AbortController();
   const run = options.run ?? options.processes.commandRunner(commands.signal);
+  const runSettingsCommand = options.processes.commandRunner(commands.signal);
   if (!options.logbookApi && options.logbook.available) {
     const version = await checkModuleVersion(options.logbook, "logbook", run);
     if (!version.supported) {
@@ -130,6 +136,8 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     logDate: now().toISOString().slice(0, 10),
     logExists: false,
     logReturn: "list",
+    settingsReturn: "list",
+    settingsRow: 0,
     logScroll: 0,
   };
   viewState = applyLoad(viewState, loaded);
@@ -288,6 +296,16 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
       draw();
     };
 
+    const runSettings = createSettingsCalls({
+      run: (args) => runSettingsCommand(SETTINGS_COMMAND, args),
+      models: () => harnessModels(),
+      state: () => viewState,
+      update: (next) => {
+        viewState = next;
+        draw();
+      },
+    });
+
     const refresh = async () => {
       if (polling || finished || stopping) return;
       const syncNow = forceSyncPending;
@@ -401,6 +419,8 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
           void requestStop(4, error);
         });
       if (result.effect?.type === "load-log") void refreshWatcherLog(result.effect.step).then(draw);
+      if (result.effect?.type === "load-settings") void runSettings();
+      if (result.effect?.type === "change-setting") void runSettings(result.effect.flags);
     };
 
     // The split layout shows the selected change's document, so it is read

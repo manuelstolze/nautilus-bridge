@@ -1,31 +1,23 @@
 <!--
 Sync Impact Report
 
-10.0.0 (2026-12-09)
-- Version: 9.5.0 → 10.0.0
-- Changed rules: I (only the change owner approves), II (delegate only
-  on direct request), and V (the target repository's constitution comes
-  first) move unchanged in meaning to RULES.md as session rules I–III
-  (ADR 0046). The remaining rules renumber I–IV in their current order
-  (III→I, IV→II, VI→III, VII→IV). Rule II's deck bullet names the
-  session rules, guide, templates, and workflow skills. Governance says
-  the Bridge's rules live in CONSTITUTION.md and RULES.md, both change
-  only through update-constitution, and one version covers both. Major
-  because rules are removed. Module-owner approval came through the
-  change owner's approval of the NBR-0143 specification.
-- Affected guidance: RULES.md, docs/constitution-history.md,
-  docs/adr/0046-the-deck-and-the-package-carry-only-consumer-material.md,
-  docs/adr/README.md, docs/overview.md, docs/structure.md, README.md,
-  CONTRIBUTING.md, AGENTS.md, GLOSSARY.md, the skills bridge-tasks,
-  bridge-charts-onboard, bridge-delegate, and package.json.
-- Open follow-up: the homebrew-nautilus formula installs only the
-  package's files (a follow-up change with NBR-0143 as prerequisite).
-  (open)
+10.1.0 (2026-12-16)
+- Version: 10.0.0 → 10.1.0
+- Changed rules: II. The read-only viewer may also change this
+  machine's watcher settings, only by running `bridge settings`, and
+  still writes nothing itself (ADR 0047). No other rule changes. Minor
+  because guidance is extended without changing a principle.
+  Module-owner approval came through the change owner's approval of
+  the NBR-0146 specification.
+- Affected guidance: docs/constitution-history.md,
+  docs/adr/0047-the-viewer-changes-watcher-settings-through-the-settings-command.md,
+  docs/adr/README.md, guide/view.md, README.md, and GLOSSARY.md.
+- Open follow-up: none.
 -->
 
 # nautilus-bridge Constitution
 
-Version 10.0.0
+Version 10.1.0
 
 These are the mandatory rules for the Bridge, together with the session rules in [RULES.md](RULES.md). They bind every change to this repository and every agent that runs its skills. Other guidance in this repository links to these rules instead of repeating them. Other conventions, such as branch names, commit messages, and checks, are in [CONTRIBUTING.md](CONTRIBUTING.md). The shared skill layout and command-line contract are in the shared conventions that [rule III](#iii-every-change-follows-the-shared-conventions) binds every change to.
 
@@ -50,7 +42,7 @@ The Bridge is responsible for:
 - Recording the change owner's approvals in the Logbook, or in the frontmatter of an unrecorded change.
 - Delegating an approved change to an implementation agent, and resuming it. The implementation agent pushes its branch and opens a draft merge request once its checks pass.
 - Recording a recorded change's remote, branch, and merge request in the Logbook, and marking it done when its merge request is merged and its plan and task list are approved, without a command from the change owner. `bridge watch` does this. To find the merge request, it contacts the target repository's host only through `gh` or `glab` (ADR 0010).
-- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, and pause and resume the watcher's delegation on its machine, but writes nothing itself (ADR 0012, ADR 0026).
+- Showing recorded and unrecorded changes in a read-only viewer, which may start and stop the watcher on its machine, show its log, pause and resume the watcher's delegation on its machine, and change its machine's watcher settings by running `bridge settings`, but writes nothing itself (ADR 0012, ADR 0026, ADR 0047).
 - Cloning a target repository to a local path that the change owner confirmed, while onboarding it into Charts, and keeping that clone (ADR 0033).
 - Starting an advisory, local review of a delegated change when the change owner asks for it, with read-only review agents. The review never approves, marks ready, or merges a merge request, and the change owner still checks every merge request (ADR 0022, ADR 0027).
 - Setting up the deck, the folder where Nautilus agent sessions start, with the session rules, the guide, the templates, and the workflow skills, when the change owner asks for it (ADR 0043, ADR 0046).

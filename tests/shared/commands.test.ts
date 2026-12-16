@@ -114,6 +114,10 @@ test("every command has an output with a type and described fields; view's names
   const view = description.commands.find((command) => command.name === "view");
   assert.deepEqual(Object.keys(view?.output.fields ?? {}), ["error"]);
   assert.match(view?.output.fields.error ?? "", /nothing on standard output/);
+  assert.match(
+    view?.summary ?? "",
+    /settings screen, opened with ",".* with Enter .* with r, each through bridge settings/,
+  );
 });
 
 test("the watch entry lists --status, --json, and --stop and the status output fields", () => {

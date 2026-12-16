@@ -5,6 +5,27 @@ This file holds the earlier Sync Impact Reports of [CONSTITUTION.md](../CONSTITU
 Each open follow-up ends with `(open)`, or with `(closed: <change or document>)` naming what closed it. A report with no follow-up has no marker. A later change that resolves an open follow-up marks it closed.
 
 ```text
+10.0.0 (2026-12-09)
+- Version: 9.5.0 → 10.0.0
+- Changed rules: I (only the change owner approves), II (delegate only
+  on direct request), and V (the target repository's constitution comes
+  first) move unchanged in meaning to RULES.md as session rules I–III
+  (ADR 0046). The remaining rules renumber I–IV in their current order
+  (III→I, IV→II, VI→III, VII→IV). Rule II's deck bullet names the
+  session rules, guide, templates, and workflow skills. Governance says
+  the Bridge's rules live in CONSTITUTION.md and RULES.md, both change
+  only through update-constitution, and one version covers both. Major
+  because rules are removed. Module-owner approval came through the
+  change owner's approval of the NBR-0143 specification.
+- Affected guidance: RULES.md, docs/constitution-history.md,
+  docs/adr/0046-the-deck-and-the-package-carry-only-consumer-material.md,
+  docs/adr/README.md, docs/overview.md, docs/structure.md, README.md,
+  CONTRIBUTING.md, AGENTS.md, GLOSSARY.md, the skills bridge-tasks,
+  bridge-charts-onboard, bridge-delegate, and package.json.
+- Open follow-up: the homebrew-nautilus formula installs only the
+  package's files (a follow-up change with NBR-0143 as prerequisite).
+  (open)
+
 9.5.0 (2026-12-08)
 - Version: 9.4.0 → 9.5.0
 - Changed rules: IV. The Bridge's responsibilities add setting up the

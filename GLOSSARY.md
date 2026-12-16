@@ -13,7 +13,7 @@ The repository key followed by a number that the Logbook counts per repository, 
 _Avoid_: Change number, ticket number
 
 **Change viewer**:
-The Bridge's read-only terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, stops no watcher it did not start, and shows the watcher log. It can turn the delegation pause on and off, but writes nothing itself.
+The Bridge's terminal view that lists the changes in the Logbook, together with unrecorded changes, shows each change's specification, plan, and task list, and shows each Logbook volume's sync status. Unless the change owner opts out, it starts the watcher on its machine when none runs, stops that watcher when it closes, stops no watcher it did not start, and shows the watcher log. It can turn the delegation pause on and off and change this machine's watcher settings through `bridge settings`, but writes nothing itself.
 _Avoid_: Logbook viewer, dashboard, TUI
 
 **Agent readiness**:

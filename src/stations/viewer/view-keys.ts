@@ -1,3 +1,4 @@
+import { harnessModels } from "../../shared/harness-models.ts";
 import { printable } from "./markdown.ts";
 import {
   type DocumentKind,
@@ -5,7 +6,11 @@ import {
   type ChangeRow,
   type ViewState,
   type KeyResult,
+  type SettingsEdit,
   DOCUMENT_KINDS,
+  HARNESS_TYPES,
+  SETTING_FLAGS,
+  SETTING_NAMES,
   visibleRows,
   keepVisibleSelection,
   moveSelection,
@@ -53,6 +58,7 @@ export function handleKey(input: ViewState, key: string): KeyResult {
   const state = withLayout(input);
   if (key === "ctrl-c") return { state, effect: { type: "quit" } };
   if (state.screen === "log") return logKey(state, key);
+  if (state.screen === "settings") return settingsKey(state, key);
   if (state.screen === "list") {
     const result = listKey(state, key);
     return state.layout === "split" ? followSelection(state, result) : result;
@@ -98,6 +104,7 @@ function listKey(state: ViewState, key: string): KeyResult {
   }
   if (key === "/") return { state: { ...state, filterEditing: true } };
   if (lower === "l") return openLog(state);
+  if (key === ",") return openSettings(state);
   if (lower === "a") {
     const next = { ...state, showAll: !state.showAll };
     return { state: keepVisibleSelection(state, next) };
@@ -138,6 +145,16 @@ function openLog(state: ViewState): KeyResult {
   };
 }
 
+// Opens the settings screen and loads the settings. The screen it was
+// opened from keeps its state for the return.
+function openSettings(state: ViewState): KeyResult {
+  const from = state.screen === "settings" ? state.settingsReturn : state.screen;
+  return {
+    state: { ...state, screen: "settings", settingsReturn: from, settingsEdit: undefined, settingsMessage: undefined },
+    effect: { type: "load-settings" },
+  };
+}
+
 function readerKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
   if (lower === "s") {
@@ -145,6 +162,7 @@ function readerKey(state: ViewState, key: string): KeyResult {
     return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
   }
   if (lower === "l") return openLog(state);
+  if (key === ",") return openSettings(state);
   const back =
     lower === "escape" ||
     key === "\u001b" ||
@@ -211,6 +229,7 @@ function logKey(state: ViewState, key: string): KeyResult {
     return { state: { ...next, screen: next.logReturn } };
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
+  if (key === ",") return openSettings(next);
   if (lower === "c") {
     if (!state.logChangeId) return { state: next };
     const logChangeFilter = state.logChangeFilter ? null : state.logChangeId;
@@ -241,6 +260,99 @@ function logKey(state: ViewState, key: string): KeyResult {
   if (key === "g") return { state: { ...next, logScroll: 0 } };
   if (key === "G") return { state: { ...next, logScroll: maxLogScroll(next) } };
   return { state: next };
+}
+
+// The settings screen: j/k and the arrows select a row, Enter starts an
+// edit, and Esc or q returns to the screen it was opened from. Each edit
+// takes its own keys until Enter confirms or Esc cancels it.
+function settingsKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (state.settingsEdit) return settingsEditKey(state, state.settingsEdit, key);
+  if (lower === "escape" || key === "\u001b" || lower === "q") {
+    return { state: { ...state, screen: state.settingsReturn } };
+  }
+  if (lower === "up" || lower === "k") return { state: { ...state, settingsRow: Math.max(0, state.settingsRow - 1) } };
+  if (lower === "down" || lower === "j") {
+    return { state: { ...state, settingsRow: Math.min(SETTING_NAMES.length - 1, state.settingsRow + 1) } };
+  }
+  if (lower === "enter" || lower === "return") return startSettingsEdit(state);
+  if (lower === "r") {
+    const setting = SETTING_NAMES[state.settingsRow];
+    if (!state.settings || state.settingsRunning || !setting) return { state };
+    return changeSetting(state, [SETTING_FLAGS[setting], "default"]);
+  }
+  return { state };
+}
+
+// Ends the edit and runs one `bridge settings` call; no second call starts
+// while one runs.
+function changeSetting(state: ViewState, flags: string[]): KeyResult {
+  if (state.settingsRunning) return { state: { ...state, settingsEdit: undefined } };
+  return {
+    state: { ...state, settingsEdit: undefined, settingsRunning: true, settingsMessage: undefined },
+    effect: { type: "change-setting", flags },
+  };
+}
+
+// A harness type that leaves the saved model invalid asks for a model of
+// the new type first, since `bridge settings` rejects the type alone.
+function confirmChoice(state: ViewState, edit: Exclude<SettingsEdit, { kind: "number" }>): KeyResult {
+  const value = edit.options[edit.index];
+  if (value === undefined) return { state: { ...state, settingsEdit: undefined } };
+  if (edit.kind === "model-for-type") {
+    return changeSetting(state, [SETTING_FLAGS.harnessType, edit.harnessType, SETTING_FLAGS.harnessModel, value]);
+  }
+  if (edit.setting === "harnessType" && state.settings) {
+    const options = allowedModels(state, value);
+    if (!options.includes(state.settings.harness_model)) {
+      return { state: { ...state, settingsEdit: { kind: "model-for-type", harnessType: value, options, index: 0 } } };
+    }
+  }
+  return changeSetting(state, [SETTING_FLAGS[edit.setting], value]);
+}
+
+// Number settings start with an empty input; harness type and model offer
+// only their allowed values, with the current value selected.
+function startSettingsEdit(state: ViewState): KeyResult {
+  const report = state.settings;
+  const setting = SETTING_NAMES[state.settingsRow];
+  if (!report || state.settingsRunning || !setting) return { state };
+  if (setting === "harnessType" || setting === "harnessModel") {
+    const options = setting === "harnessType" ? HARNESS_TYPES : allowedModels(state, report.harness_type);
+    const current = setting === "harnessType" ? report.harness_type : report.harness_model;
+    const index = Math.max(0, options.indexOf(current));
+    return { state: { ...state, settingsEdit: { kind: "choice", setting, options, index } } };
+  }
+  return { state: { ...state, settingsEdit: { kind: "number", setting, text: "" } } };
+}
+
+function allowedModels(state: ViewState, harnessType: string): string[] {
+  const models = state.settingsModels ?? harnessModels().models;
+  return [...(models[harnessType as keyof typeof models] ?? ["default"])];
+}
+
+function settingsEditKey(state: ViewState, edit: SettingsEdit, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (lower === "escape" || key === "\u001b") return { state: { ...state, settingsEdit: undefined } };
+  if (edit.kind === "number") {
+    if (lower === "backspace" || key === "\u007f" || key === "\b") {
+      return { state: { ...state, settingsEdit: { ...edit, text: edit.text.slice(0, -1) } } };
+    }
+    if (/^[0-9]$/.test(key)) return { state: { ...state, settingsEdit: { ...edit, text: edit.text + key } } };
+    if (lower === "enter" || lower === "return") {
+      if (!edit.text) return { state: { ...state, settingsEdit: undefined } };
+      return changeSetting(state, [SETTING_FLAGS[edit.setting], edit.text]);
+    }
+    return { state };
+  }
+  if (lower === "enter" || lower === "return") return confirmChoice(state, edit);
+  if (lower === "up" || lower === "k") {
+    return { state: { ...state, settingsEdit: { ...edit, index: Math.max(0, edit.index - 1) } } };
+  }
+  if (lower === "down" || lower === "j") {
+    return { state: { ...state, settingsEdit: { ...edit, index: Math.min(edit.options.length - 1, edit.index + 1) } } };
+  }
+  return { state };
 }
 
 export function applyRefresh(state: ViewState, records: ChangeRow[], documentText?: string | null): ViewState {
