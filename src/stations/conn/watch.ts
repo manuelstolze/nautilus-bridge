@@ -269,6 +269,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     get maxReviews() {
       return currentSettings.maxReviews;
     },
+    get delegateUntargeted() {
+      return currentSettings.delegateUntargeted;
+    },
     refreshSettings,
     updateAgentCount: (count) => {
       slotCounts = { ...slotCounts, agentsHeld: count };

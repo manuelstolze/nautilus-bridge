@@ -2993,8 +2993,35 @@ type Delegated = {
   harnessProgram?: string;
 };
 
+// A queued change targeted at the test watcher's machine, as `bridge queue`
+// records it by default.
 function queued(overrides: Partial<Change> = {}): Change {
-  return change({ queued: true, harnessType: "pi", ...overrides });
+  return change({ queued: true, harnessType: "pi", targetMachine: "laptop-1", ...overrides });
+}
+
+// A settings reader with every watcher value set and delegate_untargeted on or off.
+function delegateUntargetedSettings(on: boolean): () => SettingsRead {
+  return () => ({
+    path: "settings.json",
+    settings: {
+      trustRepository: false,
+      maxAgents: 3,
+      maxReviews: 1,
+      interval: 300,
+      harnessType: "pi",
+      harnessModel: "default",
+      delegateUntargeted: on,
+    },
+    defaults: {
+      maxAgents: false,
+      maxReviews: false,
+      interval: false,
+      harnessType: false,
+      harnessModel: false,
+      delegateUntargeted: false,
+    },
+    warnings: [],
+  });
 }
 
 async function withPiDefaultOnly<T>(home: string, run: () => Promise<T>): Promise<T> {
@@ -3457,24 +3484,78 @@ test("only the target machine delegates a pinned change and other watchers skip 
   });
 });
 
-test("an unpinned change can be delegated by another machine", async () => {
-  const unpinned = queued();
-  await withFixture([unpinned], async (fixture) => {
+test("with delegate_untargeted off a watcher neither claims nor delegates an untargeted change", async () => {
+  const untargeted = queued({ targetMachine: null });
+  await withFixture([untargeted], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 2, {
+      ...fakeDelegate(delegated),
+      readSettings: delegateUntargetedSettings(false),
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(changeLines(run, untargeted.id), ["skipped: no target machine; delegate_untargeted is off"]);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+  });
+});
+
+test("with delegate_untargeted on any machine claims and delegates an untargeted change", async () => {
+  const untargeted = queued({ targetMachine: null });
+  await withFixture([untargeted], async (fixture) => {
     charted(fixture);
     const delegated: Delegated[] = [];
     const other = await watch(fixture, [], 1, {
       ...fakeDelegate(delegated, undefined, "laptop-2"),
       environment: { NAUTILUS_MACHINE: "laptop-2" },
+      readSettings: delegateUntargetedSettings(true),
     });
 
     assert.equal(other.code, 0, other.stderr);
-    assert.deepEqual(claims(fixture), [unpinned.id]);
+    assert.deepEqual(claims(fixture), [untargeted.id]);
     assert.deepEqual(
       delegated.map(({ changeId }) => changeId),
-      [unpinned.id],
+      [untargeted.id],
     );
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-2");
   });
+});
+
+test("delegate_untargeted changes nothing for targeted changes", async () => {
+  for (const on of [false, true]) {
+    const pinned = queued({ targetMachine: "laptop-2" });
+    await withFixture([pinned], async (fixture) => {
+      charted(fixture);
+      const delegated: Delegated[] = [];
+      const other = await watch(fixture, [], 1, {
+        ...fakeDelegate(delegated),
+        readSettings: delegateUntargetedSettings(on),
+      });
+      assert.equal(other.code, 0, other.stderr);
+      assert.deepEqual(claims(fixture), [], `on: ${on}`);
+      assert.deepEqual(delegated, [], `on: ${on}`);
+      assert.deepEqual(changeLines(other, pinned.id), ["skipped: queued for laptop-2"], `on: ${on}`);
+    });
+    const mine = queued({ targetMachine: "laptop-1" });
+    await withFixture([mine], async (fixture) => {
+      charted(fixture);
+      const delegated: Delegated[] = [];
+      const target = await watch(fixture, [], 1, {
+        ...fakeDelegate(delegated),
+        readSettings: delegateUntargetedSettings(on),
+      });
+      assert.equal(target.code, 0, target.stderr);
+      assert.deepEqual(claims(fixture), [mine.id], `on: ${on}`);
+      assert.deepEqual(
+        delegated.map(({ changeId }) => changeId),
+        [mine.id],
+        `on: ${on}`,
+      );
+    });
+  }
 });
 
 test("a paused target watcher leaves its pinned change queued on every machine", async () => {

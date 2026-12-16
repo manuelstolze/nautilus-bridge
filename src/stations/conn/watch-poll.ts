@@ -35,6 +35,7 @@ export type PollContext = {
   machine: string;
   maxAgents: number;
   maxReviews: number;
+  delegateUntargeted: boolean;
   refreshSettings(): void;
   updateAgentCount(count: number): void;
   updateReviewCount(count: number): void;
