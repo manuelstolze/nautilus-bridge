@@ -36,6 +36,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
         remote: "the target repository's origin remote, or null",
         queued: "whether the change is queued",
         target_machine: "the target machine, or null",
+        warnings: "the warnings, present only when there is at least one",
       },
     },
     events: describeCommandEvents(),

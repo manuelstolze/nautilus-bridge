@@ -7,7 +7,7 @@ import { createLogbook, type Logbook, type RecordedFields } from "../../shared/l
 import { readSettings } from "../../shared/settings.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
-import { ticketMismatch } from "../../shared/scope.ts";
+import { branchScopeWarning, scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { MACHINE_NAME } from "../../shared/machine.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
@@ -278,7 +278,13 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   }
   // A recorded remote stays; delegate checks it against the worktree's origin.
   if (change.remote === null && remote !== undefined) fields.remote = remote;
-  const warnings: string[] = [...modelWarnings, ...(repository.warning ? [repository.warning] : [])];
+  const scope = scopeOf({ changeId, ticket: change.ticket, ticketKey: repository.ticketKey });
+  const branchWarning = branchScopeWarning(branch, scope);
+  const warnings: string[] = [
+    ...modelWarnings,
+    ...(repository.warning ? [repository.warning] : []),
+    ...(branchWarning ? [branchWarning] : []),
+  ];
   if (Object.keys(fields).length > 0) {
     const recorded = await logbook.record(changeId, fields);
     if (!recorded.ok) return forward(recorded.failure?.code ?? "external", recorded.error, recorded.failure?.details);
@@ -310,6 +316,7 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     remote: change.remote ?? remote ?? null,
     queued: true,
     target_machine: targetMachine,
+    ...(warnings.length > 0 ? { warnings } : {}),
   });
   return 0;
 }
