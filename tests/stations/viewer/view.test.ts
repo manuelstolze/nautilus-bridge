@@ -440,6 +440,7 @@ function settingsReport(overrides: Partial<SettingsReport> = {}): SettingsReport
   return {
     ok: true,
     path: "/config/nautilus-bridge/settings.json",
+    machine: "box-1",
     trust_repository: false,
     deck: null,
     max_agents: 2,
