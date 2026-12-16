@@ -18,6 +18,7 @@ import {
   failureMarker,
   applyLoad,
   applyRefresh,
+  createSettingsCalls,
   handleKey,
   loadRecorded,
   loadVolumes,
@@ -3472,6 +3473,236 @@ test("the viewer reads the delegation pause on refresh and writes nothing to its
     Reflect.deleteProperty(process.stdout, "columns");
     if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// A settings command fake: it records each call's arguments and answers a
+// read with the current report, a change with the changed report, and a
+// failure for the flags that fail.
+function settingsCommand(initial: SettingsReport, failures: Record<string, string> = {}) {
+  let report = initial;
+  const calls: string[][] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    const flags = args.slice(1, -1);
+    const failure = failures[flags.join(" ")];
+    if (failure)
+      return {
+        code: 1,
+        stdout: JSON.stringify({ error: { code: "usage", message: failure, details: {} } }),
+        stderr: "",
+      };
+    if (flags.length > 0) report = { ...report, ...changedValues(flags), changed: true };
+    return { code: 0, stdout: JSON.stringify(report), stderr: "" };
+  };
+  return { calls, run, report: () => report };
+}
+
+function changedValues(flags: string[]): Partial<SettingsReport> {
+  const values: Partial<SettingsReport> = {};
+  for (let index = 0; index < flags.length; index += 2) {
+    const value = flags[index + 1] ?? "";
+    if (value === "default") continue;
+    if (flags[index] === "--interval") Object.assign(values, { interval: Number(value), interval_default: false });
+    if (flags[index] === "--max-agents")
+      Object.assign(values, { max_agents: Number(value), max_agents_default: false });
+    if (flags[index] === "--harness-type") Object.assign(values, { harness_type: value, harness_type_default: false });
+    if (flags[index] === "--model") Object.assign(values, { harness_model: value, harness_model_default: false });
+  }
+  return values;
+}
+
+function settingsCalls(
+  run: (args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>,
+  initial: ViewState,
+  models = { models: SETTINGS_MODELS, warnings: [] as string[] },
+) {
+  let current = initial;
+  const call = createSettingsCalls({
+    run,
+    models: () => models,
+    state: () => current,
+    update: (next) => {
+      current = next;
+    },
+  });
+  return { call, state: () => current };
+}
+
+test("a settings change runs one call with its flags, then one read, and shows the read report", async () => {
+  const cases = [
+    ["--max-agents", "3"],
+    ["--max-reviews", "2"],
+    ["--interval", "120"],
+    ["--harness-type", "pi"],
+    ["--model", "opus"],
+    ["--interval", "default"],
+    ["--harness-type", "pi", "--model", "default"],
+  ];
+  for (const flags of cases) {
+    const command = settingsCommand(settingsReport());
+    const calls = settingsCalls(command.run, settingsState({ settingsRunning: true }));
+    await calls.call(flags);
+    assert.deepEqual(
+      command.calls,
+      [
+        ["settings", ...flags, "--json"],
+        ["settings", "--json"],
+      ],
+      flags.join(" "),
+    );
+    assert.deepEqual(calls.state().settings, command.report());
+    assert.equal(calls.state().settingsRunning, false);
+    assert.equal(calls.state().settingsMessage, undefined);
+  }
+});
+
+test("opening settings reads them once with bridge settings --json", async () => {
+  const command = settingsCommand(settingsReport({ interval: 90, interval_default: false }));
+  const calls = settingsCalls(command.run, state({ screen: "settings" }));
+  await calls.call();
+  assert.deepEqual(command.calls, [["settings", "--json"]]);
+  assert.equal(calls.state().settings?.interval, 90);
+  assert.deepEqual(calls.state().settingsModels, SETTINGS_MODELS);
+});
+
+test("a second settings call while one runs starts no command", async () => {
+  const command = settingsCommand(settingsReport());
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls = settingsCalls(async (args) => {
+    await gate;
+    return command.run(args);
+  }, settingsState());
+  const first = calls.call(["--interval", "120"]);
+  await calls.call(["--max-agents", "4"]);
+  await calls.call();
+  release();
+  await first;
+  assert.deepEqual(command.calls, [
+    ["settings", "--interval", "120", "--json"],
+    ["settings", "--json"],
+  ]);
+});
+
+test("a failing settings call shows its message and keeps the values last reported", async () => {
+  const previous = settingsReport({ interval: 300 });
+  const failure = "--interval must be a whole number at least 60, or default";
+  const command = settingsCommand(previous, { "--interval 30": failure });
+  const calls = settingsCalls(command.run, settingsState({ settings: previous, settingsRunning: true }));
+  await calls.call(["--interval", "30"]);
+  assert.deepEqual(command.calls, [["settings", "--interval", "30", "--json"]]);
+  assert.equal(calls.state().settingsMessage, failure);
+  assert.deepEqual(calls.state().settings, previous);
+  assert.equal(calls.state().settingsRunning, false);
+  assert.equal(calls.state().screen, "settings");
+
+  const stderrOnly = settingsCalls(
+    async () => ({ code: 4, stdout: "", stderr: "first\nbridge: command not found\n" }),
+    settingsState({ settings: previous }),
+  );
+  await stderrOnly.call();
+  assert.equal(stderrOnly.state().settingsMessage, "bridge: command not found");
+  assert.deepEqual(stderrOnly.state().settings, previous);
+
+  const thrown = settingsCalls(
+    async () => {
+      throw new Error("spawn bridge ENOENT");
+    },
+    settingsState({ settings: previous }),
+  );
+  await thrown.call();
+  assert.equal(thrown.state().settingsMessage, "spawn bridge ENOENT");
+  assert.deepEqual(thrown.state().settings, previous);
+});
+
+test("a report with warnings shows them inline with its values", async () => {
+  const warning = "Cannot read settings file /config/nautilus-bridge/settings.json: bad JSON; using defaults.";
+  const command = settingsCommand(settingsReport({ warnings: [warning] }));
+  const calls = settingsCalls(command.run, settingsState({ settings: settingsReport({ interval: 120 }) }), {
+    models: SETTINGS_MODELS,
+    warnings: ["Harness model config is invalid; using default for pi."],
+  });
+  await calls.call();
+  assert.equal(calls.state().settingsMessage, `${warning} Harness model config is invalid; using default for pi.`);
+  assert.equal(calls.state().settings?.interval, 300);
+});
+
+test("the running viewer runs bridge settings on opening and after each change, and on no other key", async () => {
+  const command = settingsCommand(settingsReport());
+  const failure = "--interval must be a whole number at least 60, or default";
+  const failing = settingsCommand(settingsReport(), { "--interval 30": failure });
+  const runs: string[][] = [];
+  const configHome = await mkdtemp(join(tmpdir(), "bridge-view-settings-"));
+  const savedConfigHome = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = configHome;
+  const columns = process.stdout.columns;
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 120 });
+  const keys: Array<[string | undefined, string | undefined]> = [
+    ["j", "j"],
+    [",", undefined],
+    ["j", "j"],
+    ["j", "j"],
+    [undefined, "return"],
+    ["1", undefined],
+    ["2", undefined],
+    ["0", undefined],
+    [undefined, "return"],
+    ["r", "r"],
+    [undefined, "return"],
+    ["3", undefined],
+    ["0", undefined],
+    [undefined, "return"],
+    ["k", "k"],
+    [undefined, "escape"],
+    ["q", "q"],
+  ];
+  try {
+    let fail = false;
+    const result = await runInTerminal(
+      {
+        logbook: { command: "logbook", args: [], available: true, overridden: false },
+        temporaryDirectory: "/nowhere/tmp",
+        logbookApi: createInMemoryLogbook(),
+        processes: {
+          start: () => assert.fail("the settings screen must not start a process"),
+          commandRunner: () => async (commandName, args) => {
+            assert.equal(commandName, "bridge");
+            runs.push(args);
+            if (args.includes("30")) fail = true;
+            return fail ? failing.run(args) : command.run(args);
+          },
+        },
+      },
+      () => {
+        let delay = 0;
+        for (const [text, name] of keys) {
+          delay += 40;
+          setTimeout(() => process.stdin.emit("keypress", text, name ? { name } : {}), delay);
+        }
+      },
+    );
+    assert.equal(result.code, 0);
+    assert.deepEqual(runs, [
+      ["settings", "--json"],
+      ["settings", "--interval", "120", "--json"],
+      ["settings", "--json"],
+      ["settings", "--interval", "default", "--json"],
+      ["settings", "--json"],
+      ["settings", "--interval", "30", "--json"],
+    ]);
+    const screen = plain(result.stdout);
+    assert.match(screen, /Watcher settings/);
+    assert.match(screen, /120 s/);
+    assert.match(screen, /--interval must be a whole number at least 60, or default/);
+  } finally {
+    if (savedConfigHome === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = savedConfigHome;
+    Reflect.deleteProperty(process.stdout, "columns");
+    if (columns !== undefined) Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+    await rm(configHome, { recursive: true, force: true });
   }
 });
 

@@ -17,6 +17,7 @@ export * from "./view-log.ts";
 export * from "./view-list.ts";
 export * from "./view-screens.ts";
 export * from "./view-load.ts";
+export * from "./view-settings.ts";
 
 type Optional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 
