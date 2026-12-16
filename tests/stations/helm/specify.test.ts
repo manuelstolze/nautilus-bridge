@@ -289,8 +289,16 @@ function recordedTrust(world: World, trustRepository: boolean) {
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: true, maxReviews: true, interval: true, harnessType: true, harnessModel: true },
+      defaults: {
+        maxAgents: true,
+        maxReviews: true,
+        interval: true,
+        harnessType: true,
+        harnessModel: true,
+        delegateUntargeted: true,
+      },
       warnings: [],
     }),
     files: {

@@ -221,8 +221,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     needsOwner: parsed.once ? {} : readWatcherState(directory).needsOwner,
   });
   let slotCounts = { agentsHeld: 0, reviewsRunning: 0 };
-  // The state file is the viewer's only view of failures and slot use; a failed write
-  // is a warning, not a stop.
+  // The state file is the viewer's only view of failures and slot use; a failed write is a warning, not a stop.
   const saveState = (): void => {
     if (parsed.once) return;
     try {
@@ -268,6 +267,9 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
     },
     get maxReviews() {
       return currentSettings.maxReviews;
+    },
+    get delegateUntargeted() {
+      return currentSettings.delegateUntargeted;
     },
     refreshSettings,
     updateAgentCount: (count) => {
@@ -375,6 +377,7 @@ export async function runWatch(args: string[], dependencies: WatchDependencies):
         backend,
         backendName: BACKEND_NAMES[backend],
         backendFromOption: parsed.backend !== undefined,
+        delegateUntargeted: currentSettings.delegateUntargeted,
       };
       log(
         watchEvent.started(

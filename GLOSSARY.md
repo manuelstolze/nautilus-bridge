@@ -63,19 +63,23 @@ An agent session that the Bridge opens for the change owner to clarify and draft
 _Avoid_: delegation, implementation agent
 
 **Queued change**:
-A recorded change with an approved task list that the change owner has flagged for the watcher. The change may name a target machine; without one, any watcher may delegate it. The change owner can remove the flag until the change is claimed. A queued change also records its harness model and review request.
+A recorded change with an approved task list that the change owner has flagged for the watcher. The change names a target machine, or it is an untargeted change. The change owner can remove the flag until the change is claimed. A queued change also records its harness model and review request.
 _Avoid_: Auto change, scheduled change
 
 **Target machine**:
-The machine whose watcher alone may delegate a queued change. The change owner names it when they queue the change, and may leave it out so that any machine may.
+The machine whose watcher alone may delegate a queued change. `bridge queue` targets the machine it runs on by default; the change owner may name another machine, or queue an untargeted change instead.
 _Avoid_: pinned machine, assigned machine
+
+**Untargeted change**:
+A queued change with no target machine. A watcher delegates it only while its machine's `delegate_untargeted` setting is on; the setting is off by default, so that one change owner's queued change does not reach another developer's machine when several share a Logbook.
+_Avoid_: unpinned change, any-machine change
 
 **Watcher**:
 The part of the Bridge that delegates queued changes on its own once their prerequisites are done, follows their merge requests, starts and ends reviews of merge requests with the review label, marks merged changes done, and cleans up their worktrees. One runs on each of the change owner's machines. It is the only watcher in Nautilus; record modules have none.
 _Avoid_: Watchdog, daemon, scheduler
 
 **Watcher settings**:
-The per-machine limits and default harness that the watcher and delegation read, changed with `bridge settings`.
+The per-machine limits, default harness, and `delegate_untargeted` choice that the watcher and delegation read, changed with `bridge settings`.
 
 **Delegation pause**:
 The change owner's choice that the watcher on one machine delegates no queued change until they lift it. The watcher keeps following merge requests, marking changes done, and cleaning up. Queued changes stay queued, and the pause lasts across watcher restarts.

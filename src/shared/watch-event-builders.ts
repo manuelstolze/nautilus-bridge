@@ -18,6 +18,7 @@ export type StartedDetails = {
   backend: string;
   backendName: string;
   backendFromOption: boolean;
+  delegateUntargeted: boolean;
 } & (
   | { mode: "once" }
   | { mode: "loop"; interval: number; maxAgents: number; maxReviews: number; delegationPaused: boolean }
@@ -25,7 +26,9 @@ export type StartedDetails = {
 
 export const watchEvent = {
   started(details: StartedDetails): WatchEvent {
-    const backend = `, backend ${details.backendName}${details.backendFromOption ? " (from --backend)" : ""}`;
+    const backend =
+      (details.delegateUntargeted ? ", delegates untargeted changes" : "") +
+      `, backend ${details.backendName}${details.backendFromOption ? " (from --backend)" : ""}`;
     const loop = details.mode === "loop" ? details : undefined;
     const body = loop
       ? `started, interval ${loop.interval} seconds, machine ${details.machine}, ` +
@@ -43,6 +46,7 @@ export const watchEvent = {
       delegation_paused: loop?.delegationPaused ?? false,
       backend: details.backend,
       backend_source: details.backendFromOption ? "option" : "detected",
+      delegate_untargeted: details.delegateUntargeted,
     });
   },
   stopped: (): WatchEvent => event("bridge.watch.stopped", "stopped", {}),

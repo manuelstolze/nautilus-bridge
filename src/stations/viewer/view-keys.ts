@@ -11,6 +11,7 @@ import {
   HARNESS_TYPES,
   SETTING_FLAGS,
   SETTING_NAMES,
+  SWITCH_VALUES,
   visibleRows,
   keepVisibleSelection,
   moveSelection,
@@ -279,7 +280,7 @@ function settingsKey(state: ViewState, key: string): KeyResult {
   if (lower === "r") {
     const setting = SETTING_NAMES[state.settingsRow];
     if (!state.settings || state.settingsRunning || !setting) return { state };
-    return changeSetting(state, [SETTING_FLAGS[setting], "default"]);
+    return changeSetting(state, [SETTING_FLAGS[setting], setting === "delegateUntargeted" ? "off" : "default"]);
   }
   return { state };
 }
@@ -311,8 +312,9 @@ function confirmChoice(state: ViewState, edit: Exclude<SettingsEdit, { kind: "nu
   return changeSetting(state, [SETTING_FLAGS[edit.setting], value]);
 }
 
-// Number settings start with an empty input; harness type and model offer
-// only their allowed values, with the current value selected.
+// Number settings start with an empty input; harness type, model, and
+// delegate untargeted offer only their allowed values, with the current
+// value selected.
 function startSettingsEdit(state: ViewState): KeyResult {
   const report = state.settings;
   const setting = SETTING_NAMES[state.settingsRow];
@@ -322,6 +324,10 @@ function startSettingsEdit(state: ViewState): KeyResult {
     const current = setting === "harnessType" ? report.harness_type : report.harness_model;
     const index = Math.max(0, options.indexOf(current));
     return { state: { ...state, settingsEdit: { kind: "choice", setting, options, index } } };
+  }
+  if (setting === "delegateUntargeted") {
+    const index = SWITCH_VALUES.indexOf(report.delegate_untargeted ? "on" : "off");
+    return { state: { ...state, settingsEdit: { kind: "choice", setting, options: SWITCH_VALUES, index } } };
   }
   return { state: { ...state, settingsEdit: { kind: "number", setting, text: "" } } };
 }

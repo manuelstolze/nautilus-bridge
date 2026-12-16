@@ -39,7 +39,7 @@ import {
 } from "../../../src/stations/viewer/view.ts";
 import type { Change, LogbookDocument } from "../../../src/shared/logbook.ts";
 import { harnessModels } from "../../../src/shared/harness-models.ts";
-import type { SettingsReport } from "../../../src/shared/settings.ts";
+import { runSettingsCommand, type SettingsReport } from "../../../src/shared/settings.ts";
 import { createInMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 import { toRecord, watchEvent, type WatchEvent } from "../../../src/shared/watch-events.ts";
 import { readDelegationPause, type WatcherState as WatcherFailures } from "../../../src/shared/watcher-files.ts";
@@ -453,6 +453,8 @@ function settingsReport(overrides: Partial<SettingsReport> = {}): SettingsReport
     harness_type_default: true,
     harness_model: "default",
     harness_model_default: true,
+    delegate_untargeted: false,
+    delegate_untargeted_default: true,
     changed: false,
     warnings: [],
     ...overrides,
@@ -467,10 +469,11 @@ function settingsState(overrides: Partial<ViewState> = {}): ViewState {
 
 test("j/k and the arrows select a settings row and stop at the ends", () => {
   let current = settingsState();
-  for (const key of ["j", "down", "j", "j", "j", "j"]) current = handleKey(current, key).state;
-  assert.equal(current.settingsRow, 4);
+  for (const key of ["j", "down", "j", "j", "j", "j", "j"]) current = handleKey(current, key).state;
+  assert.equal(current.settingsRow, 5);
   for (const key of ["k", "up", "K"]) current = handleKey(current, key).state;
-  assert.equal(current.settingsRow, 1);
+  assert.equal(current.settingsRow, 2);
+  current = handleKey(current, "k").state;
   for (const key of ["k", "k"]) current = handleKey(current, key).state;
   assert.equal(current.settingsRow, 0);
 });
@@ -541,6 +544,7 @@ test("confirming an edit gives one change-setting effect with the row's flag", (
     [2, ["enter", "1", "2", "0", "enter"], ["--interval", "120"]],
     [3, ["enter", "j", "enter"], ["--harness-type", "pi"]],
     [4, ["enter", "j", "enter"], ["--model", "opus"]],
+    [5, ["enter", "j", "enter"], ["--delegate-untargeted", "on"]],
   ];
   for (const [settingsRow, keys, flags] of cases) {
     const result = pressKeys(settingsState({ settingsRow }), keys);
@@ -556,12 +560,33 @@ test("Enter on an empty number input runs nothing", () => {
   assert.equal(result.state.settingsEdit, undefined);
 });
 
-test("r resets the selected setting with default", () => {
+test("r resets the selected setting with default, and delegate untargeted with off", () => {
   const flags = ["--max-agents", "--max-reviews", "--interval", "--harness-type", "--model"];
   for (const [settingsRow, flag] of flags.entries()) {
     const result = handleKey(settingsState({ settingsRow }), "r");
     assert.deepEqual(result.effect, { type: "change-setting", flags: [flag, "default"] });
   }
+  const untargeted = handleKey(
+    settingsState({ settingsRow: 5, settings: settingsReport({ delegate_untargeted: true }) }),
+    "r",
+  );
+  assert.deepEqual(untargeted.effect, { type: "change-setting", flags: ["--delegate-untargeted", "off"] });
+});
+
+test("Enter on delegate untargeted offers off and on with the current value selected", () => {
+  const off = handleKey(settingsState({ settingsRow: 5 }), "enter").state.settingsEdit;
+  assert.deepEqual(off, { kind: "choice", setting: "delegateUntargeted", options: ["off", "on"], index: 0 });
+  const on = handleKey(
+    settingsState({ settingsRow: 5, settings: settingsReport({ delegate_untargeted: true }) }),
+    "enter",
+  ).state.settingsEdit;
+  assert.deepEqual(on, { kind: "choice", setting: "delegateUntargeted", options: ["off", "on"], index: 1 });
+  const back = pressKeys(settingsState({ settingsRow: 5, settings: settingsReport({ delegate_untargeted: true }) }), [
+    "enter",
+    "k",
+    "enter",
+  ]);
+  assert.deepEqual(back.effect, { type: "change-setting", flags: ["--delegate-untargeted", "off"] });
 });
 
 test("a harness type that leaves the saved model invalid asks for a model and sends both flags", () => {
@@ -917,6 +942,7 @@ test("event names give the labels and tones the phrase table gave", () => {
         backend: "hc",
         backendName: "herdr-core",
         backendFromOption: false,
+        delegateUntargeted: false,
       }),
       "started",
       "neutral",
@@ -969,6 +995,7 @@ test("e keeps the WARN and ERROR events of a sample day, the same events the phr
         backend: "hc",
         backendName: "herdr-core",
         backendFromOption: false,
+        delegateUntargeted: false,
       }),
       false,
     ],
@@ -1876,7 +1903,7 @@ test("below 100 columns the list and the reader are full-width screens", () => {
   );
 });
 
-test("the settings screen shows the five values and marks only the reported defaults", () => {
+test("the settings screen shows the six values and marks only the reported defaults", () => {
   const report = settingsReport({
     max_agents: 3,
     max_agents_default: false,
@@ -1898,7 +1925,8 @@ test("the settings screen shows the five values and marks only the reported defa
   assert.match(body, /  Interval +120 s *│?$/m);
   assert.match(body, /  Harness type +claude \(default\)/);
   assert.match(body, /  Harness model +opus *│?$/m);
-  assert.equal(body.match(/\(default\)/g)?.length, 2);
+  assert.match(body, /  Delegate untargeted +off \(default\)/);
+  assert.equal(body.match(/\(default\)/g)?.length, 3);
   assert.match(lines[15], /j\/k · Enter edit · r reset/);
   assert.match(lines[15], /Esc\/q back/);
 });
@@ -3558,6 +3586,37 @@ test("a settings change runs one call with its flags, then one read, and shows t
     assert.deepEqual(calls.state().settings, command.report());
     assert.equal(calls.state().settingsRunning, false);
     assert.equal(calls.state().settingsMessage, undefined);
+  }
+});
+
+test("toggling delegate untargeted writes the setting that bridge settings --json then reports", async () => {
+  const configHome = await mkdtemp(join(tmpdir(), "bridge-view-settings-"));
+  const environment = { XDG_CONFIG_HOME: configHome };
+  try {
+    const run = async (args: string[]) => {
+      const result = runSettingsCommand(args.slice(1), environment, "/unused-home");
+      if (result.kind !== "report") return { code: 1, stdout: JSON.stringify(result), stderr: "" };
+      return { code: 0, stdout: JSON.stringify(result.report), stderr: "" };
+    };
+    const calls = settingsCalls(run, settingsState({ settingsRow: 5 }));
+    await calls.call();
+    assert.equal(calls.state().settings?.delegate_untargeted, false);
+    const toggled = pressKeys(calls.state(), ["enter", "j", "enter"]);
+    assert.ok(toggled.effect?.type === "change-setting");
+    const flags = toggled.effect.flags;
+    const after = settingsCalls(run, toggled.state);
+    await after.call(flags);
+    const reported = runSettingsCommand(["--json"], environment, "/unused-home");
+    assert.ok(reported.kind === "report");
+    assert.equal(reported.report.delegate_untargeted, true);
+    assert.equal(reported.report.delegate_untargeted_default, false);
+    assert.equal(after.state().settings?.delegate_untargeted, true);
+    const body = renderLines(h(ViewerScreen, { state: { ...after.state(), width: 80, height: 16 } }), 80, 16)
+      .map(plain)
+      .join("\n");
+    assert.match(body, /▸ Delegate untargeted +on *│?$/m);
+  } finally {
+    await rm(configHome, { recursive: true, force: true });
   }
 });
 

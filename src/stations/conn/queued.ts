@@ -60,6 +60,9 @@ export type DelegationContext = {
   backend: Backend;
   machine: string;
   maxAgents: number;
+  // Whether this machine delegates queued changes that have no target
+  // machine (the delegate_untargeted setting).
+  delegateUntargeted: boolean;
   refreshSettings?(): void;
   updateAgentCount?(count: number): void;
   saveState?(): void;
@@ -199,8 +202,9 @@ function yieldToEvents(): Promise<void> {
 
 // Delegates ready changes, oldest first, while this machine holds fewer
 // changes than its limit. `delegate` owns the claim. A pinned change for
-// another machine, or one whose harness is not on PATH or fails the harness
-// check, is skipped before delegation. Refused claims are noted, a usage
+// another machine, an untargeted change while delegate_untargeted is off, or
+// one whose harness is not on PATH or fails the harness check, is skipped
+// before delegation. Refused claims are noted, a usage
 // error from delegate before the claim is a skip, other failures before the
 // claim are retried, and failures after the claim need the change owner's
 // attention.
@@ -221,8 +225,9 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     const harnessType = change.harnessType!;
     const model = change.harnessModel && change.harnessModel !== "none" ? change.harnessModel : undefined;
     const key = `${id} delegation`;
-    if (change.targetMachine !== null && change.targetMachine !== context.machine) {
-      context.note(watchEvent.changeSkipped(id, `queued for ${change.targetMachine}`), key);
+    const notForThisMachine = targetSkip(context, change);
+    if (notForThisMachine) {
+      context.note(watchEvent.changeSkipped(id, notForThisMachine), key);
       continue;
     }
     if (model) noteWarnings(context, id, modelList.warnings, watchEvent.delegationWarning);
@@ -269,6 +274,12 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     if (context.stopping() || context.delegationPaused()) return;
     context.refreshSettings?.();
     if (held >= context.maxAgents) return;
+    // The refresh may have turned delegate_untargeted off.
+    const turnedOff = targetSkip(context, change);
+    if (turnedOff) {
+      context.note(watchEvent.changeSkipped(id, turnedOff), key);
+      continue;
+    }
     // On herdr-core, herdr-app nests the change's space under a repository
     // space (ADR 0032). It only affects the display: a failure is logged and
     // does not stop or retry the delegation.
@@ -353,6 +364,16 @@ export async function delegateReady(context: DelegationContext, changes: ChangeS
     context.succeeded(id);
     context.log(watchEvent.delegated(id, branch, harnessType));
   }
+}
+
+// Why this machine leaves the change to another watcher: it is pinned to
+// another machine, or it has no target machine and delegate_untargeted is
+// off. Manual `bridge delegate` does not ask.
+function targetSkip(context: DelegationContext, change: ChangeSummary): string | undefined {
+  if (change.targetMachine === null) {
+    return context.delegateUntargeted ? undefined : "no target machine; delegate_untargeted is off";
+  }
+  return change.targetMachine === context.machine ? undefined : `queued for ${change.targetMachine}`;
 }
 
 // Notes each warning of a step for the change: once, until its text changes

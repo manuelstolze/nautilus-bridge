@@ -139,6 +139,7 @@ test("the watch entry lists --status, --json, and --stop and the status output f
     "reviews_running",
     "max_reviews",
     "interval",
+    "delegate_untargeted",
     "warnings",
   ]);
 });
@@ -184,6 +185,7 @@ test("every event a watcher writes has exactly the attribute keys describe lists
       backend: "hc",
       backendName: "herdr-core",
       backendFromOption: false,
+      delegateUntargeted: false,
     }),
     watchEvent.delegated("NBR-0001", "b", "claude"),
     watchEvent.hostSkipped("NBR-0001", "github.com", "down"),
@@ -517,6 +519,18 @@ test("describe lists the command log's events under the one-shot commands only",
   }
 });
 
+test("describe lists queue --any-machine next to --machine, and the queue usage offers either", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const queue = description.commands.find((command) => command.name === "queue");
+  assert.ok(queue);
+  const options = queue.options.properties as Record<string, { type: string; description: string }>;
+  assert.equal(options["any-machine"]?.type, "boolean");
+  assert.match(options["any-machine"]?.description ?? "", /no target machine/);
+  assert.match(options.machine?.description ?? "", /this machine/);
+  assert.match(String(queue.usage), /\[--machine <name>\|--any-machine\]/);
+  assert.ok("target_machine" in queue.output.fields);
+});
+
 test("describe lists settings and trust with their options, output fields, and error codes", () => {
   const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
   const settings = description.commands.find((command) => command.name === "settings");
@@ -528,6 +542,7 @@ test("describe lists settings and trust with their options, output fields, and e
     "harness-type",
     "model",
     "trust-repository",
+    "delegate-untargeted",
     "json",
   ]);
   assert.deepEqual(Object.keys(settings.output.fields), [
@@ -546,6 +561,8 @@ test("describe lists settings and trust with their options, output fields, and e
     "harness_type_default",
     "harness_model",
     "harness_model_default",
+    "delegate_untargeted",
+    "delegate_untargeted_default",
     "changed",
     "warnings",
   ]);
@@ -586,6 +603,8 @@ test("bridge settings --json prints the settings from XDG_CONFIG_HOME", async ()
     harness_type_default: true,
     harness_model: "default",
     harness_model_default: true,
+    delegate_untargeted: false,
+    delegate_untargeted_default: true,
     changed: false,
     warnings: [],
   });

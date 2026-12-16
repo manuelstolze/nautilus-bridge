@@ -351,7 +351,14 @@ async function watch(
   extra: Partial<WatchDependencies> & { rawArgs?: boolean } = {},
   fakeClock?: Clock,
 ): Promise<Run> {
-  const settings = { maxAgents: 3, maxReviews: 1, interval: 300, harnessType: "pi" as const, harnessModel: "default" };
+  const settings = {
+    maxAgents: 3,
+    maxReviews: 1,
+    interval: 300,
+    harnessType: "pi" as const,
+    harnessModel: "default",
+    delegateUntargeted: false,
+  };
   const argsForWatch = [...args];
   const preserveArguments =
     extra.rawArgs === true ||
@@ -373,7 +380,14 @@ async function watch(
   const fakeSettings = (): SettingsRead => ({
     path: "settings.json",
     settings: { trustRepository: false, ...settings },
-    defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+    defaults: {
+      maxAgents: false,
+      maxReviews: false,
+      interval: false,
+      harnessType: false,
+      harnessModel: false,
+      delegateUntargeted: false,
+    },
     warnings: [],
   });
   let stdout = "";
@@ -524,8 +538,16 @@ test("interval reload schedules from the last poll start", async () => {
             interval,
             harnessType: "pi",
             harnessModel: "default",
+            delegateUntargeted: false,
           },
-          defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+          defaults: {
+            maxAgents: false,
+            maxReviews: false,
+            interval: false,
+            harnessType: false,
+            harnessModel: false,
+            delegateUntargeted: false,
+          },
           warnings: [],
         };
       };
@@ -734,7 +756,7 @@ test("--status reports the watcher and delegation in text and JSON in every stat
         assert.equal(text.code, 0, `${label}: ${text.stderr}`);
         assert.equal(
           text.stdout,
-          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\n${live ? "agents ?/3, reviews ?/1\n" : ""}`,
+          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\ndelegate untargeted off\n${live ? "agents ?/3, reviews ?/1\n" : ""}`,
           label,
         );
         assert.equal(text.stderr, "", label);
@@ -753,6 +775,7 @@ test("--status reports the watcher and delegation in text and JSON in every stat
             reviews_running: null,
             max_reviews: 1,
             interval: 300,
+            delegate_untargeted: false,
             warnings: [],
           },
           label,
@@ -786,10 +809,13 @@ test("--status reads live slot counts and current settings", async () => {
     const configHome = join(fixture.root, "config");
     const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
     mkdirSync(join(settingsFile, ".."), { recursive: true });
-    writeFileSync(settingsFile, JSON.stringify({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60 }));
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60, delegateUntargeted: true }),
+    );
     const statusEnvironment = { environment: { XDG_CONFIG_HOME: configHome } };
     const text = await watch(fixture, ["--status"], 1, statusEnvironment);
-    assert.equal(text.stdout, "watcher on\ndelegation on\nagents 4/2, reviews 1/3\n");
+    assert.equal(text.stdout, "watcher on\ndelegation on\ndelegate untargeted on\nagents 4/2, reviews 1/3\n");
     const json = await watch(fixture, ["--status", "--json"], 1, statusEnvironment);
     assert.deepEqual(JSON.parse(json.stdout), {
       watcher_running: true,
@@ -800,8 +826,14 @@ test("--status reads live slot counts and current settings", async () => {
       reviews_running: 1,
       max_reviews: 3,
       interval: 60,
+      delegate_untargeted: true,
       warnings: [],
     });
+    writeFileSync(settingsFile, JSON.stringify({ version: 1, delegateUntargeted: false }));
+    const off = await watch(fixture, ["--status", "--json"], 1, statusEnvironment);
+    assert.equal((JSON.parse(off.stdout) as Record<string, unknown>).delegate_untargeted, false);
+    const offText = await watch(fixture, ["--status"], 1, statusEnvironment);
+    assert.match(offText.stdout, /\ndelegate untargeted off\n/);
   });
 });
 
@@ -820,7 +852,7 @@ test("--status counts an invalid pause file as paused with one warning", async (
 
     const text = await watch(fixture, ["--status"]);
     assert.equal(text.code, 0);
-    assert.equal(text.stdout, "watcher off\ndelegation paused\n");
+    assert.equal(text.stdout, "watcher off\ndelegation paused\ndelegate untargeted off\n");
     assert.match(text.stderr, /warning: delegation pause state .* does not contain a valid ISO time/);
   });
 });
@@ -1048,7 +1080,7 @@ test("--status and --stop run outside Herdr and herdr-core without any module or
     };
     const status = await watch(fixture, ["--status"], 1, { environment: bare });
     assert.equal(status.code, 0, status.stderr);
-    assert.equal(status.stdout, "watcher off\ndelegation on\n");
+    assert.equal(status.stdout, "watcher off\ndelegation on\ndelegate untargeted off\n");
     const json = await watch(fixture, ["--status", "--json"], 1, { environment: bare });
     assert.equal(json.code, 0, json.stderr);
     assert.equal((JSON.parse(json.stdout) as Record<string, unknown>).watcher_running, false);
@@ -1999,8 +2031,16 @@ test("retry waits use the new interval after settings reload", async () => {
         interval,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const waits: number[] = [];
@@ -2963,8 +3003,35 @@ type Delegated = {
   harnessProgram?: string;
 };
 
+// A queued change targeted at the test watcher's machine, as `bridge queue`
+// records it by default.
 function queued(overrides: Partial<Change> = {}): Change {
-  return change({ queued: true, harnessType: "pi", ...overrides });
+  return change({ queued: true, harnessType: "pi", targetMachine: "laptop-1", ...overrides });
+}
+
+// A settings reader with every watcher value set and delegate_untargeted on or off.
+function delegateUntargetedSettings(on: boolean): () => SettingsRead {
+  return () => ({
+    path: "settings.json",
+    settings: {
+      trustRepository: false,
+      maxAgents: 3,
+      maxReviews: 1,
+      interval: 300,
+      harnessType: "pi",
+      harnessModel: "default",
+      delegateUntargeted: on,
+    },
+    defaults: {
+      maxAgents: false,
+      maxReviews: false,
+      interval: false,
+      harnessType: false,
+      harnessModel: false,
+      delegateUntargeted: false,
+    },
+    warnings: [],
+  });
 }
 
 async function withPiDefaultOnly<T>(home: string, run: () => Promise<T>): Promise<T> {
@@ -3427,24 +3494,78 @@ test("only the target machine delegates a pinned change and other watchers skip 
   });
 });
 
-test("an unpinned change can be delegated by another machine", async () => {
-  const unpinned = queued();
-  await withFixture([unpinned], async (fixture) => {
+test("with delegate_untargeted off a watcher neither claims nor delegates an untargeted change", async () => {
+  const untargeted = queued({ targetMachine: null });
+  await withFixture([untargeted], async (fixture) => {
+    charted(fixture);
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 2, {
+      ...fakeDelegate(delegated),
+      readSettings: delegateUntargetedSettings(false),
+    });
+
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(claims(fixture), []);
+    assert.deepEqual(delegated, []);
+    assert.deepEqual(changeLines(run, untargeted.id), ["skipped: no target machine; delegate_untargeted is off"]);
+    assert.equal(fixture.logbook.changes[0].queued, true);
+    assert.equal(fixture.logbook.changes[0].claimedBy, null);
+  });
+});
+
+test("with delegate_untargeted on any machine claims and delegates an untargeted change", async () => {
+  const untargeted = queued({ targetMachine: null });
+  await withFixture([untargeted], async (fixture) => {
     charted(fixture);
     const delegated: Delegated[] = [];
     const other = await watch(fixture, [], 1, {
       ...fakeDelegate(delegated, undefined, "laptop-2"),
       environment: { NAUTILUS_MACHINE: "laptop-2" },
+      readSettings: delegateUntargetedSettings(true),
     });
 
     assert.equal(other.code, 0, other.stderr);
-    assert.deepEqual(claims(fixture), [unpinned.id]);
+    assert.deepEqual(claims(fixture), [untargeted.id]);
     assert.deepEqual(
       delegated.map(({ changeId }) => changeId),
-      [unpinned.id],
+      [untargeted.id],
     );
     assert.equal(fixture.logbook.changes[0].claimedBy, "laptop-2");
   });
+});
+
+test("delegate_untargeted changes nothing for targeted changes", async () => {
+  for (const on of [false, true]) {
+    const pinned = queued({ targetMachine: "laptop-2" });
+    await withFixture([pinned], async (fixture) => {
+      charted(fixture);
+      const delegated: Delegated[] = [];
+      const other = await watch(fixture, [], 1, {
+        ...fakeDelegate(delegated),
+        readSettings: delegateUntargetedSettings(on),
+      });
+      assert.equal(other.code, 0, other.stderr);
+      assert.deepEqual(claims(fixture), [], `on: ${on}`);
+      assert.deepEqual(delegated, [], `on: ${on}`);
+      assert.deepEqual(changeLines(other, pinned.id), ["skipped: queued for laptop-2"], `on: ${on}`);
+    });
+    const mine = queued({ targetMachine: "laptop-1" });
+    await withFixture([mine], async (fixture) => {
+      charted(fixture);
+      const delegated: Delegated[] = [];
+      const target = await watch(fixture, [], 1, {
+        ...fakeDelegate(delegated),
+        readSettings: delegateUntargetedSettings(on),
+      });
+      assert.equal(target.code, 0, target.stderr);
+      assert.deepEqual(claims(fixture), [mine.id], `on: ${on}`);
+      assert.deepEqual(
+        delegated.map(({ changeId }) => changeId),
+        [mine.id],
+        `on: ${on}`,
+      );
+    });
+  }
 });
 
 test("a paused target watcher leaves its pinned change queued on every machine", async () => {
@@ -3773,6 +3894,60 @@ test("invalid settings keep last good values, warn once per reason, and recover"
   });
 });
 
+test("a running watcher applies a changed delegate_untargeted at its next poll and keeps it when invalid", async () => {
+  const first = queued({ targetMachine: null });
+  await withFixture([first], async (fixture) => {
+    charted(fixture);
+    const configHome = join(fixture.root, "config");
+    const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
+    mkdirSync(join(settingsFile, ".."), { recursive: true });
+    const save = (value: object): void => writeFileSync(settingsFile, JSON.stringify(value));
+    save({ version: 1, delegateUntargeted: false });
+    const readSettings = (): SettingsRead => readBridgeSettings({ XDG_CONFIG_HOME: configHome }, fixture.root);
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      return list(options);
+    };
+    const time = clock("2026-11-17T10:00:00Z");
+    let turnedOn = false;
+    let broken = false;
+    const sleep = async (milliseconds: number): Promise<void> => {
+      time.advance(milliseconds);
+      if (lists === 1 && !turnedOn) {
+        turnedOn = true;
+        save({ version: 1, delegateUntargeted: true });
+        time.emitSignal?.("SIGHUP");
+      } else if (lists === 2 && !broken) {
+        broken = true;
+        save({ version: 1, delegateUntargeted: "yes" });
+        fixture.logbook.changes.push(queued({ id: "NBR-0007", branch: "feat/NBR-0007-other", targetMachine: null }));
+      } else if (lists >= 3) time.emitSignal?.("SIGINT");
+    };
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 100, { ...fakeDelegate(delegated), readSettings, sleep }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    const started = logRecords(fixture).find((record) => record.Attributes["event.name"] === "bridge.watch.started");
+    assert.equal(started?.Attributes.delegate_untargeted, false);
+    assert.deepEqual(changeLines(run, first.id).slice(0, 1), [
+      "skipped: no target machine; delegate_untargeted is off",
+    ]);
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: delegate_untargeted off → on"],
+    );
+    const warnings = recordsNamed(fixture, "bridge.watch.startup.warning").map(([, , body]) => body);
+    assert.ok(warnings.some((body) => body.includes('invalid "delegateUntargeted"')));
+    assert.deepEqual(
+      delegated.map(({ changeId }) => changeId),
+      [first.id, "NBR-0007"],
+    );
+    assert.deepEqual(claims(fixture), [first.id, "NBR-0007"]);
+  });
+});
+
 test("SIGUSR1 wakes a waiting watcher to poll at once", async () => {
   await withFixture([], async (fixture) => {
     const list = fixture.logbook.list.bind(fixture.logbook);
@@ -3861,8 +4036,16 @@ test("lowering max_agents between polls stops new claims and logs one change", a
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const time = clock("2026-11-17T10:00:00Z", () => {
@@ -3902,8 +4085,16 @@ test("four held changes are kept when max_agents is lowered to two", async () =>
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const delegated: Delegated[] = [];
@@ -5864,8 +6055,16 @@ test("lowering max_reviews keeps two running reviews and starts no third", async
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const time = clock("2026-11-17T10:00:00Z", () => {

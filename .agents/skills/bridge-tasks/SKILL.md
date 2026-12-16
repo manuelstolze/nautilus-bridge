@@ -86,10 +86,10 @@ This step is only for a recorded change. After the task list is approved, propos
 5. Only after the change owner answers `yes`, run the queue step from the Bridge repository root:
 
    ```sh
-   bridge queue <change-id> --branch <branch> --harness-type <pi|claude> --model <model> [--review|--no-review] [--repo-path <path>] --json
+   bridge queue <change-id> --branch <branch> --harness-type <pi|claude> --model <model> [--review|--no-review] [--machine <name>|--any-machine] [--repo-path <path>] --json
    ```
 
-   Pass `--review` when the review request is `yes`; pass `--no-review` when it is `no`. Use `bridge queue --machine <name>` to pin the change to that machine's watcher. Omit it to allow any machine to delegate the change.
+   Pass `--review` when the review request is `yes`; pass `--no-review` when it is `no`. Without `--machine` or `--any-machine`, the change targets this machine, and only this machine's watcher delegates it. Pass `--machine <name>` only when the change owner names another machine. Pass `--any-machine` only when the change owner asks for an untargeted change; a watcher delegates it only while that machine's `delegate_untargeted` setting is on (`bridge settings --delegate-untargeted on`).
 
    If a selected branch or harness differs from the values already in the opening Logbook result, first update those values through `logbook record <change-id> [--branch <branch>] [--harness-type <pi|claude>] --json`, so that `bridge queue` finds the selected values already recorded and does not stop with `branch-mismatch`. Do this only after `yes`, then run `bridge queue`. Pass `--repo-path` only when Charts has no usable local path for the target repository and the change owner gave one.
 6. Report the result. When the JSON result has a `warnings` entry about a branch that does not contain the scope, show it to the change owner and offer to change the branch; the change is queued either way. For a failed JSON command, read `error.message` and branch on `error.code`. When `error.code` is `not-approved`, read `error.details.documents`; when it is `claim-held`, tell the change owner that the claim is held. In either case, stop and do not retry unless the change owner asks. To take a queued change out of the queue later, the change owner runs `bridge unqueue <change-id>`.

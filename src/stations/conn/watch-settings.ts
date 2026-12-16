@@ -31,6 +31,7 @@ function keepLastValid(current: BridgeSettings, candidate: BridgeSettings, inval
     if (key === "interval") next.interval = current.interval;
     if (key === "harnessType") next.harnessType = current.harnessType;
     if (key === "harnessModel") next.harnessModel = current.harnessModel;
+    if (key === "delegateUntargeted") next.delegateUntargeted = current.delegateUntargeted;
   }
   return next;
 }
@@ -48,6 +49,13 @@ function settingChanges(
     ["harness_model", "harnessModel"],
   ] as const) {
     if (previous[key] !== next[key]) changed.push({ name, oldValue: previous[key], newValue: next[key] });
+  }
+  if (previous.delegateUntargeted !== next.delegateUntargeted) {
+    changed.push({
+      name: "delegate_untargeted",
+      oldValue: previous.delegateUntargeted ? "on" : "off",
+      newValue: next.delegateUntargeted ? "on" : "off",
+    });
   }
   return changed;
 }

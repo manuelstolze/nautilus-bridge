@@ -29,6 +29,7 @@ export const SETTING_LABELS: Record<SettingName, string> = {
   interval: "Interval",
   harnessType: "Harness type",
   harnessModel: "Harness model",
+  delegateUntargeted: "Delegate untargeted",
 };
 
 export function SettingsScreen({ state }: { state: ViewState }): React.ReactElement {
@@ -68,7 +69,7 @@ function settingsHelp(state: ViewState): string {
   return stateHelpLine(state, edit.kind === "number" ? SETTINGS_NUMBER_HELP : SETTINGS_CHOICE_HELP, "Esc cancel");
 }
 
-const LABEL_WIDTH = 15;
+const LABEL_WIDTH = 21;
 
 export function settingsLines(state: ViewState, width: number): string[] {
   const report = state.settings;
@@ -110,6 +111,8 @@ function settingValue(report: SettingsReport, setting: SettingName): string {
       return printable(report.harness_type);
     case "harnessModel":
       return printable(report.harness_model);
+    case "delegateUntargeted":
+      return report.delegate_untargeted ? "on" : "off";
   }
 }
 
@@ -125,6 +128,8 @@ function isDefault(report: SettingsReport, setting: SettingName): boolean {
       return report.harness_type_default;
     case "harnessModel":
       return report.harness_model_default;
+    case "delegateUntargeted":
+      return report.delegate_untargeted_default;
   }
 }
 

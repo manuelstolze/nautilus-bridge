@@ -8,7 +8,7 @@ import { readSettings } from "../../shared/settings.ts";
 import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import { branchScopeWarning, scopeOf, ticketMismatch } from "../../shared/scope.ts";
-import { MACHINE_NAME } from "../../shared/machine.ts";
+import { MACHINE_NAME, machineName } from "../../shared/machine.ts";
 import type { Environment, ModuleLocation, Runner } from "../../shared/types.ts";
 import { booleanOption, parseCommandArguments, stringOption } from "../../shared/arguments.ts";
 import { bridgeCommand } from "../../shared/commands.ts";
@@ -27,6 +27,8 @@ export type QueueDependencies = {
   environment: Environment;
   homeDirectory?: string;
   logbook?: Logbook | undefined;
+  // The host name for this machine's name when NAUTILUS_MACHINE is not set.
+  hostname?: () => string;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   renderError?: (error: BridgeError, json: boolean) => number;
@@ -50,7 +52,7 @@ const HARNESS_TYPES: string[] = HARNESS_PICKER.map((harness) => harness.name);
 
 function queueUsage(): string {
   return [
-    `Usage: bridge queue <change-id> --branch <name> [--harness-type <${HARNESS_TYPES.join("|")}>] [--model <name>] [--review|--no-review] [--machine <name>] [--repo-path <path>] [--json]`,
+    `Usage: bridge queue <change-id> --branch <name> [--harness-type <${HARNESS_TYPES.join("|")}>] [--model <name>] [--review|--no-review] [--machine <name>|--any-machine] [--repo-path <path>] [--json]`,
     "",
     "Queues an approved, unclaimed change for the watcher. It records the branch, the harness",
     "type, model, review request, and the target repository's origin remote in the Logbook, then sets the queue flag.",
@@ -64,7 +66,9 @@ function queueUsage(): string {
     "  --review                 Request an advisory review when the watcher delegates.",
     "  --no-review              Do not request an advisory review.",
     "  --machine <name>         The only machine whose watcher may delegate this change.",
-    "                           Omit it to allow any machine to delegate the change.",
+    "                           Without it and --any-machine, this machine is the target.",
+    "  --any-machine            Record no target machine: any watcher with delegate_untargeted",
+    "                           on may delegate the change.",
     "  --repo-path <path>       Use this local repository path if Charts has no usable path.",
     "  --json                   Print the result as JSON.",
     "  -h, --help               Show this help.",
@@ -87,6 +91,7 @@ type ParsedQueue = {
   model?: string;
   reviewRequest?: boolean | undefined;
   machine?: string;
+  anyMachine: boolean;
   repoPath?: string | undefined;
   json: boolean;
 };
@@ -102,6 +107,8 @@ function parseQueue(args: string[]): ParsedQueue | "help" | { error: string } {
   const harnessType = stringOption(options, "harness-type");
   const model = stringOption(options, "model");
   const machine = stringOption(options, "machine");
+  const anyMachine = booleanOption(options, "any-machine");
+  if (machine !== undefined && anyMachine) return { error: "--machine and --any-machine cannot be used together" };
   const repoPath = stringOption(options, "repo-path");
   return {
     changeId: parsed.positionals[0],
@@ -110,6 +117,7 @@ function parseQueue(args: string[]): ParsedQueue | "help" | { error: string } {
     ...(model !== undefined ? { model } : {}),
     reviewRequest: review ? true : booleanOption(options, "no-review") ? false : undefined,
     ...(machine !== undefined ? { machine } : {}),
+    anyMachine,
     repoPath: repoPath === undefined ? undefined : resolve(repoPath),
     json: booleanOption(options, "json"),
   };
@@ -175,6 +183,13 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
   }
   if (machine !== undefined && !MACHINE_NAME.test(machine)) {
     return refuse("usage", `'${machine}' is not a valid machine name.`);
+  }
+  // Without --machine or --any-machine, the change targets this machine.
+  let targetMachine: string | null = machine ?? null;
+  if (machine === undefined && !parsed.anyMachine) {
+    const name = machineName(dependencies.environment, dependencies.hostname);
+    if (!name.ok) return refuse("usage", name.error);
+    targetMachine = name.name;
   }
 
   const modules = discoverModules(dependencies.environment, dependencies.homeDirectory ?? homedir());
@@ -290,10 +305,9 @@ export async function runQueue(args: string[], dependencies: QueueDependencies):
     if (!recorded.ok) return forward(recorded.failure?.code ?? "external", recorded.error, recorded.failure?.details);
     warnings.push(...recorded.warnings);
   }
-  const targetMachine = machine ?? null;
   const targetChanged = change.targetMachine !== targetMachine;
   if (!change.queued || targetChanged) {
-    const queued = await logbook.queue(changeId, machine === undefined ? undefined : { machine });
+    const queued = await logbook.queue(changeId, targetMachine === null ? undefined : { machine: targetMachine });
     if (!queued.ok) return forward(queued.failure?.code ?? "external", queued.error, queued.failure?.details);
     warnings.push(...queued.warnings);
   }

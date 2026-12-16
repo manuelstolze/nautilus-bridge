@@ -104,6 +104,7 @@ function isReport(value: unknown): value is SettingsReport {
     typeof report.interval === "number" &&
     typeof report.harness_type === "string" &&
     typeof report.harness_model === "string" &&
+    typeof report.delegate_untargeted === "boolean" &&
     Array.isArray(report.warnings)
   );
 }

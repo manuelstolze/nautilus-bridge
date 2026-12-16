@@ -113,6 +113,7 @@ function reportStatus(
         reviews_running: reviewsRunning,
         max_reviews: settings.maxReviews,
         interval: settings.interval,
+        delegate_untargeted: settings.delegateUntargeted,
         warnings,
       })}\n`,
     );
@@ -127,7 +128,8 @@ function reportStatus(
   const slots = running
     ? `agents ${agentsHeld ?? "?"}/${settings.maxAgents}, reviews ${reviewsRunning ?? "?"}/${settings.maxReviews}\n`
     : "";
-  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n${slots}`);
+  const untargeted = `delegate untargeted ${settings.delegateUntargeted ? "on" : "off"}`;
+  stdout(`watcher ${running ? "on" : "off"}\n${delegation}\n${untargeted}\n${slots}`);
   return 0;
 }
 

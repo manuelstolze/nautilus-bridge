@@ -67,6 +67,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0045: The monorepo move waits for 1.0.0](0045-the-monorepo-move-waits-for-1-0-0.md) (accepted)
 - [ADR 0046: The deck and the package carry only consumer material](0046-the-deck-and-the-package-carry-only-consumer-material.md) (accepted)
 - [ADR 0047: The viewer changes watcher settings through the settings command](0047-the-viewer-changes-watcher-settings-through-the-settings-command.md) (accepted)
+- [ADR 0048: A queued change targets the queuing machine](0048-a-queued-change-targets-the-queuing-machine.md) (accepted)
 
 ## Follow-up tasks
 
