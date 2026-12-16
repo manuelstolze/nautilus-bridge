@@ -1,5 +1,7 @@
 import type { WatcherState as WatcherFailures } from "../../shared/watcher-files.ts";
 import type { LogbookVolume } from "../../shared/logbook.ts";
+import type { HarnessModels } from "../../shared/harness-models.ts";
+import type { SettingsReport } from "../../shared/settings.ts";
 import { type BlockingPrerequisite } from "../../shared/prerequisites.ts";
 import { type Verdict } from "../../shared/review-report.ts";
 import { type Tone } from "./ui/palette.ts";
@@ -16,8 +18,20 @@ export type ReaderDocument = DocumentKind | "review";
 
 // In the single layout the screen is the list or the reader. In the split
 // layout both are shown, and the screen names the focused side: "list" the
-// changes list and "reader" the card and document.
-export type ViewScreen = "list" | "reader" | "log";
+// changes list and "reader" the card and document. The log and settings
+// screens take the whole screen in both layouts.
+export type ViewScreen = "list" | "reader" | "log" | "settings";
+
+// The five watcher settings, in the settings screen's row order.
+export type SettingName = "maxAgents" | "maxReviews" | "interval" | "harnessType" | "harnessModel";
+
+// The edit in progress on the settings screen: a typed whole number, a
+// choice from the allowed values, or the model choice that a harness type
+// switch needs when the saved model is invalid for the new type.
+export type SettingsEdit =
+  | { kind: "number"; setting: SettingName; text: string }
+  | { kind: "choice"; setting: SettingName; options: string[]; index: number }
+  | { kind: "model-for-type"; harnessType: string; options: string[]; index: number };
 
 export type ViewLayout = "split" | "single";
 
@@ -108,6 +122,17 @@ export type ViewState = {
   logScroll: number;
   logNotice?: string | undefined;
   logError?: string | undefined;
+  // The settings screen: the last report from `bridge settings --json`, the
+  // allowed models, the selected row, the edit in progress, the message
+  // line, whether a `bridge settings` call runs, and the screen it was
+  // opened from.
+  settings?: SettingsReport | undefined;
+  settingsModels?: HarnessModels | undefined;
+  settingsRow: number;
+  settingsEdit?: SettingsEdit | undefined;
+  settingsMessage?: string | undefined;
+  settingsRunning?: boolean | undefined;
+  settingsReturn: "list" | "reader" | "log";
   error?: string | undefined;
 };
 
@@ -117,13 +142,29 @@ export type ViewEffect =
   | { type: "load-log"; step?: -1 | 1 }
   | { type: "toggle-watcher" }
   | { type: "toggle-delegation"; paused: boolean }
-  | { type: "force-sync" };
+  | { type: "force-sync" }
+  | { type: "load-settings" }
+  // The flags of one `bridge settings` call, without `--json`.
+  | { type: "change-setting"; flags: string[] };
 
 export type KeyResult = { state: ViewState; effect?: ViewEffect };
 
 export type DisplayLine = { text: string; id?: string; section?: boolean };
 
 export const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
+
+export const SETTING_NAMES: SettingName[] = ["maxAgents", "maxReviews", "interval", "harnessType", "harnessModel"];
+
+// The `bridge settings` flag that changes each setting.
+export const SETTING_FLAGS: Record<SettingName, string> = {
+  maxAgents: "--max-agents",
+  maxReviews: "--max-reviews",
+  interval: "--interval",
+  harnessType: "--harness-type",
+  harnessModel: "--model",
+};
+
+export const HARNESS_TYPES = ["claude", "pi"];
 
 export const RENDERED_DOCUMENT_CACHE = new Map<string, RenderedLine[]>();
 

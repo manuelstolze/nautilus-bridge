@@ -69,6 +69,8 @@ function state(records: ChangeRow[], overrides: Partial<ViewState> = {}): ViewSt
     logDate: "2026-11-25",
     logExists: false,
     logReturn: "list",
+    settingsReturn: "list",
+    settingsRow: 0,
     logScroll: 0,
     records,
     showAll: false,

@@ -130,6 +130,8 @@ export async function runViewer(options: ViewerOptions): Promise<number> {
     logDate: now().toISOString().slice(0, 10),
     logExists: false,
     logReturn: "list",
+    settingsReturn: "list",
+    settingsRow: 0,
     logScroll: 0,
   };
   viewState = applyLoad(viewState, loaded);

@@ -135,6 +135,8 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     logDate: "2026-11-17",
     logExists: false,
     logReturn: "list",
+    settingsReturn: "list",
+    settingsRow: 0,
     logScroll: 0,
     records,
     showAll: false,
@@ -383,6 +385,48 @@ test("l opens the log from list and reader, and Esc or l returns to the origin",
   const editing = handleKey(state({ filterEditing: true }), "l").state;
   assert.equal(editing.filter, "l");
   assert.equal(editing.screen, "list");
+});
+
+test(", opens settings from list, reader, and log, and Esc or q returns to the origin unchanged", () => {
+  const records = ["NBR-0001", "NBR-0002"].map((id) => record({ id, repository: "nautilus-bridge", slug: id }));
+  for (const width of [80, 120]) {
+    for (const screen of ["list", "reader", "log"] as const) {
+      const current = withLayout(
+        state({ screen, width, records, selectedId: "NBR-0002", scroll: 3, logScroll: 2, logReturn: "reader" }),
+      );
+      const opened = handleKey(current, ",");
+      assert.equal(opened.state.screen, "settings", `${screen} at ${width}`);
+      assert.equal(opened.state.settingsReturn, screen);
+      assert.deepEqual(opened.effect, { type: "load-settings" });
+      for (const key of ["escape", "q", "Q"]) {
+        const back = handleKey(opened.state, key);
+        assert.equal(back.effect, undefined);
+        assert.deepEqual(withoutSettings(back.state), withoutSettings(current), `${key} back to ${screen} at ${width}`);
+      }
+    }
+  }
+});
+
+// The viewer state without the settings screen's own fields.
+function withoutSettings(value: ViewState): Partial<ViewState> {
+  const rest: Partial<ViewState> = { ...value };
+  for (const key of Object.keys(rest) as Array<keyof ViewState>) if (key.startsWith("settings")) delete rest[key];
+  return rest;
+}
+
+test(", while typing the list filter is filter text", () => {
+  const result = handleKey(state({ filter: "a", filterEditing: true }), ",");
+  assert.equal(result.state.screen, "list");
+  assert.equal(result.state.filter, "a,");
+  assert.equal(result.effect, undefined);
+});
+
+test("a log opened from the reader keeps its return after a settings visit", () => {
+  const log = handleKey(state({ screen: "reader" }), "l").state;
+  const settings = handleKey(log, ",").state;
+  const back = handleKey(settings, "escape").state;
+  assert.equal(back.screen, "log");
+  assert.equal(handleKey(back, "escape").state.screen, "reader");
 });
 
 test("w toggles the watcher only on the log screen", () => {

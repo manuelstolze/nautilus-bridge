@@ -53,6 +53,7 @@ export function handleKey(input: ViewState, key: string): KeyResult {
   const state = withLayout(input);
   if (key === "ctrl-c") return { state, effect: { type: "quit" } };
   if (state.screen === "log") return logKey(state, key);
+  if (state.screen === "settings") return settingsKey(state, key);
   if (state.screen === "list") {
     const result = listKey(state, key);
     return state.layout === "split" ? followSelection(state, result) : result;
@@ -98,6 +99,7 @@ function listKey(state: ViewState, key: string): KeyResult {
   }
   if (key === "/") return { state: { ...state, filterEditing: true } };
   if (lower === "l") return openLog(state);
+  if (key === ",") return openSettings(state);
   if (lower === "a") {
     const next = { ...state, showAll: !state.showAll };
     return { state: keepVisibleSelection(state, next) };
@@ -138,6 +140,16 @@ function openLog(state: ViewState): KeyResult {
   };
 }
 
+// Opens the settings screen and loads the settings. The screen it was
+// opened from keeps its state for the return.
+function openSettings(state: ViewState): KeyResult {
+  const from = state.screen === "settings" ? state.settingsReturn : state.screen;
+  return {
+    state: { ...state, screen: "settings", settingsReturn: from, settingsEdit: undefined, settingsMessage: undefined },
+    effect: { type: "load-settings" },
+  };
+}
+
 function readerKey(state: ViewState, key: string): KeyResult {
   const lower = key.toLocaleLowerCase();
   if (lower === "s") {
@@ -145,6 +157,7 @@ function readerKey(state: ViewState, key: string): KeyResult {
     return { state: { ...state, syncing: true }, effect: { type: "force-sync" } };
   }
   if (lower === "l") return openLog(state);
+  if (key === ",") return openSettings(state);
   const back =
     lower === "escape" ||
     key === "\u001b" ||
@@ -211,6 +224,7 @@ function logKey(state: ViewState, key: string): KeyResult {
     return { state: { ...next, screen: next.logReturn } };
   }
   if (lower === "q") return { state: next, effect: { type: "quit" } };
+  if (key === ",") return openSettings(next);
   if (lower === "c") {
     if (!state.logChangeId) return { state: next };
     const logChangeFilter = state.logChangeFilter ? null : state.logChangeId;
@@ -241,6 +255,14 @@ function logKey(state: ViewState, key: string): KeyResult {
   if (key === "g") return { state: { ...next, logScroll: 0 } };
   if (key === "G") return { state: { ...next, logScroll: maxLogScroll(next) } };
   return { state: next };
+}
+
+function settingsKey(state: ViewState, key: string): KeyResult {
+  const lower = key.toLocaleLowerCase();
+  if (lower === "escape" || key === "\u001b" || lower === "q") {
+    return { state: { ...state, screen: state.settingsReturn } };
+  }
+  return { state };
 }
 
 export function applyRefresh(state: ViewState, records: ChangeRow[], documentText?: string | null): ViewState {
