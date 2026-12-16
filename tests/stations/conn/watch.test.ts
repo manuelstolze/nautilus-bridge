@@ -756,7 +756,7 @@ test("--status reports the watcher and delegation in text and JSON in every stat
         assert.equal(text.code, 0, `${label}: ${text.stderr}`);
         assert.equal(
           text.stdout,
-          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\n${live ? "agents ?/3, reviews ?/1\n" : ""}`,
+          `watcher ${live ? "on" : "off"}\n${paused ? `delegation paused since ${localClock(since)}` : "delegation on"}\ndelegate untargeted off\n${live ? "agents ?/3, reviews ?/1\n" : ""}`,
           label,
         );
         assert.equal(text.stderr, "", label);
@@ -775,6 +775,7 @@ test("--status reports the watcher and delegation in text and JSON in every stat
             reviews_running: null,
             max_reviews: 1,
             interval: 300,
+            delegate_untargeted: false,
             warnings: [],
           },
           label,
@@ -808,10 +809,13 @@ test("--status reads live slot counts and current settings", async () => {
     const configHome = join(fixture.root, "config");
     const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
     mkdirSync(join(settingsFile, ".."), { recursive: true });
-    writeFileSync(settingsFile, JSON.stringify({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60 }));
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({ version: 1, maxAgents: 2, maxReviews: 3, interval: 60, delegateUntargeted: true }),
+    );
     const statusEnvironment = { environment: { XDG_CONFIG_HOME: configHome } };
     const text = await watch(fixture, ["--status"], 1, statusEnvironment);
-    assert.equal(text.stdout, "watcher on\ndelegation on\nagents 4/2, reviews 1/3\n");
+    assert.equal(text.stdout, "watcher on\ndelegation on\ndelegate untargeted on\nagents 4/2, reviews 1/3\n");
     const json = await watch(fixture, ["--status", "--json"], 1, statusEnvironment);
     assert.deepEqual(JSON.parse(json.stdout), {
       watcher_running: true,
@@ -822,8 +826,14 @@ test("--status reads live slot counts and current settings", async () => {
       reviews_running: 1,
       max_reviews: 3,
       interval: 60,
+      delegate_untargeted: true,
       warnings: [],
     });
+    writeFileSync(settingsFile, JSON.stringify({ version: 1, delegateUntargeted: false }));
+    const off = await watch(fixture, ["--status", "--json"], 1, statusEnvironment);
+    assert.equal((JSON.parse(off.stdout) as Record<string, unknown>).delegate_untargeted, false);
+    const offText = await watch(fixture, ["--status"], 1, statusEnvironment);
+    assert.match(offText.stdout, /\ndelegate untargeted off\n/);
   });
 });
 
@@ -842,7 +852,7 @@ test("--status counts an invalid pause file as paused with one warning", async (
 
     const text = await watch(fixture, ["--status"]);
     assert.equal(text.code, 0);
-    assert.equal(text.stdout, "watcher off\ndelegation paused\n");
+    assert.equal(text.stdout, "watcher off\ndelegation paused\ndelegate untargeted off\n");
     assert.match(text.stderr, /warning: delegation pause state .* does not contain a valid ISO time/);
   });
 });
@@ -1070,7 +1080,7 @@ test("--status and --stop run outside Herdr and herdr-core without any module or
     };
     const status = await watch(fixture, ["--status"], 1, { environment: bare });
     assert.equal(status.code, 0, status.stderr);
-    assert.equal(status.stdout, "watcher off\ndelegation on\n");
+    assert.equal(status.stdout, "watcher off\ndelegation on\ndelegate untargeted off\n");
     const json = await watch(fixture, ["--status", "--json"], 1, { environment: bare });
     assert.equal(json.code, 0, json.stderr);
     assert.equal((JSON.parse(json.stdout) as Record<string, unknown>).watcher_running, false);

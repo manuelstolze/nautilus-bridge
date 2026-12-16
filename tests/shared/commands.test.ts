@@ -139,6 +139,7 @@ test("the watch entry lists --status, --json, and --stop and the status output f
     "reviews_running",
     "max_reviews",
     "interval",
+    "delegate_untargeted",
     "warnings",
   ]);
 });

@@ -308,6 +308,7 @@
           "reviews_running": "with --status --json: the number of running reviews, or null if not available",
           "max_reviews": "with --status --json: the current maximum number of running reviews",
           "interval": "with --status --json: the current poll interval in seconds",
+          "delegate_untargeted": "with --status --json: whether this machine's watcher delegates queued changes that have no target machine",
           "warnings": "with --status --json: why the pause or watcher state could not be read"
         }
       },
