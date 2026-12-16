@@ -6,6 +6,7 @@ import { bridgeCommand } from "./commands.ts";
 import { bridgeError, type BridgeError } from "./errors.ts";
 import { isMissingFile } from "./files.ts";
 import { harnessModels } from "./harness-models.ts";
+import { machineName } from "./machine.ts";
 import { stateDirectory } from "./watcher-files.ts";
 import type { Environment } from "./types.ts";
 
@@ -46,6 +47,7 @@ export type SettingsRead = {
 export type SettingsReport = {
   ok: true;
   path: string;
+  machine: string | null;
   trust_repository: boolean;
   deck: string | null;
   max_agents: number;
@@ -161,6 +163,7 @@ export function runSettingsCommand(
   environment: Environment = process.env,
   home = homedir(),
   notifyWatcher: (signal: NodeJS.Signals, directory: string) => void = () => {},
+  hostname?: () => string,
 ): SettingsCommandResult {
   const parsed = parseCommandArguments(bridgeCommand("settings"), args);
   const json = args.includes("--json");
@@ -247,12 +250,14 @@ export function runSettingsCommand(
       };
     }
   }
+  const machine = machineName(environment, hostname);
   return {
     kind: "report",
     json: booleanOption(parsed.options, "json"),
     report: {
       ok: true,
       path,
+      machine: machine.ok ? machine.name : null,
       trust_repository: current.settings.trustRepository,
       deck: current.settings.deck ?? null,
       max_agents: current.settings.maxAgents,
@@ -266,7 +271,7 @@ export function runSettingsCommand(
       harness_model: current.settings.harnessModel,
       harness_model_default: current.defaults.harnessModel,
       changed,
-      warnings: [...warnings, ...current.warnings],
+      warnings: [...warnings, ...current.warnings, ...(machine.ok ? [] : [machine.error])],
     },
   };
 }
@@ -274,6 +279,7 @@ export function runSettingsCommand(
 export function settingsText(report: SettingsReport): string {
   const lines = [
     `settings: ${report.path}`,
+    report.machine === null ? "machine: not valid (see the warning)" : `machine: ${report.machine}`,
     `trust repository: ${report.trust_repository ? "on" : "off"}`,
     `deck: ${report.deck ?? "not set"}`,
     `max agents: ${report.max_agents}${report.max_agents_default ? " (default)" : ""}`,
