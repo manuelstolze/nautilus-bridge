@@ -22,8 +22,9 @@ export type ReaderDocument = DocumentKind | "review";
 // screens take the whole screen in both layouts.
 export type ViewScreen = "list" | "reader" | "log" | "settings";
 
-// The five watcher settings, in the settings screen's row order.
-export type SettingName = "maxAgents" | "maxReviews" | "interval" | "harnessType" | "harnessModel";
+// The six watcher settings, in the settings screen's row order.
+export type SettingName =
+  "maxAgents" | "maxReviews" | "interval" | "harnessType" | "harnessModel" | "delegateUntargeted";
 
 // The edit in progress on the settings screen: a typed whole number, a
 // choice from the allowed values, or the model choice that a harness type
@@ -153,7 +154,14 @@ export type DisplayLine = { text: string; id?: string; section?: boolean };
 
 export const DOCUMENT_KINDS: DocumentKind[] = ["spec", "plan", "tasks"];
 
-export const SETTING_NAMES: SettingName[] = ["maxAgents", "maxReviews", "interval", "harnessType", "harnessModel"];
+export const SETTING_NAMES: SettingName[] = [
+  "maxAgents",
+  "maxReviews",
+  "interval",
+  "harnessType",
+  "harnessModel",
+  "delegateUntargeted",
+];
 
 // The `bridge settings` flag that changes each setting.
 export const SETTING_FLAGS: Record<SettingName, string> = {
@@ -162,7 +170,12 @@ export const SETTING_FLAGS: Record<SettingName, string> = {
   interval: "--interval",
   harnessType: "--harness-type",
   harnessModel: "--model",
+  delegateUntargeted: "--delegate-untargeted",
 };
+
+// The values of the on/off settings, which have no "default" value: reset
+// sets "off".
+export const SWITCH_VALUES = ["off", "on"];
 
 export const HARNESS_TYPES = ["claude", "pi"];
 
