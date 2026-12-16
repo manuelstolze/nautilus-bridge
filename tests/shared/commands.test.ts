@@ -533,6 +533,7 @@ test("describe lists settings and trust with their options, output fields, and e
   assert.deepEqual(Object.keys(settings.output.fields), [
     "ok",
     "path",
+    "machine",
     "trust_repository",
     "deck",
     "max_agents",
@@ -566,12 +567,13 @@ test("bridge trust outside a Git repository exits with a usage error", async () 
 
 test("bridge settings --json prints the settings from XDG_CONFIG_HOME", async () => {
   const result = await capture(() =>
-    main(["settings", "--json"], noCommands, { XDG_CONFIG_HOME: "/missing-bridge-config" }),
+    main(["settings", "--json"], noCommands, { XDG_CONFIG_HOME: "/missing-bridge-config", NAUTILUS_MACHINE: "box-1" }),
   );
   assert.equal(result.code, 0);
   assert.deepEqual(JSON.parse(result.stdout), {
     ok: true,
     path: "/missing-bridge-config/nautilus-bridge/settings.json",
+    machine: "box-1",
     trust_repository: false,
     deck: null,
     max_agents: 3,
