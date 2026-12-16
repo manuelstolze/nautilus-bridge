@@ -9,7 +9,7 @@ import { discoverModules, moduleTransport } from "../../shared/modules.ts";
 import { CHANGE_ID, type Environment, type Runner } from "../../shared/types.ts";
 import { checkModuleVersion, logbookVersionMessage, MODULE_VERSION_RANGES } from "../../shared/versions.ts";
 import type { AgentPane } from "./agent-pane.ts";
-import { detectBackend } from "./backend.ts";
+import { detectBackend, type Backend } from "./backend.ts";
 import { DELEGATE_TEMPLATE_PATH } from "./delegate-prompt.ts";
 import { stop, type Report } from "./delegate-report.ts";
 import { defaultHarness, isHarnessType } from "./harness-types.ts";
@@ -108,7 +108,14 @@ function parseDelegateOptions(args: string[], environment: Environment): Delegat
     unrecorded,
     review: booleanOption(options, "review"),
     withReview,
+    backend: backendOption(stringOption(options, "backend")),
   };
+}
+
+// The command table allows only hc and herdr, so any other value is already
+// a usage error.
+function backendOption(value: string | undefined): Backend | undefined {
+  return value === "hc" || value === "herdr" ? value : undefined;
 }
 
 // The ID form rules the command table cannot express, shared with review:

@@ -4731,6 +4731,69 @@ test("--with-review without --resume is a usage error, and review-missing exits 
   });
 });
 
+// --backend (NBR-0147)
+
+function delegateArgs(...extra: string[]): string[] {
+  return ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", ...extra];
+}
+
+// No Logbook claim, worktree, Herdr, or hc call happened.
+function assertNothingStarted(runner: FakeRunner, label: string): void {
+  assert.equal(
+    logbookFor(runner).calls.some((call) => call.operation === "claim"),
+    false,
+    label,
+  );
+  assert.equal(
+    runner.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add")),
+    false,
+    label,
+  );
+  assert.equal(
+    runner.calls.some((call) => call.command === "herdr" || call.command === "hc"),
+    false,
+    label,
+  );
+  assert.equal(preparedPane(runner), false, label);
+}
+
+test("--backend other than hc or herdr, or without a value, is a usage error with exit code 1 before any claim", async () => {
+  for (const extra of [["--backend", "tmux"], ["--backend"]]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const env = environment(fixture);
+      delete env.HERDR_ENV;
+      const result = await runDelegateCommand(delegateArgs(...extra), runner, env, logbookFor(runner), paneFor(runner));
+      const label = extra.join(" ");
+      assert.equal(result.kind, "report", label);
+      if (result.kind !== "report") return;
+      assert.equal(result.report.error?.code, "usage", label);
+      assert.equal(result.code, 1, label);
+      assert.match(result.report.message, /backend/, label);
+      assert.equal(result.report.error?.details.claimed, false, label);
+      assertNothingStarted(runner, label);
+    });
+  }
+});
+
+test("--backend hc and --backend herdr parse", async () => {
+  for (const backend of ["hc", "herdr"] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const result = await runDelegateCommand(
+        delegateArgs("--backend", backend),
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        paneFor(runner),
+      );
+      assert.equal(result.kind, "report", backend);
+      if (result.kind !== "report") return;
+      assert.notEqual(result.report.error?.code, "usage", `${backend}: ${result.report.message}`);
+    });
+  }
+});
+
 test("--resume without --with-review leaves the review out of the prompt", async () => {
   await withFixture(async (fixture) => {
     seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "findings", standards: "clean" });

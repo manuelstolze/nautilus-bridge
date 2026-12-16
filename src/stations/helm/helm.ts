@@ -64,6 +64,9 @@ export type DelegateOptions = {
   review?: boolean | undefined;
   // The resumed agent gets the change's latest review report.
   withReview?: boolean | undefined;
+  // The backend given with --backend: used instead of the detected one, and
+  // probed before the branch check and the claim.
+  backend?: Backend | undefined;
   // The watcher made sure of the repository space before its claim.
   repositorySpaceChecked?: boolean | undefined;
   // The watcher ran the harness check before its claim.
