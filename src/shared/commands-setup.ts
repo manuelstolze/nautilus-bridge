@@ -134,6 +134,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
       fields: {
         ok: "whether the settings were read or changed",
         path: "the settings file",
+        machine: "this machine's name in claims and target machines, or null when it is not valid",
         trust_repository: "whether the Bridge records Claude's repository trust before Claude starts",
         deck: "the deck's folder, or null when none is set",
         max_agents: "the effective maximum number of changes this machine may hold",

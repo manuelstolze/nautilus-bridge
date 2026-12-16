@@ -6,6 +6,7 @@ import { bridgeCommand } from "./commands.ts";
 import { bridgeError, type BridgeError } from "./errors.ts";
 import { isMissingFile } from "./files.ts";
 import { harnessModels } from "./harness-models.ts";
+import { machineName } from "./machine.ts";
 import { stateDirectory } from "./watcher-files.ts";
 import type { Environment } from "./types.ts";
 
@@ -49,6 +50,7 @@ export type SettingsRead = {
 export type SettingsReport = {
   ok: true;
   path: string;
+  machine: string | null;
   trust_repository: boolean;
   deck: string | null;
   max_agents: number;
@@ -168,6 +170,7 @@ export function runSettingsCommand(
   environment: Environment = process.env,
   home = homedir(),
   notifyWatcher: (signal: NodeJS.Signals, directory: string) => void = () => {},
+  hostname?: () => string,
 ): SettingsCommandResult {
   const parsed = parseCommandArguments(bridgeCommand("settings"), args);
   const json = args.includes("--json");
@@ -257,12 +260,14 @@ export function runSettingsCommand(
       };
     }
   }
+  const machine = machineName(environment, hostname);
   return {
     kind: "report",
     json: booleanOption(parsed.options, "json"),
     report: {
       ok: true,
       path,
+      machine: machine.ok ? machine.name : null,
       trust_repository: current.settings.trustRepository,
       deck: current.settings.deck ?? null,
       max_agents: current.settings.maxAgents,
@@ -278,7 +283,7 @@ export function runSettingsCommand(
       delegate_untargeted: current.settings.delegateUntargeted,
       delegate_untargeted_default: current.defaults.delegateUntargeted,
       changed,
-      warnings: [...warnings, ...current.warnings],
+      warnings: [...warnings, ...current.warnings, ...(machine.ok ? [] : [machine.error])],
     },
   };
 }
@@ -286,6 +291,7 @@ export function runSettingsCommand(
 export function settingsText(report: SettingsReport): string {
   const lines = [
     `settings: ${report.path}`,
+    report.machine === null ? "machine: not valid (see the warning)" : `machine: ${report.machine}`,
     `trust repository: ${report.trust_repository ? "on" : "off"}`,
     `deck: ${report.deck ?? "not set"}`,
     `max agents: ${report.max_agents}${report.max_agents_default ? " (default)" : ""}`,
@@ -337,9 +343,14 @@ function parseSettings(content: string):
   readStoredInteger(stored, "maxAgents", 1, settings, defaults, warnings, invalidSettings);
   readStoredInteger(stored, "maxReviews", 1, settings, defaults, warnings, invalidSettings);
   readStoredInteger(stored, "interval", 60, settings, defaults, warnings, invalidSettings);
-  readStoredHarnessType(stored, settings, defaults, warnings, invalidSettings);
-  readStoredHarnessModel(stored, settings, defaults, warnings, invalidSettings);
-  readStoredDelegateUntargeted(stored, settings, defaults, warnings, invalidSettings);
+  const read = (
+    key: "harnessType" | "harnessModel" | "delegateUntargeted",
+    valid: (value: unknown) => boolean,
+    fallback: string,
+  ): void => readStoredChoice(stored, key, valid, fallback, settings, defaults, warnings, invalidSettings);
+  read("harnessType", (value) => value === "pi" || value === "claude", "pi");
+  read("harnessModel", (value) => typeof value === "string" && value.length > 0, "default");
+  read("delegateUntargeted", (value) => typeof value === "boolean", "off");
   return { ok: true, settings, defaults, warnings, invalidSettings };
 }
 
@@ -371,58 +382,26 @@ function readStoredInteger<Key extends "maxAgents" | "maxReviews" | "interval">(
   defaults[key] = false;
 }
 
-function readStoredHarnessType(
+// Reads one stored choice; an invalid value warns and keeps the default.
+function readStoredChoice<Key extends "harnessType" | "harnessModel" | "delegateUntargeted">(
   stored: Record<string, unknown>,
+  key: Key,
+  valid: (value: unknown) => boolean,
+  fallback: string,
   settings: BridgeSettings,
   defaults: SettingDefaults,
   warnings: string[],
   invalidSettings: WatchSettingKey[],
 ): void {
-  const value = stored.harnessType;
+  const value = stored[key];
   if (value === undefined) return;
-  if (value !== "pi" && value !== "claude") {
-    invalidSettings.push("harnessType");
-    warnings.push('invalid "harnessType"; using pi.');
+  if (!valid(value)) {
+    invalidSettings.push(key);
+    warnings.push(`invalid "${key}"; using ${fallback}.`);
     return;
   }
-  settings.harnessType = value;
-  defaults.harnessType = false;
-}
-
-function readStoredHarnessModel(
-  stored: Record<string, unknown>,
-  settings: BridgeSettings,
-  defaults: SettingDefaults,
-  warnings: string[],
-  invalidSettings: WatchSettingKey[],
-): void {
-  const value = stored.harnessModel;
-  if (value === undefined) return;
-  if (typeof value !== "string" || value.length === 0) {
-    invalidSettings.push("harnessModel");
-    warnings.push('invalid "harnessModel"; using default.');
-    return;
-  }
-  settings.harnessModel = value;
-  defaults.harnessModel = false;
-}
-
-function readStoredDelegateUntargeted(
-  stored: Record<string, unknown>,
-  settings: BridgeSettings,
-  defaults: SettingDefaults,
-  warnings: string[],
-  invalidSettings: WatchSettingKey[],
-): void {
-  const value = stored.delegateUntargeted;
-  if (value === undefined) return;
-  if (typeof value !== "boolean") {
-    invalidSettings.push("delegateUntargeted");
-    warnings.push('invalid "delegateUntargeted"; using off.');
-    return;
-  }
-  settings.delegateUntargeted = value;
-  defaults.delegateUntargeted = false;
+  settings[key] = value as BridgeSettings[Key];
+  defaults[key] = false;
 }
 
 // Sets one key. Nothing is written when a valid file already holds the value.

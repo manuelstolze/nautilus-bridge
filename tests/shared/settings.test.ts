@@ -91,13 +91,18 @@ test("an invalid settings file reads as off with a warning that names the file",
 
 test("bridge settings --trust-repository on creates the file with version 1", () => {
   withConfig((environment, path) => {
-    const result = runSettingsCommand(["--trust-repository", "on", "--json"], environment, "/unused-home");
+    const result = runSettingsCommand(
+      ["--trust-repository", "on", "--json"],
+      { ...environment, NAUTILUS_MACHINE: "box-1" },
+      "/unused-home",
+    );
     assert.equal(result.kind, "report");
     assert.ok(result.kind === "report");
     assert.equal(result.json, true);
     assert.deepEqual(result.report, {
       ok: true,
       path,
+      machine: "box-1",
       trust_repository: true,
       deck: null,
       max_agents: 3,
@@ -151,12 +156,12 @@ test("bridge settings --trust-repository replaces an invalid file and warns abou
 
 test("bridge settings shows the settings without writing, and warns on an invalid file", () => {
   withConfig((environment, path) => {
-    const shown = runSettingsCommand([], environment, "/unused-home");
+    const shown = runSettingsCommand([], { ...environment, NAUTILUS_MACHINE: "box-1" }, "/unused-home");
     assert.ok(shown.kind === "report");
     assert.equal(shown.json, false);
     assert.equal(
       settingsText(shown.report),
-      `settings: ${path}\ntrust repository: off\ndeck: not set\nmax agents: 3 (default)\nmax reviews: 1 (default)\ninterval: 300 (default)\nharness type: pi (default)\nharness model: default (default)\ndelegate untargeted: off (default)\n`,
+      `settings: ${path}\nmachine: box-1\ntrust repository: off\ndeck: not set\nmax agents: 3 (default)\nmax reviews: 1 (default)\ninterval: 300 (default)\nharness type: pi (default)\nharness model: default (default)\ndelegate untargeted: off (default)\n`,
     );
     assert.equal(existsSync(path), false);
     writeSettings(path, "[]");
@@ -445,5 +450,44 @@ test("bridge settings sends SIGHUP when delegate_untargeted changes", () => {
     assert.deepEqual(signals, ["SIGHUP"]);
     assert.ok(update(["--delegate-untargeted", "off"]).kind === "report");
     assert.deepEqual(signals, ["SIGHUP", "SIGHUP"]);
+  });
+});
+
+test("bridge settings reports the machine name from NAUTILUS_MACHINE, else the lowercased host name", () => {
+  withConfig((environment) => {
+    const given = runSettingsCommand(["--json"], { ...environment, NAUTILUS_MACHINE: "box-1" }, "/unused-home");
+    assert.ok(given.kind === "report");
+    assert.equal(given.report.machine, "box-1");
+    const derived = runSettingsCommand([], environment, "/unused-home", undefined, () => "Box-2.Local");
+    assert.ok(derived.kind === "report");
+    assert.equal(derived.report.machine, "box-2.local");
+  });
+});
+
+test("bridge settings with an invalid machine name still succeeds, reports null, and warns", () => {
+  withConfig((environment, path) => {
+    const bad = { ...environment, NAUTILUS_MACHINE: "Bad_Name" };
+    const shown = runSettingsCommand(["--json"], bad, "/unused-home");
+    assert.ok(shown.kind === "report");
+    assert.equal(shown.report.machine, null);
+    assert.equal(shown.report.warnings.length, 1);
+    assert.match(shown.report.warnings[0] ?? "", /machine name 'Bad_Name'.*is not valid/);
+    const set = runSettingsCommand(["--max-agents", "2"], bad, "/unused-home");
+    assert.ok(set.kind === "report");
+    assert.equal(set.report.machine, null);
+    assert.equal(set.report.max_agents, 2);
+    assert.equal(set.report.warnings.length, 1);
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).maxAgents, 2);
+  });
+});
+
+test("bridge settings text names the machine, or says the name is not valid", () => {
+  withConfig((environment) => {
+    const valid = runSettingsCommand([], { ...environment, NAUTILUS_MACHINE: "box-1" }, "/unused-home");
+    assert.ok(valid.kind === "report");
+    assert.match(settingsText(valid.report), /^machine: box-1$/m);
+    const invalid = runSettingsCommand([], { ...environment, NAUTILUS_MACHINE: "Bad_Name" }, "/unused-home");
+    assert.ok(invalid.kind === "report");
+    assert.match(settingsText(invalid.report), /^machine: not valid/m);
   });
 });
