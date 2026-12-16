@@ -133,6 +133,11 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         },
         timeout: { type: "integer", minimum: 1, description: "seconds to wait for an agent" },
         unrecorded: { type: "boolean", description: "read an unrecorded change from the temporary folder" },
+        backend: {
+          type: "string",
+          enum: ["hc", "herdr"],
+          description: "delegate on this backend instead of the detected one, from any process",
+        },
         json: { type: "boolean", description: "print the result as JSON" },
       },
       ["branch", "base"],

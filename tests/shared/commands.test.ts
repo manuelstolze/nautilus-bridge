@@ -223,6 +223,31 @@ test("--help and -h print help with exit code 0 for every command, also after an
   }
 });
 
+test("delegate help and describe list --backend <hc|herdr>, and --backend tmux is a usage error", async () => {
+  const help = await capture(() => main(["delegate", "--help"], noCommands, {}));
+  assert.equal(help.code, 0);
+  assert.match(help.stdout, /^ {2}--backend <hc\|herdr> {3}Delegate on herdr-core \(hc\) or Herdr TUI \(herdr\)/m);
+  const delegate = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp").commands.find(
+    (command) => command.name === "delegate",
+  )!;
+  assert.deepEqual((delegate.options.properties as Record<string, unknown>).backend, {
+    type: "string",
+    enum: ["hc", "herdr"],
+    description: "delegate on this backend instead of the detected one, from any process",
+  });
+  const usage = await capture(() =>
+    main(
+      ["delegate", "NBR-0001", "--branch", "feat/x", "--base", "main", "--backend", "tmux", "--json"],
+      noCommands,
+      {},
+    ),
+  );
+  assert.equal(usage.code, 1);
+  const error = JSON.parse(usage.stdout) as { error: { code: string; message: string } };
+  assert.equal(error.error.code, "usage");
+  assert.match(error.error.message, /backend must be one of hc, herdr/);
+});
+
 // view, watch, and describe print a usage error as text on standard error
 // even with --json, as before the shared parser; the others print it as JSON
 // on standard output when --json is given.

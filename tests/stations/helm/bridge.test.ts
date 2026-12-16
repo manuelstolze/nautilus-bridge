@@ -4731,6 +4731,237 @@ test("--with-review without --resume is a usage error, and review-missing exits 
   });
 });
 
+// --backend (NBR-0147)
+
+function delegateArgs(...extra: string[]): string[] {
+  return ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "claude", ...extra];
+}
+
+// No Logbook claim, worktree, Herdr, or hc call happened.
+function assertNothingStarted(runner: FakeRunner, label: string): void {
+  assert.equal(
+    logbookFor(runner).calls.some((call) => call.operation === "claim"),
+    false,
+    label,
+  );
+  assert.equal(
+    runner.calls.some((call) => call.command === "git" && call.args.includes("worktree") && call.args.includes("add")),
+    false,
+    label,
+  );
+  assert.equal(
+    runner.calls.some((call) => call.command === "herdr" || call.command === "hc"),
+    false,
+    label,
+  );
+  assert.equal(preparedPane(runner), false, label);
+}
+
+test("--backend other than hc or herdr, or without a value, is a usage error with exit code 1 before any claim", async () => {
+  for (const extra of [["--backend", "tmux"], ["--backend"]]) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const env = environment(fixture);
+      delete env.HERDR_ENV;
+      const result = await runDelegateCommand(delegateArgs(...extra), runner, env, logbookFor(runner), paneFor(runner));
+      const label = extra.join(" ");
+      assert.equal(result.kind, "report", label);
+      if (result.kind !== "report") return;
+      assert.equal(result.report.error?.code, "usage", label);
+      assert.equal(result.code, 1, label);
+      assert.match(result.report.message, /backend/, label);
+      assert.equal(result.report.error?.details.claimed, false, label);
+      assertNothingStarted(runner, label);
+    });
+  }
+});
+
+test("--backend hc and --backend herdr parse", async () => {
+  for (const backend of ["hc", "herdr"] as const) {
+    await withFixture(async (fixture) => {
+      const runner = new FakeRunner(fixture);
+      const result = await runDelegateCommand(
+        delegateArgs("--backend", backend),
+        runner,
+        environment(fixture),
+        logbookFor(runner),
+        paneFor(runner),
+      );
+      assert.equal(result.kind, "report", backend);
+      if (result.kind !== "report") return;
+      assert.notEqual(result.report.error?.code, "usage", `${backend}: ${result.report.message}`);
+    });
+  }
+});
+
+// Runs `bridge delegate --json` through main() with no agent pane, so the
+// command builds the pane for the backend it chooses.
+async function mainDelegate(
+  runner: Runner,
+  env: Environment,
+  fake: FakeRunner,
+  ...extra: string[]
+): Promise<{ code: number; output: string }> {
+  return captureStdout(() => main(["delegate", ...delegateArgs(...extra), "--json"], runner, env, logbookFor(fake)));
+}
+
+function outsideHerdr(fixture: Fixture): Environment {
+  const env = environment(fixture);
+  delete env.HERDR_ENV;
+  delete env.HC_TERMINAL_ID;
+  return env;
+}
+
+test("--backend hc delegates through the hc agent pane with no Herdr environment variables", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const herdr = new InMemoryHerdr(() => 0);
+    const runner = routedRunner(fake, { hc, herdr });
+    const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", "hc");
+    assert.equal(code, 0, output);
+    runner.assertNoHerdr();
+    const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.equal(implementation?.labels["nautilus.change"], "NBR-0006");
+    assert.equal(implementation?.sent.length, 1);
+  });
+});
+
+test("--backend hc --resume resumes through the hc agent pane with no Herdr environment variables", async () => {
+  await withFixture(async (fixture) => {
+    const { fake, hc, runner } = unlabelledWorktree(fixture);
+    const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", "hc", "--resume");
+    assert.equal(code, 0, output);
+    runner.assertNoHerdr();
+    const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.equal(implementation?.cwd, fixture.worktree);
+    assert.equal(implementation?.sent.length, 1);
+  });
+});
+
+test("--backend with a backend that does not answer stops before the branch check, the claim, the worktree, and Herdr", async () => {
+  const cases: Array<{
+    label: string;
+    backend: "hc" | "herdr";
+    setUp: (hc: InMemoryHc, herdr: InMemoryHerdr) => void;
+    message: RegExp;
+  }> = [
+    {
+      label: "hc does not answer",
+      backend: "hc",
+      setUp: (hc) => {
+        hc.failures["server status"] = { stderr: "no server" };
+      },
+      message: /^hc does not answer: no server Nothing was delegated\.$/,
+    },
+    {
+      label: "unsupported hc version",
+      backend: "hc",
+      setUp: (hc) => {
+        hc.version = "0.2.0";
+      },
+      message: /^hc 0\.2\.0 is not supported; .* Nothing was delegated\.$/,
+    },
+    {
+      label: "herdr does not answer",
+      backend: "herdr",
+      setUp: (_hc, herdr) => {
+        herdr.failures["workspace list"] = { stderr: "server not running" };
+      },
+      message: /^herdr does not answer: server not running Nothing was delegated\.$/,
+    },
+  ];
+  for (const { label, backend, setUp, message } of cases) {
+    await withFixture(async (fixture) => {
+      const fake = new FakeRunner(fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const herdr = new InMemoryHerdr(() => 0);
+      setUp(hc, herdr);
+      const runner = routedRunner(fake, { hc, herdr });
+      const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", backend);
+      assert.notEqual(code, 0, label);
+      const report = JSON.parse(output) as { error: { code: string; message: string; details: { claimed: boolean } } };
+      assert.equal(report.error.code, "external", label);
+      assert.match(report.error.message, message, label);
+      assert.equal(report.error.details.claimed, false, label);
+      assert.equal(
+        logbookFor(fake).calls.some((call) => call.operation === "claim"),
+        false,
+        label,
+      );
+      assert.equal(
+        fake.calls.some((call) => call.command === "git"),
+        false,
+        label,
+      );
+      if (backend === "hc") runner.assertNoHerdr(label);
+      else
+        assert.deepEqual(
+          runner.calls
+            .filter((call) => call.command === "herdr" || call.command === "hc")
+            .map((call) => [call.command, ...call.args]),
+          [["herdr", "workspace", "list"]],
+          label,
+        );
+      assert.equal(hc.terminals.length, 0, label);
+    });
+  }
+});
+
+test("--resume with --backend herdr of a change herdr-core holds is refused with the other-backend message", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    hc.addTerminal({
+      argv: ["claude"],
+      status: "idle",
+      labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" },
+    });
+    const herdr = new InMemoryHerdr(() => 0);
+    const runner = routedRunner(fake, { hc, herdr });
+    const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", "herdr", "--resume");
+    assert.notEqual(code, 0, output);
+    const report = JSON.parse(output) as { error: { code: string; message: string } };
+    assert.equal(report.error.code, "refused");
+    assert.match(report.error.message, /^NBR-0006 was delegated on herdr-core\. Run this command inside herdr-core;/);
+    assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation").length, 1);
+    assert.equal(
+      herdr.herdrCalls().some((args) => args[0] === "agent" || args[0] === "pane"),
+      false,
+    );
+  });
+});
+
+for (const [name, extraEnv] of [
+  ["with no Herdr environment variables", {}],
+  ["inside a herdr-core terminal", { HC_TERMINAL_ID: "t0" }],
+] as const) {
+  test(`--backend herdr delegates through the Herdr TUI agent pane ${name}`, async () => {
+    await withFixture(async (fixture) => {
+      const fake = new FakeRunner(fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const herdr = new InMemoryHerdr(() => 0);
+      herdr.newPane = { content: "agent", agent: "claude" };
+      const runner = routedRunner(fake, { hc, herdr });
+      const { code, output } = await mainDelegate(
+        runner,
+        { ...outsideHerdr(fixture), ...extraEnv },
+        fake,
+        "--backend",
+        "herdr",
+      );
+      assert.equal(code, 0, output);
+      const report = JSON.parse(output) as { workspace?: string };
+      assert.ok(report.workspace, output);
+      assert.ok(runner.calls.some((call) => call.command === "herdr"));
+      assert.equal(
+        hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "implementation"),
+        false,
+      );
+    });
+  });
+}
+
 test("--resume without --with-review leaves the review out of the prompt", async () => {
   await withFixture(async (fixture) => {
     seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "findings", standards: "clean" });

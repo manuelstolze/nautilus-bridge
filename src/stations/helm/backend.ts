@@ -1,5 +1,5 @@
 import type { Environment, Runner } from "../../shared/types.ts";
-import { CHANGE_LABEL, hcTerminals } from "./hc-agent-pane.ts";
+import { CHANGE_LABEL, hcTerminals, hcVersionProblem } from "./hc-agent-pane.ts";
 
 // The terminal backend the Bridge runs its agents in: Herdr TUI (`herdr`) or
 // herdr-core (`hc`). Both are supported while the change owner moves to
@@ -19,6 +19,18 @@ export function detectBackend(environment: Environment): Backend | undefined {
   if (environment.HC_TERMINAL_ID) return "hc";
   if (environment.HERDR_ENV === "1") return "herdr";
   return undefined;
+}
+
+// Why the backend cannot be used, or undefined when it answers: hc must answer
+// `server status` and have a supported version, Herdr must list its
+// workspaces. `bridge watch --backend` and `bridge delegate --backend` probe
+// the backend they are given with it.
+export function backendProblem(runner: Runner, backend: Backend): string | undefined {
+  const probe =
+    backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
+  if (probe.code !== 0)
+    return `${backend} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
+  return backend === "hc" ? hcVersionProblem(runner) : undefined;
 }
 
 // Whether herdr-core holds a change, from what exists; nothing new is stored

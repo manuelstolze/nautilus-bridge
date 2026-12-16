@@ -29,7 +29,7 @@ import {
 export { HARNESS_TYPES, type HarnessType } from "./harness-types.ts";
 import { createAgentPane, type AgentPane, type PrepareOptions, type Runtime } from "./agent-pane.ts";
 export type { AgentPane, Runtime } from "./agent-pane.ts";
-import { detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
+import { backendProblem, detectBackend, NOT_IN_HERDR_MESSAGE, otherBackend, type Backend } from "./backend.ts";
 import { latestReviewValues, readDelegatedChange } from "./delegate-change.ts";
 import {
   delegatePromptValues,
@@ -64,6 +64,9 @@ export type DelegateOptions = {
   review?: boolean | undefined;
   // The resumed agent gets the change's latest review report.
   withReview?: boolean | undefined;
+  // The backend given with --backend: used instead of the detected one, and
+  // probed before the branch check and the claim.
+  backend?: Backend | undefined;
   // The watcher made sure of the repository space before its claim.
   repositorySpaceChecked?: boolean | undefined;
   // The watcher ran the harness check before its claim.
@@ -107,10 +110,18 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     agent: options.harnessType,
   };
 
-  const backend = dependencies.backend ?? detectBackend(environment);
+  // A backend given with --backend wins over the caller's and the detected
+  // one, so delegation runs from any process.
+  const backend = options.backend ?? dependencies.backend ?? detectBackend(environment);
   if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, baseDetails);
-  const hcProblem = backend === "hc" ? hcVersionProblem(runner) : undefined;
-  if (hcProblem) return stop("external", `${hcProblem} Nothing was delegated.`, baseDetails);
+  // A given backend must answer, as for `bridge watch --backend`; without
+  // one, only the hc version is checked as before.
+  const backendStop = options.backend
+    ? backendProblem(runner, options.backend)
+    : backend === "hc"
+      ? hcVersionProblem(runner)
+      : undefined;
+  if (backendStop) return stop("external", `${backendStop} Nothing was delegated.`, baseDetails);
   // Before any Logbook call, fetch, or Herdr call: a branch Git refuses would
   // otherwise fail only at the worktree, after the claim recorded it.
   if (invalidBranchName(runner, options.branch)) {
