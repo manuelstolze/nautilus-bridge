@@ -4839,6 +4839,75 @@ test("--backend hc --resume resumes through the hc agent pane with no Herdr envi
   });
 });
 
+test("--backend with a backend that does not answer stops before the branch check, the claim, the worktree, and Herdr", async () => {
+  const cases: Array<{
+    label: string;
+    backend: "hc" | "herdr";
+    setUp: (hc: InMemoryHc, herdr: InMemoryHerdr) => void;
+    message: RegExp;
+  }> = [
+    {
+      label: "hc does not answer",
+      backend: "hc",
+      setUp: (hc) => {
+        hc.failures["server status"] = { stderr: "no server" };
+      },
+      message: /^hc does not answer: no server Nothing was delegated\.$/,
+    },
+    {
+      label: "unsupported hc version",
+      backend: "hc",
+      setUp: (hc) => {
+        hc.version = "0.2.0";
+      },
+      message: /^hc 0\.2\.0 is not supported; .* Nothing was delegated\.$/,
+    },
+    {
+      label: "herdr does not answer",
+      backend: "herdr",
+      setUp: (_hc, herdr) => {
+        herdr.failures["workspace list"] = { stderr: "server not running" };
+      },
+      message: /^herdr does not answer: server not running Nothing was delegated\.$/,
+    },
+  ];
+  for (const { label, backend, setUp, message } of cases) {
+    await withFixture(async (fixture) => {
+      const fake = new FakeRunner(fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const herdr = new InMemoryHerdr(() => 0);
+      setUp(hc, herdr);
+      const runner = routedRunner(fake, { hc, herdr });
+      const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", backend);
+      assert.notEqual(code, 0, label);
+      const report = JSON.parse(output) as { error: { code: string; message: string; details: { claimed: boolean } } };
+      assert.equal(report.error.code, "external", label);
+      assert.match(report.error.message, message, label);
+      assert.equal(report.error.details.claimed, false, label);
+      assert.equal(
+        logbookFor(fake).calls.some((call) => call.operation === "claim"),
+        false,
+        label,
+      );
+      assert.equal(
+        fake.calls.some((call) => call.command === "git"),
+        false,
+        label,
+      );
+      if (backend === "hc") runner.assertNoHerdr(label);
+      else
+        assert.deepEqual(
+          runner.calls
+            .filter((call) => call.command === "herdr" || call.command === "hc")
+            .map((call) => [call.command, ...call.args]),
+          [["herdr", "workspace", "list"]],
+          label,
+        );
+      assert.equal(hc.terminals.length, 0, label);
+    });
+  }
+});
+
 for (const [name, extraEnv] of [
   ["with no Herdr environment variables", {}],
   ["inside a herdr-core terminal", { HC_TERMINAL_ID: "t0" }],
