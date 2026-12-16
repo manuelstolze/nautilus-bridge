@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scopeOf, ticketKeyOf, ticketMismatch } from "../../src/shared/scope.ts";
+import { branchScopeWarning, scopeOf, ticketKeyOf, ticketMismatch } from "../../src/shared/scope.ts";
 
 test("scope uses the ticket, ticket key placeholder, or change ID", () => {
   const cases = [
@@ -35,4 +35,19 @@ test("ticket mismatch checks the full key and numeric suffix", () => {
   );
   assert.equal(ticketMismatch({ ticket: "XYZ-77", ticketKey: null }), null);
   assert.equal(ticketMismatch({ ticket: null, ticketKey: "ABC" }), null);
+});
+
+test("branch scope warning matches the scope as a whole, case-sensitive token", () => {
+  for (const branch of ["feat/ABC-0", "feat/ABC-0-x", "fix/ABC-0/x", "feat/ABC-0_catalog-file", "ABC-0_x"]) {
+    assert.equal(branchScopeWarning(branch, "ABC-0"), null, branch);
+  }
+  for (const branch of ["feat/ABC-01_x", "feat/abc-0_x", "feat/XABC-0_x"]) {
+    assert.match(branchScopeWarning(branch, "ABC-0") ?? "", /does not contain the scope ABC-0/, branch);
+  }
+
+  const warning = branchScopeWarning("feat/XYZ-0002_catalog-file", "ABC-0") ?? "";
+  assert.match(warning, /feat\/XYZ-0002_catalog-file/);
+  assert.match(warning, /ABC-0/);
+  assert.match(warning, /<type>\/ABC-0_<slug>/);
+  assert.match(warning, /branch rules/);
 });
