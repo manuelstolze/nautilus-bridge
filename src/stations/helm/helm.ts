@@ -5,7 +5,7 @@ import { harnessModels, isKnownModel } from "../../shared/harness-models.ts";
 import { discoverModules } from "../../shared/modules.ts";
 import { readSettings } from "../../shared/settings.ts";
 import type { Change, Logbook } from "../../shared/logbook.ts";
-import { scopeOf, ticketMismatch } from "../../shared/scope.ts";
+import { branchScopeWarning, scopeOf, ticketMismatch } from "../../shared/scope.ts";
 import { fastForwardDefaultBranch } from "../../shared/default-branch.ts";
 import { findRepository, hasConstitution } from "../../shared/repository.ts";
 import type { Environment, ModuleDiscovery, Runner } from "../../shared/types.ts";
@@ -158,6 +158,10 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
   const scope = recordedChange
     ? scopeOf({ changeId: options.changeId, ticket: recordedChange.ticket, ticketKey: repository.ticketKey })
     : options.changeId;
+  if (recordedChange) {
+    const branchWarning = branchScopeWarning(options.branch, scope);
+    if (branchWarning) addWarnings(baseDetails, [branchWarning]);
+  }
   const origin = originRemote(runner, repositoryPath);
   const resolvedBase = resolveBase(runner, repositoryPath, options.base, origin !== undefined);
   if (!resolvedBase.ok) return stop("external", resolvedBase.error, baseDetails);

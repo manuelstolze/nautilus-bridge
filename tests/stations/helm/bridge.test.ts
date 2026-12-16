@@ -3608,6 +3608,55 @@ test("the title uses the ticket scope for a recorded change", async () => {
   }
 });
 
+test("a branch without the ticket scope warns and delegation continues", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.ticket = "ABC-0";
+    const result = await delegate(options({ branch: "feat/XYZ-0002_catalog-file" }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.claimed, true);
+    const branchWarnings = (result.warnings ?? []).filter((text) => text.includes("does not contain the scope"));
+    assert.equal(branchWarnings.length, 1);
+    assert.match(branchWarnings[0], /branch feat\/XYZ-0002_catalog-file does not contain the scope ABC-0/);
+    assert.match(branchWarnings[0], /branch rules/);
+  });
+
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.ticket = "ABC-0";
+    const result = await delegate(options({ branch: "feat/ABC-0_catalog-file" }), dependencies(fixture, runner));
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.warnings?.some((text) => text.includes("does not contain the scope")) ?? false, false);
+  });
+});
+
+test("a watcher delegation shows the branch-scope warning", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    runner.change.ticket = "ABC-0";
+    const result = await delegateQueued(
+      {
+        changeId: "NBR-0006",
+        branch: "feat/XYZ-0002_catalog-file",
+        base: "main",
+        harnessType: "pi",
+        repoPath: fixture.repository,
+      },
+      logbookFor(runner),
+      {
+        runner,
+        environment: environment(fixture),
+        homeDirectory: fixture.root,
+        runtime: fakeRuntime(),
+        agentPane: paneFor(runner),
+      },
+    );
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.claimed, true);
+    assert.ok(result.warnings?.some((text) => /does not contain the scope ABC-0/.test(text)));
+  });
+});
+
 test("an unrecordable origin warns and delegation continues without recording", async () => {
   for (const origin of ["http://user:token@gitlab.example/group/x.git", "/srv/git/x.git", "gh-work:org/x.git"]) {
     await withFixture(async (fixture) => {
