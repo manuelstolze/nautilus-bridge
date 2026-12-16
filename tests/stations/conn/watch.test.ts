@@ -3884,6 +3884,60 @@ test("invalid settings keep last good values, warn once per reason, and recover"
   });
 });
 
+test("a running watcher applies a changed delegate_untargeted at its next poll and keeps it when invalid", async () => {
+  const first = queued({ targetMachine: null });
+  await withFixture([first], async (fixture) => {
+    charted(fixture);
+    const configHome = join(fixture.root, "config");
+    const settingsFile = join(configHome, "nautilus-bridge", "settings.json");
+    mkdirSync(join(settingsFile, ".."), { recursive: true });
+    const save = (value: object): void => writeFileSync(settingsFile, JSON.stringify(value));
+    save({ version: 1, delegateUntargeted: false });
+    const readSettings = (): SettingsRead => readBridgeSettings({ XDG_CONFIG_HOME: configHome }, fixture.root);
+    const list = fixture.logbook.list.bind(fixture.logbook);
+    let lists = 0;
+    fixture.logbook.list = async (options) => {
+      lists += 1;
+      return list(options);
+    };
+    const time = clock("2026-11-17T10:00:00Z");
+    let turnedOn = false;
+    let broken = false;
+    const sleep = async (milliseconds: number): Promise<void> => {
+      time.advance(milliseconds);
+      if (lists === 1 && !turnedOn) {
+        turnedOn = true;
+        save({ version: 1, delegateUntargeted: true });
+        time.emitSignal?.("SIGHUP");
+      } else if (lists === 2 && !broken) {
+        broken = true;
+        save({ version: 1, delegateUntargeted: "yes" });
+        fixture.logbook.changes.push(queued({ id: "NBR-0007", branch: "feat/NBR-0007-other", targetMachine: null }));
+      } else if (lists >= 3) time.emitSignal?.("SIGINT");
+    };
+    const delegated: Delegated[] = [];
+    const run = await watch(fixture, [], 100, { ...fakeDelegate(delegated), readSettings, sleep }, time);
+
+    assert.equal(run.code, 0, run.stderr);
+    const started = logRecords(fixture).find((record) => record.Attributes["event.name"] === "bridge.watch.started");
+    assert.equal(started?.Attributes.delegate_untargeted, false);
+    assert.deepEqual(changeLines(run, first.id).slice(0, 1), [
+      "skipped: no target machine; delegate_untargeted is off",
+    ]);
+    assert.deepEqual(
+      recordsNamed(fixture, "bridge.watch.settings.changed").map(([, , body]) => body),
+      ["settings changed: delegate_untargeted off → on"],
+    );
+    const warnings = recordsNamed(fixture, "bridge.watch.startup.warning").map(([, , body]) => body);
+    assert.ok(warnings.some((body) => body.includes('invalid "delegateUntargeted"')));
+    assert.deepEqual(
+      delegated.map(({ changeId }) => changeId),
+      [first.id, "NBR-0007"],
+    );
+    assert.deepEqual(claims(fixture), [first.id, "NBR-0007"]);
+  });
+});
+
 test("SIGUSR1 wakes a waiting watcher to poll at once", async () => {
   await withFixture([], async (fixture) => {
     const list = fixture.logbook.list.bind(fixture.logbook);

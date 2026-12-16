@@ -66,6 +66,7 @@ const STARTED = watchEvent.started({
   backend: "hc",
   backendName: "herdr-core",
   backendFromOption: false,
+  delegateUntargeted: false,
 });
 const DELEGATED = watchEvent.delegated("NBR-0117", "feat/NBR-0117_viewer-filter", "claude");
 const WARNING = watchEvent.versionChanged("3.5.0", "3.6.0");

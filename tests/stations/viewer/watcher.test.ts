@@ -27,7 +27,14 @@ function writeDay(directory: string, day: string, events: Array<[string, WatchEv
 }
 
 function started(processId: number, once = false): WatchEvent {
-  const common = { machine: "host", processId, backend: "hc", backendName: "herdr-core", backendFromOption: false };
+  const common = {
+    machine: "host",
+    processId,
+    backend: "hc",
+    backendName: "herdr-core",
+    backendFromOption: false,
+    delegateUntargeted: false,
+  };
   return watchEvent.started(
     once
       ? { mode: "once", ...common }

@@ -37,6 +37,7 @@ export const WATCH_EVENTS = {
       "delegation_paused",
       "backend",
       "backend_source",
+      "delegate_untargeted",
     ],
   },
   "bridge.watch.stopped": { severity: "INFO", subject: "watcher", label: "stopped", attributes: [] },

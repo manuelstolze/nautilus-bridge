@@ -29,8 +29,9 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
       backend: "hc",
       backendName: "herdr-core",
       backendFromOption: true,
+      delegateUntargeted: true,
     }),
-    line: "watch started, interval 300 seconds, machine wsl, max agents 3, max reviews 1, process ID 42, delegation paused, backend herdr-core (from --backend)",
+    line: "watch started, interval 300 seconds, machine wsl, max agents 3, max reviews 1, process ID 42, delegation paused, delegates untargeted changes, backend herdr-core (from --backend)",
   },
   {
     event: watchEvent.started({
@@ -40,6 +41,7 @@ const SAMPLES: Array<{ event: WatchEvent; line: string }> = [
       backend: "herdr",
       backendName: "Herdr TUI",
       backendFromOption: false,
+      delegateUntargeted: false,
     }),
     line: "watch started once, machine wsl, process ID 42, backend Herdr TUI",
   },
@@ -365,7 +367,7 @@ test("the new warning events are listed with severity WARN and a reason", () => 
 // Every event of Bridge 3.6.0 as "severity|attributes" in `bridge describe --json`.
 const EVENTS_3_6_0: Record<string, string> = {
   "bridge.watch.started":
-    "INFO|mode,interval,machine,max_agents,max_reviews,process.pid,delegation_paused,backend,backend_source",
+    "INFO|mode,interval,machine,max_agents,max_reviews,process.pid,delegation_paused,backend,backend_source,delegate_untargeted",
   "bridge.watch.stopped": "INFO|",
   "bridge.watch.stopped.interrupted": "INFO|",
   "bridge.watch.stopped.error": "ERROR|reason",

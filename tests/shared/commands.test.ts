@@ -184,6 +184,7 @@ test("every event a watcher writes has exactly the attribute keys describe lists
       backend: "hc",
       backendName: "herdr-core",
       backendFromOption: false,
+      delegateUntargeted: false,
     }),
     watchEvent.delegated("NBR-0001", "b", "claude"),
     watchEvent.hostSkipped("NBR-0001", "github.com", "down"),
