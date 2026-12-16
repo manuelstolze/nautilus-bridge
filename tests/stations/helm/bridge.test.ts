@@ -4908,6 +4908,30 @@ test("--backend with a backend that does not answer stops before the branch chec
   }
 });
 
+test("--resume with --backend herdr of a change herdr-core holds is refused with the other-backend message", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    hc.addTerminal({
+      argv: ["claude"],
+      status: "idle",
+      labels: { "nautilus.change": "NBR-0006", "nautilus.role": "implementation" },
+    });
+    const herdr = new InMemoryHerdr(() => 0);
+    const runner = routedRunner(fake, { hc, herdr });
+    const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", "herdr", "--resume");
+    assert.notEqual(code, 0, output);
+    const report = JSON.parse(output) as { error: { code: string; message: string } };
+    assert.equal(report.error.code, "refused");
+    assert.match(report.error.message, /^NBR-0006 was delegated on herdr-core\. Run this command inside herdr-core;/);
+    assert.equal(hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "implementation").length, 1);
+    assert.equal(
+      herdr.herdrCalls().some((args) => args[0] === "agent" || args[0] === "pane"),
+      false,
+    );
+  });
+});
+
 for (const [name, extraEnv] of [
   ["with no Herdr environment variables", {}],
   ["inside a herdr-core terminal", { HC_TERMINAL_ID: "t0" }],
