@@ -73,14 +73,7 @@ export type SettingsCommandResult =
   | { kind: "error"; json: boolean; error: BridgeError };
 
 const SETTINGS_VERSION = 1;
-const WATCH_SETTING_KEYS: WatchSettingKey[] = [
-  "maxAgents",
-  "maxReviews",
-  "interval",
-  "harnessType",
-  "harnessModel",
-  "delegateUntargeted",
-];
+const WATCH_SETTING_KEYS = Object.keys(DEFAULT_WATCH_SETTINGS) as WatchSettingKey[];
 
 export function settingsPath(environment: Environment = process.env, home = homedir()): string {
   const configHome = environment.XDG_CONFIG_HOME || join(home, ".config");
@@ -355,14 +348,7 @@ function defaultSettings(): BridgeSettings {
 }
 
 function defaultFlags(): SettingDefaults {
-  return {
-    maxAgents: true,
-    maxReviews: true,
-    interval: true,
-    harnessType: true,
-    harnessModel: true,
-    delegateUntargeted: true,
-  };
+  return Object.fromEntries(WATCH_SETTING_KEYS.map((key) => [key, true])) as SettingDefaults;
 }
 
 function readStoredInteger<Key extends "maxAgents" | "maxReviews" | "interval">(
