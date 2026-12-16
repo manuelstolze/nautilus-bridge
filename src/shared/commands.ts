@@ -9,7 +9,8 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   {
     name: "view",
     usage: ["[--no-watch]"],
-    summary: "Shows recorded and unrecorded changes in a read-only terminal viewer.",
+    summary:
+      'Shows recorded and unrecorded changes in a terminal viewer that writes nothing itself; its settings screen, opened with ",", changes this machine\'s watcher settings with Enter and resets one with r, each through bridge settings.',
     arguments: noArguments,
     options: jsonObject({
       "no-watch": { type: "boolean", description: "do not start a watcher" },

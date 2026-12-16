@@ -194,6 +194,9 @@ test("view arguments reject removed watcher settings and keep no-watch", () => {
   assert.match(viewUsage(), /--no-watch/);
   assert.doesNotMatch(viewUsage(), /--interval|--max-agents|--max-reviews/);
   assert.match(viewUsage(), /press w on the log screen to start or stop it/);
+  assert.match(viewUsage(), /Press , for the settings screen/);
+  assert.match(viewUsage(), /r resets it to its default/);
+  assert.match(viewUsage(), /Each change runs\nbridge settings/);
 });
 
 test("an empty Logbook shows the empty list state", () => {
@@ -1895,7 +1898,7 @@ test("the settings screen shows the five values and marks only the reported defa
   assert.match(body, /  Harness type +claude \(default\)/);
   assert.match(body, /  Harness model +opus *│?$/m);
   assert.equal(body.match(/\(default\)/g)?.length, 2);
-  assert.match(lines[15], /Enter edit · r reset/);
+  assert.match(lines[15], /j\/k · Enter edit · r reset/);
   assert.match(lines[15], /Esc\/q back/);
 });
 

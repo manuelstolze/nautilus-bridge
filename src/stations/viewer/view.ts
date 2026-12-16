@@ -52,12 +52,14 @@ export function viewUsage(): string {
   return [
     "Usage: bridge view [--no-watch]",
     "",
-    "Shows recorded and unrecorded changes in a read-only terminal viewer.",
+    "Shows recorded and unrecorded changes in a terminal viewer that writes nothing itself.",
     "It starts a watcher unless --no-watch is set; press w on the log screen to start or stop it.",
+    "Press , for the settings screen: j/k select one of this machine's watcher settings,",
+    "Enter changes it, r resets it to its default, and Esc or q returns. Each change runs",
+    "bridge settings, which tells a running watcher to reload.",
     "",
     "Options:",
     "  --no-watch            Do not start the watcher.",
-    "                        Change watcher settings with bridge settings.",
     "  -h, --help            Show this help.",
   ].join("\n");
 }
