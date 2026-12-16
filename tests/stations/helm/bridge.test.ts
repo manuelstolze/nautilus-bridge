@@ -3576,6 +3576,38 @@ test("the title comes from the Logbook document, not comments or code", async ()
   });
 });
 
+test("the title uses the ticket scope for a recorded change", async () => {
+  const cases = [
+    {
+      ticket: "ABC-0",
+      key: null,
+      specBody: "# Specification: Add a catalog file\n",
+      title: "ABC-0: Add a catalog file",
+    },
+    { ticket: null, key: null, specBody: "# Specification: Real title\n", title: "NBR-0006: Real title" },
+    { ticket: null, key: "ABC", specBody: "# Specification: Real title\n", title: "ABC-0: Real title" },
+    { ticket: "ABC-0", key: null, specBody: "No heading here\n", title: "ABC-0" },
+  ];
+  for (const { ticket, key, specBody, title } of cases) {
+    const prompts: string[] = [];
+    for (const resume of [false, true]) {
+      await withFixture(async (fixture) => {
+        const runner = new FakeRunner(fixture);
+        runner.change.ticket = ticket;
+        runner.resolvedTicketKey = key;
+        runner.specBody = specBody;
+        runner.origin = "https://github.com/example/demo.git";
+        if (resume) resumeExisting(runner);
+        const result = await delegate(options({ resume }), dependencies(fixture, runner));
+        assert.equal(result.ok, true, result.message);
+        prompts.push(sentPrompts(runner)[0]);
+        assert.ok(sentPrompts(runner)[0].includes(`Title it "${title}".`), sentPrompts(runner)[0]);
+      });
+    }
+    assert.equal(prompts.length, 2);
+  }
+});
+
 test("an unrecordable origin warns and delegation continues without recording", async () => {
   for (const origin of ["http://user:token@gitlab.example/group/x.git", "/srv/git/x.git", "gh-work:org/x.git"]) {
     await withFixture(async (fixture) => {
