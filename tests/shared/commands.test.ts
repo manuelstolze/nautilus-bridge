@@ -519,6 +519,18 @@ test("describe lists the command log's events under the one-shot commands only",
   }
 });
 
+test("describe lists queue --any-machine next to --machine, and the queue usage offers either", () => {
+  const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
+  const queue = description.commands.find((command) => command.name === "queue");
+  assert.ok(queue);
+  const options = queue.options.properties as Record<string, { type: string; description: string }>;
+  assert.equal(options["any-machine"]?.type, "boolean");
+  assert.match(options["any-machine"]?.description ?? "", /no target machine/);
+  assert.match(options.machine?.description ?? "", /this machine/);
+  assert.match(String(queue.usage), /\[--machine <name>\|--any-machine\]/);
+  assert.ok("target_machine" in queue.output.fields);
+});
+
 test("describe lists settings and trust with their options, output fields, and error codes", () => {
   const description = describeBridge("2.0.0", { XDG_CONFIG_HOME: "/missing-bridge-config" }, "/tmp");
   const settings = description.commands.find((command) => command.name === "settings");
