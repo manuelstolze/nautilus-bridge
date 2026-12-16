@@ -9,6 +9,7 @@ import {
   type SettingsEdit,
   DOCUMENT_KINDS,
   HARNESS_TYPES,
+  SETTING_FLAGS,
   SETTING_NAMES,
   visibleRows,
   keepVisibleSelection,
@@ -275,7 +276,39 @@ function settingsKey(state: ViewState, key: string): KeyResult {
     return { state: { ...state, settingsRow: Math.min(SETTING_NAMES.length - 1, state.settingsRow + 1) } };
   }
   if (lower === "enter" || lower === "return") return startSettingsEdit(state);
+  if (lower === "r") {
+    const setting = SETTING_NAMES[state.settingsRow];
+    if (!state.settings || state.settingsRunning || !setting) return { state };
+    return changeSetting(state, [SETTING_FLAGS[setting], "default"]);
+  }
   return { state };
+}
+
+// Ends the edit and runs one `bridge settings` call; no second call starts
+// while one runs.
+function changeSetting(state: ViewState, flags: string[]): KeyResult {
+  if (state.settingsRunning) return { state: { ...state, settingsEdit: undefined } };
+  return {
+    state: { ...state, settingsEdit: undefined, settingsRunning: true, settingsMessage: undefined },
+    effect: { type: "change-setting", flags },
+  };
+}
+
+// A harness type that leaves the saved model invalid asks for a model of
+// the new type first, since `bridge settings` rejects the type alone.
+function confirmChoice(state: ViewState, edit: Exclude<SettingsEdit, { kind: "number" }>): KeyResult {
+  const value = edit.options[edit.index];
+  if (value === undefined) return { state: { ...state, settingsEdit: undefined } };
+  if (edit.kind === "model-for-type") {
+    return changeSetting(state, [SETTING_FLAGS.harnessType, edit.harnessType, SETTING_FLAGS.harnessModel, value]);
+  }
+  if (edit.setting === "harnessType" && state.settings) {
+    const options = allowedModels(state, value);
+    if (!options.includes(state.settings.harness_model)) {
+      return { state: { ...state, settingsEdit: { kind: "model-for-type", harnessType: value, options, index: 0 } } };
+    }
+  }
+  return changeSetting(state, [SETTING_FLAGS[edit.setting], value]);
 }
 
 // Number settings start with an empty input; harness type and model offer
@@ -306,8 +339,13 @@ function settingsEditKey(state: ViewState, edit: SettingsEdit, key: string): Key
       return { state: { ...state, settingsEdit: { ...edit, text: edit.text.slice(0, -1) } } };
     }
     if (/^[0-9]$/.test(key)) return { state: { ...state, settingsEdit: { ...edit, text: edit.text + key } } };
+    if (lower === "enter" || lower === "return") {
+      if (!edit.text) return { state: { ...state, settingsEdit: undefined } };
+      return changeSetting(state, [SETTING_FLAGS[edit.setting], edit.text]);
+    }
     return { state };
   }
+  if (lower === "enter" || lower === "return") return confirmChoice(state, edit);
   if (lower === "up" || lower === "k") {
     return { state: { ...state, settingsEdit: { ...edit, index: Math.max(0, edit.index - 1) } } };
   }

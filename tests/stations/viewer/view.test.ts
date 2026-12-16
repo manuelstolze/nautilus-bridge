@@ -522,6 +522,69 @@ test("Enter starts no edit before the settings are read", () => {
   assert.equal(result.effect, undefined);
 });
 
+// Presses the keys in order and returns the last result.
+function pressKeys(current: ViewState, keys: string[]) {
+  let result = { state: current } as ReturnType<typeof handleKey>;
+  for (const key of keys) result = handleKey(result.state, key);
+  return result;
+}
+
+test("confirming an edit gives one change-setting effect with the row's flag", () => {
+  const cases: Array<[number, string[], string[]]> = [
+    [0, ["enter", "3", "enter"], ["--max-agents", "3"]],
+    [1, ["enter", "2", "enter"], ["--max-reviews", "2"]],
+    [2, ["enter", "1", "2", "0", "enter"], ["--interval", "120"]],
+    [3, ["enter", "j", "enter"], ["--harness-type", "pi"]],
+    [4, ["enter", "j", "enter"], ["--model", "opus"]],
+  ];
+  for (const [settingsRow, keys, flags] of cases) {
+    const result = pressKeys(settingsState({ settingsRow }), keys);
+    assert.deepEqual(result.effect, { type: "change-setting", flags });
+    assert.equal(result.state.settingsEdit, undefined);
+    assert.equal(result.state.settingsRunning, true);
+  }
+});
+
+test("Enter on an empty number input runs nothing", () => {
+  const result = pressKeys(settingsState({ settingsRow: 2 }), ["enter", "enter"]);
+  assert.equal(result.effect, undefined);
+  assert.equal(result.state.settingsEdit, undefined);
+});
+
+test("r resets the selected setting with default", () => {
+  const flags = ["--max-agents", "--max-reviews", "--interval", "--harness-type", "--model"];
+  for (const [settingsRow, flag] of flags.entries()) {
+    const result = handleKey(settingsState({ settingsRow }), "r");
+    assert.deepEqual(result.effect, { type: "change-setting", flags: [flag, "default"] });
+  }
+});
+
+test("a harness type that leaves the saved model invalid asks for a model and sends both flags", () => {
+  const current = settingsState({ settingsRow: 3, settings: settingsReport({ harness_model: "opus" }) });
+  const chosen = pressKeys(current, ["enter", "j", "enter"]);
+  assert.equal(chosen.effect, undefined);
+  assert.deepEqual(chosen.state.settingsEdit, {
+    kind: "model-for-type",
+    harnessType: "pi",
+    options: ["default"],
+    index: 0,
+  });
+  const confirmed = handleKey(chosen.state, "enter");
+  assert.deepEqual(confirmed.effect, {
+    type: "change-setting",
+    flags: ["--harness-type", "pi", "--model", "default"],
+  });
+  const cancelled = handleKey(chosen.state, "escape");
+  assert.equal(cancelled.effect, undefined);
+  assert.equal(cancelled.state.settingsEdit, undefined);
+});
+
+test("no settings change starts while a bridge settings call runs", () => {
+  const running = settingsState({ settingsRunning: true });
+  assert.equal(handleKey(running, "r").effect, undefined);
+  assert.equal(handleKey(running, "enter").state.settingsEdit, undefined);
+});
+
 test("w toggles the watcher only on the log screen", () => {
   const log = handleKey(state({ screen: "log" }), "w");
   assert.equal(log.state.screen, "log");
