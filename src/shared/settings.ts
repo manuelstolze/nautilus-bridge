@@ -16,6 +16,7 @@ export const DEFAULT_WATCH_SETTINGS = {
   interval: 300,
   harnessType: "pi",
   harnessModel: "default",
+  delegateUntargeted: false,
 } as const;
 
 export type BridgeSettings = {
@@ -26,6 +27,7 @@ export type BridgeSettings = {
   interval: number;
   harnessType: "pi" | "claude";
   harnessModel: string;
+  delegateUntargeted: boolean;
 };
 export type SettingDefaults = {
   maxAgents: boolean;
@@ -33,6 +35,7 @@ export type SettingDefaults = {
   interval: boolean;
   harnessType: boolean;
   harnessModel: boolean;
+  delegateUntargeted: boolean;
 };
 export type WatchSettingKey = keyof SettingDefaults;
 export type SettingsRead = {
@@ -58,6 +61,8 @@ export type SettingsReport = {
   harness_type_default: boolean;
   harness_model: string;
   harness_model_default: boolean;
+  delegate_untargeted: boolean;
+  delegate_untargeted_default: boolean;
   changed: boolean;
   warnings: string[];
 };
@@ -68,7 +73,14 @@ export type SettingsCommandResult =
   | { kind: "error"; json: boolean; error: BridgeError };
 
 const SETTINGS_VERSION = 1;
-const WATCH_SETTING_KEYS: WatchSettingKey[] = ["maxAgents", "maxReviews", "interval", "harnessType", "harnessModel"];
+const WATCH_SETTING_KEYS: WatchSettingKey[] = [
+  "maxAgents",
+  "maxReviews",
+  "interval",
+  "harnessType",
+  "harnessModel",
+  "delegateUntargeted",
+];
 
 export function settingsPath(environment: Environment = process.env, home = homedir()): string {
   const configHome = environment.XDG_CONFIG_HOME || join(home, ".config");
@@ -143,7 +155,8 @@ export function writeDeck(
 export function settingsUsage(): string {
   return [
     "Usage: bridge settings [--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>]",
-    "       [--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>] [--json]",
+    "       [--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>]",
+    "       [--delegate-untargeted <on|off>] [--json]",
     "",
     "Shows this machine's Bridge settings, or changes one.",
     "  --max-agents <n|default>     Maximum changes held by this machine (at least 1).",
@@ -152,6 +165,7 @@ export function settingsUsage(): string {
     "  --harness-type <type|default> Default delegation harness: pi or claude.",
     "  --model <name|default>       Default model for the saved harness type.",
     "  --trust-repository <on|off>  Record Claude's repository trust before Claude starts.",
+    "  --delegate-untargeted <on|off> Let the watcher delegate changes queued without a target machine.",
     "  --json                       Print the result as JSON.",
   ].join("\n");
 }
@@ -171,6 +185,8 @@ export function runSettingsCommand(
   const removals: string[] = [];
   const trust = stringOption(parsed.options, "trust-repository");
   if (trust !== undefined) updates.trustRepository = trust === "on";
+  const untargeted = stringOption(parsed.options, "delegate-untargeted");
+  if (untargeted !== undefined) updates.delegateUntargeted = untargeted === "on";
   for (const [option, key, minimum] of [
     ["max-agents", "maxAgents", 1],
     ["max-reviews", "maxReviews", 1],
@@ -235,7 +251,8 @@ export function runSettingsCommand(
     changed &&
     (previous.maxAgents !== current.settings.maxAgents ||
       previous.maxReviews !== current.settings.maxReviews ||
-      previous.interval !== current.settings.interval)
+      previous.interval !== current.settings.interval ||
+      previous.delegateUntargeted !== current.settings.delegateUntargeted)
   ) {
     try {
       notifyWatcher("SIGHUP", stateDirectory(environment, home));
@@ -265,6 +282,8 @@ export function runSettingsCommand(
       harness_type_default: current.defaults.harnessType,
       harness_model: current.settings.harnessModel,
       harness_model_default: current.defaults.harnessModel,
+      delegate_untargeted: current.settings.delegateUntargeted,
+      delegate_untargeted_default: current.defaults.delegateUntargeted,
       changed,
       warnings: [...warnings, ...current.warnings],
     },
@@ -281,6 +300,7 @@ export function settingsText(report: SettingsReport): string {
     `interval: ${report.interval}${report.interval_default ? " (default)" : ""}`,
     `harness type: ${report.harness_type}${report.harness_type_default ? " (default)" : ""}`,
     `harness model: ${report.harness_model}${report.harness_model_default ? " (default)" : ""}`,
+    `delegate untargeted: ${report.delegate_untargeted ? "on" : "off"}${report.delegate_untargeted_default ? " (default)" : ""}`,
   ];
   if (report.changed) lines.unshift("Bridge settings changed.");
   for (const warning of report.warnings) lines.push(`warning: ${warning}`);
@@ -326,6 +346,7 @@ function parseSettings(content: string):
   readStoredInteger(stored, "interval", 60, settings, defaults, warnings, invalidSettings);
   readStoredHarnessType(stored, settings, defaults, warnings, invalidSettings);
   readStoredHarnessModel(stored, settings, defaults, warnings, invalidSettings);
+  readStoredDelegateUntargeted(stored, settings, defaults, warnings, invalidSettings);
   return { ok: true, settings, defaults, warnings, invalidSettings };
 }
 
@@ -334,7 +355,14 @@ function defaultSettings(): BridgeSettings {
 }
 
 function defaultFlags(): SettingDefaults {
-  return { maxAgents: true, maxReviews: true, interval: true, harnessType: true, harnessModel: true };
+  return {
+    maxAgents: true,
+    maxReviews: true,
+    interval: true,
+    harnessType: true,
+    harnessModel: true,
+    delegateUntargeted: true,
+  };
 }
 
 function readStoredInteger<Key extends "maxAgents" | "maxReviews" | "interval">(
@@ -391,6 +419,24 @@ function readStoredHarnessModel(
   }
   settings.harnessModel = value;
   defaults.harnessModel = false;
+}
+
+function readStoredDelegateUntargeted(
+  stored: Record<string, unknown>,
+  settings: BridgeSettings,
+  defaults: SettingDefaults,
+  warnings: string[],
+  invalidSettings: WatchSettingKey[],
+): void {
+  const value = stored.delegateUntargeted;
+  if (value === undefined) return;
+  if (typeof value !== "boolean") {
+    invalidSettings.push("delegateUntargeted");
+    warnings.push('invalid "delegateUntargeted"; using off.');
+    return;
+  }
+  settings.delegateUntargeted = value;
+  defaults.delegateUntargeted = false;
 }
 
 // Sets one key. Nothing is written when a valid file already holds the value.

@@ -351,7 +351,14 @@ async function watch(
   extra: Partial<WatchDependencies> & { rawArgs?: boolean } = {},
   fakeClock?: Clock,
 ): Promise<Run> {
-  const settings = { maxAgents: 3, maxReviews: 1, interval: 300, harnessType: "pi" as const, harnessModel: "default" };
+  const settings = {
+    maxAgents: 3,
+    maxReviews: 1,
+    interval: 300,
+    harnessType: "pi" as const,
+    harnessModel: "default",
+    delegateUntargeted: false,
+  };
   const argsForWatch = [...args];
   const preserveArguments =
     extra.rawArgs === true ||
@@ -373,7 +380,14 @@ async function watch(
   const fakeSettings = (): SettingsRead => ({
     path: "settings.json",
     settings: { trustRepository: false, ...settings },
-    defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+    defaults: {
+      maxAgents: false,
+      maxReviews: false,
+      interval: false,
+      harnessType: false,
+      harnessModel: false,
+      delegateUntargeted: false,
+    },
     warnings: [],
   });
   let stdout = "";
@@ -524,8 +538,16 @@ test("interval reload schedules from the last poll start", async () => {
             interval,
             harnessType: "pi",
             harnessModel: "default",
+            delegateUntargeted: false,
           },
-          defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+          defaults: {
+            maxAgents: false,
+            maxReviews: false,
+            interval: false,
+            harnessType: false,
+            harnessModel: false,
+            delegateUntargeted: false,
+          },
           warnings: [],
         };
       };
@@ -1999,8 +2021,16 @@ test("retry waits use the new interval after settings reload", async () => {
         interval,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const waits: number[] = [];
@@ -3861,8 +3891,16 @@ test("lowering max_agents between polls stops new claims and logs one change", a
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const time = clock("2026-11-17T10:00:00Z", () => {
@@ -3902,8 +3940,16 @@ test("four held changes are kept when max_agents is lowered to two", async () =>
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const delegated: Delegated[] = [];
@@ -5864,8 +5910,16 @@ test("lowering max_reviews keeps two running reviews and starts no third", async
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: false, maxReviews: false, interval: false, harnessType: false, harnessModel: false },
+      defaults: {
+        maxAgents: false,
+        maxReviews: false,
+        interval: false,
+        harnessType: false,
+        harnessModel: false,
+        delegateUntargeted: false,
+      },
       warnings: [],
     });
     const time = clock("2026-11-17T10:00:00Z", () => {

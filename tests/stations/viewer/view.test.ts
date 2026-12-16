@@ -452,6 +452,8 @@ function settingsReport(overrides: Partial<SettingsReport> = {}): SettingsReport
     harness_type_default: true,
     harness_model: "default",
     harness_model_default: true,
+    delegate_untargeted: false,
+    delegate_untargeted_default: true,
     changed: false,
     warnings: [],
     ...overrides,

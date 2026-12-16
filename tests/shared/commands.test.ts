@@ -528,6 +528,7 @@ test("describe lists settings and trust with their options, output fields, and e
     "harness-type",
     "model",
     "trust-repository",
+    "delegate-untargeted",
     "json",
   ]);
   assert.deepEqual(Object.keys(settings.output.fields), [
@@ -545,6 +546,8 @@ test("describe lists settings and trust with their options, output fields, and e
     "harness_type_default",
     "harness_model",
     "harness_model_default",
+    "delegate_untargeted",
+    "delegate_untargeted_default",
     "changed",
     "warnings",
   ]);
@@ -584,6 +587,8 @@ test("bridge settings --json prints the settings from XDG_CONFIG_HOME", async ()
     harness_type_default: true,
     harness_model: "default",
     harness_model_default: true,
+    delegate_untargeted: false,
+    delegate_untargeted_default: true,
     changed: false,
     warnings: [],
   });

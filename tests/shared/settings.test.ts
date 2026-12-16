@@ -36,8 +36,16 @@ test("a missing settings file means off, without a warning", () => {
         interval: 300,
         harnessType: "pi",
         harnessModel: "default",
+        delegateUntargeted: false,
       },
-      defaults: { maxAgents: true, maxReviews: true, interval: true, harnessType: true, harnessModel: true },
+      defaults: {
+        maxAgents: true,
+        maxReviews: true,
+        interval: true,
+        harnessType: true,
+        harnessModel: true,
+        delegateUntargeted: true,
+      },
       warnings: [],
     });
   });
@@ -102,6 +110,8 @@ test("bridge settings --trust-repository on creates the file with version 1", ()
       harness_type_default: true,
       harness_model: "default",
       harness_model_default: true,
+      delegate_untargeted: false,
+      delegate_untargeted_default: true,
       changed: true,
       warnings: [],
     });
@@ -146,7 +156,7 @@ test("bridge settings shows the settings without writing, and warns on an invali
     assert.equal(shown.json, false);
     assert.equal(
       settingsText(shown.report),
-      `settings: ${path}\ntrust repository: off\ndeck: not set\nmax agents: 3 (default)\nmax reviews: 1 (default)\ninterval: 300 (default)\nharness type: pi (default)\nharness model: default (default)\n`,
+      `settings: ${path}\ntrust repository: off\ndeck: not set\nmax agents: 3 (default)\nmax reviews: 1 (default)\ninterval: 300 (default)\nharness type: pi (default)\nharness model: default (default)\ndelegate untargeted: off (default)\n`,
     );
     assert.equal(existsSync(path), false);
     writeSettings(path, "[]");
@@ -366,4 +376,74 @@ test("bridge settings validates every numeric setting before writing", () => {
       assert.equal(existsSync(path), false);
     });
   }
+});
+
+test("a missing delegateUntargeted key reports off with its default flag", () => {
+  withConfig((environment, path) => {
+    writeSettings(path, JSON.stringify({ version: 1, trustRepository: true }));
+    const result = runSettingsCommand(["--json"], environment, "/unused-home");
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.delegate_untargeted, false);
+    assert.equal(result.report.delegate_untargeted_default, true);
+    assert.deepEqual(result.report.warnings, []);
+  });
+});
+
+test("bridge settings --delegate-untargeted on and off store delegateUntargeted and report it", () => {
+  withConfig((environment, path) => {
+    const on = runSettingsCommand(["--delegate-untargeted", "on", "--json"], environment, "/unused-home");
+    assert.ok(on.kind === "report");
+    assert.equal(on.report.changed, true);
+    assert.equal(on.report.delegate_untargeted, true);
+    assert.equal(on.report.delegate_untargeted_default, false);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, delegateUntargeted: true });
+    assert.match(settingsText(on.report), /\ndelegate untargeted: on\n/);
+    const off = runSettingsCommand(["--delegate-untargeted", "off"], environment, "/unused-home");
+    assert.ok(off.kind === "report");
+    assert.equal(off.report.delegate_untargeted, false);
+    assert.equal(off.report.delegate_untargeted_default, false);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, delegateUntargeted: false });
+    assert.match(settingsText(off.report), /\ndelegate untargeted: off\n/);
+  });
+});
+
+test("an invalid stored delegateUntargeted gives a warning and reads as off", () => {
+  withConfig((environment, path) => {
+    writeSettings(path, JSON.stringify({ version: 1, delegateUntargeted: "yes", maxAgents: 2 }));
+    const read = readSettings(environment, "/unused-home");
+    assert.equal(read.settings.delegateUntargeted, false);
+    assert.equal(read.defaults.delegateUntargeted, true);
+    assert.deepEqual(read.invalidSettings, ["delegateUntargeted"]);
+    assert.equal(read.settings.maxAgents, 2);
+    const result = runSettingsCommand(["--json"], environment, "/unused-home");
+    assert.ok(result.kind === "report");
+    assert.equal(result.report.delegate_untargeted, false);
+    assert.equal(result.report.warnings.length, 1);
+    assert.match(result.report.warnings[0] ?? "", /delegateUntargeted/);
+  });
+});
+
+test("bridge settings rejects a --delegate-untargeted value other than on or off", () => {
+  withConfig((environment, path) => {
+    const result = runSettingsCommand(["--delegate-untargeted", "default", "--json"], environment, "/unused-home");
+    assert.ok(result.kind === "error");
+    assert.equal(result.error.code, "usage");
+    assert.equal(existsSync(path), false);
+  });
+});
+
+test("bridge settings sends SIGHUP when delegate_untargeted changes", () => {
+  withConfig((environment) => {
+    const signals: NodeJS.Signals[] = [];
+    const notify = (signal: NodeJS.Signals): void => {
+      signals.push(signal);
+    };
+    const update = (args: string[]) => runSettingsCommand(args, environment, "/unused-home", notify);
+    assert.ok(update(["--delegate-untargeted", "on"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--delegate-untargeted", "on"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP"]);
+    assert.ok(update(["--delegate-untargeted", "off"]).kind === "report");
+    assert.deepEqual(signals, ["SIGHUP", "SIGHUP"]);
+  });
 });

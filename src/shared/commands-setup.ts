@@ -99,7 +99,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
     name: "settings",
     usage: [
       "[--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>]",
-      "[--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>] [--json]",
+      "[--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>] [--delegate-untargeted <on|off>] [--json]",
     ],
     summary: "Shows this machine's Bridge settings, or changes one.",
     arguments: noArguments,
@@ -114,6 +114,11 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
         enum: ["on", "off"],
         description:
           "record Claude's repository trust before Claude starts for delegate, the watcher, review, and specify",
+      },
+      "delegate-untargeted": {
+        type: "string",
+        enum: ["on", "off"],
+        description: "let the watcher delegate queued changes that have no target machine",
       },
       json: { type: "boolean", description: "print the result as JSON" },
     }),
@@ -134,6 +139,8 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
         harness_type_default: "whether harness_type uses its default value",
         harness_model: "the effective default model for the harness type",
         harness_model_default: "whether harness_model uses its default value",
+        delegate_untargeted: "whether the watcher delegates queued changes that have no target machine",
+        delegate_untargeted_default: "whether delegate_untargeted uses its default value",
         changed: "whether the command changed the settings file",
         warnings: "why settings could not be read, or which invalid values use defaults",
       },
