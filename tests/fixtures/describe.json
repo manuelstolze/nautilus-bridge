@@ -1067,7 +1067,7 @@
     },
     {
       "name": "queue",
-      "usage": "<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>] [--repo-path <path>] [--json]",
+      "usage": "<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>|--any-machine] [--repo-path <path>] [--json]",
       "summary": "Queues an approved change for the watcher.",
       "arguments": {
         "type": "array",
@@ -1097,7 +1097,11 @@
           },
           "machine": {
             "type": "string",
-            "description": "machine whose watcher may delegate the change"
+            "description": "machine whose watcher may delegate the change; without it and --any-machine, this machine"
+          },
+          "any-machine": {
+            "type": "boolean",
+            "description": "record no target machine, so any watcher with delegate_untargeted on may delegate the change"
           },
           "model": {
             "type": "string",

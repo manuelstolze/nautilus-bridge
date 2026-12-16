@@ -6,7 +6,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
   {
     name: "queue",
     usage: [
-      "<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>] [--repo-path <path>] [--json]",
+      "<change-id> --branch <name> [--harness-type <type>] [--model <name>] [--review|--no-review] [--machine <name>|--any-machine] [--repo-path <path>] [--json]",
     ],
     summary: "Queues an approved change for the watcher.",
     arguments: changeIdArguments,
@@ -14,7 +14,14 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
       {
         branch: { type: "string", description: "the implementation branch" },
         "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
-        machine: { type: "string", description: "machine whose watcher may delegate the change" },
+        machine: {
+          type: "string",
+          description: "machine whose watcher may delegate the change; without it and --any-machine, this machine",
+        },
+        "any-machine": {
+          type: "boolean",
+          description: "record no target machine, so any watcher with delegate_untargeted on may delegate the change",
+        },
         model: { type: "string", description: "harness model from this machine's published list" },
         review: { type: "boolean", description: "request an advisory review when the watcher delegates" },
         "no-review": { type: "boolean", description: "do not request an advisory review" },

@@ -9,6 +9,8 @@ import { runQueue, runUnqueue } from "../../../src/stations/helm/queue.ts";
 import { createInMemoryLogbook, type InMemoryLogbook } from "../../shared/in-memory-logbook.ts";
 
 const ORIGIN = "git@github.com:owner/demo.git";
+// This machine's name: NAUTILUS_MACHINE in every run.
+const THIS_MACHINE = "this-box";
 const BRANCH = "feat/NBR-0006-sample";
 
 class FakeRunner implements Runner {
@@ -105,6 +107,7 @@ async function run(
   configure: (runner: FakeRunner) => void = () => {},
   useInMemoryLogbook = true,
   settings?: Record<string, unknown>,
+  environment: Record<string, string | undefined> = { NAUTILUS_MACHINE: THIS_MACHINE },
 ): Promise<Run> {
   const root = await mkdtemp(join(tmpdir(), "bridge-queue-"));
   try {
@@ -134,7 +137,9 @@ async function run(
         NAUTILUS_LOGBOOK: logbookDirectory,
         NAUTILUS_CHARTS: charts,
         XDG_CONFIG_HOME: configHome,
+        ...environment,
       },
+      hostname: () => "Host_Name",
       homeDirectory: root,
       ...(useInMemoryLogbook ? { logbook } : {}),
       stdout: (text: string) => {
@@ -160,7 +165,7 @@ test("queue records the branch, harness type, and remote of an approved change, 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook), [
     { operation: "record", changeId: "NBR-0006", fields: { branch: BRANCH, harnessType: "pi", remote: ORIGIN } },
-    { operation: "queue", changeId: "NBR-0006" },
+    { operation: "queue", changeId: "NBR-0006", queue: { machine: THIS_MACHINE } },
   ]);
   assert.match(
     result.stdout,
@@ -181,7 +186,7 @@ test("queue uses saved harness and model defaults when the change has none", asy
       changeId: "NBR-0006",
       fields: { branch: BRANCH, harnessType: "claude", harnessModel: "sonnet", remote: ORIGIN },
     },
-    { operation: "queue", changeId: "NBR-0006" },
+    { operation: "queue", changeId: "NBR-0006", queue: { machine: THIS_MACHINE } },
   ]);
   const output = JSON.parse(result.stdout) as Record<string, unknown>;
   assert.equal(output.harness_type, "claude");
@@ -229,7 +234,7 @@ test("queue records an allowed model and review request", async () => {
       changeId: "NBR-0006",
       fields: { branch: BRANCH, harnessType: "claude", harnessModel: "opus", reviewRequest: "yes", remote: ORIGIN },
     },
-    { operation: "queue", changeId: "NBR-0006" },
+    { operation: "queue", changeId: "NBR-0006", queue: { machine: THIS_MACHINE } },
   ]);
   const output = JSON.parse(result.stdout) as Record<string, unknown>;
   assert.equal(output.harness_model, "opus");
@@ -245,6 +250,7 @@ test("queue clears the model and review request when default and no-review are s
     harnessModel: "opus",
     reviewRequest: true,
     remote: ORIGIN,
+    targetMachine: THIS_MACHINE,
   });
   const result = await run(
     "queue",
@@ -275,6 +281,7 @@ test("queue keeps the recorded model and review request when options are omitted
     harnessModel: "opus",
     reviewRequest: true,
     remote: ORIGIN,
+    targetMachine: THIS_MACHINE,
   });
   const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--json"], [queued]);
 
@@ -293,6 +300,7 @@ test("queue does not resend model and review values that already match", async (
     harnessModel: "opus",
     reviewRequest: true,
     remote: ORIGIN,
+    targetMachine: THIS_MACHINE,
   });
   const result = await run(
     "queue",
@@ -357,15 +365,93 @@ test("queue rejects an invalid target machine before writing", async () => {
   assert.equal(output.error.code, "usage");
 });
 
-test("queue clears a target machine when it is omitted on re-queue", async () => {
+test("queue without --machine or --any-machine targets this machine and reports it", async () => {
+  const result = await run("queue", queueArgs(["--json"]), [change()]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook).at(-1), {
+    operation: "queue",
+    changeId: "NBR-0006",
+    queue: { machine: THIS_MACHINE },
+  });
+  assert.equal(result.logbook.changes[0].targetMachine, THIS_MACHINE);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.target_machine, THIS_MACHINE);
+});
+
+test("queue without --machine takes the lowercased host name when NAUTILUS_MACHINE is not set", async () => {
+  const result = await run("queue", queueArgs(["--json"]), [change()], () => {}, true, undefined, {
+    NAUTILUS_MACHINE: undefined,
+  });
+  assert.equal(result.code, 1);
+  assert.deepEqual(writes(result.logbook), []);
+  const output = JSON.parse(result.stdout) as { error: { code: string; message: string } };
+  assert.equal(output.error.code, "usage");
+  assert.match(output.error.message, /the machine name 'host_name' from the host name is not valid/);
+  assert.match(output.error.message, /Nothing was queued\.$/);
+});
+
+test("queue refuses an invalid NAUTILUS_MACHINE without --machine and writes nothing", async () => {
+  const result = await run("queue", queueArgs(["--json"]), [change()], () => {}, true, undefined, {
+    NAUTILUS_MACHINE: "Bad_Box",
+  });
+  assert.equal(result.code, 1);
+  assert.deepEqual(writes(result.logbook), []);
+  assert.equal(result.logbook.changes[0].queued, false);
+  const output = JSON.parse(result.stdout) as { error: { code: string; message: string } };
+  assert.equal(output.error.code, "usage");
+  assert.match(output.error.message, /'Bad_Box' from NAUTILUS_MACHINE is not valid/);
+});
+
+test("queue --any-machine records no target machine and reports null", async () => {
+  const result = await run("queue", queueArgs(["--any-machine", "--json"]), [change()]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook).at(-1), { operation: "queue", changeId: "NBR-0006" });
+  assert.equal(result.logbook.changes[0].targetMachine, null);
+  const output = JSON.parse(result.stdout) as Record<string, unknown>;
+  assert.equal(output.target_machine, null);
+});
+
+test("queue --any-machine clears a target machine on re-queue", async () => {
   const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN, targetMachine: "laptop-1" });
-  const result = await run("queue", queueArgs(["--json"]), [queued]);
+  const result = await run("queue", queueArgs(["--any-machine", "--json"]), [queued]);
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook), [{ operation: "queue", changeId: "NBR-0006" }]);
   assert.equal(result.logbook.changes[0].targetMachine, null);
   const output = JSON.parse(result.stdout) as Record<string, unknown>;
   assert.equal(output.target_machine, null);
+});
+
+test("queue without --machine re-targets a change queued for another machine to this machine", async () => {
+  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN, targetMachine: "laptop-1" });
+  const result = await run("queue", queueArgs(["--json"]), [queued]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    { operation: "queue", changeId: "NBR-0006", queue: { machine: THIS_MACHINE } },
+  ]);
+  assert.equal(result.logbook.changes[0].targetMachine, THIS_MACHINE);
+});
+
+test("queue rejects --machine with --any-machine as a usage error and queues nothing", async () => {
+  const result = await run("queue", queueArgs(["--machine", "x", "--any-machine", "--json"]), [change()]);
+
+  assert.equal(result.code, 1);
+  assert.deepEqual(writes(result.logbook), []);
+  assert.equal(result.logbook.changes[0].queued, false);
+  const output = JSON.parse(result.stdout) as { error: { code: string; message: string } };
+  assert.equal(output.error.code, "usage");
+  assert.match(output.error.message, /--machine and --any-machine cannot be used together/);
+});
+
+test("queue help lists --any-machine and the default target", async () => {
+  const result = await run("queue", ["--help"], [change()]);
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /\[--machine <name>\|--any-machine\]/);
+  assert.match(result.stdout, /--any-machine +Record no target machine/);
+  assert.match(result.stdout, /Without it and --any-machine, this machine is the target\./);
 });
 
 test("queue changes only the target machine on re-queue", async () => {
@@ -696,17 +782,29 @@ test("queue with an unknown harness type is a usage error", async () => {
 });
 
 test("queuing again with the same values writes nothing", async () => {
-  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN });
+  const queued = change({
+    queued: true,
+    branch: BRANCH,
+    harnessType: "pi",
+    remote: ORIGIN,
+    targetMachine: THIS_MACHINE,
+  });
   const result = await run("queue", queueArgs(["--json"]), [queued]);
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook), []);
   assert.match(result.stdout, /already queued.*Nothing changed\./);
   const output = JSON.parse(result.stdout) as Record<string, unknown>;
-  assert.equal(output.target_machine, null);
+  assert.equal(output.target_machine, THIS_MACHINE);
 });
 
 test("queuing a queued change with a new harness type records only the harness type", async () => {
-  const queued = change({ queued: true, branch: BRANCH, harnessType: "pi", remote: ORIGIN });
+  const queued = change({
+    queued: true,
+    branch: BRANCH,
+    harnessType: "pi",
+    remote: ORIGIN,
+    targetMachine: THIS_MACHINE,
+  });
   const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--harness-type", "claude", "--json"], [queued]);
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(writes(result.logbook), [
