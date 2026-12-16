@@ -64,6 +64,7 @@ export async function runDelegateCommand(
   const asyncRunner = (command: string, commandArgs: string[], env?: NodeJS.ProcessEnv) =>
     Promise.resolve(runner.run(command, commandArgs, env ? { env } : undefined));
   const logbook = logbookOverride ?? createLogbook(modules.logbook, moduleTransport(asyncRunner));
+  const backend = options.backend ?? detectBackend(environment);
   const report = await delegate(options, {
     runner,
     environment,
@@ -73,7 +74,8 @@ export async function runDelegateCommand(
     temporaryDirectory: tmpdir(),
     logbook,
     modules,
-    agentPane: agentPaneOverride ?? agentPaneFor(detectBackend(environment), runner),
+    agentPane: agentPaneOverride ?? agentPaneFor(backend, runner),
+    backend,
   });
   return { kind: "report", code: report.ok ? 0 : errorExitCode(report.error!), report, json: options.json };
 }

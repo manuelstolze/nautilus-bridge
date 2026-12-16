@@ -4794,6 +4794,81 @@ test("--backend hc and --backend herdr parse", async () => {
   }
 });
 
+// Runs `bridge delegate --json` through main() with no agent pane, so the
+// command builds the pane for the backend it chooses.
+async function mainDelegate(
+  runner: Runner,
+  env: Environment,
+  fake: FakeRunner,
+  ...extra: string[]
+): Promise<{ code: number; output: string }> {
+  return captureStdout(() => main(["delegate", ...delegateArgs(...extra), "--json"], runner, env, logbookFor(fake)));
+}
+
+function outsideHerdr(fixture: Fixture): Environment {
+  const env = environment(fixture);
+  delete env.HERDR_ENV;
+  delete env.HC_TERMINAL_ID;
+  return env;
+}
+
+test("--backend hc delegates through the hc agent pane with no Herdr environment variables", async () => {
+  await withFixture(async (fixture) => {
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const herdr = new InMemoryHerdr(() => 0);
+    const runner = routedRunner(fake, { hc, herdr });
+    const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", "hc");
+    assert.equal(code, 0, output);
+    runner.assertNoHerdr();
+    const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.equal(implementation?.labels["nautilus.change"], "NBR-0006");
+    assert.equal(implementation?.sent.length, 1);
+  });
+});
+
+test("--backend hc --resume resumes through the hc agent pane with no Herdr environment variables", async () => {
+  await withFixture(async (fixture) => {
+    const { fake, hc, runner } = unlabelledWorktree(fixture);
+    const { code, output } = await mainDelegate(runner, outsideHerdr(fixture), fake, "--backend", "hc", "--resume");
+    assert.equal(code, 0, output);
+    runner.assertNoHerdr();
+    const implementation = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.equal(implementation?.cwd, fixture.worktree);
+    assert.equal(implementation?.sent.length, 1);
+  });
+});
+
+for (const [name, extraEnv] of [
+  ["with no Herdr environment variables", {}],
+  ["inside a herdr-core terminal", { HC_TERMINAL_ID: "t0" }],
+] as const) {
+  test(`--backend herdr delegates through the Herdr TUI agent pane ${name}`, async () => {
+    await withFixture(async (fixture) => {
+      const fake = new FakeRunner(fixture);
+      const hc = new InMemoryHc(() => 0, fake);
+      const herdr = new InMemoryHerdr(() => 0);
+      herdr.newPane = { content: "agent", agent: "claude" };
+      const runner = routedRunner(fake, { hc, herdr });
+      const { code, output } = await mainDelegate(
+        runner,
+        { ...outsideHerdr(fixture), ...extraEnv },
+        fake,
+        "--backend",
+        "herdr",
+      );
+      assert.equal(code, 0, output);
+      const report = JSON.parse(output) as { workspace?: string };
+      assert.ok(report.workspace, output);
+      assert.ok(runner.calls.some((call) => call.command === "herdr"));
+      assert.equal(
+        hc.terminals.some((terminal) => terminal.labels["nautilus.role"] === "implementation"),
+        false,
+      );
+    });
+  });
+}
+
 test("--resume without --with-review leaves the review out of the prompt", async () => {
   await withFixture(async (fixture) => {
     seedReview(fixture, COMMIT_A, "2026-11-25T09:00:00.000Z", { spec: "findings", standards: "clean" });

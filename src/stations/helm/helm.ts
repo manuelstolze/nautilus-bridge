@@ -110,7 +110,9 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     agent: options.harnessType,
   };
 
-  const backend = dependencies.backend ?? detectBackend(environment);
+  // A backend given with --backend wins over the caller's and the detected
+  // one, so delegation runs from any process.
+  const backend = options.backend ?? dependencies.backend ?? detectBackend(environment);
   if (!backend) return stop("not-in-herdr", NOT_IN_HERDR_MESSAGE, baseDetails);
   const hcProblem = backend === "hc" ? hcVersionProblem(runner) : undefined;
   if (hcProblem) return stop("external", `${hcProblem} Nothing was delegated.`, baseDetails);
