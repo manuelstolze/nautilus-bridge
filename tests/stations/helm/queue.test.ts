@@ -751,3 +751,32 @@ test("unqueue on a claimed change keeps the typed Logbook error", async () => {
   assert.deepEqual(output.error.details, { change: "NBR-0006", claimed_by: "laptop-2" });
   assert.equal(result.logbook.changes[0].queued, true);
 });
+
+test("queue warns and still queues when the branch lacks the ticket scope", async () => {
+  const branch = "feat/XYZ-0002_catalog-file";
+  const args = ["NBR-0006", "--branch", branch, "--harness-type", "pi", "--json"];
+  const result = await run("queue", args, [change({ ticket: "ABC-0" })]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(writes(result.logbook).at(-1)?.operation, "queue");
+  const output = JSON.parse(result.stdout) as { message: string; warnings?: string[] };
+  assert.equal(output.warnings?.length, 1);
+  assert.match(output.warnings![0], /branch feat\/XYZ-0002_catalog-file does not contain the scope ABC-0/);
+  assert.match(output.warnings![0], /branch rules/);
+  assert.ok(output.message.includes(`\nwarning: ${output.warnings![0]}`), output.message);
+});
+
+test("queue gives no branch-scope warning for a branch with the scope or without a warning", async () => {
+  const withScope = await run(
+    "queue",
+    ["NBR-0006", "--branch", "feat/ABC-0_catalog-file", "--harness-type", "pi", "--json"],
+    [change({ ticket: "ABC-0" })],
+  );
+  assert.equal(withScope.code, 0, withScope.stderr);
+  assert.equal("warnings" in JSON.parse(withScope.stdout), false);
+  assert.doesNotMatch(withScope.stdout, /does not contain the scope/);
+
+  const plain = await run("queue", queueArgs(["--json"]), [change()]);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.equal("warnings" in JSON.parse(plain.stdout), false);
+});

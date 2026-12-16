@@ -51,7 +51,7 @@ export function delegatePromptValues(inputs: PromptInputs): Record<string, strin
       ? `at \`${inputs.unrecordedPaths!.spec}\``
       : `with \`${logbookShellCommand(inputs.logbook, ["show", options.changeId, "--document", "spec"])}\``,
     finish: `. ${nextStep}`,
-    title: options.unrecorded || title === options.changeId ? title : `${options.changeId}: ${title}`,
+    title: options.unrecorded ? title : title === options.changeId ? scope : `${scope}: ${title}`,
     review_command: options.unrecorded
       ? `bridge review ${options.changeId} --unrecorded --branch ${options.branch}`
       : `bridge review ${options.changeId}`,

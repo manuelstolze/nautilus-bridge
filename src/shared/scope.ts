@@ -22,3 +22,18 @@ export function ticketMismatch({ ticket, ticketKey }: TicketMismatchInput): stri
 
   return `ticket ${ticket} does not match ticket key ${ticketKey}; expected ${ticketKey}-<number>`;
 }
+
+export function branchScopeWarning(branch: string, scope: string): string | null {
+  if (containsScope(branch, scope)) return null;
+
+  return `branch ${branch} does not contain the scope ${scope}; the default branch is <type>/${scope}_<slug>, unless the target repository's branch rules say otherwise`;
+}
+
+function containsScope(branch: string, scope: string): boolean {
+  for (let at = branch.indexOf(scope); at !== -1; at = branch.indexOf(scope, at + 1)) {
+    const before = at === 0 ? "" : branch[at - 1];
+    const after = branch[at + scope.length] ?? "";
+    if (/^[/_-]?$/.test(before) && /^[_/-]?$/.test(after)) return true;
+  }
+  return false;
+}
