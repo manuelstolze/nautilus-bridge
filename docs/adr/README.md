@@ -66,6 +66,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0044: Watcher settings are per-machine and live](0044-watcher-settings-are-per-machine-and-live.md) (accepted)
 - [ADR 0045: The monorepo move waits for 1.0.0](0045-the-monorepo-move-waits-for-1-0-0.md) (accepted)
 - [ADR 0046: The deck and the package carry only consumer material](0046-the-deck-and-the-package-carry-only-consumer-material.md) (accepted)
+- [ADR 0047: The viewer changes watcher settings through the settings command](0047-the-viewer-changes-watcher-settings-through-the-settings-command.md) (accepted)
 
 ## Follow-up tasks
 
