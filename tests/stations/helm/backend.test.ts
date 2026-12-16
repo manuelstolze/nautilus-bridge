@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   BACKEND_NAMES,
+  backendProblem,
   changeBackend,
   detectBackend,
   NOT_IN_HERDR_MESSAGE,
@@ -76,4 +77,27 @@ test("inside herdr-core otherBackend never names Herdr TUI and never runs herdr"
     otherBackend(recorded(held), "herdr", "NBR-0006", "No prompt was sent.") ?? "",
     /^NBR-0006 was delegated on herdr-core\./,
   );
+});
+
+test("backendProblem names hc when it does not answer or has an unsupported version", () => {
+  const silent = new InMemoryHc(() => 0);
+  silent.failures["server status"] = { stderr: "no server" };
+  assert.equal(backendProblem(silent, "hc"), "hc does not answer: no server");
+  const old = new InMemoryHc(() => 0);
+  old.version = "0.0.1";
+  assert.match(backendProblem(old, "hc") ?? "", /^hc 0\.0\.1 is not supported/);
+  assert.equal(backendProblem(new InMemoryHc(() => 0), "hc"), undefined);
+});
+
+test("backendProblem names herdr when it does not answer, and asks only herdr", () => {
+  const commands: string[] = [];
+  const runner: Runner = {
+    run(command) {
+      commands.push(command);
+      return { code: 1, stdout: "", stderr: "herdr: not running\n" };
+    },
+  };
+  assert.equal(backendProblem(runner, "herdr"), "herdr does not answer: herdr: not running");
+  assert.deepEqual(commands, ["herdr"]);
+  assert.equal(backendProblem({ run: () => ({ code: 0, stdout: "", stderr: "" }) }, "herdr"), undefined);
 });

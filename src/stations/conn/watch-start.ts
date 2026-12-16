@@ -13,8 +13,7 @@ import type { HostTool } from "../../shared/remote.ts";
 import type { ModuleDiscovery, Runner } from "../../shared/types.ts";
 import { readDelegateTemplate } from "../helm/delegate-prompt.ts";
 import { readReviewTemplate } from "../helm/review-prompt.ts";
-import { detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
-import { hcVersionProblem } from "../helm/hc-agent-pane.ts";
+import { backendProblem, detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "../helm/backend.ts";
 import { HOST_TIMEOUT_MS } from "../radio/refresh.ts";
 import { watchEvent, type WatchEvent } from "../../shared/watch-events.ts";
 import type { WatchDependencies } from "./watch.ts";
@@ -152,15 +151,6 @@ export function noteBridgeVersion(
   if (newer) {
     note(watchEvent.versionChanged(startVersion, current.version), `${WATCH} bridge version`);
   }
-}
-
-// Why the backend cannot be used, or undefined when it answers.
-function backendProblem(runner: Runner, backend: Backend): string | undefined {
-  const probe =
-    backend === "hc" ? runner.run("hc", ["server", "status", "--json"]) : runner.run("herdr", ["workspace", "list"]);
-  if (probe.code !== 0)
-    return `${backend} does not answer: ${(probe.stderr || probe.stdout).trim() || `exit code ${probe.code}`}`;
-  return backend === "hc" ? hcVersionProblem(runner) : undefined;
 }
 
 // Returns undefined when the tool is logged in, and otherwise the first line
