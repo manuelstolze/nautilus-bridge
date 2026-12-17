@@ -259,7 +259,7 @@ export function startHcAgent(
     program?: string | undefined;
     model?: string | undefined;
     // Implementation and specify sessions run Copilot without tool approvals;
-    // review agents never do (constitution rule II, ADR 0050).
+    // review agents never do (constitution rule II, ADR 0049).
     allowAllTools?: boolean | undefined;
   },
 ): { ok: true; address: string } | { ok: false; error: string } {

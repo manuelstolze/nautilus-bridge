@@ -359,7 +359,7 @@ export async function prepareAgent(
   timeoutMs: number,
   runtime: Runtime,
   // Copilot started in a plain shell gets --allow-all-tools for implementation
-  // and specify sessions, never for review (constitution rule II, ADR 0050).
+  // and specify sessions, never for review (constitution rule II, ADR 0049).
   allowAllTools = false,
 ): Promise<{ status: AgentStatus; workspace?: string | undefined; error?: string | undefined }> {
   const start = runtime.now();

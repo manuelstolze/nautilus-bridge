@@ -17,7 +17,7 @@ import {
 // read-back, and a warning when it fails. Copilot keeps the trusted folders in
 // the `trustedFolders` array of `config.json` in its home folder, a JSON file
 // with comments that Copilot manages itself, so the write changes only that
-// array and leaves every other key and comment as it was (ADR 0050).
+// array and leaves every other key and comment as it was (ADR 0049).
 
 // The file operations are those of the Claude trust, here on Copilot's file.
 export type CopilotTrustFiles = ClaudeTrustFiles;

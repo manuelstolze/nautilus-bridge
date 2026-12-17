@@ -6,7 +6,7 @@ import type { HarnessType } from "./harness-types.ts";
 // The trust step before a review's tabs open, with the trustRepository setting
 // on: Claude's trust for Claude, Copilot's for Copilot, and both for the Herdr
 // TUI picker, whose harness is not known yet. Pi needs none (ADR 0042,
-// ADR 0050). A failure is a warning and the review goes on.
+// ADR 0049). A failure is a warning and the review goes on.
 export function reviewTrust(
   runner: Runner,
   repositoryPath: string,

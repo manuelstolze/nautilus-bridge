@@ -264,7 +264,7 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   // With the trustRepository setting on, record the harness's trust for the
   // main checkout before any review tab opens: Claude's for Claude, Copilot's
   // for Copilot, and both for the Herdr TUI picker, whose harness is not known
-  // yet (ADR 0042, ADR 0050). Pi needs none.
+  // yet (ADR 0042, ADR 0049). Pi needs none.
   const trusted = reviewTrust(runner, repository.path, harnessType, {
     claude: dependencies.claudeTrust ?? claudeTrustFor(environment, dependencies.homeDirectory),
     copilot: dependencies.copilotTrust ?? copilotTrustFor(environment, dependencies.homeDirectory),

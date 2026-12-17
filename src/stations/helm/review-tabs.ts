@@ -39,7 +39,7 @@ export type ReviewTabOptions = {
   herdrName: string;
   pickerPath?: string;
   // Starts Copilot with --allow-all-tools: a specify session sets it, a review
-  // never does (constitution rule II, ADR 0050).
+  // never does (constitution rule II, ADR 0049).
   allowAllTools?: boolean;
   // The change ID and review axis that herdr-core terminals are labelled
   // with; Herdr TUI does not use them.

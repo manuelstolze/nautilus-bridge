@@ -291,7 +291,7 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
 
   // With the trustRepository setting on, record the harness's trust for the
   // repository's main checkout before the claim and the start, so Claude or
-  // Copilot does not stop at its trust question (ADR 0042, ADR 0050). A
+  // Copilot does not stop at its trust question (ADR 0042, ADR 0049). A
   // Copilot session never gets Claude's trust.
   if (harness === "claude" || harness === "copilot") {
     const trust =

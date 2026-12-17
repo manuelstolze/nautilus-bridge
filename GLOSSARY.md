@@ -180,7 +180,7 @@ The herdr-app space for a target repository's main checkout, under which herdr-a
 _Avoid_: Repository workspace, for herdr-core
 
 **Repository trust**:
-Claude's per-repository answer that lets it start in that repository and its worktrees without asking. Claude records it for the main checkout; the Bridge may record it when the `trustRepository` setting is on, or with `bridge trust`. The Bridge records the same answer for the deck.
+Claude's per-repository answer that lets it start in that repository and its worktrees without asking. Claude records it for the main checkout; the Bridge may record it when the `trustRepository` setting is on, or with `bridge trust`. The Bridge records the same answer for the deck. For Copilot, the same trust is the main checkout in `trustedFolders` in Copilot's `config.json`.
 _Avoid_: Folder trust, workspace trust
 
 **Repository workspace**:
@@ -374,7 +374,7 @@ The person who approves changes to a module's mandatory rules.
 _Avoid_: repository owner (for this meaning), owner (unqualified)
 
 **Bridge agent**:
-The coding agent, for example Pi or Claude, that runs the Bridge skills with the change owner and drafts the documents.
+The coding agent, for example Pi, Claude, or Copilot, that runs the Bridge skills with the change owner and drafts the documents.
 _Avoid_: Assistant, drafting agent
 
 **Implementation agent**:
@@ -389,9 +389,9 @@ _Avoid_: Reviewer (for the agent), sub-agent
 The model the harness runs for a delegated change, chosen per harness type from the Bridge's list on the machine. `default` means the harness's own default.
 
 **Harness type**:
-The program that runs the implementation agent, Pi or Claude. The change owner chooses it per delegation, or when queuing a change, which records it in the Logbook. A queued change also records its harness model and review request.
+The program that runs the implementation agent: Pi, Claude, or Copilot. The change owner chooses it per delegation, or when queuing a change, which records it in the Logbook. A queued change also records its harness model and review request.
 _Avoid_: Agent (for this choice), agent kind
 
 **Harness picker**:
-The prompt in a new Herdr TUI worktree's first pane where the harness type is chosen, Pi or Claude. A delegation answers it for the change owner.
+The prompt in a new Herdr TUI worktree's first pane where the harness type is chosen: Pi, Claude, or Copilot. A delegation answers it for the change owner.
 _Avoid_: Agent picker, agent menu, launcher

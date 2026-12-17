@@ -48,7 +48,7 @@ while :; do
     trap - EXIT INT TERM
     # Copilot asks before every tool unless told not to. An implementation or
     # specify pane sets NAUTILUS_HARNESS_ALLOW_ALL=1 for that; a review pane
-    # never does, so its agent stays read-only (ADR 0050).
+    # never does, so its agent stays read-only (ADR 0049).
     if [ "$agent" = copilot ] && [ "${NAUTILUS_HARNESS_ALLOW_ALL:-}" = 1 ]; then
       exec copilot --allow-all-tools
     fi

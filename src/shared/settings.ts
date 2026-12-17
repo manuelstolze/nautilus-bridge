@@ -160,7 +160,7 @@ export function settingsUsage(): string {
     "  --interval <seconds|default> Poll interval in seconds (at least 60).",
     `  --harness-type <type|default> Default delegation harness: ${HARNESS_TYPE_NAMES.join(", ")}.`,
     "  --model <name|default>       Default model for the saved harness type.",
-    "  --trust-repository <on|off>  Record Claude's repository trust before Claude starts.",
+    "  --trust-repository <on|off>  Record Claude's or Copilot's repository trust before it starts.",
     "  --delegate-untargeted <on|off> Let the watcher delegate changes queued without a target machine.",
     "  --json                       Print the result as JSON.",
   ].join("\n");
