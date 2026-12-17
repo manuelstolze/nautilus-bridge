@@ -461,7 +461,7 @@ function settingsReport(overrides: Partial<SettingsReport> = {}): SettingsReport
   };
 }
 
-const SETTINGS_MODELS = { claude: ["default", "opus", "sonnet", "haiku"], pi: ["default"] };
+const SETTINGS_MODELS = { claude: ["default", "opus", "sonnet", "haiku"], pi: ["default"], copilot: ["default"] };
 
 function settingsState(overrides: Partial<ViewState> = {}): ViewState {
   return state({ screen: "settings", settings: settingsReport(), settingsModels: SETTINGS_MODELS, ...overrides });
@@ -501,7 +501,7 @@ test("Enter on a number row opens a digits-only input, and Esc cancels it with n
 
 test("Enter on harness type or model offers only the allowed values", () => {
   const type = handleKey(settingsState({ settingsRow: 3 }), "enter").state.settingsEdit;
-  assert.deepEqual(type, { kind: "choice", setting: "harnessType", options: ["claude", "pi"], index: 0 });
+  assert.deepEqual(type, { kind: "choice", setting: "harnessType", options: ["claude", "pi", "copilot"], index: 0 });
   const claude = handleKey(settingsState({ settingsRow: 4 }), "enter").state.settingsEdit;
   assert.deepEqual(claude, { kind: "choice", setting: "harnessModel", options: SETTINGS_MODELS.claude, index: 0 });
   const pi = settingsState({ settingsRow: 4, settings: settingsReport({ harness_type: "pi" }) });
@@ -2733,7 +2733,7 @@ test("queued harness pills show known and unknown values on rows and cards", () 
   for (const [harnessType, tone] of [
     ["claude", "info"],
     ["pi", "info"],
-    ["copilot", "neutral"],
+    ["copilot", "info"],
     ["codex", "neutral"],
   ] as const) {
     const queued = { ...record({ id: "NBR-0025", repository: "demo", slug: "queued" }), queued: true, harnessType };
