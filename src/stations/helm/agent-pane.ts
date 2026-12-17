@@ -265,7 +265,15 @@ async function prepare(
 
   if (needsReadyWait) {
     sendDeadline = runtime.now() + options.timeoutMs;
-    const prepared = await prepareAgent(runner, paneId, promptAgent, options.herdrName, options.timeoutMs, runtime);
+    const prepared = await prepareAgent(
+      runner,
+      paneId,
+      promptAgent,
+      options.herdrName,
+      options.timeoutMs,
+      runtime,
+      true,
+    );
     if (prepared.error) {
       return failure(prepared.error, {
         ...found,

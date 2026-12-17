@@ -4,7 +4,7 @@
 
 # One entry per harness type as <key>:<command>. The first entry is the Enter
 # default. Keep in sync with HARNESS_TYPES in src/stations/helm/harness-types.ts.
-HARNESS_TYPES="p:pi c:claude"
+HARNESS_TYPES="p:pi c:claude g:copilot"
 
 prompt="Nautilus harness type?"
 for entry in $HARNESS_TYPES; do
@@ -46,6 +46,12 @@ while :; do
   esac
   if [ -n "$agent" ]; then
     trap - EXIT INT TERM
+    # Copilot asks before every tool unless told not to. An implementation or
+    # specify pane sets NAUTILUS_HARNESS_ALLOW_ALL=1 for that; a review pane
+    # never does, so its agent stays read-only (ADR 0050).
+    if [ "$agent" = copilot ] && [ "${NAUTILUS_HARNESS_ALLOW_ALL:-}" = 1 ]; then
+      exec copilot --allow-all-tools
+    fi
     exec "$agent"
   fi
 done

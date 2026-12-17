@@ -12,7 +12,7 @@ const AGENT_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 const SHELL_PID = 100;
 const PROGRAM_PID = 200;
 // The harness picker's keys, as scripts/start-agent.sh offers them.
-const PICKER_KEYS: Record<string, string> = { p: "pi", c: "claude" };
+const PICKER_KEYS: Record<string, string> = { p: "pi", c: "claude", g: "copilot" };
 
 export const PICKER_OUTPUT = readFileSync(new URL("../../fixtures/pane-read-picker.txt", import.meta.url), "utf8");
 
@@ -346,7 +346,9 @@ export class InMemoryHerdr implements Runner {
             ? [{ argv0: "pi", name: "node" }]
             : agent === "claude"
               ? [{ argv0: "claude", name: "claude" }]
-              : [];
+              : agent === "copilot"
+                ? [{ argv0: "copilot", name: "copilot" }]
+                : [];
         const shellGroup = pane.foregroundIsShell ?? pane.content === "shell";
         return json({
           process_info: {
