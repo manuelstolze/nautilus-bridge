@@ -13,6 +13,7 @@ import { checkModuleVersion } from "../../shared/versions.ts";
 import { createReviewTabs, type AgentStatus, type ReviewTabs, type Runtime } from "./agent-pane.ts";
 import { BACKEND_NAMES, detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "./backend.ts";
 import { claudeTrustFor, trustFolderBeforeClaude, type ClaudeTrust } from "./claude-trust.ts";
+import { copilotTrustFor, trustFolderBeforeCopilot, type CopilotTrust } from "./copilot-trust.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, isHarnessType, type HarnessType } from "./harness-types.ts";
 import {
@@ -62,6 +63,7 @@ export type SpecifyDependencies = {
   homeDirectory?: string;
   // What records Claude's trust for the deck; defaults to the real files.
   trust?: ClaudeTrust;
+  copilotTrust?: CopilotTrust;
   modules?: ModuleDiscovery;
   backend?: Backend;
   // The Herdr TUI tabs; herdr-core starts its terminal directly.
@@ -210,6 +212,11 @@ export async function specify(options: SpecifyOptions, dependencies: SpecifyDepe
   if (options.harnessType === "claude") {
     const trust = dependencies.trust ?? claudeTrustFor(environment, home);
     const { warnings } = trustFolderBeforeClaude(cwd, trust);
+    if (warnings.length) details.warnings = warnings;
+  }
+  if (options.harnessType === "copilot") {
+    const trust = dependencies.copilotTrust ?? copilotTrustFor(environment, home);
+    const { warnings } = trustFolderBeforeCopilot(cwd, trust);
     if (warnings.length) details.warnings = warnings;
   }
 

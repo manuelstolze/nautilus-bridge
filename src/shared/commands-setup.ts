@@ -164,7 +164,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
     name: "trust",
     usage: ["<local-path> [--json]"],
     summary:
-      "Records Claude's trust for the main checkout of the Git repository at a local path, whatever the settings.",
+      "Records Claude's and Copilot's trust for the main checkout of the Git repository at a local path, whatever the settings.",
     arguments: {
       type: "array",
       prefixItems: [
@@ -182,10 +182,11 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
     output: {
       type: "object",
       fields: {
-        ok: "whether Claude trusts the repository",
+        ok: "whether Claude and Copilot trust the repository",
         message: "the result message",
-        repository: "the main checkout path that Claude trusts",
-        result: "written when the trust flag was written, already when it was set",
+        repository: "the main checkout path that Claude and Copilot trust",
+        result: "Claude: written when the trust flag was written, already when it was set",
+        copilot_result: "Copilot: written when the folder was added to trustedFolders, already when it was listed",
       },
     },
     errors: ["usage", "not-a-repository", "external"],

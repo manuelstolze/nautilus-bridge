@@ -751,7 +751,7 @@
           "base": "the branch used as the base",
           "agent": "the agent harness",
           "agent_status": "the agent status after sending the prompt",
-          "trusted_repository": "the main checkout whose Claude trust this run recorded, when the setting is on",
+          "trusted_repository": "the main checkout whose Claude or Copilot trust this run recorded, when the setting is on",
           "trust_warning": "why Claude's trust could not be recorded, when the setting is on",
           "warnings": "non-blocking warnings"
         }
@@ -871,7 +871,8 @@
           "uncommitted_changes": "whether the worktree had uncommitted changes, which are not reviewed",
           "report": "the review report folder",
           "tabs": "each review axis with its tab, pane, harness type, status, axis file, and outcome",
-          "trusted_repository": "the main checkout whose Claude trust this review recorded, when the setting is on",
+          "trusted_repository": "the main checkout whose Claude or Copilot trust this review recorded, when the setting is on",
+          "trusted_in": "the harnesses whose trust this review recorded: Claude, Copilot, or both",
           "warnings": "non-blocking warnings"
         }
       },
@@ -1346,7 +1347,7 @@
     {
       "name": "trust",
       "usage": "<local-path> [--json]",
-      "summary": "Records Claude's trust for the main checkout of the Git repository at a local path, whatever the settings.",
+      "summary": "Records Claude's and Copilot's trust for the main checkout of the Git repository at a local path, whatever the settings.",
       "arguments": {
         "type": "array",
         "prefixItems": [
@@ -1374,10 +1375,11 @@
       "output": {
         "type": "object",
         "fields": {
-          "ok": "whether Claude trusts the repository",
+          "ok": "whether Claude and Copilot trust the repository",
           "message": "the result message",
-          "repository": "the main checkout path that Claude trusts",
-          "result": "written when the trust flag was written, already when it was set"
+          "repository": "the main checkout path that Claude and Copilot trust",
+          "result": "Claude: written when the trust flag was written, already when it was set",
+          "copilot_result": "Copilot: written when the folder was added to trustedFolders, already when it was listed"
         }
       },
       "errors": ["usage", "not-a-repository", "external"]

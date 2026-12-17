@@ -87,7 +87,8 @@ export function printText(report: DelegateReport): string {
   if (report.branch) lines.push(`branch: ${report.branch}${report.base ? ` (base ${report.base})` : ""}`);
   if (report.agent) lines.push(`agent: ${report.agent}`);
   if (report.agent_status) lines.push(`agent status: ${report.agent_status}`);
-  if (report.trusted_repository) lines.push(`trusted in Claude: ${report.trusted_repository}`);
+  if (report.trusted_repository)
+    lines.push(`trusted in ${report.agent === "copilot" ? "Copilot" : "Claude"}: ${report.trusted_repository}`);
   for (const warning of report.warnings ?? []) lines.push(`warning: ${warning}`);
   return `${lines.join("\n")}\n`;
 }
@@ -213,7 +214,9 @@ export async function main(
   if (command === "trust") {
     const { runTrustCommand, trustUsage } = await import("../src/stations/helm/trust-command.ts");
     const { claudeTrustFiles } = await import("../src/stations/helm/claude-trust.ts");
-    const result = runTrustCommand(args, runner, claudeTrustFiles(environment.HOME || homedir()));
+    const { copilotTrustFiles } = await import("../src/stations/helm/copilot-trust.ts");
+    const home = environment.HOME || homedir();
+    const result = runTrustCommand(args, runner, claudeTrustFiles(home), copilotTrustFiles(environment, home));
     if (result.kind === "help") {
       process.stdout.write(`${trustUsage()}\n`);
       return 0;

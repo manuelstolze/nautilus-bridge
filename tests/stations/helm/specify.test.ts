@@ -69,6 +69,7 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
       if (command === "/opt/bin/claude") {
         return harness.get("claude") ?? { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
       }
+      if (command === "/opt/bin/copilot") return { code: 0, stdout: "GitHub Copilot CLI 1.0.128.\n", stderr: "" };
       if (command === "/opt/bin/pi") {
         return harness.get("pi") ?? { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
       }
@@ -329,6 +330,55 @@ test("with trustRepository on, specify records trust for the deck before Claude 
     assert.equal(writes.length, 1);
     assert.equal(writes[0].terminals, 0);
     assert.deepEqual(JSON.parse(writes[0].content), { projects: { [world.deck]: { hasTrustDialogAccepted: true } } });
+  });
+});
+
+test("a Copilot specify session starts with --allow-all-tools and Copilot's trust for the deck, never Claude's", async () => {
+  await withWorld(async (world) => {
+    const { trust: claudeTrust, writes: claudeWrites } = recordedTrust(world, true);
+    const files = new Map<string, string>();
+    const copilotTrust = {
+      settings: claudeTrust.settings,
+      files: {
+        path: "/copilot/config.json",
+        read: (path: string) => {
+          const content = files.get(path);
+          if (content === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+          return content;
+        },
+        write: (path: string, content: string) => void files.set(path, content),
+        rename: (from: string, to: string) => {
+          files.set(to, files.get(from) ?? "");
+          files.delete(from);
+        },
+        remove: (path: string) => void files.delete(path),
+      },
+    };
+    const result = await runSpecifyCommand(
+      ["demo", "--readiness", "--harness-type", "copilot"],
+      dependencies(world, "hc", { trust: claudeTrust, copilotTrust }),
+    );
+    assert.equal(result.kind === "report" && result.report.ok, true);
+    const session = world.hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "specify");
+    assert.deepEqual(session?.argv, ["/opt/bin/copilot", "--allow-all-tools"]);
+    assert.equal(session?.labels["nautilus.harness"], "copilot");
+    assert.deepEqual(claudeWrites, []);
+    assert.deepEqual(JSON.parse(files.get("/copilot/config.json") ?? "{}"), { trustedFolders: [world.deck] });
+  });
+});
+
+test("on Herdr TUI, a Copilot specify tab starts the picker with NAUTILUS_HARNESS_ALLOW_ALL=1", async () => {
+  await withWorld(async (world) => {
+    world.herdr.addRepositoryWorkspace("workspace-demo", world.repository);
+    world.herdr.newTabPane = { content: "shell", agent: undefined };
+    const result = await runSpecifyCommand(
+      ["demo", "--readiness", "--harness-type", "copilot"],
+      dependencies(world, "herdr"),
+    );
+    assert.equal(result.kind === "report" && result.report.ok, true);
+    const pane = world.herdr.panes.find((item) => item.id === world.herdr.tabs[0].paneId);
+    assert.match(pane?.sent[0] ?? "", /^NAUTILUS_HARNESS_ALLOW_ALL=1 '.*start-agent\.sh'$/);
+    assert.deepEqual(pane?.keys, ["g"]);
   });
 });
 

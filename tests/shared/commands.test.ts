@@ -574,7 +574,7 @@ test("describe lists settings and trust with their options, output fields, and e
   const trust = description.commands.find((command) => command.name === "trust");
   assert.ok(trust);
   assert.equal(trust.usage, "<local-path> [--json]");
-  assert.deepEqual(Object.keys(trust.output.fields), ["ok", "message", "repository", "result"]);
+  assert.deepEqual(Object.keys(trust.output.fields), ["ok", "message", "repository", "result", "copilot_result"]);
   assert.deepEqual(trust.errors, ["usage", "not-a-repository", "external"]);
   assert.equal(ERROR_CODES["not-a-repository"].category, "usage");
 });
