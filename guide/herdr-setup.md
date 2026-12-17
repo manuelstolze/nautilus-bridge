@@ -30,7 +30,7 @@ The harness picker, plain Herdr, and Herdr Plus below apply to Herdr TUI only.
 Nautilus harness type? [p] pi  [c] claude  [g] copilot  (Enter = pi)
 ```
 
-`p` or Enter starts Pi, `c` starts Claude, `g` starts Copilot, and any other key shows the line again. The picker then replaces itself with the chosen agent, started as you would start it by hand: `pi`, `claude`, or `copilot`, with no extra options. The exception is Copilot in a pane that sets `NAUTILUS_HARNESS_ALLOW_ALL=1`: the picker then starts `copilot --allow-all-tools`, so an unattended implementation or specify agent does not wait for tool approvals. The example layout sets the variable; the Bridge never sets it for review panes, which stay read-only ([ADR 0049](../docs/adr/0049-the-bridge-records-copilot-trust-and-starts-implementation-agents-with-all-tools-allowed.md)).
+`p` or Enter starts Pi, `c` starts Claude, `g` starts Copilot, and any other key shows the line again. The picker then replaces itself with the chosen agent, started as you would start it by hand: `pi`, `claude`, or `copilot`, with no extra options. The exception is Copilot in a pane that sets `NAUTILUS_HARNESS_ALLOW_ALL=1`: the picker then starts `copilot --allow-all-tools`, so an unattended implementation or specify agent does not wait for tool approvals. The example layout sets the variable; the Bridge never sets it for review panes, which stay read-only (ADR 0049).
 
 `bridge delegate --harness-type <pi|claude|copilot>` picks the harness type for you, and a watcher picks the one recorded with `bridge queue`. In the new worktree's first pane it waits for one of three outcomes:
 
@@ -94,7 +94,7 @@ A harness that `command -v` does not find fails the check with `<Harness> is not
 
 - **Claude** passes when `claude auth status` reports `loggedIn: true`. Otherwise run `claude auth login`.
 - **Pi** passes when `pi --list-models` lists at least one model. Until you log in to a provider or configure a model, Pi prints `No models available`. Start `pi` and use `/login`, or configure a model.
-- **Copilot** passes when `copilot --version` runs. The check does not contact GitHub, so it cannot see a missing login: install Copilot CLI, start `copilot` once, and log in with `/login`. With `trustRepository` on, the Bridge records Copilot's folder trust in `trustedFolders` in Copilot's `config.json`, as [ADR 0049](../docs/adr/0049-the-bridge-records-copilot-trust-and-starts-implementation-agents-with-all-tools-allowed.md) describes.
+- **Copilot** passes when `copilot --version` runs. The check does not contact GitHub, so it cannot see a missing login: install Copilot CLI, start `copilot` once, and log in with `/login`. With `trustRepository` on, the Bridge records Copilot's folder trust in `trustedFolders` in Copilot's `config.json`, as ADR 0049 describes.
 
 A missing command, a nonzero exit code, or an answer the Bridge cannot read also fails the check, and the message quotes the harness's own text. `bridge delegate`, also with `--resume`, then stops with nothing claimed, `bridge review` starts no review agent, and the watcher logs one `skipped:` line and checks again on the next poll. When the Herdr TUI picker chooses the harness of a review later, there is nothing to check.
 
