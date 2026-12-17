@@ -213,6 +213,8 @@ class FakeRunner implements Runner {
     }
     if (command === "/opt/bin/pi" && args[0] === "--list-models") return this.piModels;
     if (command === "/opt/bin/claude" && args[0] === "auth" && args[1] === "status") return this.claudeStatus;
+    if (command === "/opt/bin/copilot" && args[0] === "--version")
+      return this.result(0, "GitHub Copilot CLI 1.0.128.\n");
 
     return this.result(2, "unexpected command");
   }
@@ -1004,9 +1006,64 @@ test("recorded delegation ignores Logbook paths and claims before Herdr", async 
   });
 });
 
+test("delegate accepts copilot on Herdr TUI and refuses a Copilot model before the claim", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    const accepted = await runDelegateCommand(
+      ["NBR-0006", "--branch", "feat/NBR-0006-sample", "--base", "main", "--harness-type", "copilot"],
+      runner,
+      environment(fixture),
+      logbookFor(runner),
+      paneFor(runner),
+    );
+    assert.equal(accepted.kind, "report");
+    if (accepted.kind !== "report") return;
+    assert.equal(accepted.code, 0, accepted.report.message);
+    assert.equal(accepted.report.agent, "copilot");
+    assert.equal(paneFor(runner).prepared[0]?.harnessType, "copilot");
+  });
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    await mkdir(join(configHome, "nautilus-bridge"), { recursive: true });
+    await writeFile(
+      join(configHome, "nautilus-bridge", "harness-models.json"),
+      JSON.stringify({ pi: [], copilot: ["gpt-x"] }),
+    );
+    const runner = new FakeRunner(fixture);
+    const refused = await runDelegateCommand(
+      [
+        "NBR-0006",
+        "--branch",
+        "feat/NBR-0006-sample",
+        "--base",
+        "main",
+        "--harness-type",
+        "copilot",
+        "--model",
+        "gpt-x",
+      ],
+      runner,
+      { ...environment(fixture), XDG_CONFIG_HOME: configHome },
+      logbookFor(runner),
+      paneFor(runner),
+    );
+    assert.equal(refused.kind, "report");
+    if (refused.kind !== "report") return;
+    assert.equal(refused.code, 3);
+    assert.match(refused.report.message, /Harness models need herdr-core/);
+    assert.equal(refused.report.claimed, false);
+    assert.equal(
+      logbookFor(runner).calls.some((call) => call.operation === "claim"),
+      false,
+    );
+  });
+});
+
 function harnessCheckCalls(runner: FakeRunner): FakeRunner["calls"] {
   return runner.calls
-    .filter(({ command }) => command === "/opt/bin/pi" || command === "/opt/bin/claude")
+    .filter(
+      ({ command }) => command === "/opt/bin/pi" || command === "/opt/bin/claude" || command === "/opt/bin/copilot",
+    )
     .map(({ command, args }) => ({ command: basename(command), args }));
 }
 
@@ -1364,7 +1421,7 @@ test("a resume stops before the claim when the Logbook cannot be read or records
     assert.equal(result.error?.code, "usage");
     assert.equal(
       result.message,
-      "The recorded harness type 'codex' is not one of: pi, claude. Pass --harness-type. Nothing was delegated.",
+      "The recorded harness type 'codex' is not one of: pi, claude, copilot. Pass --harness-type. Nothing was delegated.",
     );
     assert.deepEqual(harnessCheckCalls(runner), []);
     assert.equal(
@@ -2695,7 +2752,7 @@ test("rejects an unknown --harness-type before any command runs", async () => {
   const report = JSON.parse(output) as { error: { code: string; message: string; details: Record<string, unknown> } };
   assert.deepEqual(Object.keys(report), ["error"]);
   assert.equal(report.error.code, "usage");
-  assert.equal(report.error.message, "--harness-type must be one of pi, claude");
+  assert.equal(report.error.message, "--harness-type must be one of pi, claude, copilot");
   assert.equal(runner.calls.length, 0);
 });
 
@@ -2823,6 +2880,44 @@ test("given harness types and recorded models take priority over saved defaults"
   });
 });
 
+test("on herdr-core a delegated Copilot change starts with --allow-all-tools and its model", async () => {
+  await withFixture(async (fixture) => {
+    const configHome = join(fixture.root, "config");
+    await mkdir(join(configHome, "nautilus-bridge"), { recursive: true });
+    await writeFile(
+      join(configHome, "nautilus-bridge", "harness-models.json"),
+      JSON.stringify({ pi: [], copilot: ["gpt-x"] }),
+    );
+    const fake = new FakeRunner(fixture);
+    const hc = new InMemoryHc(() => 0, fake);
+    const runner = routedRunner(fake, { hc });
+    const { code, output } = await captureStdout(() =>
+      main(
+        [
+          "delegate",
+          "NBR-0006",
+          "--branch",
+          "feat/NBR-0006-sample",
+          "--base",
+          "main",
+          "--harness-type",
+          "copilot",
+          "--model",
+          "gpt-x",
+          "--json",
+        ],
+        runner,
+        { ...environment(fixture), XDG_CONFIG_HOME: configHome, HC_TERMINAL_ID: "t0" },
+        logbookFor(fake),
+      ),
+    );
+    assert.equal(code, 0, output);
+    const agent = hc.terminals.find((terminal) => terminal.labels["nautilus.role"] === "implementation");
+    assert.deepEqual(agent?.argv, ["/opt/bin/copilot", "--allow-all-tools", "--model", "gpt-x"]);
+    assert.equal(agent?.labels["nautilus.harness"], "copilot");
+  });
+});
+
 test("the Bridge offers the same agents as the picker script", async () => {
   const script = await readFile(PICKER, "utf8");
   const list = /^HARNESS_TYPES="([^"]*)"$/m.exec(script)?.[1];
@@ -2858,7 +2953,10 @@ test("usage output describes the delegate options", async () => {
   assert.match(output, /--base <ref>/);
   assert.match(output, /--resume/);
   assert.match(output, /--repo-path <path>/);
-  assert.match(output, /--harness-type <pi\|claude> +Harness that runs the implementation agent \(default: pi\)/);
+  assert.match(
+    output,
+    /--harness-type <pi\|claude\|copilot> +Harness that runs the implementation agent \(default: pi\)/,
+  );
   assert.doesNotMatch(output, /--agent/);
   assert.match(output, /--timeout <seconds>/);
   assert.match(output, /--json/);
@@ -4491,7 +4589,7 @@ test("review help shows its options", async () => {
   const { code, output } = await captureStdout(() => main(["review", "--help"]));
   assert.equal(code, 0);
   assert.match(output, /Usage: bridge review <change-id> \[options\]/);
-  assert.match(output, /--harness-type <pi\|claude>/);
+  assert.match(output, /--harness-type <pi\|claude\|copilot>/);
   assert.match(output, /--base <ref>/);
 });
 
@@ -5719,6 +5817,63 @@ test("with the setting on, a watcher delegation records Claude's trust on both b
       assert.equal(sentPrompts(runner).length, 1, backend);
     });
   }
+});
+
+function copilotTrusts(fixture: Fixture, path: string): boolean {
+  const file = join(fixture.root, ".copilot", "config.json");
+  if (!existsSync(file)) return false;
+  return ((JSON.parse(readFileSync(file, "utf8")) as { trustedFolders?: string[] }).trustedFolders ?? []).includes(
+    path,
+  );
+}
+
+test("with the setting on, a Copilot delegate and resume record Copilot's trust, never Claude's, on both backends", async () => {
+  for (const backend of ["herdr", "hc"] as const) {
+    for (const resume of [false, true]) {
+      await withFixture(async (fixture) => {
+        const runner = new FakeRunner(fixture);
+        writeTrustSetting(fixture, true);
+        if (resume) resumeExisting(runner, "copilot");
+        const deps = dependencies(fixture, runner);
+        deps.backend = backend;
+        const claim = logbookFor(runner).claim.bind(logbookFor(runner));
+        let checked = false;
+        logbookFor(runner).claim = async (...args) => {
+          assert.equal(copilotTrusts(fixture, fixture.repository), true);
+          assert.equal(preparedPane(runner), false);
+          checked = true;
+          return claim(...args);
+        };
+
+        const result = await delegate(options({ harnessType: "copilot", harnessTypeGiven: true, resume }), deps);
+
+        const label = `${backend} resume=${resume}`;
+        assert.equal(result.ok, true, `${label}: ${result.message}`);
+        assert.equal(checked, true, label);
+        assert.equal(result.trusted_repository, fixture.repository, label);
+        assert.equal(existsSync(claudeFile(fixture)), false, label);
+        assert.ok(printText(result).includes(`trusted in Copilot: ${fixture.repository}\n`), label);
+      });
+    }
+  }
+});
+
+test("a failed Copilot trust write warns and Copilot still starts", async () => {
+  await withFixture(async (fixture) => {
+    const runner = new FakeRunner(fixture);
+    writeTrustSetting(fixture, true);
+    mkdirSync(join(fixture.root, ".copilot", "config.json"), { recursive: true });
+
+    const result = await delegate(
+      options({ harnessType: "copilot", harnessTypeGiven: true }),
+      dependencies(fixture, runner),
+    );
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.trusted_repository, undefined);
+    assert.match(result.trust_warning ?? "", /could not record Copilot's trust for .*cannot read/);
+    assert.equal(sentPrompts(runner).length, 1);
+  });
 });
 
 test("with the setting off or missing, delegate neither reads nor writes Claude's file", async () => {

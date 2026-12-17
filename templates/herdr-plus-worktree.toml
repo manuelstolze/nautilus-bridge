@@ -18,7 +18,9 @@ description = "Harness picker and a terminal"
 # delegate looks for the harness picker.
 [[tabs]]
 name = "Agent"
-command = "<path to nautilus-bridge>/scripts/start-agent.sh"
+# The variable lets the picker start Copilot with --allow-all-tools, so an
+# unattended implementation agent does not wait for tool approvals.
+command = "NAUTILUS_HARNESS_ALLOW_ALL=1 <path to nautilus-bridge>/scripts/start-agent.sh"
 
 [[tabs]]
 name = "Terminal"

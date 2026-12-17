@@ -1,4 +1,5 @@
 import { describeCommandEvents } from "./command-log.ts";
+import { HARNESS_TYPE_NAMES } from "./harness-names.ts";
 import { changeIdArguments, jsonObject, noArguments, type BridgeCommand } from "./command-schema.ts";
 
 // The commands that queue, delegate, review, set up, and describe, after those of commands.ts.
@@ -13,7 +14,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
     options: jsonObject(
       {
         branch: { type: "string", description: "the implementation branch" },
-        "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
+        "harness-type": { type: "string", enum: [...HARNESS_TYPE_NAMES], description: "agent harness" },
         machine: {
           type: "string",
           description: "machine whose watcher may delegate the change; without it and --any-machine, this machine",
@@ -106,7 +107,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
     name: "settings",
     usage: [
       "[--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>]",
-      "[--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>] [--delegate-untargeted <on|off>] [--json]",
+      `[--harness-type <${HARNESS_TYPE_NAMES.join("|")}|default>] [--model <name|default>] [--trust-repository <on|off>] [--delegate-untargeted <on|off>] [--json]`,
     ],
     summary: "Shows this machine's Bridge settings, or changes one.",
     arguments: noArguments,
@@ -114,7 +115,11 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
       "max-agents": { type: "string", description: "maximum held changes, a whole number at least 1, or default" },
       "max-reviews": { type: "string", description: "maximum running reviews, a whole number at least 1, or default" },
       interval: { type: "string", description: "poll interval in seconds, a whole number at least 60, or default" },
-      "harness-type": { type: "string", enum: ["pi", "claude", "default"], description: "default delegation harness" },
+      "harness-type": {
+        type: "string",
+        enum: [...HARNESS_TYPE_NAMES, "default"],
+        description: "default delegation harness",
+      },
       model: { type: "string", description: "default model for the saved harness type, or default" },
       "trust-repository": {
         type: "string",
@@ -159,7 +164,7 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
     name: "trust",
     usage: ["<local-path> [--json]"],
     summary:
-      "Records Claude's trust for the main checkout of the Git repository at a local path, whatever the settings.",
+      "Records Claude's and Copilot's trust for the main checkout of the Git repository at a local path, whatever the settings.",
     arguments: {
       type: "array",
       prefixItems: [
@@ -177,10 +182,11 @@ export const SETUP_COMMANDS: BridgeCommand[] = [
     output: {
       type: "object",
       fields: {
-        ok: "whether Claude trusts the repository",
+        ok: "whether Claude and Copilot trust the repository",
         message: "the result message",
-        repository: "the main checkout path that Claude trusts",
-        result: "written when the trust flag was written, already when it was set",
+        repository: "the main checkout path that Claude and Copilot trust",
+        result: "Claude: written when the trust flag was written, already when it was set",
+        copilot_result: "Copilot: written when the folder was added to trustedFolders, already when it was listed",
       },
     },
     errors: ["usage", "not-a-repository", "external"],

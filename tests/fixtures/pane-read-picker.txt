@@ -1,1 +1,1 @@
-Nautilus harness type? [p] pi  [c] claude  (Enter = pi)
+Nautilus harness type? [p] pi  [c] claude  [g] copilot  (Enter = pi)

@@ -37,7 +37,9 @@ import {
 import { documentReading, oneLinePrompt } from "./delegate-prompt.ts";
 import { renderReviewPrompt, reviewAxes } from "./review-prompt.ts";
 import { harnessCheck } from "./harness-check.ts";
-import { claudeTrustFor, trustBeforeClaude, type ClaudeTrust } from "./claude-trust.ts";
+import { claudeTrustFor, type ClaudeTrust } from "./claude-trust.ts";
+import { copilotTrustFor, type CopilotTrust } from "./copilot-trust.ts";
+import { reviewTrust } from "./review-trust.ts";
 import { invalidBranchName } from "./repository.ts";
 import { listWorktrees, openWorkspace, WorktreeError } from "./worktree.ts";
 
@@ -95,6 +97,8 @@ export type ReviewReport = {
   tabs?: ReviewTabReport[];
   // The main checkout whose Claude trust this review recorded.
   trusted_repository?: string;
+  // The harnesses whose trust the run recorded, such as "Claude and Copilot".
+  trusted_in?: string;
   warnings?: string[];
 };
 
@@ -113,6 +117,7 @@ export type ReviewDependencies = {
   timeoutMs?: number;
   // The settings and Claude file for repository trust; the real ones by default.
   claudeTrust?: ClaudeTrust | undefined;
+  copilotTrust?: CopilotTrust | undefined;
 };
 
 function stop(code: ErrorCode, message: string, details: Partial<ReviewReport> = {}): ReviewReport {
@@ -256,18 +261,19 @@ export async function review(options: ReviewOptions, dependencies: ReviewDepende
   const warnings = repository.warning ? [repository.warning] : [];
   if (warnings.length) details.warnings = warnings;
 
-  // With the trustRepository setting on, record Claude's trust for the main
-  // checkout before any review tab opens: for Claude, and for the Herdr TUI
-  // picker, whose harness is not known yet (ADR 0042).
-  if (harnessType !== "pi") {
-    const trust = trustBeforeClaude(
-      runner,
-      repository.path,
-      dependencies.claudeTrust ?? claudeTrustFor(environment, dependencies.homeDirectory),
-    );
-    for (const text of trust.warnings) if (!warnings.includes(text)) warnings.push(text);
-    if (warnings.length) details.warnings = warnings;
-    if (trust.trusted) details.trusted_repository = trust.trusted;
+  // With the trustRepository setting on, record the harness's trust for the
+  // main checkout before any review tab opens: Claude's for Claude, Copilot's
+  // for Copilot, and both for the Herdr TUI picker, whose harness is not known
+  // yet (ADR 0042, ADR 0049). Pi needs none.
+  const trusted = reviewTrust(runner, repository.path, harnessType, {
+    claude: dependencies.claudeTrust ?? claudeTrustFor(environment, dependencies.homeDirectory),
+    copilot: dependencies.copilotTrust ?? copilotTrustFor(environment, dependencies.homeDirectory),
+  });
+  for (const text of trusted.warnings) if (!warnings.includes(text)) warnings.push(text);
+  if (warnings.length) details.warnings = warnings;
+  if (trusted.repository) {
+    details.trusted_repository = trusted.repository;
+    details.trusted_in = trusted.tools.join(" and ");
   }
 
   // A review stays on the backend that started the change (D3).

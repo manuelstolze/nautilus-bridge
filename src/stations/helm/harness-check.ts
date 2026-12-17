@@ -37,6 +37,18 @@ export const HARNESS_HINTS: Record<HarnessType, HarnessHint> = {
       return `The agent may be asking whether to trust the folder; answer it ${where} and resume with --resume. See ${SETUP_GUIDE}.`;
     },
   },
+  copilot: {
+    name: "Copilot",
+    // Copilot has no status command that checks the login without contacting
+    // GitHub, so the check only runs the program (NBR-0150).
+    command: ["copilot", "--version"],
+    cause: "Copilot does not run on this machine",
+    fix: "Install GitHub Copilot CLI (brew install copilot-cli), start copilot once and log in with /login, then try again.",
+    blocked: (place) => {
+      const where = place.kind === "hc" ? `with hc attach ${place.address}` : "in the pane";
+      return `Copilot may be asking whether to trust the folder or to log in; answer it ${where} and resume with --resume. See ${SETUP_GUIDE}.`;
+    },
+  },
   pi: {
     name: "Pi",
     command: ["pi", "--list-models"],
@@ -133,6 +145,7 @@ function statusProblem(runner: Runner, harness: HarnessType, program: string): s
   if (result.code !== 0) {
     return problem(harness, `${command} failed with exit code ${result.code}: ${outputText(result) || "no output"}`);
   }
+  if (harness === "copilot") return undefined;
   return harness === "claude" ? claudeProblem(result, command) : piProblem(result, command);
 }
 

@@ -43,6 +43,7 @@ import { addWarnings, forward, keeping, reportStatus, stop, type Report } from "
 import { createHcAgentPane, ensureRepositorySpace, hcVersionProblem } from "./hc-agent-pane.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { claudeTrustFor, trustBeforeClaude, type ClaudeTrust } from "./claude-trust.ts";
+import { copilotTrustFor, trustBeforeCopilot, type CopilotTrust } from "./copilot-trust.ts";
 
 // `bridge delegate` sends an approved change to an implementation agent in a
 // worktree; delegate-command.ts reads its arguments, and delegate-queued.ts
@@ -90,6 +91,7 @@ export type Dependencies = {
   hostname?: (() => string) | undefined;
   // The settings and Claude file for repository trust; the real ones by default.
   claudeTrust?: ClaudeTrust | undefined;
+  copilotTrust?: CopilotTrust | undefined;
 };
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
@@ -287,15 +289,23 @@ export async function delegate(options: DelegateOptions, dependencies: Dependenc
     harnessProgram = { harness, path: checked.program };
   }
 
-  // With the trustRepository setting on, record Claude's trust for the
-  // repository's main checkout before the claim and the Claude start, so
-  // Claude does not stop at its trust dialog (ADR 0042).
-  if (harness === "claude") {
-    const trust = trustBeforeClaude(
-      runner,
-      repositoryPath,
-      dependencies.claudeTrust ?? claudeTrustFor(environment, homeDirectory),
-    );
+  // With the trustRepository setting on, record the harness's trust for the
+  // repository's main checkout before the claim and the start, so Claude or
+  // Copilot does not stop at its trust question (ADR 0042, ADR 0049). A
+  // Copilot session never gets Claude's trust.
+  if (harness === "claude" || harness === "copilot") {
+    const trust =
+      harness === "claude"
+        ? trustBeforeClaude(
+            runner,
+            repositoryPath,
+            dependencies.claudeTrust ?? claudeTrustFor(environment, homeDirectory),
+          )
+        : trustBeforeCopilot(
+            runner,
+            repositoryPath,
+            dependencies.copilotTrust ?? copilotTrustFor(environment, homeDirectory),
+          );
     for (const text of trust.warnings) if (!warnings.includes(text)) warnings.push(text);
     if (trust.trusted) baseDetails.trusted_repository = trust.trusted;
     if (trust.failure) baseDetails.trust_warning = trust.failure;

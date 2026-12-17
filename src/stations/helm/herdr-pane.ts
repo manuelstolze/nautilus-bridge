@@ -358,6 +358,9 @@ export async function prepareAgent(
   herdrName: string,
   timeoutMs: number,
   runtime: Runtime,
+  // Copilot started in a plain shell gets --allow-all-tools for implementation
+  // and specify sessions, never for review (constitution rule II, ADR 0049).
+  allowAllTools = false,
 ): Promise<{ status: AgentStatus; workspace?: string | undefined; error?: string | undefined }> {
   const start = runtime.now();
   const deadline = start + timeoutMs;
@@ -380,7 +383,16 @@ export async function prepareAgent(
       return { status: current.status, workspace: current.workspace };
     }
     if (runtime.now() - start >= gracePeriod && shellInForeground(runner, paneId)) {
-      const started = runner.run("herdr", ["agent", "start", herdrName, "--kind", agent, "--pane", paneId]);
+      const started = runner.run("herdr", [
+        "agent",
+        "start",
+        herdrName,
+        "--kind",
+        agent,
+        "--pane",
+        paneId,
+        ...(agent === "copilot" && allowAllTools ? ["--", "--allow-all-tools"] : []),
+      ]);
       if (started.code !== 0) {
         const after = getPaneStatus(runner, paneId);
         return {

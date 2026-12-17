@@ -1,6 +1,7 @@
 import { describeCommandEvents } from "./command-log.ts";
 import { jsonObject, noArguments, type BridgeCommand } from "./command-schema.ts";
 import { SETUP_COMMANDS } from "./commands-setup.ts";
+import { HARNESS_TYPE_NAMES } from "./harness-names.ts";
 import { describeEvents } from "./watch-events.ts";
 
 export type { BridgeCommand } from "./command-schema.ts";
@@ -125,7 +126,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         branch: { type: "string", description: "the implementation branch" },
         base: { type: "string", description: "the target branch or ref" },
         "repo-path": { type: "string", description: "local path to the target repository" },
-        "harness-type": { type: "string", enum: ["pi", "claude"], description: "agent harness" },
+        "harness-type": { type: "string", enum: [...HARNESS_TYPE_NAMES], description: "agent harness" },
         resume: { type: "boolean", description: "resume an existing worktree" },
         model: { type: "string", description: "harness model from this machine's published list" },
         review: { type: "boolean", description: "have the agent add the nautilus-review label to the merge request" },
@@ -157,7 +158,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         base: "the branch used as the base",
         agent: "the agent harness",
         agent_status: "the agent status after sending the prompt",
-        trusted_repository: "the main checkout whose Claude trust this run recorded, when the setting is on",
+        trusted_repository: "the main checkout whose Claude or Copilot trust this run recorded, when the setting is on",
         trust_warning: "why Claude's trust could not be recorded, when the setting is on",
         warnings: "non-blocking warnings",
       },
@@ -212,7 +213,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
       branch: { type: "string", description: "the change's branch when none is recorded" },
       base: { type: "string", description: "the base to compare with" },
       "repo-path": { type: "string", description: "local path to the target repository" },
-      "harness-type": { type: "string", enum: ["pi", "claude"], description: "harness for the review agents" },
+      "harness-type": { type: "string", enum: [...HARNESS_TYPE_NAMES], description: "harness for the review agents" },
       unrecorded: { type: "boolean", description: "read an unrecorded change from the temporary folder" },
       json: { type: "boolean", description: "print the result as JSON" },
     }),
@@ -232,7 +233,9 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         uncommitted_changes: "whether the worktree had uncommitted changes, which are not reviewed",
         report: "the review report folder",
         tabs: "each review axis with its tab, pane, harness type, status, axis file, and outcome",
-        trusted_repository: "the main checkout whose Claude trust this review recorded, when the setting is on",
+        trusted_repository:
+          "the main checkout whose Claude or Copilot trust this review recorded, when the setting is on",
+        trusted_in: "the harnesses whose trust this review recorded: Claude, Copilot, or both",
         warnings: "non-blocking warnings",
       },
     },
@@ -295,7 +298,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
   },
   {
     name: "specify",
-    usage: ["<repository-id> --readiness [--harness-type <pi|claude>] [--json]"],
+    usage: [`<repository-id> --readiness [--harness-type <${HARNESS_TYPE_NAMES.join("|")}>] [--json]`],
     summary:
       "Opens an agent session that specifies a change with bridge-specify; --readiness asks it to make the repository agent-ready.",
     arguments: {
@@ -316,7 +319,7 @@ export const BRIDGE_COMMANDS: BridgeCommand[] = [
         readiness: { type: "boolean", description: "ask the session to make the repository agent-ready; required" },
         "harness-type": {
           type: "string",
-          enum: ["pi", "claude"],
+          enum: [...HARNESS_TYPE_NAMES],
           description: "harness for the session (default: claude)",
         },
         json: { type: "boolean", description: "print the result as JSON" },

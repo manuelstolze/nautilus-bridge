@@ -155,3 +155,18 @@ function claudeUsage(input: number, output: number, cacheRead: number, cacheCrea
     cache_creation_input_tokens: cacheCreation,
   };
 }
+
+test("a Copilot change has no usage source, so its usage is unavailable without an error", async () => {
+  const home = await mkdtemp(join(tmpdir(), "bridge-usage-"));
+  try {
+    // Copilot's own session store is not read, whatever it holds.
+    await mkdir(join(home, ".copilot", "session-state"), { recursive: true });
+    const result = await readDelegationUsage(WORKTREE, CHANGE, home, "copilot");
+    assert.equal(result.status, "unavailable");
+    assert.equal(result.harnessType, "copilot");
+    assert.equal(result.sessions, 0);
+    assert.equal(result.reason, "no harness session folders were found");
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

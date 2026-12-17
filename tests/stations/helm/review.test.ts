@@ -151,6 +151,10 @@ function harnessAnswer(fake: HarnessFake, program: string, args: string[]): Comm
     fake.calls.push(command);
     return fake.answers.get(command) ?? { code: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
   }
+  if (command === "copilot" && args[0] === "--version") {
+    fake.calls.push(command);
+    return fake.answers.get(command) ?? { code: 0, stdout: "GitHub Copilot CLI 1.0.128.\n", stderr: "" };
+  }
   if (command === "pi" && args[0] === "--list-models") {
     fake.calls.push(command);
     return fake.answers.get(command) ?? { code: 0, stdout: "provider  model\nopencode  big-pickle\n", stderr: "" };
@@ -589,7 +593,7 @@ test("an unknown option is a usage error", async () => {
   assert.equal(report.error?.code, "usage");
   assert.equal(report.message, "unknown option: --resume");
   assert.deepEqual(parseReviewOptions(["NBR-0006", "--harness-type", "vim"]), {
-    error: "--harness-type must be one of pi, claude",
+    error: "--harness-type must be one of pi, claude, copilot",
   });
   assert.equal(parseReviewOptions(["--help"]), "help");
 });
@@ -763,6 +767,22 @@ const gitRunner: Runner = {
   },
 };
 
+test("on herdr-core a Copilot review starts copilot without --allow-all-tools", async () => {
+  const world = hcWorld([change({ harnessType: "copilot" })]);
+  try {
+    const report = await review(options({ repoPath: world.repository }), world.dependencies);
+    assert.equal(report.ok, true, report.message);
+    const reviewers = world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review");
+    assert.ok(reviewers.length > 0);
+    for (const terminal of reviewers) {
+      assert.deepEqual(terminal.argv, ["/opt/bin/copilot"]);
+      assert.equal(terminal.labels["nautilus.harness"], "copilot");
+    }
+  } finally {
+    world.cleanup();
+  }
+});
+
 test("on herdr-core a review opens one labelled hc terminal per axis and records their addresses", async () => {
   const world = hcWorld();
   try {
@@ -875,7 +895,7 @@ test("on herdr-core a review without a harness type opens no terminal, because t
   try {
     const report = await review(options({ repoPath: world.repository }), world.dependencies);
     assert.equal(report.ok, false);
-    assert.match(report.message, /herdr-core has no harness picker\. Pass --harness-type <pi\|claude>/);
+    assert.match(report.message, /herdr-core has no harness picker\. Pass --harness-type <pi\|claude\|copilot>/);
     assert.equal(world.hc.terminals.filter((terminal) => terminal.labels["nautilus.role"] === "review").length, 0);
   } finally {
     world.cleanup();
@@ -974,6 +994,14 @@ function claudeTrusts(root: string, path: string): boolean {
   return value.projects?.[path]?.hasTrustDialogAccepted === true;
 }
 
+function copilotTrusts(root: string, path: string): boolean {
+  const file = join(root, ".copilot", "config.json");
+  if (!existsSync(file)) return false;
+  return ((JSON.parse(readFileSync(file, "utf8")) as { trustedFolders?: string[] }).trustedFolders ?? []).includes(
+    path,
+  );
+}
+
 // Asserts at every tab that opens that the trust flag is already written.
 function assertTrustBeforeTabs(dependencies: ReviewDependencies, root: string, path: string): { opened: number } {
   const state = { opened: 0 };
@@ -1002,9 +1030,57 @@ test("with the setting on, review on Herdr TUI records Claude's trust before its
       if (harnessType === "claude") assert.equal(report.ok, true, report.message);
       assert.ok(tabs.opened > 0);
       assert.equal(report.trusted_repository, repository);
-      assert.ok(reviewText(report).includes(`trusted in Claude: ${repository}\n`));
+      const tools = harnessType === "claude" ? "Claude" : "Claude and Copilot";
+      assert.ok(reviewText(report).includes(`trusted in ${tools}: ${repository}\n`));
+      assert.equal(copilotTrusts(root, repository), harnessType === null);
     });
   }
+});
+
+test("a Copilot review records only Copilot's trust, before its tabs", async () => {
+  await withWorld({ changes: [change({ harnessType: "copilot" })] }, async ({ repository, root, dependencies }) => {
+    writeTrustSetting(root, true);
+    const open = dependencies.reviewTabs.open.bind(dependencies.reviewTabs);
+    let opened = 0;
+    dependencies.reviewTabs = {
+      ...dependencies.reviewTabs,
+      open: async (...args) => {
+        assert.equal(copilotTrusts(root, repository), true);
+        opened += 1;
+        return open(...args);
+      },
+    };
+
+    const report = await review(options({ repoPath: repository }), dependencies);
+
+    assert.equal(report.ok, true, report.message);
+    assert.ok(opened > 0);
+    assert.equal(report.trusted_in, "Copilot");
+    assert.ok(reviewText(report).includes(`trusted in Copilot: ${repository}\n`));
+    assert.equal(existsSync(join(root, ".claude.json")), false);
+  });
+});
+
+test("a Claude review writes no Copilot file and a Pi review writes neither", async () => {
+  for (const harnessType of ["claude", "pi"] as const) {
+    await withWorld({ changes: [change({ harnessType })] }, async ({ repository, root, dependencies }) => {
+      writeTrustSetting(root, true);
+      const report = await review(options({ repoPath: repository }), dependencies);
+      assert.equal(report.ok, true, report.message);
+      assert.equal(existsSync(join(root, ".copilot", "config.json")), false);
+      assert.equal(existsSync(join(root, ".claude.json")), harnessType === "claude");
+    });
+  }
+});
+
+test("a failed Copilot trust write in review warns with the folder and the review goes on", async () => {
+  await withWorld({ changes: [change({ harnessType: "copilot" })] }, async ({ repository, root, dependencies }) => {
+    writeTrustSetting(root, true);
+    mkdirSync(join(root, ".copilot", "config.json"), { recursive: true });
+    const report = await review(options({ repoPath: repository }), dependencies);
+    assert.equal(report.ok, true, report.message);
+    assert.match(reviewText(report), /\nwarning: could not record Copilot's trust for .*repository: cannot read/);
+  });
 });
 
 test("with the setting on, review on herdr-core records Claude's trust for the main checkout", async () => {

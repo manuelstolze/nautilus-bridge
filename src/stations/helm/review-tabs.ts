@@ -20,6 +20,9 @@ import {
 // The harness picker, which a new tab starts in its plain shell.
 export const PICKER_PATH = fileURLToPath(new URL("../../../scripts/start-agent.sh", import.meta.url));
 
+// The variable that makes the harness picker start Copilot with --allow-all-tools.
+const ALLOW_ALL_VARIABLE = "NAUTILUS_HARNESS_ALLOW_ALL";
+
 export type ReviewTabOptions = {
   workspace: string;
   worktreePath: string;
@@ -35,6 +38,9 @@ export type ReviewTabOptions = {
   // shell.
   herdrName: string;
   pickerPath?: string;
+  // Starts Copilot with --allow-all-tools: a specify session sets it, a review
+  // never does (constitution rule II, ADR 0049).
+  allowAllTools?: boolean;
   // The change ID and review axis that herdr-core terminals are labelled
   // with; Herdr TUI does not use them.
   changeId?: string;
@@ -71,6 +77,7 @@ async function startPicker(
   paneId: string,
   pickerPath: string,
   timeoutMs: number,
+  allowAllTools: boolean,
 ): Promise<{
   status: AgentStatus;
   agent?: string | undefined;
@@ -83,7 +90,12 @@ async function startPicker(
     const current = getPaneStatus(runner, paneId);
     if (current.agent || paneShowsPicker(runner, paneId)) return current;
     if (!started && shellInForeground(runner, paneId)) {
-      const run = runner.run("herdr", ["pane", "run", paneId, shellQuoted(pickerPath)]);
+      const run = runner.run("herdr", [
+        "pane",
+        "run",
+        paneId,
+        `${allowAllTools ? `${ALLOW_ALL_VARIABLE}=1 ` : ""}${shellQuoted(pickerPath)}`,
+      ]);
       if (run.code !== 0) {
         return {
           ...current,
@@ -138,7 +150,15 @@ async function openReviewTab(
   }
   if (!paneId) return failure("Herdr opened a tab but returned no root pane.", details);
 
-  const picker = await startPicker(runner, runtime, paneId, options.pickerPath ?? PICKER_PATH, options.timeoutMs);
+  const allowAllTools = options.allowAllTools === true;
+  const picker = await startPicker(
+    runner,
+    runtime,
+    paneId,
+    options.pickerPath ?? PICKER_PATH,
+    options.timeoutMs,
+    allowAllTools,
+  );
   if (picker.error) return failure(picker.error, { ...details, agent_status: picker.status });
   if (options.harnessType) {
     const prepared = await prepareAgent(
@@ -148,6 +168,7 @@ async function openReviewTab(
       options.herdrName,
       options.timeoutMs,
       runtime,
+      allowAllTools,
     );
     if (prepared.error) return failure(prepared.error, { ...details, agent_status: prepared.status });
   }

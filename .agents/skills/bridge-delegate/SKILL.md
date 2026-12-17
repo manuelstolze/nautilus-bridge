@@ -51,7 +51,7 @@ Use this path when `bridge watch` marks a change as needing the change owner.
 2. Run inside Herdr TUI or herdr-core from the Bridge repository root:
 
    ```sh
-   bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude>] [--model <name>] [--repo-path <path>] [--resume] [--review] [--with-review] [--timeout <seconds>] [--json]
+   bridge delegate <change-id> --branch <branch> --base <ref> [--unrecorded] [--harness-type <pi|claude|copilot>] [--model <name>] [--repo-path <path>] [--resume] [--review] [--with-review] [--timeout <seconds>] [--json]
    ```
 
    A recorded change ID has the form `<KEY>-<NNNN>`, such as `NBR-0006`. An unrecorded change ID has the form `<repository-id>/<slug>`, and you pass `--unrecorded`. Pass `--json` so a failure includes `error.code`, `error.message`, and `error.details`.

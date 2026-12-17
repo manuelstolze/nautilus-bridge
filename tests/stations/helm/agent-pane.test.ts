@@ -397,7 +397,7 @@ test("stops a resume when the worktree's agent is unknown and --harness-type is 
     const failure = await refused(world, { resume: true });
     assert.equal(
       failure.message,
-      "The worktree's agent is unknown. Resume it with --harness-type <pi|claude>. No prompt was sent.",
+      "The worktree's agent is unknown. Resume it with --harness-type <pi|claude|copilot>. No prompt was sent.",
     );
     assert.deepEqual(failure.details, {
       ...(pane.agent ? { agent: pane.agent } : {}),
@@ -533,6 +533,7 @@ test("answers the harness picker with the requested agent's key", async () => {
   for (const [harnessType, key] of [
     ["claude", "c"],
     ["pi", "p"],
+    ["copilot", "g"],
   ] as const) {
     const world = setup({ content: "picker", agent: undefined });
     const ready = await prepared(world, { harnessType, harnessTypeGiven: harnessType !== "pi" });
@@ -576,6 +577,17 @@ test("starts the requested agent in a plain shell after the grace period", async
     );
     assert.equal((await ready.send(PROMPT)).ok, true);
   }
+});
+
+test("starts Copilot in a plain shell with --allow-all-tools after the grace period", async () => {
+  const world = setup({ content: "shell", agent: undefined });
+  const ready = await prepared(world, { harnessType: "copilot", harnessTypeGiven: true, timeoutMs: 120_000 });
+  assert.equal(ready.harnessType, "copilot");
+  assert.deepEqual(
+    world.herdr.herdrCalls().filter((args) => args[0] === "agent"),
+    [["agent", "start", "nbr-0006", "--kind", "copilot", "--pane", "pane-new", "--", "--allow-all-tools"]],
+  );
+  assert.equal((await ready.send(PROMPT)).ok, true);
 });
 
 test("starts the agent in a plain shell when the timeout is shorter than the grace period", async () => {
@@ -925,6 +937,34 @@ test("a review tab opens in the worktree's workspace, answers the picker, and se
     "review spec",
     "--no-focus",
   ]);
+});
+
+test("a review tab starts the picker without NAUTILUS_HARNESS_ALLOW_ALL and starts Copilot without flags", async () => {
+  const world = reviewWorld();
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(
+    reviewOptions({ harnessType: "copilot" }),
+  );
+  assert.equal(opened.ok, true, opened.ok ? "" : opened.message);
+  const { tab } = opened as { tab: ReviewTab };
+  const pane = world.herdr.pane(tab.pane)!;
+  assert.deepEqual(pane.keys, ["g"]);
+  assert.deepEqual(pane.sent, [`'${PICKER}'`]);
+  assert.equal(
+    world.herdr.herdrCalls().some((args) => args.join(" ").includes("NAUTILUS_HARNESS_ALLOW_ALL")),
+    false,
+  );
+});
+
+test("a specify tab sets NAUTILUS_HARNESS_ALLOW_ALL=1 for the picker", async () => {
+  const world = reviewWorld();
+  const opened = await createReviewTabs({ runner: world.herdr, runtime: world.runtime }).open(
+    reviewOptions({ harnessType: "copilot", allowAllTools: true }),
+  );
+  assert.equal(opened.ok, true, opened.ok ? "" : opened.message);
+  const { tab } = opened as { tab: ReviewTab };
+  const pane = world.herdr.pane(tab.pane)!;
+  assert.deepEqual(pane.keys, ["g"]);
+  assert.deepEqual(pane.sent, [`NAUTILUS_HARNESS_ALLOW_ALL=1 '${PICKER}'`]);
 });
 
 test("without a harness type the review tab's picker stays open for the change owner", async () => {

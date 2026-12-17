@@ -109,6 +109,8 @@ export async function readDelegationUsage(
   }
 }
 
+// Copilot has no entry: its session store is not read, so a Copilot change
+// reports its usage as unavailable (NBR-0150).
 function sessionDirectories(worktreePath: string, homeDirectory: string): Array<{ harness: Harness; path: string }> {
   return [
     {

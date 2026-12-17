@@ -13,7 +13,7 @@ test("lists Claude aliases and only default for Pi when the config is missing", 
   const home = temporaryDirectory();
   try {
     assert.deepEqual(harnessModels({}, home), {
-      models: { claude: ["default", "opus", "sonnet", "haiku"], pi: ["default"] },
+      models: { claude: ["default", "opus", "sonnet", "haiku"], pi: ["default"], copilot: ["default"] },
       warnings: [],
     });
   } finally {
@@ -31,6 +31,7 @@ test("reads Pi models from XDG_CONFIG_HOME and removes duplicate defaults", () =
     assert.deepEqual(result.models, {
       claude: ["default", "opus", "sonnet", "haiku"],
       pi: ["default", "openai/gpt-5"],
+      copilot: ["default"],
     });
     assert.deepEqual(result.warnings, []);
   } finally {
@@ -69,14 +70,44 @@ test("an unreadable config uses the default and reports a warning", () => {
 
   assert.deepEqual(result.models.pi, ["default"]);
   assert.deepEqual(result.warnings, [
-    "Cannot read harness model config /unused-home/.config/nautilus-bridge/harness-models.json: permission denied; using default for pi.",
+    "Cannot read harness model config /unused-home/.config/nautilus-bridge/harness-models.json: permission denied; using default for pi and copilot.",
   ]);
 });
 
 test("checks a model against the selected harness list", () => {
-  const models = { claude: ["default", "opus"], pi: ["default", "openai/gpt-5"] };
+  const models = { claude: ["default", "opus"], pi: ["default", "openai/gpt-5"], copilot: ["default", "gpt-x"] };
 
   assert.equal(isKnownModel("claude", "opus", models), true);
   assert.equal(isKnownModel("claude", "openai/gpt-5", models), false);
   assert.equal(isKnownModel("pi", "openai/gpt-5", models), true);
+  assert.equal(isKnownModel("copilot", "gpt-x", models), true);
+  assert.equal(isKnownModel("copilot", "openai/gpt-5", models), false);
+});
+
+test("reads Copilot models next to Pi models and removes duplicate defaults", () => {
+  const result = harnessModels({}, "/unused-home", () =>
+    JSON.stringify({ pi: ["a/b"], copilot: ["gpt-x", "default"] }),
+  );
+
+  assert.deepEqual(result.models.copilot, ["default", "gpt-x"]);
+  assert.deepEqual(result.models.pi, ["default", "a/b"]);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("a config without a Copilot list allows only default for Copilot, without a warning", () => {
+  const result = harnessModels({}, "/unused-home", () => JSON.stringify({ pi: ["a/b"] }));
+
+  assert.deepEqual(result.models.copilot, ["default"]);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("an invalid Copilot list allows only default for Copilot and warns with the file name", () => {
+  const path = "/unused-home/.config/nautilus-bridge/harness-models.json";
+  const result = harnessModels({}, "/unused-home", () => JSON.stringify({ pi: ["a/b"], copilot: ["gpt x", 42] }));
+
+  assert.deepEqual(result.models.copilot, ["default"]);
+  assert.deepEqual(result.models.pi, ["default", "a/b"]);
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], new RegExp(path.replaceAll(".", "\\.")));
+  assert.match(result.warnings[0], /copilot/);
 });

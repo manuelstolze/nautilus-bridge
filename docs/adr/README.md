@@ -68,6 +68,7 @@ Each ADR with its status, as its frontmatter holds it:
 - [ADR 0046: The deck and the package carry only consumer material](0046-the-deck-and-the-package-carry-only-consumer-material.md) (accepted)
 - [ADR 0047: The viewer changes watcher settings through the settings command](0047-the-viewer-changes-watcher-settings-through-the-settings-command.md) (accepted)
 - [ADR 0048: A queued change targets the queuing machine](0048-a-queued-change-targets-the-queuing-machine.md) (accepted)
+- [ADR 0049: The Bridge records Copilot's folder trust and starts implementation agents with all tools allowed](0049-the-bridge-records-copilot-trust-and-starts-implementation-agents-with-all-tools-allowed.md) (accepted)
 
 ## Follow-up tasks
 

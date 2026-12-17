@@ -13,6 +13,7 @@ import { checkModuleVersion } from "../../shared/versions.ts";
 import { createReviewTabs, type AgentStatus, type ReviewTabs, type Runtime } from "./agent-pane.ts";
 import { BACKEND_NAMES, detectBackend, NOT_IN_HERDR_MESSAGE, type Backend } from "./backend.ts";
 import { claudeTrustFor, trustFolderBeforeClaude, type ClaudeTrust } from "./claude-trust.ts";
+import { copilotTrustFor, trustFolderBeforeCopilot, type CopilotTrust } from "./copilot-trust.ts";
 import { harnessCheck } from "./harness-check.ts";
 import { HARNESS_TYPE_NAMES, HERDR_AGENT_NAME, isHarnessType, type HarnessType } from "./harness-types.ts";
 import {
@@ -62,6 +63,7 @@ export type SpecifyDependencies = {
   homeDirectory?: string;
   // What records Claude's trust for the deck; defaults to the real files.
   trust?: ClaudeTrust;
+  copilotTrust?: CopilotTrust;
   modules?: ModuleDiscovery;
   backend?: Backend;
   // The Herdr TUI tabs; herdr-core starts its terminal directly.
@@ -76,7 +78,7 @@ export type SpecifyCommandResult =
 
 export function specifyUsage(): string {
   return [
-    "Usage: bridge specify <repository-id> --readiness [--harness-type <pi|claude>] [--json]",
+    `Usage: bridge specify <repository-id> --readiness [--harness-type <${HARNESS_TYPE_NAMES.join("|")}>] [--json]`,
     "",
     "Opens an agent session in the repository's herdr-app space or Herdr TUI workspace, with",
     "the deck as its working directory, and asks it to make the repository agent-ready with",
@@ -212,6 +214,11 @@ export async function specify(options: SpecifyOptions, dependencies: SpecifyDepe
     const { warnings } = trustFolderBeforeClaude(cwd, trust);
     if (warnings.length) details.warnings = warnings;
   }
+  if (options.harnessType === "copilot") {
+    const trust = dependencies.copilotTrust ?? copilotTrustFor(environment, home);
+    const { warnings } = trustFolderBeforeCopilot(cwd, trust);
+    if (warnings.length) details.warnings = warnings;
+  }
 
   const session = {
     repository,
@@ -268,6 +275,7 @@ async function openHcSession(
     program: session.program,
     labels: { [ROLE_LABEL]: "specify" },
     space,
+    allowAllTools: true,
   });
   if (!started.ok) return stop("external", started.error, details);
   const waited = await waitForHcAgent(runner, started.address, timeoutMs, runtime);
@@ -318,6 +326,7 @@ async function openHerdrSession(
     harnessProgram: session.program,
     timeoutMs,
     herdrName: specifyAgentName(session.repository),
+    allowAllTools: true,
   });
   if (!tab.ok) return stop("external", tab.message, details);
   const sent = await tab.tab.send(session.prompt);

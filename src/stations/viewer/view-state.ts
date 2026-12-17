@@ -177,7 +177,7 @@ export const SETTING_FLAGS: Record<SettingName, string> = {
 // sets "off".
 export const SWITCH_VALUES = ["off", "on"];
 
-export const HARNESS_TYPES = ["claude", "pi"];
+export const HARNESS_TYPES = ["claude", "pi", "copilot"];
 
 export const RENDERED_DOCUMENT_CACHE = new Map<string, RenderedLine[]>();
 
