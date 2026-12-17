@@ -258,6 +258,9 @@ export function startHcAgent(
     name?: string | undefined;
     program?: string | undefined;
     model?: string | undefined;
+    // Implementation and specify sessions run Copilot without tool approvals;
+    // review agents never do (constitution rule II, ADR 0050).
+    allowAllTools?: boolean | undefined;
   },
 ): { ok: true; address: string } | { ok: false; error: string } {
   const changeId = options.labels[CHANGE_LABEL];
@@ -286,6 +289,7 @@ export function startHcAgent(
       ...(options.model && options.model !== "default" ? { [HARNESS_MODEL_LABEL]: options.model } : {}),
     }),
     program,
+    ...(options.agent === "copilot" && options.allowAllTools ? ["--allow-all-tools"] : []),
     ...(options.model && options.model !== "default" ? ["--model", options.model] : []),
   ]);
   if (started.code !== 0) {

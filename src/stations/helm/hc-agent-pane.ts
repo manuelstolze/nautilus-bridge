@@ -194,7 +194,15 @@ async function prepare(
   // Without a live agent, start one and wait until it is ready.
   if (!address || !ready(status)) {
     const program = options.harnessProgram?.harness === agent ? options.harnessProgram.path : undefined;
-    const started = startHcAgent(runner, { cwd: worktreePath, agent, labels, name: options.herdrName, program, model });
+    const started = startHcAgent(runner, {
+      cwd: worktreePath,
+      agent,
+      labels,
+      name: options.herdrName,
+      program,
+      model,
+      allowAllTools: true,
+    });
     if (!started.ok) return failure(started.error, { ...found, worktree: worktreePath, agent_status: "missing" });
     address = started.address;
     const waited = await waitForHcAgent(runner, address, options.timeoutMs, runtime);

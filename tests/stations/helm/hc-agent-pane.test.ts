@@ -81,7 +81,7 @@ function withWorld(body: (world: World) => Promise<void>): Promise<void> {
   const home = join(root, "home");
   const bin = join(root, "bin");
   mkdirSync(bin);
-  for (const name of ["claude", "pi"]) {
+  for (const name of ["claude", "pi", "copilot"]) {
     writeFileSync(join(bin, name), "#!/bin/sh\nexit 0\n");
     chmodSync(join(bin, name), 0o755);
   }
@@ -271,6 +271,72 @@ test("starts a non-default model with a model argument and terminal label", asyn
     assert.equal(terminal.labels["nautilus.model"], "opus");
     const run = world.hc.hcCalls().find((args) => args[0] === "run")!;
     assert.deepEqual(run.slice(-3), [join(world.bin, "claude"), "--model", "opus"]);
+  });
+});
+
+test("a delegated Copilot change starts with --allow-all-tools, its model, and the harness labels", async () => {
+  await withWorld(async (world) => {
+    const prepared = await pane(world).prepare(options(world, { harnessType: "copilot", model: "gpt-x" }));
+    assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
+
+    const [terminal] = world.hc.terminals;
+    assert.deepEqual(terminal.argv, [join(world.bin, "copilot"), "--allow-all-tools", "--model", "gpt-x"]);
+    assert.equal(terminal.labels["nautilus.harness"], "copilot");
+    assert.equal(terminal.labels["nautilus.model"], "gpt-x");
+    assert.equal(terminal.labels["nautilus.change"], "NBR-0006");
+    assert.equal(terminal.labels["nautilus.role"], "implementation");
+  });
+});
+
+test("a Copilot change with model default adds no --model", async () => {
+  await withWorld(async (world) => {
+    const prepared = await pane(world).prepare(options(world, { harnessType: "copilot", model: "default" }));
+    assert.equal(prepared.ok, true, prepared.ok ? "" : prepared.message);
+
+    const [terminal] = world.hc.terminals;
+    assert.deepEqual(terminal.argv, [join(world.bin, "copilot"), "--allow-all-tools"]);
+    assert.equal(terminal.labels["nautilus.model"], undefined);
+  });
+});
+
+test("--allow-all-tools is for Copilot only and only when the start option asks for it", async () => {
+  await withWorld(async (world) => {
+    const labels = { "nautilus.change": "NBR-0006" };
+    const program = join(world.bin, "copilot");
+    startHcAgent(world.runner, { cwd: world.repository, agent: "copilot", labels, program });
+    startHcAgent(world.runner, { cwd: world.repository, agent: "copilot", labels, program, allowAllTools: true });
+    startHcAgent(world.runner, {
+      cwd: world.repository,
+      agent: "claude",
+      labels,
+      program: join(world.bin, "claude"),
+      allowAllTools: true,
+    });
+    assert.deepEqual(
+      world.hc.terminals.map((terminal) => terminal.argv),
+      [[program], [program, "--allow-all-tools"], [join(world.bin, "claude")]],
+    );
+  });
+});
+
+test("a resume finds the Copilot terminal by its labels and starts nothing new", async () => {
+  await withWorld(async (world) => {
+    existingWorktree(world);
+    const terminal = world.hc.addTerminal({
+      argv: ["copilot", "--allow-all-tools"],
+      status: "done",
+      labels: { ...IMPLEMENTATION, "nautilus.harness": "copilot" },
+    });
+    const resumed = await pane(world).prepare(
+      options(world, { resume: true, harnessType: "copilot", harnessTypeGiven: false }),
+    );
+    assert.equal(resumed.ok, true, resumed.ok ? "" : resumed.message);
+    if (!resumed.ok) return;
+    assert.equal(resumed.ready.mode, "resumed");
+    assert.equal(resumed.ready.harnessType, "copilot");
+    await resumed.ready.send("resume prompt");
+    assert.deepEqual(terminal.sent, ["resume prompt"]);
+    assert.equal(world.hc.terminals.length, 1);
   });
 });
 

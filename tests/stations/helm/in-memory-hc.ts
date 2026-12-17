@@ -8,7 +8,7 @@ import type { CommandResult, Runner } from "../../../src/shared/types.ts";
 // call is recorded.
 
 // The `app` hc reports for an agent it recognizes.
-const APPS: Record<string, string> = { claude: "claude-code", pi: "pi" };
+const APPS: Record<string, string> = { claude: "claude-code", pi: "pi", copilot: "copilot" };
 
 // hc recognizes an agent by its program's name, also when it runs by an
 // absolute path.
