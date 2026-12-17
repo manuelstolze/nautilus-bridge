@@ -697,7 +697,7 @@
           },
           "harness-type": {
             "type": "string",
-            "enum": ["pi", "claude"],
+            "enum": ["pi", "claude", "copilot"],
             "description": "agent harness"
           },
           "resume": {
@@ -840,7 +840,7 @@
           },
           "harness-type": {
             "type": "string",
-            "enum": ["pi", "claude"],
+            "enum": ["pi", "claude", "copilot"],
             "description": "harness for the review agents"
           },
           "unrecorded": {
@@ -989,7 +989,7 @@
     },
     {
       "name": "specify",
-      "usage": "<repository-id> --readiness [--harness-type <pi|claude>] [--json]",
+      "usage": "<repository-id> --readiness [--harness-type <pi|claude|copilot>] [--json]",
       "summary": "Opens an agent session that specifies a change with bridge-specify; --readiness asks it to make the repository agent-ready.",
       "arguments": {
         "type": "array",
@@ -1013,7 +1013,7 @@
           },
           "harness-type": {
             "type": "string",
-            "enum": ["pi", "claude"],
+            "enum": ["pi", "claude", "copilot"],
             "description": "harness for the session (default: claude)"
           },
           "json": {
@@ -1092,7 +1092,7 @@
           },
           "harness-type": {
             "type": "string",
-            "enum": ["pi", "claude"],
+            "enum": ["pi", "claude", "copilot"],
             "description": "agent harness"
           },
           "machine": {
@@ -1266,7 +1266,7 @@
     },
     {
       "name": "settings",
-      "usage": "[--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>] | [--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>] [--delegate-untargeted <on|off>] [--json]",
+      "usage": "[--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>] | [--harness-type <pi|claude|copilot|default>] [--model <name|default>] [--trust-repository <on|off>] [--delegate-untargeted <on|off>] [--json]",
       "summary": "Shows this machine's Bridge settings, or changes one.",
       "arguments": {
         "type": "array",
@@ -1292,7 +1292,7 @@
           },
           "harness-type": {
             "type": "string",
-            "enum": ["pi", "claude", "default"],
+            "enum": ["pi", "claude", "copilot", "default"],
             "description": "default delegation harness"
           },
           "model": {
@@ -1466,7 +1466,8 @@
   ],
   "harness_models": {
     "claude": ["default", "opus", "sonnet", "haiku"],
-    "pi": ["default"]
+    "pi": ["default"],
+    "copilot": ["default"]
   },
   "warnings": []
 }

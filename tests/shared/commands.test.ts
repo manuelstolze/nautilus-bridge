@@ -46,8 +46,12 @@ test("describes each command with summary, schemas, output fields, and error cod
   assert.deepEqual(description.harness_models, {
     claude: ["default", "opus", "sonnet", "haiku"],
     pi: ["default"],
+    copilot: ["default"],
   });
   assert.deepEqual(description.warnings, []);
+  // Every harness-type enum lists the shared harness types (NBR-0150).
+  const enums = JSON.stringify(description.commands).match(/"enum":\["pi","claude","copilot"(,"default")?\]/g) ?? [];
+  assert.equal(enums.length, 5);
   for (const name of ["delegate", "queue"]) {
     const command = description.commands.find((item) => item.name === name);
     assert.ok(command);
@@ -332,7 +336,7 @@ test("describe JSON and top-level help list the same commands", async () => {
   ];
 
   assert.equal(description.version, version);
-  assert.deepEqual(Object.keys(description.harness_models).sort(), ["claude", "pi"]);
+  assert.deepEqual(Object.keys(description.harness_models).sort(), ["claude", "copilot", "pi"]);
   assert.ok(Array.isArray(description.warnings));
   assert.deepEqual(
     description.commands.map((command) => command.name),

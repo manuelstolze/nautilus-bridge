@@ -242,6 +242,25 @@ test("queue records an allowed model and review request", async () => {
   assert.match(String(output.message), /model opus, review yes/);
 });
 
+test("queue accepts copilot as a harness type with the default model", async () => {
+  const result = await run(
+    "queue",
+    ["NBR-0006", "--branch", BRANCH, "--harness-type", "copilot", "--json"],
+    [change()],
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(writes(result.logbook), [
+    {
+      operation: "record",
+      changeId: "NBR-0006",
+      fields: { branch: BRANCH, harnessType: "copilot", remote: ORIGIN },
+    },
+    { operation: "queue", changeId: "NBR-0006", queue: { machine: THIS_MACHINE } },
+  ]);
+  assert.equal((JSON.parse(result.stdout) as Record<string, unknown>).harness_type, "copilot");
+});
+
 test("queue clears the model and review request when default and no-review are selected", async () => {
   const queued = change({
     queued: true,
@@ -777,7 +796,7 @@ test("queue JSON failures include typed codes and details", async () => {
 test("queue with an unknown harness type is a usage error", async () => {
   const result = await run("queue", ["NBR-0006", "--branch", BRANCH, "--harness-type", "codex"], [change()]);
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /--harness-type must be one of pi, claude/);
+  assert.match(result.stderr, /--harness-type must be one of pi, claude, copilot/);
   assert.deepEqual(result.logbook.calls, []);
 });
 

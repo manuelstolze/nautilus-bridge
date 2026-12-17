@@ -1,19 +1,17 @@
 import { createHash } from "node:crypto";
+import { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType } from "../../shared/harness-names.ts";
 import type { SettingsRead } from "../../shared/settings.ts";
+
+export { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType };
 
 // Harness types offered by the harness picker, with its keys. The first entry
 // is the default. Keep in sync with HARNESS_TYPES in scripts/start-agent.sh.
 export const HARNESS_TYPES = [
   { name: "pi", key: "p" },
   { name: "claude", key: "c" },
-] as const;
-export type HarnessType = (typeof HARNESS_TYPES)[number]["name"];
+  { name: "copilot", key: "g" },
+] as const satisfies readonly { name: HarnessType; key: string }[];
 export const DEFAULT_HARNESS_TYPE: HarnessType = HARNESS_TYPES[0].name;
-export const HARNESS_TYPE_NAMES = HARNESS_TYPES.map((agent) => agent.name);
-
-export function isHarnessType(value: string): value is HarnessType {
-  return (HARNESS_TYPE_NAMES as string[]).includes(value);
-}
 
 export type HarnessDefaults = {
   harnessType: HarnessType;

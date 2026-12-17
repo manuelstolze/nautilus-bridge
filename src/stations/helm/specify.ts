@@ -76,7 +76,7 @@ export type SpecifyCommandResult =
 
 export function specifyUsage(): string {
   return [
-    "Usage: bridge specify <repository-id> --readiness [--harness-type <pi|claude>] [--json]",
+    `Usage: bridge specify <repository-id> --readiness [--harness-type <${HARNESS_TYPE_NAMES.join("|")}>] [--json]`,
     "",
     "Opens an agent session in the repository's herdr-app space or Herdr TUI workspace, with",
     "the deck as its working directory, and asks it to make the repository agent-ready with",
@@ -268,6 +268,7 @@ async function openHcSession(
     program: session.program,
     labels: { [ROLE_LABEL]: "specify" },
     space,
+    allowAllTools: true,
   });
   if (!started.ok) return stop("external", started.error, details);
   const waited = await waitForHcAgent(runner, started.address, timeoutMs, runtime);
@@ -318,6 +319,7 @@ async function openHerdrSession(
     harnessProgram: session.program,
     timeoutMs,
     herdrName: specifyAgentName(session.repository),
+    allowAllTools: true,
   });
   if (!tab.ok) return stop("external", tab.message, details);
   const sent = await tab.tab.send(session.prompt);

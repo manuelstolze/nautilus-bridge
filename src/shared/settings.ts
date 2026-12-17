@@ -5,6 +5,7 @@ import { booleanOption, parseCommandArguments, stringOption } from "./arguments.
 import { bridgeCommand } from "./commands.ts";
 import { bridgeError, type BridgeError } from "./errors.ts";
 import { isMissingFile } from "./files.ts";
+import { HARNESS_TYPE_NAMES, isHarnessType, type HarnessType } from "./harness-names.ts";
 import { harnessModels } from "./harness-models.ts";
 import { machineName } from "./machine.ts";
 import { stateDirectory } from "./watcher-files.ts";
@@ -26,7 +27,7 @@ export type BridgeSettings = {
   maxAgents: number;
   maxReviews: number;
   interval: number;
-  harnessType: "pi" | "claude";
+  harnessType: HarnessType;
   harnessModel: string;
   delegateUntargeted: boolean;
 };
@@ -59,7 +60,7 @@ export type SettingsReport = {
   max_reviews_default: boolean;
   interval: number;
   interval_default: boolean;
-  harness_type: "pi" | "claude";
+  harness_type: HarnessType;
   harness_type_default: boolean;
   harness_model: string;
   harness_model_default: boolean;
@@ -150,14 +151,14 @@ export function writeDeck(
 export function settingsUsage(): string {
   return [
     "Usage: bridge settings [--max-agents <n|default>] [--max-reviews <n|default>] [--interval <seconds|default>]",
-    "       [--harness-type <pi|claude|default>] [--model <name|default>] [--trust-repository <on|off>]",
+    `       [--harness-type <${HARNESS_TYPE_NAMES.join("|")}|default>] [--model <name|default>] [--trust-repository <on|off>]`,
     "       [--delegate-untargeted <on|off>] [--json]",
     "",
     "Shows this machine's Bridge settings, or changes one.",
     "  --max-agents <n|default>     Maximum changes held by this machine (at least 1).",
     "  --max-reviews <n|default>    Maximum reviews running on this machine (at least 1).",
     "  --interval <seconds|default> Poll interval in seconds (at least 60).",
-    "  --harness-type <type|default> Default delegation harness: pi or claude.",
+    `  --harness-type <type|default> Default delegation harness: ${HARNESS_TYPE_NAMES.join(", ")}.`,
     "  --model <name|default>       Default model for the saved harness type.",
     "  --trust-repository <on|off>  Record Claude's repository trust before Claude starts.",
     "  --delegate-untargeted <on|off> Let the watcher delegate changes queued without a target machine.",
@@ -205,8 +206,12 @@ export function runSettingsCommand(
       harnessTypeOption === "default"
         ? DEFAULT_WATCH_SETTINGS.harnessType
         : (harnessTypeOption ?? current.settings.harnessType);
-    if (typeValue !== "pi" && typeValue !== "claude") {
-      return { kind: "error", json, error: bridgeError("usage", "--harness-type must be pi, claude, or default") };
+    if (!isHarnessType(typeValue)) {
+      return {
+        kind: "error",
+        json,
+        error: bridgeError("usage", `--harness-type must be ${HARNESS_TYPE_NAMES.join(", ")}, or default`),
+      };
     }
     const harnessType = typeValue;
     const harnessModel = modelOption === "default" ? "default" : (modelOption ?? current.settings.harnessModel);
@@ -348,7 +353,7 @@ function parseSettings(content: string):
     valid: (value: unknown) => boolean,
     fallback: string,
   ): void => readStoredChoice(stored, key, valid, fallback, settings, defaults, warnings, invalidSettings);
-  read("harnessType", (value) => value === "pi" || value === "claude", "pi");
+  read("harnessType", (value) => typeof value === "string" && isHarnessType(value), "pi");
   read("harnessModel", (value) => typeof value === "string" && value.length > 0, "default");
   read("delegateUntargeted", (value) => typeof value === "boolean", "off");
   return { ok: true, settings, defaults, warnings, invalidSettings };

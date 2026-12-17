@@ -341,6 +341,33 @@ test("bridge settings validates models for the resulting harness before writing"
   });
 });
 
+test("bridge settings saves copilot with model default and refuses an unknown harness type", () => {
+  withConfig((environment) => {
+    const saved = runSettingsCommand(["--harness-type", "copilot", "--model", "default"], environment, "/unused-home");
+    assert.ok(saved.kind === "report");
+    assert.equal(saved.report.harness_type, "copilot");
+    assert.equal(readSettings(environment, "/unused-home").settings.harnessType, "copilot");
+    assert.equal(readSettings(environment, "/unused-home").settings.harnessModel, "default");
+
+    const unknown = runSettingsCommand(["--harness-type", "codex"], environment, "/unused-home");
+    assert.ok(unknown.kind === "error");
+    assert.equal(unknown.error.message, "--harness-type must be one of pi, claude, copilot, default");
+  });
+});
+
+test("bridge settings accepts a Copilot model from harness-models.json", () => {
+  withConfig((environment) => {
+    mkdirSync(join(environment.XDG_CONFIG_HOME, "nautilus-bridge"), { recursive: true });
+    writeFileSync(
+      join(environment.XDG_CONFIG_HOME, "nautilus-bridge", "harness-models.json"),
+      JSON.stringify({ pi: [], copilot: ["gpt-x"] }),
+    );
+    const saved = runSettingsCommand(["--harness-type", "copilot", "--model", "gpt-x"], environment, "/unused-home");
+    assert.ok(saved.kind === "report", JSON.stringify(saved));
+    assert.equal(saved.report.harness_model, "gpt-x");
+  });
+});
+
 test("bridge settings sends SIGHUP only when a watcher value changes", () => {
   withConfig((environment) => {
     const signals: NodeJS.Signals[] = [];
